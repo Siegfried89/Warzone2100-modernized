@@ -156,9 +156,11 @@ constexpr Group kGroups[] = {
 };
 constexpr int NGROUPS = static_cast<int>(sizeof(kGroups) / sizeof(kGroups[0]));
 // (Wunsch 26.11. 20:16) Vorlagen unter dem Knopf "Templates": Liste neben dem Schlachtplan, solange der Modus aktiv ist
-constexpr int NTPL = 8;
+// (Wunsch 29.11. 00:29 "kreire ein neues Template einer Basis mit betonmauern. 2 Varianten. Betonbunker."): zwei Betonbasen dazu
+constexpr int NTPL = 10;
 const char *const kTplNames[NTPL] = { N_("Firebase small"), N_("Firebase medium"), N_("Firebase large"), N_("Base medium"), N_("Base large"),
-                                      N_("Scav camp: box"), N_("Scav camp: notch"), N_("Scav camp: bastion") };
+                                      N_("Scav camp: box"), N_("Scav camp: notch"), N_("Scav camp: bastion"),
+                                      N_("Concrete base: bunker ring"), N_("Concrete base: fortress") };
 int s_tpl = 0;
 constexpr int TPL_W = 132;
 constexpr int groupRows(int n) { return (n + COLS - 1) / COLS; }
@@ -1203,6 +1205,146 @@ std::vector<modbuild::Placement> campPlan(const Vector2i &centerWorld, int varia
 	return out;
 }
 
+/// (Wunsch 29.11. 00:29 "kreire ein neues Template einer Basis mit betonmauern. 2 Varianten. Betonbunker."): Betonbasen - Mayday-Beton-
+/// mauer (sonst Hardcrete, notfalls Scav-Mauer) mit Mayday-Tor zwischen zwei Torpfeilern, Hardpoints an den Ecken, Betonbunker davor.
+/// Innen die Beton-/Mayday-Gebaeude, wenn verfuegbar (Buerokomplex als Forschung, Bogenhalle als Kaserne).
+///  variant 0 "Bunkerring": ein Mauerring (Halbmesser 7) mit einem Tor je Seite, zwei Felder davor ein Ring aus Betonbunkern (die
+///            Ecken als Bunker in der Sechseck-Stellung), dann eine Sandsack-Linie und aussen verstaerkte Panzersperren.
+///  variant 1 "Festung": innerer Mauerring (8) nur mit Toren im Norden und Sueden, dazwischen Betonbunker, aeusserer Mauerring (13) mit
+///            Toren auf allen Seiten und Hardpoints an Ecken und Seitenmitten, vor jedem Aussentor zwei Bunker hinter Sandsaecken,
+///            aussen ein Ring verstaerkter Panzersperren. Mehr Basisgebaeude (Munitionsdepot aus Beton, Reparatur, Oellager, Sensorturm).
+std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, int variant)
+{
+	std::vector<modbuild::Placement> out;
+	variant = std::clamp(variant, 0, 1);
+	STRUCTURE_STATS *hq = firstAvailable({ "A0CommandCentre", "A0CommandCentreNP", "A0CommandCentreCO", "A0CommandCentreNE" });
+	STRUCTURE_STATS *fac = firstAvailable({ "A0LightFactory", "A0BaBaFactory" });
+	STRUCTURE_STATS *cyb = firstAvailable({ "A0MaydayBarracks", "A0CryoFarm", "A0CyborgFactory" });
+	STRUCTURE_STATS *res = firstAvailable({ "A0MaydayOffice", "A0ResearchFacility" });
+	STRUCTURE_STATS *pow = firstAvailable({ "A0PowerGenerator", "A0BaBaPowerGenerator" });
+	STRUCTURE_STATS *sub = firstAvailable({ "A0Substation" });
+	STRUCTURE_STATS *pole = firstAvailable({ "A0PowerPole" });
+	STRUCTURE_STATS *rep = firstAvailable({ "A0RepairCentre3", "ScavRepairCentre", "A0BaBaGantry" });
+	STRUCTURE_STATS *store = firstAvailable({ "A0BaBaOilStore" });
+	STRUCTURE_STATS *ammo = firstAvailable({ "A0BaBaAmmoDepotCon", "A0BaBaAmmoDepot" });
+	STRUCTURE_STATS *look = firstAvailable({ "A0MaydayLookout", "A0BaBaLookout" });
+	STRUCTURE_STATS *sensor = firstAvailable({ "Sys-SensoTower02", "Sys-SensoTower01", "A0MaydayLookout", "A0BaBaLookout" });
+	STRUCTURE_STATS *wall = firstAvailable({ "A0MaydayWall", "A0HardcreteMk1Wall", "A0BaBaHorizontalWall" });
+	const bool mayday = wall != nullptr && wall == firstAvailable({ "A0MaydayWall" });
+	STRUCTURE_STATS *gate = mayday ? firstAvailable({ "A0MaydayGate", "A0HardcreteMk1Gate" }) : firstAvailable({ "A0HardcreteMk1Gate", "A0BaBaGate" });
+	STRUCTURE_STATS *post = mayday ? firstAvailable({ "A0MaydayGatePost" }) : nullptr;
+	STRUCTURE_STATS *hard = firstAvailable({ "WallTower04", "WallTower03", "WallTower02", "WallTower01", "WallTower06", "GuardTower3H", "A0MaydayLookout", "A0CannonTower" });
+	if (hard == nullptr) { hard = wall; }   // sonst Loecher in den Mauerecken
+	STRUCTURE_STATS *bunker = firstAvailable({ "A0BaBaBunkerConcrete", "PillBox1", "A0BaBaBunker" });
+	STRUCTURE_STATS *pitBunker = firstAvailable({ "A0BaBaBunkerPitHex", "A0BaBaBunkerConcrete", "PillBox1" });
+	STRUCTURE_STATS *sand = firstAvailable({ "A0MaydaySandbags", "A0BaBaSandbagWall", "A0BaBaTrench" });
+	STRUCTURE_STATS *traps = firstAvailable({ "A0TankTrapHeavy", "A0BaBaHedgehog", "A0TankTrap" });
+	const Vector2i ct(std::max(0, centerWorld.x) / DIST_TILE, std::max(0, centerWorld.y) / DIST_TILE);
+	auto dirOf = [](int dx, int dy) -> unsigned { return dy < 0 ? 0x8000u : (dy > 0 ? 0u : (dx > 0 ? 0x4000u : 0xC000u)); };
+	auto one = [&](STRUCTURE_STATS *st, int tx, int ty, unsigned dir) {
+		if (st == nullptr) { return; }
+		modbuild::Placement p; p.stats = st; p.tile = Vector2i(ct.x + tx, ct.y + ty); p.tile2 = p.tile; p.direction = dir; out.push_back(p);
+	};
+	auto line = [&](STRUCTURE_STATS *st, Vector2i a, Vector2i b) {
+		if (st == nullptr) { return; }
+		modbuild::Placement p; p.stats = st; p.tile = Vector2i(ct.x + a.x, ct.y + a.y); p.tile2 = Vector2i(ct.x + b.x, ct.y + b.y); p.line = true; out.push_back(p);
+	};
+	auto at = [](int side, int k, int t) {
+		switch (side) { case 0: return Vector2i(t, -k); case 1: return Vector2i(k, t); case 2: return Vector2i(-t, k); default: return Vector2i(-k, -t); }
+	};
+	const Vector2i outward[4] = { Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0) };
+	// eine Seite (ohne Ecken) eines Rings mit Halbmesser k: Sonderteile an festen Stellen t, dazwischen Linien aus st
+	// (ein Sonderteil nullptr laesst die Stelle frei - das Tor ohne Torbauwerk bleibt also eine Oeffnung)
+	auto side = [&](STRUCTURE_STATS *st, int sd, int k, const std::vector<std::pair<int, STRUCTURE_STATS *>> &special) {
+		bool inRun = false; int runStart = 0;
+		for (int t = -(k - 1); t <= k; ++t)
+		{
+			STRUCTURE_STATS *sp = nullptr; bool isSpecial = false;
+			for (const auto &pr : special) { if (pr.first == t) { sp = pr.second; isSpecial = true; } }
+			if (t < k && !isSpecial) { if (!inRun) { inRun = true; runStart = t; } continue; }
+			if (inRun) { line(st, at(sd, k, runStart), at(sd, k, t - 1)); inRun = false; }
+			if (sp != nullptr) { const Vector2i q = at(sd, k, t); one(sp, q.x, q.y, 0); }
+		}
+	};
+	// Tor in der Seitenmitte: Mayday-Tor zwischen zwei Torpfeilern (sonst nur das Tor)
+	auto gateSet = [&](std::vector<std::pair<int, STRUCTURE_STATS *>> &sp) {
+		sp.emplace_back(0, gate);
+		if (post != nullptr) { sp.emplace_back(-1, post); sp.emplace_back(1, post); }
+	};
+	auto corners = [&](STRUCTURE_STATS *st, int k) { for (int sd = 0; sd < 4; ++sd) { const Vector2i c = at(sd, k, -k); one(st, c.x, c.y, 0); } };
+	// offener Ring (Sandsaecke, Sperren): Ecken mit, Oeffnung -gap..gap in der Mitte jeder Seite
+	auto openRing = [&](STRUCTURE_STATS *st, int k, int gap) {
+		for (int sd = 0; sd < 4; ++sd)
+		{
+			line(st, at(sd, k, -k), at(sd, k, -gap - 1));
+			line(st, at(sd, k, gap + 1), at(sd, k, k - 1));
+		}
+	};
+	// --- Kern (wie die Basis mittel/gross)
+	one(hq, 0, 0, 0);
+	one(fac, 0, -4, 0); one(pow, 0, 4, 0); one(res, 4, 0, 0); one(cyb, -4, 0, 0);
+	one(sub, 2, 3, 0);
+	one(pole, -2, -2, 0); one(pole, 2, -2, 0); one(pole, -2, 3, 0);
+	if (variant == 0)
+	{
+		for (int sd = 0; sd < 4; ++sd) { const Vector2i c = at(sd, 5, -5); one(look, c.x, c.y, 0); }   // Aussichtstuerme in den Innenecken
+		const int r = 7;
+		for (int sd = 0; sd < 4; ++sd) { std::vector<std::pair<int, STRUCTURE_STATS *>> sp; gateSet(sp); side(wall, sd, r, sp); }
+		corners(hard, r);
+		const int rb = r + 2;
+		for (int sd = 0; sd < 4; ++sd)
+		{
+			const unsigned d = dirOf(outward[sd].x, outward[sd].y);
+			for (int t = 3; t <= rb - 3; t += 3) { const Vector2i a = at(sd, rb, t), b = at(sd, rb, -t); one(bunker, a.x, a.y, d); one(bunker, b.x, b.y, d); }
+			const Vector2i c = at(sd, rb, -rb); one(pitBunker, c.x, c.y, d);
+		}
+		openRing(sand, rb + 2, 1);
+		openRing(traps, rb + 4, 1);
+	}
+	else
+	{
+		one(ammo, -4, -4, 0); one(look, 4, -4, 0); one(rep, -4, 4, 0); one(store, 4, 4, 0);
+		one(sensor, 6, -6, 0); one(look, -6, 6, 0);
+		one(pole, -6, 0, 0); one(pole, 6, 0, 0);
+		const int r = 8, R = 13;
+		for (int sd = 0; sd < 4; ++sd)
+		{
+			std::vector<std::pair<int, STRUCTURE_STATS *>> sp;
+			if (sd == 0 || sd == 2) { gateSet(sp); }   // innen nur Norden und Sueden
+			side(wall, sd, r, sp);
+		}
+		corners(hard, r);
+		// zwischen den Ringen Betonbunker nach aussen, die Torgasse (Mitte) bleibt frei
+		const int rb = r + 2;
+		for (int sd = 0; sd < 4; ++sd)
+		{
+			const unsigned d = dirOf(outward[sd].x, outward[sd].y);
+			for (int t = 3; t <= rb - 1; t += 4) { const Vector2i a = at(sd, rb, t), b = at(sd, rb, -t); one(bunker, a.x, a.y, d); one(bunker, b.x, b.y, d); }
+		}
+		for (int sd = 0; sd < 4; ++sd) { const Vector2i c = at(sd, rb, -rb); one(pitBunker, c.x, c.y, dirOf(outward[sd].x, outward[sd].y)); }
+		// aeusserer Ring: Tore auf allen Seiten, Hardpoints an den Ecken und in den Seitenmitten (t = +-7)
+		for (int sd = 0; sd < 4; ++sd)
+		{
+			std::vector<std::pair<int, STRUCTURE_STATS *>> sp; gateSet(sp);
+			sp.emplace_back(-7, hard); sp.emplace_back(7, hard);
+			side(wall, sd, R, sp);
+		}
+		corners(hard, R);
+		// vor jedem Aussentor zwei Bunker hinter einer kurzen Sandsack-Linie
+		for (int sd = 0; sd < 4; ++sd)
+		{
+			const unsigned d = dirOf(outward[sd].x, outward[sd].y);
+			for (int s2 = -1; s2 <= 1; s2 += 2)
+			{
+				const Vector2i b = at(sd, R + 2, 3 * s2); one(bunker, b.x, b.y, d);
+				line(sand, at(sd, R + 3, 2 * s2), at(sd, R + 3, 5 * s2));
+			}
+		}
+		openRing(traps, R + 5, 2);
+	}
+	return out;
+}
+
 // ------------------------------------------------------------------------------------------------- Vorlagen
 // (Wunsch 26.11. 20:16 "Alle diese Vorlagen uebrigens unter einem Button unterbringen"): ein Knopf "Templates" im Schlachtplan; daneben
 // klappt die Liste auf (Feuerbasis klein/mittel/gross, Basis mittel/gross, drei Scav-Lager), Strg + Mausrad blaettert, ein Klick setzt.
@@ -1213,7 +1355,8 @@ std::vector<modbuild::Placement> templatePlan(int tpl, const Vector2i &c)
 	tpl = std::clamp(tpl, 0, NTPL - 1);
 	if (tpl <= 2) { return artyBasePlan(c, tpl + 1); }
 	if (tpl <= 4) { return basePlan(c, tpl - 2); }
-	return campPlan(c, tpl - 5);
+	if (tpl <= 7) { return campPlan(c, tpl - 5); }
+	return concreteBasePlan(c, tpl - 8);
 }
 
 /// Vorlage fuer eine Zeichnung: ein Klick nimmt die gewaehlte Vorlage; ein gezogener Kreis bei einer Feuerbasis waehlt deren Groesse
@@ -2598,7 +2741,8 @@ void drawStroke(const std::vector<Vector2i> &pts, int mode, int alpha, const glm
 		if (wp.size() >= 2)
 		{
 			constexpr float WSPACE = TILE_UNITS / 2.f;   // Weltabstand der Querstriche (Viertel-Raster: 32, sonst 64)
-			const float len = hw * 4.8f;
+			// (Wunsch 29.11. 00:22 "Die Staebe sind wieder zu lang. 50% kuerzer. minimal dicker"): sichtbare Laenge 5.2 hw -> 2.6 hw, Breite 0.42 -> 0.5 hw
+			const float len = hw * 2.2f;
 			float WL = 0.f;
 			for (size_t i = 1; i < wp.size(); ++i) { WL += glm::length(wp[i] - wp[i - 1]); }
 			std::vector<std::pair<glm::vec2, glm::vec2>> ticks;
@@ -2622,7 +2766,7 @@ void drawStroke(const std::vector<Vector2i> &pts, int mode, int alpha, const glm
 				}
 				acc += seg;
 			}
-			modglow::bars(ticks, std::max(2.f, hw * 0.42f), col, static_cast<float>(alpha) * 0.95f);
+			modglow::bars(ticks, std::max(2.4f, hw * 0.5f), col, static_cast<float>(alpha) * 0.95f);
 		}
 		modglow::ribbon(p, hw, glow, col, static_cast<float>(alpha), false);
 		return;
