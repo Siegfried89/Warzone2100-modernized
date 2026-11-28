@@ -14,6 +14,7 @@
 #include "lib/framework/fixedpoint.h"
 #include "lib/framework/trig.h"
 #include "lib/gamelib/gtime.h"
+#include "lib/ivis_opengl/piepalette.h"
 #include "lib/netplay/netplay.h"
 #include "lib/widget/button.h"
 #include "lib/widget/form.h"
@@ -27,6 +28,7 @@
 #include "frontend.h"
 #include "game_world.h"
 #include "hci.h"
+#include "init.h"
 #include "levels.h"
 #include "loadsave.h"
 #include "map.h"
@@ -416,6 +418,17 @@ bool launch(const std::string &designJson, int fleet, std::string &err)
 {
 	nlohmann::json d = nlohmann::json::parse(designJson, nullptr, false);
 	if (d.is_discarded() || !d.is_object()) { err = _("This design cannot be tested"); return false; }
+	if (levFindDataSet(LEVEL) == nullptr || isLevelListCampaignOnly())
+	{
+		// (28.11. 20:56 "beim Klicken auf Test kommt die Testmap-Fehlermeldung"): nach Kampagne/Ladestand haelt die Level-Liste nur die
+		// Kampagnen-Karten, die Karten im Benutzerordner fehlen dann - wie das Mehrspieler-Menue die Liste fuer Gefechte neu aufbauen
+		ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
+		rebuildSearchPath(mod_multiplay, true);
+		levShutDown();
+		levInitialise();
+		pal_Init();
+		if (!buildMapList(false)) { debug(LOG_ERROR, "Testgelaende: Kartenliste konnte nicht neu aufgebaut werden"); }
+	}
 	if (levFindDataSet(LEVEL) == nullptr) { err = _("Test map missing (2c-Testgelaende.wz in the maps folder)"); return false; }
 	if (!PHYSFS_exists(CFG)) { err = _("Test range missing in the mod (modtest/unittest.json)"); return false; }
 	if (!d.contains("name") || !d["name"].is_string() || d["name"].get<std::string>().empty()) { d["name"] = "Test unit"; }

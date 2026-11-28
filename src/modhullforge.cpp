@@ -1712,6 +1712,32 @@ void doSave()
 	for (size_t i = 0; i < all.size(); ++i) { if (all[i].id == s_def.id) { s_loadIdx = static_cast<int>(i); break; } }
 }
 
+/// (Wunsch 28.11. 20:56 "Design weitermachen, aber den jetzigen Stand behalten ... einfache Loesung") den aktuellen Stand als neuen Rumpf
+/// "Name (2)" speichern; der bisher gespeicherte Rumpf bleibt unveraendert, weiter gearbeitet wird an der Kopie
+void doCopyHull()
+{
+	if (s_nameBox) { s_def.name = s_nameBox->getString().toStdString(); }
+	if (s_def.parts.empty()) { setStatus("Nothing to copy yet - click a hull on the left first.", true); return; }
+	std::string base = s_def.name.empty() ? std::string("Hull") : s_def.name;
+	const size_t lp = base.rfind(" (");
+	if (lp != std::string::npos && base.size() > lp + 3 && base.back() == ')' && base.find_first_not_of("0123456789", lp + 2) == base.size() - 1) { base = base.substr(0, lp); }
+	std::string name = base + " (2)";
+	const auto &all = modcompbody::defs();
+	for (int n = 2; n < 1000; ++n)
+	{
+		const std::string cand = base + " (" + std::to_string(n) + ")";
+		bool used = false;
+		for (const auto &d : all) { if (!d.deleted && d.name == cand) { used = true; break; } }
+		if (!used) { name = cand; break; }
+	}
+	s_def.id.clear();          // neuer Rumpf (eigene Datei), das Original bleibt
+	s_def.preset = false;
+	s_def.name = name;
+	if (s_nameBox) { s_nameBox->setString(WzString::fromUtf8(name)); }
+	doSave();
+	if (!s_dirty) { setStatus("Copy saved as \"" + name + "\" - the original stays as it was saved. You are now working on the copy."); }
+}
+
 void doDeleteHull()
 {
 	if (s_def.id.empty()) { newHull(); return; }
@@ -2870,11 +2896,13 @@ void buildScreen()
 		for (size_t k = first; k < s_btns.size(); ++k) { s_animBtns.push_back(k); }
 	}
 	// ---- UEBER-RUMPF
-	addBtn0(parent, 168, ROW_B + 13, 52, 42, FI_NEW, "New", "New hull", []() { newHull(); });
-	addBtn0(parent, 222, ROW_B + 13, 52, 42, FI_LOAD_PREV, "Prev", "Previous saved hull", []() { loadCycle(-1); });
-	addBtn0(parent, 276, ROW_B + 13, 52, 42, FI_LOAD_NEXT, "Next", "Next saved hull", []() { loadCycle(1); });
-	addBtn0(parent, 330, ROW_B + 13, 52, 42, FI_SAVE, "Save", "Save hull", []() { doSave(); });
-	addBtn0(parent, 384, ROW_B + 13, 52, 42, FI_DELETE, "Delete", "Delete hull", []() { doDeleteHull(); });
+	addBtn0(parent, 168, ROW_B + 13, 44, 42, FI_NEW, "New", "New hull", []() { newHull(); });
+	addBtn0(parent, 214, ROW_B + 13, 44, 42, FI_LOAD_PREV, "Prev", "Previous saved hull", []() { loadCycle(-1); });
+	addBtn0(parent, 260, ROW_B + 13, 44, 42, FI_LOAD_NEXT, "Next", "Next saved hull", []() { loadCycle(1); });
+	addBtn0(parent, 306, ROW_B + 13, 44, 42, FI_SAVE, "Save", "Save hull", []() { doSave(); });
+	addBtn0(parent, 352, ROW_B + 13, 44, 42, FI_COPY, "Copy", "Save as a copy with a new name - the original stays as it was saved, you keep working on the copy",
+	        []() { doCopyHull(); });   // (Wunsch 28.11. 20:56)
+	addBtn0(parent, 398, ROW_B + 13, 44, 42, FI_DELETE, "Delete", "Delete hull", []() { doDeleteHull(); });
 	// ---- ANSICHT
 	addBtn0(parent, 448, ROW_B + 13, 30, 42, FI_VIEW_FRONT, "Front", "Front view", []() { s_yaw = 180.f; s_pitch = 8.f; });
 	addBtn0(parent, 479, ROW_B + 13, 30, 42, FI_VIEW_SIDE, "Side", "Side view", []() { s_yaw = 270.f; s_pitch = 4.f; });
