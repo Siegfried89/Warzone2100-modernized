@@ -1,6 +1,10 @@
 """Landfill: grosses Deko-Feature aus den vorhandenen Autowracks und Schrotthaufen, ringsum von Scav-Mauern umschlossen.
-Drei Versionen (4 = 2x2, 6 = 2x3, 9 = 3x3 Kacheln). Haufen, teils mehrlagig gestapelte Autos, Kreiswege.
-landfill.py OUT   -> OUT/features/landfill{4,6,9}.pie, OUT/texpages/page-430-landfill.png, Eintraege in OUT/stats/features.json"""
+(Wunsch 26.11. "loesche alle bisherigen Landfill-Modelle und kreiere sie neu in sehr viel groesser. Es sollen sich die Automodelle nicht so
+oft wiederholen wie bisher.") Drei neue Versionen: Landfill16 (4x4), Landfill30 (5x6), Landfill49 (7x7 Kacheln); die alten Landfill4/6/9
+sind geloescht. Weniger Autos je Flaeche, dafuer groessere Schrottberge; jedes Auto in einer von vier Lackierungen (eingefaerbte Kopien
+der Auto-Texturen im Atlas), aus einem "Beutel" gezogen (alle Modelle reihum, nie zwei gleiche hintereinander); Autos auch auf der Seite
+oder auf dem Dach. Grosse Modelle haben mehrere Ebenen (je hoechstens 7800 Flaechen; die Engine zeichnet bei Landfills alle Ebenen).
+landfill.py OUT   -> OUT/features/landfill{16,30,49}.pie, OUT/texpages/page-430-landfill.png, Eintraege in OUT/stats/features.json"""
 import sys, os, re, math, json, random
 import numpy as np
 from PIL import Image
@@ -10,7 +14,14 @@ SRC = ["/tmp/claude-0/cmp/base", "/tmp/claude-0/cmp/mp"]
 FEAT = "/home/claude/w/feat/features"
 TILE = 128.0
 PAGES = ["page-6.png", "page-7-barbarians-arizona.png", "page-29-features-arizona.png", "page-31-features-urban.png", "page-16-droid-drives.png", "page-1-icevan.png", "page-2-crane.png"]
-SLOTS = {p: i for i, p in enumerate(PAGES)}          # 4 x 2 Plaetze zu je 512 Pixeln -> Atlas 2048 x 1024
+SLOTS = {p: i for i, p in enumerate(PAGES)}          # 4 x 4 Plaetze zu je 512 Pixeln -> Atlas 2048 x 2048
+# (26.11.) eingefaerbte Kopien der Auto-Seiten: (Seite, Farbe) -> Platz
+TINTS = [(1.18, 0.78, 0.70), (0.72, 0.86, 1.18), (1.12, 1.02, 0.62)]   # rot, blau, ocker (Kanal-Faktoren, Helligkeit erhalten)
+TINT_PAGES = ["page-29-features-arizona.png", "page-31-features-urban.png"]
+VSLOT = {}
+for _p in TINT_PAGES:
+    for _k in range(len(TINTS)):
+        VSLOT[(_p, _k + 1)] = len(PAGES) + len(VSLOT)
 
 
 def parse(path):
@@ -55,19 +66,19 @@ def rot_z(a):
 class Builder:
     def __init__(self):
         self.pts = []; self.pol = []
-    def add(self, name, path, pos, yaw=0.0, scale=1.0, pitch=0.0, roll=0.0):
+    def add(self, name, path, pos, yaw=0.0, scale=1.0, pitch=0.0, roll=0.0, variant=0):
         page, pts, pol = model(name, path)
-        slot = SLOTS[page]; cx, cy = slot % 4, slot // 4
+        slot = VSLOT.get((page, variant), SLOTS[page]); cx, cy = slot % 4, slot // 4
         R = rot_y(yaw) @ rot_x(pitch) @ rot_z(roll)
         q = (R @ (pts * scale).T).T + np.array(pos)
         base = len(self.pts); self.pts += [tuple(p) for p in q]
         for fl, idx, uv in pol:
-            u2 = [((cx + min(max(u, 0.0), 1.0)) / 4.0, (cy + min(max(v, 0.0), 1.0)) / 2.0) for u, v in uv]
+            u2 = [((cx + min(max(u, 0.0), 1.0)) / 4.0, (cy + min(max(v, 0.0), 1.0)) / 4.0) for u, v in uv]
             self.pol.append((fl, [base + i for i in idx], u2))
     def add_box(self, pos, yaw, L, Wd, H, side, top_px, end_px, scale=1.0, pitch=0.0, roll=0.0):
         """Quader (Laenge entlang z) mit Seitenansicht aus page-7 (side = (x0, y0, x1, y1) in 1024er Pixeln)"""
         cx, cy = 1, 0       # page-7 liegt im Atlas auf Platz 1
-        def uvp(px, py): return ((cx + px / 1024.0) / 4.0, (cy + py / 1024.0) / 2.0)
+        def uvp(px, py): return ((cx + px / 1024.0) / 4.0, (cy + py / 1024.0) / 4.0)
         x0, y0, x1, y1 = side
         hw, hl = Wd / 2.0, L / 2.0
         P = np.array([(-hw, 0, -hl), (hw, 0, -hl), (hw, 0, hl), (-hw, 0, hl), (-hw, H, -hl), (hw, H, -hl), (hw, H, hl), (-hw, H, hl)])
@@ -91,14 +102,21 @@ class Builder:
                     uv = [uvp(*corner[i]) for i in ids]
                 self.pol.append((200, [base + i for i in ids], uv))
 
-    def write(self, path, page_name):
-        out = ["PIE 3", "TYPE 200", "TEXTURE 0 %s 0 0" % page_name, "LEVELS 1", "LEVEL 1", "POINTS %d" % len(self.pts)]
-        out += ["\t%.2f %.2f %.2f" % p for p in self.pts]
-        out.append("POLYGONS %d" % len(self.pol))
-        for fl, idx, uv in self.pol:
-            out.append("\t%d %d %s %s" % (fl, len(idx), " ".join(str(i) for i in idx), " ".join("%.5f %.5f" % u for u in uv)))
+    def write(self, path, page_name, per_level=7800):
+        """(26.11.) mehrere Ebenen zu je hoechstens per_level Flaechen (Engine-Grenze 8192 je Ebene); jede Ebene mit ihren eigenen Punkten"""
+        chunks = [self.pol[i:i + per_level] for i in range(0, len(self.pol), per_level)] or [[]]
+        out = ["PIE 3", "TYPE 200", "TEXTURE 0 %s 0 0" % page_name, "LEVELS %d" % len(chunks)]
+        for li, chunk in enumerate(chunks):
+            used = sorted({i for _fl, idx, _uv in chunk for i in idx})
+            remap = {o: n for n, o in enumerate(used)}
+            out += ["LEVEL %d" % (li + 1), "POINTS %d" % len(used)]
+            out += ["\t%.2f %.2f %.2f" % self.pts[o] for o in used]
+            out.append("POLYGONS %d" % len(chunk))
+            for fl, idx, uv in chunk:
+                out.append("\t%d %d %s %s" % (fl, len(idx), " ".join(str(remap[i]) for i in idx), " ".join("%.5f %.5f" % u for u in uv)))
         out.append("")
         open(path, "w", encoding="latin-1", newline="").write("\n".join(out))
+        return len(chunks)
 
 
 def src(rel):
@@ -127,16 +145,16 @@ BUS_SIDE, BUS_TOP, BUS_END = (4, 834, 276, 914), (150, 868), (230, 880)
 FIRE_SIDE, FIRE_TOP, FIRE_END = (2, 740, 288, 822), (60, 800), (100, 790)
 
 
-def place_car(b, car, pos, yaw, sc, pitch=0.0, roll=0.0):
+def place_car(b, car, pos, yaw, sc, pitch=0.0, roll=0.0, variant=0):
     if car[0] == "bus": b.add_box(pos, yaw, 80.0, 28.0, 27.0, BUS_SIDE, BUS_TOP, BUS_END, sc, pitch, roll)
     elif car[0] == "fire": b.add_box(pos, yaw, 72.0, 25.0, 24.0, FIRE_SIDE, FIRE_TOP, FIRE_END, sc, pitch, roll)
-    else: b.add(car[0], car[1], pos, yaw, sc * car[5], pitch=pitch, roll=roll)
+    else: b.add(car[0], car[1], pos, yaw, sc * car[5], pitch=pitch, roll=roll, variant=variant)
 
 
 WALL = src("structs/blbrbwlh.pie")
 
 
-def build(W, B, seed):
+def build(W, B, seed, dens=1.0):
     rnd = random.Random(seed)
     b = Builder()
     HX, HZ = W * TILE / 2.0, B * TILE / 2.0
@@ -151,7 +169,7 @@ def build(W, B, seed):
         b.add("wall", WALL, (-HX + 7.5, 0, z), -math.pi / 2)
     # ---- Kreiswege (Ellipsen); breiter Weg zwischen Aussen- und Innenhaufen
     inner = (HX - 18.0, HZ - 18.0)
-    rings = [0.5] if W * B < 9 else [0.6]
+    rings = [0.5] if W * B < 9 else ([0.6] if W * B < 20 else [0.42, 0.8])   # (26.11.) grosse Landfills: zwei Ringwege
     road_half = 22.0
     def road_dist(x, z):
         best = 1e9
@@ -169,13 +187,13 @@ def build(W, B, seed):
         b.add(nm, FEAT + "/" + nm, (x, 0, z), rnd.uniform(0, 2 * math.pi) if yaw is None else yaw, s)
         mounds.append((x, z, 60.0 * s, h * s))
     kc = rings[-1] * 0.55
-    pile(0.0, 0.0, 0.8 if W * B >= 9 else 0.5, kind=0)
+    pile(0.0, 0.0, 0.8 if W * B < 9 else (1.25 if W * B < 30 else 1.6), kind=0)   # (26.11.) grosser Zentrumsberg
     pass
     tries = 0
-    target = int(W * B * 4)
-    while len([m for m in mounds]) < target + 2 and tries < 4000:
+    target = int(W * B * 3 * dens)
+    while len([m for m in mounds]) < target + 2 and tries < 6000:
         tries += 1
-        s = rnd.uniform(0.45, 0.85)
+        s = rnd.uniform(0.55, 1.25)   # (26.11.) groessere Schrottberge
         R = 60.0 * s
         x = rnd.uniform(-HX, HX); z = rnd.uniform(-HZ, HZ)
         if in_wall_zone(x, z, R * 0.7): continue
@@ -189,17 +207,33 @@ def build(W, B, seed):
             if d < R: h = max(h, mh * (1 - (d / R) ** 2) * 0.85)
         return h
     # ---- Autos: Reihen am Weg und an den Mauern, auf Haufen, teils zwei- bis dreilagig
-    wsum = sum(c[3] for c in CARS)
+    # (26.11. "deutlich weniger Wiederholungen"): Beutel - jedes Modell kommt reihum dran (nach Gewicht), nie dasselbe zweimal hintereinander;
+    # dazu je Auto eine von vier Lackierungen (Original + drei eingefaerbte Atlas-Kopien)
+    bag = []
+    last = [None]
     def pick():
-        r = rnd.uniform(0, wsum)
-        for c in CARS:
-            r -= c[3]
-            if r <= 0: return c
-        return CARS[0]
+        nonlocal bag
+        if not bag:
+            bag = [c for c in CARS for _ in range(c[3])]
+            rnd.shuffle(bag)
+        for i, c in enumerate(bag):
+            if c[0] != last[0]:
+                last[0] = c[0]
+                return bag.pop(i)
+        last[0] = bag[0][0]
+        return bag.pop(0)
     SMALL = [c for c in CARS if c[2] <= 24.0 and c[0] not in ('bus', 'fire')]
+    sbag = []
     def pick_small():
-        return SMALL[rnd.randrange(len(SMALL))]
-    n_cars = int(W * B * 13)
+        nonlocal sbag
+        if not sbag:
+            sbag = list(SMALL); rnd.shuffle(sbag)
+        return sbag.pop()
+    vcount = [0]
+    def paint():
+        vcount[0] += 1
+        return (vcount[0] + rnd.randrange(2)) % (len(TINTS) + 1)
+    n_cars = int(W * B * 6 * dens)   # (26.11.) halb so viele Autos je Flaeche wie bisher   # dens < 1: weniger Autos, damit die Flaechenzahl unter der Engine-Grenze (8192 je Ebene) bleibt
     placed = 0; tries = 0; spots = []
     while placed < n_cars and tries < 6000:
         tries += 1
@@ -214,14 +248,21 @@ def build(W, B, seed):
         # Autos in Reihen parallel zu den Mauern, leicht verdreht; auf Haufen gekippt
         yaw = rnd.choice([0.0, math.pi / 2, math.pi, -math.pi / 2]) + rnd.uniform(-0.35, 0.35)
         tilt = 0.0 if g < 2 else rnd.uniform(-0.28, 0.28)
-        place_car(b, car, (x, max(0.0, g - 3.0), z), yaw, sc, pitch=tilt, roll=tilt * rnd.uniform(-1, 1))
+        flip = rnd.random()
+        if g < 2 and flip < 0.06 and car[0] not in ("bus", "fire"):     # auf dem Dach
+            place_car(b, car, (x, car[2] * sc * 0.9, z), yaw, sc, roll=math.pi, variant=paint())
+            continue
+        if g < 2 and flip < 0.12 and car[0] not in ("bus", "fire"):     # auf der Seite
+            place_car(b, car, (x, 11.0 * sc, z), yaw, sc, roll=math.pi / 2 * rnd.choice([-1, 1]), variant=paint())
+            continue
+        place_car(b, car, (x, max(0.0, g - 3.0), z), yaw, sc, pitch=tilt, roll=tilt * rnd.uniform(-1, 1), variant=paint())
         layers = rnd.choice([1, 1, 2, 2, 3]) if g < 2 else rnd.choice([1, 2])
         hh = car[2] * sc * 0.86
         for k in range(1, layers):
             c2 = pick_small()
             if max(0.0, g - 3.0) + hh * k > 48: break
             place_car(b, c2, (x + rnd.uniform(-7, 7), max(0.0, g - 3.0) + hh * k, z + rnd.uniform(-7, 7)),
-                      yaw + rnd.uniform(-0.6, 0.6), rnd.uniform(0.92, 1.08), pitch=rnd.uniform(-0.16, 0.16), roll=rnd.uniform(-0.16, 0.16))
+                      yaw + rnd.uniform(-0.6, 0.6), rnd.uniform(0.92, 1.08), pitch=rnd.uniform(-0.16, 0.16), roll=rnd.uniform(-0.16, 0.16), variant=paint())
     # ---- Autos auf den Haufen
     for mx, mz, R, mh in list(mounds):
         if R < 22: continue
@@ -230,17 +271,17 @@ def build(W, B, seed):
             x, z = mx + d * math.cos(ang), mz + d * math.sin(ang)
             if in_wall_zone(x, z, car[4] * 1.2): continue
             t = rnd.uniform(-0.3, 0.3)
-            place_car(b, car, (x, max(0.0, ground(x, z) - 3.0), z), rnd.uniform(0, 2 * math.pi), rnd.uniform(0.95, 1.1), pitch=t, roll=rnd.uniform(-0.3, 0.3))
+            place_car(b, car, (x, max(0.0, ground(x, z) - 3.0), z), rnd.uniform(0, 2 * math.pi), rnd.uniform(0.95, 1.1), pitch=t, roll=rnd.uniform(-0.3, 0.3), variant=paint())
     # ---- Gestapelte Autoreihen an den Mauern (zwei bis drei Lagen)
     def wall_row(sx, sz, dx, dz, n, yaw):
         for i in range(n):
-            if rnd.random() < 0.18: continue
+            if rnd.random() < 0.18 + (1.0 - dens) * 0.5: continue
             x, z = sx + dx * i * 52.0, sz + dz * i * 52.0
             for k in range(rnd.choice([1, 2, 2, 3])):
                 car = pick() if k == 0 else pick_small()
                 if k > 0 and k * car[2] * 0.88 > 44: break
                 place_car(b, car, (x + rnd.uniform(-3, 3), k * car[2] * 0.88, z + rnd.uniform(-3, 3)),
-                          yaw + rnd.choice([0, math.pi]) + rnd.uniform(-0.12, 0.12), rnd.uniform(0.95, 1.05), pitch=rnd.uniform(-0.05, 0.05), roll=rnd.uniform(-0.05, 0.05))
+                          yaw + rnd.choice([0, math.pi]) + rnd.uniform(-0.12, 0.12), rnd.uniform(0.95, 1.05), pitch=rnd.uniform(-0.05, 0.05), roll=rnd.uniform(-0.05, 0.05), variant=paint())
     nx = max(1, int((2 * HX - 90) // 52)); nz = max(1, int((2 * HZ - 180) // 52)) if B > 2 else 0
     for sgn in (1, -1):
         wall_row(-(nx - 1) * 26.0, sgn * (HZ - 38.0), 1, 0, nx, math.pi / 2)
@@ -249,7 +290,8 @@ def build(W, B, seed):
 
 
 def atlas():
-    im = Image.new("RGBA", (2048, 1024), (0, 0, 0, 0))
+    im = Image.new("RGBA", (2048, 2048), (0, 0, 0, 0))
+    srcs = {}
     for p, i in SLOTS.items():
         f = None
         for d in [os.path.join(OUT, "texpages")] + [os.path.join(s, "texpages") for s in SRC]:
@@ -257,7 +299,20 @@ def atlas():
             if os.path.exists(c): f = c; break
         assert f, p
         t = Image.open(f).convert("RGBA").resize((512, 512), Image.LANCZOS)
+        srcs[p] = t
         im.paste(t, ((i % 4) * 512, (i // 4) * 512))
+    # (26.11.) eingefaerbte Kopien (Lackfarben): Farbe mal Kanal-Faktor, Helligkeit wie das Original
+    for (p, k), i in VSLOT.items():
+        a = np.asarray(srcs[p]).astype(np.float32)
+        rgb = a[..., :3]; lum = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
+        t = rgb * np.array(TINTS[k - 1], np.float32)
+        lum2 = t @ np.array([0.299, 0.587, 0.114], np.float32)
+        t *= (lum / np.maximum(lum2, 1e-3))[..., None]
+        sat = (rgb.max(2) - rgb.min(2)) / np.maximum(rgb.max(2), 1.0)
+        w = np.clip((sat - 0.12) * 3.0, 0.0, 1.0)[..., None]   # nur Lack (bunt); Chrom, Reifen, Glas, Grau bleiben
+        out = rgb * (1 - w) + t * w
+        a2 = np.concatenate([np.clip(out, 0, 255), a[..., 3:]], 2).astype(np.uint8)
+        im.paste(Image.fromarray(a2, "RGBA"), ((i % 4) * 512, (i // 4) * 512))
     return im
 
 
@@ -265,16 +320,23 @@ def main():
     os.makedirs(os.path.join(OUT, "features"), exist_ok=True)
     page = "page-430-landfill.png"
     atlas().save(os.path.join(OUT, "texpages", page))
+    for old in ("page-430-landfill.ktx2",):   # alte Fassung des Atlas (KTX2 haette Vorrang vor der neuen PNG)
+        op = os.path.join(OUT, "texpages", old)
+        if os.path.exists(op): os.remove(op)
     fp = os.path.join(OUT, "stats", "features.json")
     feats = json.load(open(fp, encoding="utf-8"))
     tmpl = dict(feats["Wreck0"])
-    for n, (W, B, seed) in {4: (2, 2, 14), 6: (2, 3, 17), 9: (3, 3, 6)}.items():
-        b = build(W, B, seed)
-        b.write(os.path.join(OUT, "features", "landfill%d.pie" % n), page)
-        d = dict(tmpl); d.update({"id": "Landfill%d" % n, "model": "landfill%d.pie" % n, "name": "*Landfill %d*" % n, "width": W, "breadth": B, "hitpoints": 2000, "armour": 30, "type": "BUILDING"})
+    # (26.11.) alte Landfills loeschen
+    for n in (4, 6, 9):
+        feats.pop("Landfill%d" % n, None)
+        op = os.path.join(OUT, "features", "landfill%d.pie" % n)
+        if os.path.exists(op): os.remove(op)
+    for n, (W, B, seed) in {16: (4, 4, 14), 30: (5, 6, 17), 49: (7, 7, 6)}.items():
+        b = build(W, B, seed, 1.0)
+        lv = b.write(os.path.join(OUT, "features", "landfill%d.pie" % n), page)
+        d = dict(tmpl); d.update({"id": "Landfill%d" % n, "model": "landfill%d.pie" % n, "name": "*Landfill %d*" % n, "width": W, "breadth": B, "hitpoints": 4000, "armour": 30, "type": "BUILDING"})
         feats["Landfill%d" % n] = d
-        print("Landfill %d (%dx%d): %d Punkte, %d Flaechen" % (n, W, B, len(b.pts), len(b.pol)))
+        print("Landfill %d (%dx%d): %d Punkte, %d Flaechen, %d Ebenen" % (n, W, B, len(b.pts), len(b.pol), lv))
     json.dump(feats, open(fp, "w", encoding="utf-8"), indent="\t", sort_keys=True)
-
 
 main()

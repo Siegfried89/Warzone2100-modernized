@@ -10,8 +10,9 @@ OUT = sys.argv[1]
 PAGE = "page-31-features-urban.png"
 SIZE = 1024.0
 LEN = 64.0
-YC = 41.0          # Rohrmitte
-R = 19.0           # Rohrradius (Achteck, Umkreis)
+F = 0.5           # Wunsch 16.11. 18:18: Pipelines halb so dick/hoch (Laenge bleibt: Stuecke muessen sich verbinden)
+YC = 41.0 * F      # Rohrmitte
+R = 19.0 * F       # Rohrradius (Achteck, Umkreis)
 
 PIPE = (352, 972, 468, 1018)        # grauer Rost-Streifen, oben hell, unten dunkel
 DARK = (352, 1004, 468, 1020)       # dunkler Streifen
@@ -84,7 +85,7 @@ def prism(m, A, B, r, tex=PIPE, cap_a=False, cap_b=True, shade=True):
 
 
 def flange(m, A, B):
-    prism(m, A, B, R + 2.5, tex=DARK, cap_a=False, cap_b=False, shade=False)
+    prism(m, A, B, R + 2.5 * F, tex=DARK, cap_a=False, cap_b=False, shade=False)
 
 
 def slab(m, x0, x1, z0, z1, y=2.5):
@@ -94,7 +95,7 @@ def slab(m, x0, x1, z0, z1, y=2.5):
 
 def post(m, cx, cz, y1, lean=(0.0, 0.0)):
     """Staender: schmaler Quader von der Bodenplatte zum Rohr"""
-    w = 3.2
+    w = 3.2 * F
     pts = [(cx - w, 2.5, cz - w), (cx + w, 2.5, cz - w), (cx + w, 2.5, cz + w), (cx - w, 2.5, cz + w)]
     top = [(x + lean[0], y1, z + lean[1]) for (x, _, z) in pts]
     c = np.array([cx, y1 / 2, cz])
@@ -105,13 +106,13 @@ def post(m, cx, cz, y1, lean=(0.0, 0.0)):
 
 def wheel(m, cx, cz, y):
     """Ventilrad auf der Verteilerbox: Stiel + flacher Ring"""
-    m.poly([(cx - 1.6, y, cz - 1.6), (cx + 1.6, y, cz - 1.6), (cx + 1.6, y + 9, cz - 1.6), (cx - 1.6, y + 9, cz - 1.6)], DARK, np.array([cx, y + 4, cz]))
-    prism(m, (cx, y + 9, cz), (cx, y + 11.5, cz), 9.5, tex=DARK, cap_a=False, cap_b=True, shade=False)
+    m.poly([(cx - 1.6 * F, y, cz - 1.6 * F), (cx + 1.6 * F, y, cz - 1.6 * F), (cx + 1.6 * F, y + 9 * F, cz - 1.6 * F), (cx - 1.6 * F, y + 9 * F, cz - 1.6 * F)], DARK, np.array([cx, y + 4 * F, cz]))
+    prism(m, (cx, y + 9 * F, cz), (cx, y + 11.5 * F, cz), 9.5 * F, tex=DARK, cap_a=False, cap_b=True, shade=False)
 
 
-def cube(m, cx, cz, h=20.0):
+def cube(m, cx, cz, h=20.0 * F):
     """Verteilerbox in Rohrhoehe (Junction), Seiten mit dem Rost-Streifen (oben hell, unten dunkel)"""
-    x0, x1, z0, z1, y0, y1 = cx - h, cx + h, cz - h, cz + h, YC - 20, YC + 20
+    x0, x1, z0, z1, y0, y1 = cx - h, cx + h, cz - h, cz + h, YC - 20 * F, YC + 20 * F
     c = np.array([cx, YC, cz])
     u0, v0, u1, v1 = PIPE
     sides = ([(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)], [(x1, y0, z0), (x0, y0, z0), (x0, y1, z0), (x1, y1, z0)],
@@ -120,7 +121,7 @@ def cube(m, cx, cz, h=20.0):
         ua = u0 + 8 + i * 24
         m.quad(v, [(ua, v1), (ua + 22, v1), (ua + 22, v0), (ua, v0)], c)
     m.quad([(x0, y1, z1), (x1, y1, z1), (x1, y1, z0), (x0, y1, z0)], [(u0 + 4, v0), (u0 + 48, v0), (u0 + 48, v0 + 8), (u0 + 4, v0 + 8)], c)
-    wheel(m, cx, cz, YC + 20)
+    wheel(m, cx, cz, YC + 20 * F)
 
 
 DIRS = {"-x": (-1, 0), "+x": (1, 0), "-z": (0, -1), "+z": (0, 1)}
@@ -133,13 +134,13 @@ def pt(d, s, y):
 def arm_intact(m, d, J):
     dx, dz = DIRS[d]
     prism(m, pt(d, J, YC), pt(d, LEN, YC), R, cap_b=True)
-    flange(m, pt(d, LEN - 4.0, YC), pt(d, LEN, YC))
-    flange(m, pt(d, J, YC), pt(d, J + 4.0, YC)) if J else None
+    flange(m, pt(d, LEN - 4.0 * F, YC), pt(d, LEN, YC))
+    flange(m, pt(d, J, YC), pt(d, J + 4.0 * F, YC)) if J else None
     # Bodenplatte + Staender
-    if dx: slab(m, min(J, LEN - 2) * dx if dx > 0 else -(LEN - 2), (LEN - 2) * dx if dx > 0 else -J, -11, 11)
-    else: slab(m, -11, 11, min(J, LEN - 2) * dz if dz > 0 else -(LEN - 2), (LEN - 2) * dz if dz > 0 else -J)
+    if dx: slab(m, min(J, LEN - 2) * dx if dx > 0 else -(LEN - 2), (LEN - 2) * dx if dx > 0 else -J, -11 * F, 11 * F)
+    else: slab(m, -11 * F, 11 * F, min(J, LEN - 2) * dz if dz > 0 else -(LEN - 2), (LEN - 2) * dz if dz > 0 else -J)
     ps = 44.0 if J else 28.0
-    post(m, dx * ps, dz * ps, YC - R + 1.0)
+    post(m, dx * ps, dz * ps, YC - R + 1.0 * F)
 
 
 BURNT = (352, 992, 468, 1018)       # dunkle, verbrannte Haelfte des Rost-Streifens
@@ -148,29 +149,29 @@ BURNT = (352, 992, 468, 1018)       # dunkle, verbrannte Haelfte des Rost-Streif
 def arm_broken(m, d, J):
     """Rohr ist in der Mitte abgerissen und eingeknickt: Innenstueck sackt ab, Aussenstueck liegt mit dem Ende am Boden. Dazwischen eine Oellache."""
     dx, dz = DIRS[d]
-    s_gap0 = (J + 14.0) if J else 0.0
+    s_gap0 = (J + 14.0 * F) if J else 0.0
     if J:
-        prism(m, pt(d, J, YC), pt(d, s_gap0, YC - 7.0), R, tex=BURNT, cap_b=True)
-        prism(m, pt(d, s_gap0 - 1.0, YC - 7.0), pt(d, s_gap0 + 1.0, YC - 7.5), R + 1.4, tex=RUSTEND, cap_a=False, cap_b=False, shade=False)   # aufgerissene Kante
-        s_in = J + 20.0
+        prism(m, pt(d, J, YC), pt(d, s_gap0, YC - 7.0 * F), R, tex=BURNT, cap_b=True)
+        prism(m, pt(d, s_gap0 - 1.0, YC - 7.0 * F), pt(d, s_gap0 + 1.0, YC - 7.5 * F), R + 1.4 * F, tex=RUSTEND, cap_a=False, cap_b=False, shade=False)   # aufgerissene Kante
+        s_in = J + 20.0 * F
     else:
         s_in = 4.0
-    prism(m, pt(d, s_in, YC - 16.0), pt(d, LEN, YC), R, tex=BURNT, cap_a=True, cap_b=True)
-    prism(m, pt(d, s_in, YC - 16.0), pt(d, s_in + 1.5, YC - 15.5), R + 1.4, tex=RUSTEND, cap_a=False, cap_b=False, shade=False)
-    flange(m, pt(d, LEN - 4.0, YC), pt(d, LEN, YC))
+    prism(m, pt(d, s_in, YC - 16.0 * F), pt(d, LEN, YC), R, tex=BURNT, cap_a=True, cap_b=True)
+    prism(m, pt(d, s_in, YC - 16.0 * F), pt(d, s_in + 1.5, YC - 15.5 * F), R + 1.4 * F, tex=RUSTEND, cap_a=False, cap_b=False, shade=False)
+    flange(m, pt(d, LEN - 4.0 * F, YC), pt(d, LEN, YC))
     px, pz = dx * (s_in - 3), dz * (s_in - 3)
-    ring = [(px + 17 * math.cos(math.radians(a)), 2.7, pz + 17 * math.sin(math.radians(a))) for a in range(0, 360, 45)]
+    ring = [(px + 17 * F * math.cos(math.radians(a)), 2.7, pz + 17 * F * math.sin(math.radians(a))) for a in range(0, 360, 45)]
     m.poly(ring, BLACK, np.array([px, 0.0, pz]))
-    post(m, dx * 50, dz * 50, YC - R - 3, lean=(3.5 * dx + 4 * (dz != 0), 3.5 * dz + 4 * (dx != 0)))
+    post(m, dx * 50, dz * 50, YC - R - 3 * F, lean=(F * (3.5 * dx + 4 * (dz != 0)), F * (3.5 * dz + 4 * (dx != 0))))
 
 
 def build(arms, broken):
     m = Model()
-    J = 0.0 if len(arms) == 2 and (("-x" in arms and "+x" in arms) or ("-z" in arms and "+z" in arms)) else 20.0
+    J = 0.0 if len(arms) == 2 and (("-x" in arms and "+x" in arms) or ("-z" in arms and "+z" in arms)) else 20.0 * F
     if J: cube(m, 0.0, 0.0)
     for a in arms: (arm_broken if broken else arm_intact)(m, a, J)
     # Effektpunkt (Rauch/Feuer) fuer die spaetere Engine: Mitte, Rohrhoehe
-    m.conn = [(0, 0, int(YC) + 20)]
+    m.conn = [(0, 0, int(YC + 20 * F))]
     return m
 
 
@@ -187,6 +188,7 @@ base = st["A0BaBaHorizontalWall"]
 e = dict(base)
 e.update({"id": "A0BaBaPipeline", "name": "Oil Pipeline", "structureModel": ["pipe_h.pie", "pipe_x.pie", "pipe_t.pie", "pipe_l.pie"],
           "hitpoints": 260, "armour": 6, "thermal": 3, "buildPower": 16, "buildPoints": 14, "strength": "MEDIUM", "height": 2})
+e["passable"] = True   # (Wunsch 24.11. 15:19 "Man soll durch die Pipelines durchfahren koennen ... sonst ueberall riesenlange Sperren")
 st["A0BaBaPipeline"] = e
 b = dict(e)
 b.update({"id": "A0BaBaPipelineBroken", "name": "Broken Oil Pipeline", "structureModel": ["pipe_h_b.pie", "pipe_x_b.pie", "pipe_t_b.pie", "pipe_l_b.pie"], "hitpoints": 120})

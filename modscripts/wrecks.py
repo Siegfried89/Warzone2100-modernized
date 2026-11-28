@@ -161,8 +161,18 @@ def build_stats(made, gen):
     fp = os.path.join(OUT, "stats", "features.json")
     feats = json.load(open(fp, encoding="utf-8"))
     base = {"armour": 1, "breadth": 1, "width": 1, "hitpoints": 100, "damageable": 0, "lineOfSight": 1, "startVisible": 0, "tileDraw": 1, "type": "VEHICLE"}
+    # (Wunsch 17.11. 15:46) "Wracks koennen von Kanonen aus dem Weg geschossen/zerstoert werden": Wracks nehmen Schaden (Treffer, Splitter,
+    # Boden beschiessen, Angriff per Rechtsklick); zerstoert geben sie ihr Feld frei (modwreck). Der Bodenziel-Punkt bleibt unzerstoerbar.
+    HP = {"S": 300, "M": 520, "L": 800}
+    def wreck(d, cls):
+        d.update({"damageable": 1, "hitpoints": HP.get(cls, 520), "armour": 10})
+        return d
     for fid, (model, ext) in gen.items():
-        d = dict(base); d.update({"id": fid, "model": model, "name": "*Wrack*"}); feats[fid] = d
+        d = dict(base); d.update({"id": fid, "model": model, "name": "*Wrack*"}); feats[fid] = wreck(d, fid[8:9])
+    # MOD: unsichtbarer Zielpunkt fuer "Boden beschiessen" (Strg + Rechtsklick); wird nie gezeichnet, Modell ist nur Pflichtangabe
+    anym = next(iter(gen.values()))[0] if gen else ("wreck_%s.pie" % next(iter(made)) if made else None)
+    if anym:
+        d = dict(base); d.update({"id": "ModGroundTarget", "model": anym, "name": "*Ziel*"}); feats["ModGroundTarget"] = d
     bp = os.path.join(OUT, "stats", "body.json")
     bodies = json.load(open(bp, encoding="utf-8"))
     n = 0
@@ -170,9 +180,20 @@ def build_stats(made, gen):
         stem = os.path.splitext(os.path.basename(str(b.get("model", ""))))[0].lower()
         if stem in made:
             fid = "ModWreckB_" + bid
-            d = dict(base); d.update({"id": fid, "model": "wreck_%s.pie" % stem, "name": "*Wrack*"}); feats[fid] = d; n += 1
+            sz = str(b.get("size", "MEDIUM")).upper()
+            d = dict(base); d.update({"id": fid, "model": "wreck_%s.pie" % stem, "name": "*Wrack*"})
+            feats[fid] = wreck(d, "S" if sz == "LIGHT" else ("L" if sz in ("HEAVY", "SUPER HEAVY", "SUPER_HEAVY") else "M")); n += 1
+    # (Wunsch 27.11. "Die Moeglichkeit alle Wracks wegzuschiessen mit allen Waffen"): auch die Wracks der Originalkarten (Panzerwracks,
+    # ausgebrannte Fahrzeuge, Kartenautos) nehmen Schaden - bisher unzerstoerbar. Rohre, Absperrungen und die zerstoerte Bruecke bleiben.
+    MAPWRECKS = ["Wreck0", "Wreck1", "Wreck2", "Wreck3", "Wreck4", "Wreck5", "WreckedDroidHub", "WreckedSuzukiJeep", "WreckedTankerV",
+                 "WreckedVertCampVan", "hoverwreck", "BlueCar", "Chevy", "Pickup"]
+    nm = 0
+    for fid in MAPWRECKS:
+        if fid in feats and isinstance(feats[fid], dict) and not feats[fid].get("damageable"):
+            feats[fid]["damageable"] = 1
+            nm += 1
     json.dump(feats, open(fp, "w", encoding="utf-8"), indent="\t", sort_keys=True)
-    print("Wrack-Features: %d allgemein, %d fuer bestimmte Rumpfe" % (len(gen), n))
+    print("Wrack-Features: %d allgemein, %d fuer bestimmte Rumpfe, %d Kartenwracks beschiessbar" % (len(gen), n, nm))
 
 
 # ------------------------------------------------------------------ Sounds

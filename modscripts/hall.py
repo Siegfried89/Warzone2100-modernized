@@ -13,13 +13,16 @@ BASE_AUDIO = "/tmp/claude-0/cmp/base/audio"
 PRESETS = {1: dict(rt=0.60, wet=0.20, pre=0.012, damp=5200), 2: dict(rt=1.10, wet=0.30, pre=0.018, damp=4200),
            3: dict(rt=1.60, wet=0.34, pre=0.024, damp=3600), 4: dict(rt=2.10, wet=0.42, pre=0.030, damp=3000)}
 SKIP_SUB = {"FLAME", "BOMB"}
+# (Wunsch 22.11. 20:01, nach dem Hoervergleich am Scav-Bunker: "Nur den Original behalten. Den anderen loeschen.") - das schwere MG
+# bekommt keine Hall-Fassung mehr; alle Waffen mit mgheavy.ogg schiessen mit dem Original.
+SKIP_WAV = {"mgheavy.ogg"}
 HEAVY_NAMES = {"CannonSuper", "MassDriver", "Superweapon2", "RailGun3Mk1", "Laser4-PlasmaCannon"}
 HEAVY_WAV = ("lrgcan", "hwtzflgt")
 
 
 def preset_for(k, v):
     sub = v.get("weaponSubClass"); wav = str(v.get("weaponWav", "")).lower()
-    if sub in SKIP_SUB: return None
+    if sub in SKIP_SUB or wav in SKIP_WAV: return None
     if k in HEAVY_NAMES or any(h in wav for h in HEAVY_WAV) or sub == "HOWITZERS": return 4
     if sub in ("MORTARS", "ROCKET", "SLOW ROCKET", "MISSILE"): return 3
     if sub == "MACHINE GUN": return 1

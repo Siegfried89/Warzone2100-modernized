@@ -114,7 +114,7 @@ def write_pie(path, pts, pol, conn=None):
     out.append("POLYGONS %d" % len(pol))
     for idx, uv in pol:
         out.append("\t200 3 %d %d %d %.6f %.6f %.6f %.6f %.6f %.6f" % (idx[0], idx[1], idx[2], uv[0][0], uv[0][1], uv[1][0], uv[1][1], uv[2][0], uv[2][1]))
-    if conn is not None: out += ["CONNECTORS 1", "\t%g %g %g" % conn]
+    if conn is not None: out += ["CONNECTORS 1", "\t%.4f %.4f %.4f" % conn]   # Lader verlangt entweder drei Ganzzahlen oder drei Dezimalzahlen (nicht gemischt)
     out.append("")
     open(path, "w", encoding="latin-1", newline="").write("\n".join(out))
 
@@ -134,14 +134,63 @@ def geo():
     print("Tanker-Wrack gerade: %d Punkte, %d Flaechen, Laenge %.0f, Hoehe %.0f" % (len(P), len(pol), np.ptp(P[:, 2]), np.ptp(P[:, 1])))
 
 
+# (Wunsch 23.11. 18:38 "Bei der Oeltanker-Textur stimmt etwas nicht. Der weisse Streifen und das Fuehrerhaus ist komplett falsch"):
+# das Fuehrerhaus bekommt seine Texturen je Seite neu zugeordnet (aus derselben Original-Seite, Pixel in 256er-Koordinaten):
+#   oben = Dach/Frontscheibe/Motorhaube (vorn unten im Bild), Seiten = Fuehrerhaus mit Kotfluegel und Rad (vorn = rechts im Bild,
+#   auf beiden Seiten vorn), vorn = Kuehlergrill mit Scheinwerfern, hinten = Rueckwand mit Fensterschlitz, unten = Fahrgestell.
+# Die beiden Tank-Deckel (Leiter mit weissem Streifen) bekommen schlichtes Tankgrau.
+CAB_UV = {"top": (215.5, 74.5, 226.5, 93.5), "side": (196.5, 74.5, 214.5, 89.5), "front": (184.5, 74.5, 194.5, 85.5),
+          "back": (151.5, 74.5, 165.5, 88.5), "bottom": (227.5, 75.5, 237.5, 93.5)}
+CAP_UV = (110.0, 95.5, 2.5)   # Mitte und Halbmesser (256er-Pixel) eines glatten grauen Tankstuecks
+
+
+def fix_cab(P, pol):
+    cab = sorted({i for k in range(24, 36) for i in pol[k][0]})
+    mn, mx = P[cab].min(0), P[cab].max(0)
+    W_, H_, L_ = max(mx[0] - mn[0], 1e-3), max(mx[1] - mn[1], 1e-3), max(mx[2] - mn[2], 1e-3)
+    def uvr(r, u, v):
+        return ((r[0] + (r[2] - r[0]) * u) / 256.0, (r[1] + (r[3] - r[1]) * v) / 256.0)
+    for k in range(24, 36):
+        idx, _ = pol[k]
+        Q = P[idx]
+        n = np.cross(Q[1] - Q[0], Q[2] - Q[0]); n = n / (np.linalg.norm(n) + 1e-9)
+        c = Q.mean(0) - (mn + mx) / 2
+        a = int(np.argmax(np.abs(c / np.array([W_, H_, L_]))))     # Seite nach der Lage der Flaechenmitte (robuster als der Umlaufsinn)
+        uv = []
+        for p in Q:
+            x, y, z = (p[0] - mn[0]) / W_, (p[1] - mn[1]) / H_, (p[2] - mn[2]) / L_
+            if a == 1 and c[1] > 0: uv.append(uvr(CAB_UV["top"], x, 1.0 - z))            # vorn (-z) unten im Bild
+            elif a == 1: uv.append(uvr(CAB_UV["bottom"], x, z))
+            elif a == 0: uv.append(uvr(CAB_UV["side"], 1.0 - z, 1.0 - y))   # beide Seiten: Motorhaube und Rad vorn (Bild rechts = vorn)
+            elif c[2] < 0: uv.append(uvr(CAB_UV["front"], 1.0 - x, 1.0 - y))
+            else: uv.append(uvr(CAB_UV["back"], x, 1.0 - y))
+        pol[k] = (idx, uv)
+    # Tank-Deckel: Faecher um die beiden Mittelpunkte (die letzten zwei Punkte des Tanks)
+    centres = {len(P) - 2, len(P) - 1}
+    cu, cv, cr = CAP_UV
+    for k in range(36, len(pol)):
+        idx, _ = pol[k]
+        if not centres & set(idx): continue
+        ctr = [i for i in idx if i in centres][0]
+        uv = []
+        for i in idx:
+            if i == ctr: uv.append((cu / 256.0, cv / 256.0)); continue
+            d = P[i] - P[ctr]; ang = math.atan2(d[1], d[0])
+            uv.append(((cu + cr * math.cos(ang)) / 256.0, (cv + cr * math.sin(ang)) / 256.0))
+        pol[k] = (idx, uv)
+    return pol
+
+
 def stats():
     pts, pol = build()
     P = centred(pts, "upright")
     P[:, 2] -= 10.0
+    pol = fix_cab(P, pol)
     write_pie(os.path.join(OUT, "components", "bodies", "scavtanker.pie"), P, pol, conn=(0, float(P[:, 1].max()) - 4, 0))
     tcmask()
-    # leerer Aufbau (der Tank gehoert zum Rumpf); Dreieck von 0,1 Groesse
-    write_pie(os.path.join(OUT, "components", "weapons", "scavtank_leer.pie"), np.array([[0, 0, 0], [0.1, 0, 0], [0, 0.1, 0]]),
+    # leerer Aufbau (der Tank gehoert zum Rumpf). (18.11. 19:55 Absturz "Teilen durch 0" im Konstruktionsknopf: das Dreieck von 0,1 Groesse
+    # hatte den Halbmesser 0) - jetzt drei Punkte auf einer Linie (Flaeche 0, unsichtbar), Halbmesser 8 wie ein kleiner Aufbau
+    write_pie(os.path.join(OUT, "components", "weapons", "scavtank_leer.pie"), np.array([[0, 0, 0], [8, 0, 0], [4, 0, 0]]),
               [([0, 1, 2], [(0.0, 0.0), (0.001, 0.0), (0.0, 0.001)])], conn=(0, 0, 0))
     sp = os.path.join(OUT, "stats")
     B = json.load(open(os.path.join(sp, "body.json"), encoding="utf-8"))

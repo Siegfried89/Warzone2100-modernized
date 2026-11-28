@@ -55,9 +55,28 @@ def pole():
     return m
 
 
+def wz_pylon(f):
+    """WZ-Stahlgittermast (base/features/mipylon.pie) um f skaliert; Anschluss oben an den Auslegern"""
+    L = open("/tmp/claude-0/cmp/base/features/mipylon.pie", encoding="latin-1").read().replace("\r", "").split("\n")
+    out = []; i = 0
+    while i < len(L):
+        l = L[i]; out.append(l)
+        if l.startswith("POINTS"):
+            n = int(l.split()[1])
+            for k in range(n):
+                v = [float(x) for x in L[i + 1 + k].split()[:3]]
+                out.append("\t%.3f %.3f %.3f" % (v[0] * f, v[1] * f, v[2] * f))
+            i += n
+        i += 1
+    while out and not out[-1].strip(): out.pop()
+    out += ["CONNECTORS 1", "\t0 0 %d" % int(round(150 * f)), ""]
+    return "\n".join(out)
+
+
 def main():
     os.makedirs(os.path.join(OUT, "structs"), exist_ok=True)
-    open(os.path.join(OUT, "structs", "scavpole.pie"), "w", encoding="latin-1", newline="").write(pole().text())
+    # (16.11. 18:45/19:07) Strommast = der Stahlgitter-Mast aus WZ (Feature "Pylon", mipylon.pie) in voller WZ-Groesse statt Holzmast-Eigenbau
+    open(os.path.join(OUT, "structs", "scavpole.pie"), "w", encoding="latin-1", newline="").write(wz_pylon(1.0))   # 19:07: NICHT halbieren - volle WZ-Groesse
     sp = os.path.join(OUT, "stats", "structure.json"); S = json.load(open(sp, encoding="utf-8"))
     e = copy.deepcopy(S["A0BaBaSandbagWall"])
     e.update({"id": "A0PowerPole", "name": "Power Pole", "type": "GENERIC", "structureModel": ["scavpole.pie"], "width": 1, "breadth": 1,

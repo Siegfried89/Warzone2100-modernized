@@ -19,16 +19,16 @@ def load_pie(moddir, path):
             page = t[2]
             if len(t) >= 5: tw, th = float(t[3]), float(t[4])
         if t[0] == 'LEVEL': lvl += 1
-        if lvl == LVL and t[0] == 'POINTS':
-            n = int(t[1])
+        if (lvl == LVL or LVL == 0) and t[0] == 'POINTS':
+            n = int(t[1]); off = len(pts)
             for k in range(n): pts.append([float(x) for x in txt[i+1+k].split()[:3]])
             i += n
-        elif lvl == LVL and t[0] == 'POLYGONS':
+        elif (lvl == LVL or LVL == 0) and t[0] == 'POLYGONS':
             n = int(t[1])
             for k in range(n):
                 v = txt[i+1+k].split()
                 fl = int(v[0], 16)
-                nv = int(v[1]); idx = [int(x) for x in v[2:2+nv]]
+                nv = int(v[1]); idx = [int(x) + (off if LVL == 0 else 0) for x in v[2:2+nv]]
                 rest = v[2+nv:]
                 if fl & 0x4000 and len(rest) >= 2: rest = rest[2:]  # texanim
                 uv = [float(x) for x in rest[:2*nv]]

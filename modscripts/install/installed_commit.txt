@@ -1,0 +1,1 @@
+cfc7c327213b2de4b3dee88399e4f6fb98898299 viertel 3018879d24bbe728d6f4243aa2a21fcc310b074a mod scale_test283 (29.11. 00:1x exe: Test-Knopf geht direkt aufs Testgelaende, Torpfeiler-Drehung, eigene Ruinen; Paket 283 = 282 + Testkarte im Paket; normal + Viertel installiert)

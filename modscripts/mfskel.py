@@ -29,10 +29,11 @@ def groups(T):
         if h==3642917960:cur=[k];G.append(cur)
         elif h==3557481044 and cur is not None:cur.append(k)
     return G
-def load_file(fn):
+def load_file(fn,keep16=False):
+    """keep16: auch Netze mit 16-Bit-Texturen behalten (MF: die Hedoth-/Alien-Teile haben Echtfarb-Texturen ohne Palette)"""
     data,T=tbd.load(fn);O=tbd.objects(data,T);S=[o for h,o in T]+[len(data)]
     for k in list(O):
-        if O[k]['bpp']!=8:del O[k]
+        if O[k]['bpp']!=8 and not keep16:del O[k]
     cls={'torso':[],'leg':[],'arm':[]}
     for g in groups(T):
         ks=[k for k in g[1:] if k in O]

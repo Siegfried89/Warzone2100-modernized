@@ -10,7 +10,18 @@ rp=os.path.join(OUT,'stats','research.json');R=json.load(open(rp))
 res=R['R-Sys-Spade1Mk1']['resultStructures']
 WEAP=['MG3-Tower','BabaTowerMG','Mortar1Mk1','MG3-Tower','BabaTowerMG']
 PRETTY={'CryoFarm':'Cryo Farm','DefRelay':'Defense Relay','Mconverter':'Matter Converter','VehFactory':'Vehicle Factory','EnergyBank':'Energy Bank','Hanger':'Aircraft Hangar','AI Facility':'AI Facility','ReconPole':'Recon Pole','Outpost':'Outpost','PointDef':'Point Defense','Platform':'Rail Gun','Prison':'Prison','NeutronBomb':'Neutron Bomb Turret','ReconSalvo':'Imaging Salvo Turret','Tectonic':'Tectonic Torpedo Turret','E M P':'EMP Turret','OrbitalBomb':'Orbital Bomb Turret','PhaseCharge':'Phase Charge Turret','Archeology':'Archeology Station','Training':'Training Facility','Research':'Research Facility','BotParts':'Combot Part Factory','SolarPanel':'Solar Panels','Assembly':'Combot Assembly Bay','Wall':'Mobile Wall','LaserTurret':'Laser Turret','UUPE':'Wall Turret','Anti-Air':'Anti-Air Turret','Elevator':'Elevator','Recon':'Recon Base','Attack':'Attack Base','Construct':'Construction Base','Defense':'Defense Base'}
-ARMED={'Anti-Air':'MG3-Tower','LaserTurret':'BabaTowerMG','UUPE':'MG3-Tower','E M P':'Mortar1Mk1','NeutronBomb':'Mortar1Mk1','OrbitalBomb':'Mortar1Mk1','PhaseCharge':'Mortar1Mk1','Tectonic':'Mortar1Mk1','ReconSalvo':'Mortar1Mk1','PointDef':'BabaTowerMG','Platform':'Mortar1Mk1'}
+# (16.11. 22:16, MF-Gebaeudefunktionen) jede MF-Waffenstellung bekommt eine passende echte Waffe statt Platzhalter-MG/-Moerser:
+#   Rail Gun = Schienenkanone, Laser = Pulslaser, Flugabwehr = Avenger-SAM, EMP = EMP-Moerser, Neutronenbombe = schwere Haubitze,
+#   Orbitalbombe = Archangel (ganze Karte), Phasenladung = Pepperpot, Tektonik-Torpedo = Haubitze, Bild-Salve = Brand-Haubitze,
+#   Punktverteidigung = schnelles Flak-Geschuetz, das auch Bodenziele trifft (MFPointDefense) - fängt in der Engine anfliegende
+#   Raketen/Granaten ab (modpointdef)
+ARMED={'Anti-Air':'Missile-LtSAM','LaserTurret':'Laser2PULSEMk1','UUPE':'MG3-Tower','E M P':'MortarEMP','NeutronBomb':'Howitzer150Mk1','OrbitalBomb':'Missile-HvyArt','PhaseCharge':'Mortar3ROTARYMk1','Tectonic':'Howitzer105Mk1','ReconSalvo':'Howitzer-Incendiary','PointDef':'MFPointDefense','Platform':'RailGun2Mk1'}
+wpp=os.path.join(OUT,'stats','weapons.json');WS=json.load(open(wpp))
+if 'MFPointDefense' not in WS and 'QuadRotAAGun' in WS:
+    _w=json.loads(json.dumps(WS['QuadRotAAGun']));_w.update(id='MFPointDefense',name='Point Defense',flags='ShootAir',designable=0)
+    WS['MFPointDefense']=_w;json.dump(WS,open(wpp,'w'),indent='\t',sort_keys=True)
+_OLD={'Anti-Air':'MG3-Tower','LaserTurret':'BabaTowerMG','E M P':'Mortar1Mk1','PointDef':'BabaTowerMG','Platform':'Mortar1Mk1'}
+ARMED={k:(v if v in WS else _OLD.get(k,'Mortar1Mk1')) for k,v in ARMED.items()}
 MORE_HP={'Mconverter':3,'Wall':2}
 cnt=collections.Counter()
 page_no=840;made=[];ids=[]
@@ -51,6 +62,9 @@ for fn in sorted(glob.glob('/home/claude/w/mf_src/3DStructures*.tbd')):
                armour=15,thermal=10,hitpoints=int(300+zmax*3),buildPoints=20,buildPower=60,resistance=150,
                strength='HARD',ecmID='ZNULLECM',sensorID='DefaultSensor1Mk1',weapons=[ARMED.get(key,WEAP[n%len(WEAP)])])
         if d['type']=='WALL':d.pop('weapons');d.pop('sensorID')
+        # (16.11. 22:16, MF-Gebaeudefunktionen) MF "Mobile Wall": senkt sich fuer eigene Einheiten in den Boden und faehrt wieder hoch
+        # (WZ-Tor-Verhalten), sonst eine feste Mauer
+        if key=='Wall':d['type']='GATE';d['name']='Mobile Wall %s%d'%(f,n)
         S[sid]=d;res.append(sid);ids.append(sid)
 print('Gebaeude',len(ids))
 json.dump(S,open(sp,'w'),indent='\t',sort_keys=True)

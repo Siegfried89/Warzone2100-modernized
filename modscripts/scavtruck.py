@@ -137,6 +137,17 @@ def bed_from_trlcon(m, rect, sx=1.0, sy=1.0, sz=1.0, dx=0.0, dy=0.0, dz=0.0, yaw
     npol = []
     for k, (a, b, c, *_r) in enumerate(pol):
         ax = proj[k]; co = {0: (2, 1), 1: (0, 2), 2: (0, 1)}[ax]; uv = []
+        # (Wunsch 18.11. 11:54) "die Flaeche soll auch dieses gleiche Schwarz haben wie bei allen Lkw im WZ-Original": Boden der Ladeflaeche
+        # (nach oben zeigende Flaechen unterhalb der Bordwand-Oberkante) im fast schwarzen Grau des Original-Lkw (trlcon, Grau ~30)
+        nrm = np.cross(P[b] - P[a], P[c] - P[a])
+        if ax == 1 and nrm[1] > 0 and max(pts[v][1] for v in (a, b, c)) <= 5.0:
+            fx0, fy0, fx1, fy1 = FLOOR2
+            for v in (a, b, c):
+                lo0, hi0 = ranges[(1, 0)]; lo1, hi1 = ranges[(1, 1)]
+                t0 = (P[v][0] - lo0) / max(hi0 - lo0, 1e-6); t1 = (P[v][2] - lo1) / max(hi1 - lo1, 1e-6)
+                uv.append(uvpt(fx0 + 1 + t0 * (fx1 - fx0 - 2), fy0 + 1 + (1 - t1) * (fy1 - fy0 - 2)))
+            npol.append((a, b, c, uv[0], uv[1], uv[2]))
+            continue
         for v in (a, b, c):
             u_ = []
             for j in (0, 1):
@@ -154,6 +165,7 @@ def body_from_truck(page=P2):
 
 # ---------------- A  Pickup / B  Lkw ----------------
 PLATE2 = (36, 86, 72, 126)    # rostiges Blech auf page-2-crane (Pixel)
+FLOOR2 = (48, 44, 60, 56)     # fast schwarzes Grau (~26) auf page-2-crane: Ladeflaechen-Boden wie beim WZ-Original-Lkw
 def build_truck(kind):
     pts, pol, comps = body_from_truck()
     # Komponentenreihenfolge nach (kleinstes z, kleinstes x); ueber bbox die gesuchten finden
@@ -182,9 +194,12 @@ def build_truck(kind):
         sp, sq = subset(pts, pol, k_idx)
         sp = [list(q) for q in sp]
         # Deck kuerzen: alle Punkte mit z > 20 auf z = -3 (nur Deck-Quader hat so weit hinten Punkte)
-        sp = [[q[0], q[1], (-3.0 if q[2] > 20 else q[2])] for q in sp]
+        # (18.11. "Die Ladeflaeche des Trucks viel groesser machen", 02:44 "nicht doppelt so lang, nur ein bisschen laenger"):
+        # Deck bis z = 9 (unter der etwas laengeren Ladeflaeche)
+        sp = [[q[0], q[1], (9.0 if q[2] > 20 else q[2])] for q in sp]
         m.add(sp, sq)
-        conn = (0, -22, 18); bed = dict(sx=1.12, sy=1.0, sz=1.0)
+        # Ladeflaeche: breiter als das Fahrerhaus, etwas laenger (nach hinten), hoehere Bordwaende
+        conn = (0, -22, 18); bed = dict(sx=1.4, sy=1.8, sz=1.3, dz=6.0)
     else:
         keep |= set(mid) | set(rear) | set(deck)
         k_idx = [k for n in sorted(keep) for k in comps[n]]

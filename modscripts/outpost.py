@@ -194,6 +194,11 @@ for sid, nm, mdl in (("A0BaBaOutpost", "Scavenger Outpost (brown roof)", "scavou
     st[sid] = {"armour": 15, "breadth": 2, "buildPoints": 60, "buildPower": 220, "ecmID": "ZNULLECM", "height": 3, "hitpoints": 700,
                "id": sid, "name": nm, "resistance": 150, "sensorID": "ScavOutpostSensor", "strength": "HARD",
                "structureModel": [mdl], "thermal": 15, "type": "DEFENSE", "width": 2}
+# (Wunsch 18.11. 12:27) "Die Scav-Aussenposten sollen im Modell variieren: braunes Dach und Ziegel haben eine viel geringere Chance, das
+# bisherige Wellblechdach (Optik wie der Scav-Bunker) bleibt mit 85 % die haeufigste Variante. Das Icon im Baumenue entsprechend aendern."
+# -> ein Bauwerk, Hauptmodell (und Baumenue-Bild) = Wellblech; Varianten je Bauplatz (Engine: alternativeModels/alternativeWeights)
+st["A0BaBaOutpost"].update({"name": "Scavenger Outpost", "structureModel": ["scavoutpost_g.pie"], "modelWeight": 850,
+                            "alternativeModels": ["scavoutpost.pie", "scavoutpost_b.pie"], "alternativeWeights": [75, 75]})
 json.dump(st, open(tp, "w", encoding="utf-8"), indent="\t", sort_keys=True)
 
 rp = os.path.join(OUT, "stats", "research.json"); rs = json.load(open(rp, encoding="utf-8"))

@@ -13,7 +13,7 @@ COLORS = {"r": ("Red", (158, 44, 34)), "b": ("Blue", (56, 72, 128)), "y": ("Yell
 ORDER = ["r", "b", "y", "g"]
 # Aufteilung je Farbblock (Hoehe 256): Seite (0,0,512,192), Tuerseite (512,0,704,192), Dach (704,0,1024,134), Unterseite (0,192,64,256)
 SIDE = (0, 0, 512, 192); END = (512, 0, 704, 192); ROOF = (704, 0, 1024, 134); UNDER = (0, 192, 64, 256)
-HALF = 62.0; WID = 26.0; HGT = 55.0
+HALF = 62.0; WID = 26.0; HGT = 49.0   # (23.11. 18:38 "minimal weniger hoch") 55 -> 49
 
 
 # ------------------------------------------------------------------ Textur
@@ -132,8 +132,10 @@ class Model:
             A, B, C = (np.array(self.pts[i]) for i in (a, b, c))
             if np.cross(B - A, C - A) @ ((A + B + C) / 3.0 - centre) < 0: b, c, ub, uc = c, b, uc, ub
             self.pol.append((a, b, c, ua, ub, uc))
+            self.pol.append((a, c, b, ua, uc, ub))   # (16.11. 18:44) beidseitig - Container waren je nach Blickrichtung "nicht komplett"
     def text(self):
-        out = ["PIE 3", "TYPE 200", "TEXTURE 0 %s 0 0" % PAGE, "LEVELS 1", "LEVEL 1", "POINTS %d" % len(self.pts)]
+        out = ["PIE 3", "TYPE 1200", "TEXTURE 0 %s 0 0" % PAGE,   # 0x1000 NOSTRETCH: nicht bis zum Boden ziehen (23.11. 18:38)
+               "LEVELS 1", "LEVEL 1", "POINTS %d" % len(self.pts)]
         out += ["\t%.3f %.3f %.3f" % tuple(p) for p in self.pts]
         out.append("POLYGONS %d" % len(self.pol))
         for a, b, c, ua, ub, uc in self.pol:
@@ -233,6 +235,7 @@ def main():
         e = copy.deepcopy(base)
         e.update({"id": "A0BaBaContainer" + key.upper(), "name": "Container (%s)" % COLORS[key][0], "structureModel": ["ctr_%s_%s.pie" % (key, s) for s in ("h", "x", "t", "l")],
                   "hitpoints": 520, "armour": 14, "thermal": 12, "buildPower": 28, "buildPoints": 24, "strength": "HARD", "height": 2})
+        e["infantryPassable"] = True   # (Wunsch 17.11.: Container-Mauern bemannbar) Infanterie steigt aufs Dach (Engine modoil::roofHeight)
         st[e["id"]] = e
     json.dump(st, open(sp, "w", encoding="utf-8"), indent="\t", sort_keys=True)
     rp = os.path.join(OUT, "stats", "research.json"); rs = json.load(open(rp, encoding="utf-8"))

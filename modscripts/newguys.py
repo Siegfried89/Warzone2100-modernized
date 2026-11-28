@@ -22,6 +22,11 @@ def scale_v(txt):
             c = int(t[1]); u = t[2 + c:]
             for k in range(c): u[2 * k + 1] = "%g" % (float(u[2 * k + 1]) * 0.5)
             l = "\t" + " ".join(t[:2 + c] + u)
+        elif len(t) >= 9 and t[0].isdigit() and t[1].isdigit() and int(t[0], 16) & 0x4000 and len(t) == 6 + 3 * int(t[1]):
+            c = int(t[1]); a = t[2 + c:6 + c]; u = t[6 + c:]          # Texturanimation: Bildhoehe und v halbieren
+            a[3] = "%g" % (float(a[3]) * 0.5)
+            for k in range(c): u[2 * k + 1] = "%g" % (float(u[2 * k + 1]) * 0.5)
+            l = "\t" + " ".join(t[:2 + c] + a + u)
         out.append(l)
     return "\n".join(out)
 def strip_mohawk(f):

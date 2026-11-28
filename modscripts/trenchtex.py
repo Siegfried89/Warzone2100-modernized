@@ -18,6 +18,14 @@ SB_AT = (6, 6)                      # Ziel (links oben)
 MUD_AT = (80, 6)
 CLOTH_AT = (220, 6)
 WOOD_AT = (360, 6)
+EARTH_AT = (80, 150)
+# (17.11. 14:44) "UV von allen Sandsack-Mauern und Stellungen nochmal pruefen (der Scav-Bunker ist eine gute Referenz). Es sollte keine
+# vertikalen Schnittlinien geben." + "Raketenstellung ... die sehr dunkle Sandsacktextur heller machen":
+# Sandsack-Streifen ohne Naht: Bunker-Muster (page-7, x 872..972 = zwei gleiche Spalten, Periode 50) ueber 128 Zeilen entlang der Wand
+# nahtlos gemacht und zweimal untereinander gelegt -> jedes Fenster bis 50 x 128 Texel liegt ohne Umbruch im Bereich; heller.
+SB2_AT = (404, 6)                    # 100 x 256 Texel
+SB2_SRC = (872, 266, 972, 394)
+SB2_PER_U, SB2_PER_V = 50, 128       # Periode quer (Hoehe an der Wand) / entlang der Wand                 # (17.11. 14:14) Erdwall (Aushub) neben tiefen Stellungen, Erdhaufen am Krater
 SZ = 512
 
 
@@ -43,6 +51,24 @@ def mud():
     n = rng.rand(16, 16)
     n = np.array(Image.fromarray((n * 255).astype(np.uint8)).resize((128, 128), Image.BICUBIC)).astype(float) / 255.0
     a = a * (0.80 + 0.40 * n)[..., None]                      # grosse feuchte/trockene Flecken
+    a = seamless(a)
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB")
+
+
+def earth():
+    """trockener, lockerer Aushub: heller als der Grabenboden, mit Erdkluten und Steinchen (kachelbar)"""
+    a = np.array(Image.open(MUD_SRC).convert("RGB").resize((128, 128), Image.LANCZOS)).astype(float)
+    b = np.array(Image.open(MUD2_SRC).convert("RGB").resize((128, 128), Image.LANCZOS)).astype(float)
+    a = 0.55 * a + 0.45 * b
+    lum = a.mean(2, keepdims=True)
+    a = lum + (a - lum) * 0.6
+    a = a * np.array([0.62, 0.52, 0.40])[None, None, :] * 1.45
+    rng = np.random.RandomState(17)
+    n = rng.rand(12, 12)
+    n = np.array(Image.fromarray((n * 255).astype(np.uint8)).resize((128, 128), Image.BICUBIC)).astype(float) / 255.0
+    k = rng.rand(128, 128)
+    k = np.array(Image.fromarray((k * 255).astype(np.uint8)).resize((32, 32), Image.BILINEAR).resize((128, 128), Image.NEAREST)).astype(float) / 255.0
+    a = a * (0.85 + 0.30 * n)[..., None] * (0.92 + 0.16 * k)[..., None]   # Flecken + Kluten
     a = seamless(a)
     return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB")
 
@@ -78,8 +104,28 @@ def wood():
     return Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
 
 
+def sandbag2():
+    """nahtloser, hellerer Sandsack-Streifen (100 x 256): Spalten mit Periode 50 (schon im Original), Zeilen ueber 128 nahtlos ueberblendet"""
+    a = np.array(Image.open(SRC7).convert("RGB").crop(SB2_SRC)).astype(float)       # 128 hoch, 100 breit
+    h = a.shape[0]
+    yy = np.arange(h)[:, None, None]
+    w = 0.5 - 0.5 * np.cos(2 * np.pi * (yy + 0.5) / h)
+    a = a * w + np.roll(a, h // 2, axis=0) * (1 - w)
+    # heller und etwas waermer (Sand), Kontrast behalten
+    lum = a.mean(2, keepdims=True)
+    a = lum + (a - lum) * 0.9
+    a = 255.0 * np.power(np.clip(a / 255.0, 0, 1), 0.78) * 1.18
+    a = np.concatenate([a, a], axis=0)
+    return Image.fromarray(np.clip(a, 0, 255).astype(np.uint8), "RGB")
+
+
 def build():
     at = Image.new("RGBA", (SZ, SZ), (60, 48, 36, 255))
+    sb2 = sandbag2()
+    pad = 4
+    big = np.array(sb2.convert("RGBA"))
+    big = np.pad(big, ((pad, pad), (pad, pad), (0, 0)), mode="edge")
+    at.paste(Image.fromarray(big), (SB2_AT[0] - pad, SB2_AT[1] - pad))
     sb = Image.open(SRC7).convert("RGBA").crop(SB_SRC)
     w, h = sb.size
     # Rand um den Sandsack-Ausschnitt mit den Randpixeln auffuellen (Mip-Map-Schutz)
@@ -92,7 +138,7 @@ def build():
     arr[:, :pad] = arr[:, pad:pad + 1]
     arr[:, pad + w:] = arr[:, pad + w - 1:pad + w]
     at.paste(Image.fromarray(arr), (SB_AT[0] - pad, SB_AT[1] - pad))
-    for img, pos, ext in ((mud(), MUD_AT, 128), (cloth(), CLOTH_AT, 128), (wood(), WOOD_AT, 32)):
+    for img, pos, ext in ((mud(), MUD_AT, 128), (cloth(), CLOTH_AT, 128), (wood(), WOOD_AT, 32), (earth(), EARTH_AT, 128)):
         iw, ih = img.size
         at.paste(img.convert("RGBA"), pos)
     return at

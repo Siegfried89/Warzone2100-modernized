@@ -20,7 +20,12 @@ MODEL = {"FACTORY": "BLBRBFAC.PIE", "FACTORY MODULE": "BLBRBFAC.PIE", "POWER GEN
          "VTOL FACTORY": "scavvtol.pie", "REARM PAD": "blvtolpd.pie", "REPAIR FACILITY": "repair.pie", "COMMAND RELAY": "bbaatower.pie"}
 DEF = {"MACHINE GUN": "BLBRBTW1.PIE", "FLAME": "Blbrtowf.pie", "MORTARS": "BLBRMRTP.PIE", "HOWITZERS": "BLBRMRTP.PIE",
        "ROCKET": "EXROCKET.PIE", "SLOW ROCKET": "EXROCKET.PIE", "MISSILE": "EXROCKET.PIE", "A-A GUN": "bbaatower.pie"}
-FP = {"FACTORY": (2, 1), "FACTORY MODULE": (2, 1), "CYBORG FACTORY": (2, 1), "VTOL FACTORY": (2, 2)}
+FP = {"FACTORY": (2, 1), "FACTORY MODULE": (2, 1), "CYBORG FACTORY": (2, 1), "VTOL FACTORY": (2, 2), "HQ": (2, 2)}
+# (18.11., "Der Scav Kommandotower ... ist noch zu klein. Er sollte auf seiner urspruenglichen Groesse wieder sein"): das Scav-HQ-Modell
+# blhq1.pie liegt nur halb so gross vor (alte 50-%-Skalierung) -> doppelt so gross, Grundflaeche 2x2 wie das Original-HQ
+SCALE = {"HQ": 2.0}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from wz_scale import scale_pie
 EMPTY = "PIE 3\nTYPE 200\nINTERPOLATE 0\nTEXTURE 0 page-7-barbarians-arizona.png 0 0\nLEVELS 1\nLEVEL 1\nPOINTS 3\n\t0 0 0\n\t1 0 0\n\t0 0 1\nPOLYGONS 1\n\t200 3 0 1 2 0 0 0 0 0 0\n"
 od = os.path.join(OUT, "structs"); os.makedirs(od, exist_ok=True)
 def put(src, dst):
@@ -49,6 +54,9 @@ for k, v in st.items():
     for o in olds:
         nn = "sc_" + os.path.splitext(m.lower())[0] + "_" + o.lower()
         put(srcm, nn); n_v += variants(o, nn); news.append(nn)
+        if t in SCALE:
+            fp_ = os.path.join(od, nn); txt = open(fp_, encoding="latin-1", newline="").read()
+            open(fp_, "w", encoding="latin-1", newline="").write(scale_pie(txt, SCALE[t]))
     v["structureModel"] = news or ["sc_" + m.lower()]
     if v.get("baseModel"):
         bn = "sc_" + v["baseModel"].lower()
@@ -62,10 +70,18 @@ for k, v in st.items():
 W = ["BLBRBWLH.PIE", "blbrbwlx.pie", "blbrbwlt.pie", "blbrbwll.pie"]
 if "A0HardcreteMk1Wall" in st: st["A0HardcreteMk1Wall"]["structureModel"] = W
 if "A0HardcreteMk1CWall" in st: st["A0HardcreteMk1CWall"]["structureModel"] = ["blbrbwlx.pie"]
+# (Wunsch 18.11. 13:23 "wo sind eigentlich die ganz normalen Scav-Mauern im Baumenue?") - leichter zu finden: kurzer Name, Reiter "Walls"
+if "A0BaBaHorizontalWall" in st: st["A0BaBaHorizontalWall"]["name"] = "Scavenger Wall"
 # Scav-Verteidigung von Anfang an freischalten (Forschung R-Sys-Spade1Mk1 gibt die Strukturen frei)
 RP = os.path.join(OUT, "stats", "research.json"); rs = json.load(open(RP, encoding="utf-8"))
 free = [k for k in ("A0BaBaBunker", "A0BaBaFlameTower", "A0BaBaGunTower", "A0BaBaGunTowerEND", "A0BaBaHorizontalWall", "A0BaBaMortarPit", "A0BaBaRocketPit", "A0BaBaRocketPitAT", "A0TankTrap", "TankTrapC", "bbaatow") if k in st]
 rs["R-Sys-Spade1Mk1"]["resultStructures"] = sorted(set(rs["R-Sys-Spade1Mk1"].get("resultStructures", []) + free))
 json.dump(rs, open(RP, "w", encoding="utf-8"), indent="\t", sort_keys=True); print("Frei ab Start:", free)
+# (Wunsch 20.11. 16:35 "kann die Scavenger-Fabrik eigentlich Module auf sich drauf bauen? ... Genauso beim Scavenger-Kraftwerk"): die echten
+# Scav-Gebaeude hatten nur EIN Modell - beim Modulbau fehlte die Stufen-Liste (Engine: "No upgraded structure model"). Stufen wie bei
+# Fabrik/Kraftwerk im Scav-Aussehen (dasselbe Scav-Modell je Stufe; Fabrik: Grundbau + 2 x (Modul, Ausbau), Kraftwerk: Grundbau, Modul, Ausbau)
+for sid, n in (("A0BaBaFactory", 5), ("A0BaBaVtolFactory", 5), ("A0BaBaPowerGenerator", 3)):
+    if sid in st and len(st[sid].get("structureModel", [])) == 1:
+        st[sid]["structureModel"] = st[sid]["structureModel"] * n
 json.dump(st, open(SP, "w", encoding="utf-8"), indent="\t", sort_keys=True)
 print("Gebaeude umgestellt:", n_s, "Varianten (_col/_nex) behalten:", n_v)

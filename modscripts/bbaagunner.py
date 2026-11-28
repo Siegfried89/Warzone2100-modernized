@@ -149,6 +149,13 @@ bot = DECK - 0.25                     # ein Stueck ins Deck, keine Luecke
 H = top - DECK
 pz0, pz1 = foot_z0 - 2.2, foot_z1 + 2.2
 box(-4.6, 4.6, bot, top, pz0, pz1, UV_TOP, UV_SIDE)
+# (Wunsch 18.11. 12:55 "Die MG-Plattform haengt in der Luft") - im MG-Posten und in den Gruben steht die Halterung am Boden, die Plattform
+# aber 19 hoeher (Turmdach-Hoehe). Vier Stuetzen von der Plattform bis 3 unter den Halterungs-Nullpunkt (Boden/Grubensohle); im MG-Turm
+# stecken sie unsichtbar im Turmdach.
+LEG = 0.8
+for lx in (-4.6 + LEG, 4.6 - LEG):
+    for lz in (pz0 + LEG, pz1 - LEG):
+        box(lx - LEG, lx + LEG, -3.0, bot + 0.3, lz - LEG, lz + LEG, UV_SIDE, UV_SIDE)
 d = 2.3
 box(-3.2, 3.2, bot, DECK + H * 2 / 3, pz1, pz1 + d, UV_TREAD, UV_SIDE)
 box(-3.2, 3.2, bot, DECK + H * 1 / 3, pz1 + d, pz1 + 2 * d, UV_TREAD, UV_SIDE)

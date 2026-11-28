@@ -6,21 +6,25 @@ import sys, os, re, zipfile, hashlib
 NAME = sys.argv[1]; W = "/home/claude/w"
 def is_asset(rel):
     b = os.path.basename(rel)
-    if rel.startswith("audio/mf/"): return True
+    if rel.startswith("audio/mf/") or rel.startswith("audio/battle/") or rel.startswith("audio/weather/"): return True
     if rel.startswith("texpages/"):
         m = re.match(r"page-(\d+)(?:[-_.](.*))?\.png$", b)
         if not m: return False
         n = int(m.group(1)); rest = m.group(2) or ""
         return n in (840, 841, 842) or rest.startswith("mf") or (n == 601)
     return False
-def build(src, core, assets):
+def is_island(rel):
+    return rel.startswith("texpages/modisland") or rel.startswith("mf/")
+def build(src, core, assets, isl=None):
     zc = zipfile.ZipFile(core, "w", zipfile.ZIP_DEFLATED, compresslevel=9)
     za = zipfile.ZipFile(assets, "w", zipfile.ZIP_DEFLATED, compresslevel=9) if assets else None
+    zi = zipfile.ZipFile("%s/scale_mf_islands.wz.zip" % W, "w", zipfile.ZIP_DEFLATED, compresslevel=9)
     for root, _, fs in os.walk(src):
         for f in sorted(fs):
             p = os.path.join(root, f); rel = os.path.relpath(p, src).replace(os.sep, "/")
+            if is_island(rel): zi.write(p, rel); continue
             (za if (za and is_asset(rel)) else zc).write(p, rel)
-    zc.close()
+    zc.close(); zi.close()
     if za: za.close()
 build("/tmp/out_s", "%s/%s_core_stumm.wz.zip" % (W, NAME), "%s/scale_mf_assets.new.zip" % W)
 h = lambda f: hashlib.sha1(open(f, "rb").read()).hexdigest()

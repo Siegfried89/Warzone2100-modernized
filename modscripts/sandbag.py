@@ -4,10 +4,12 @@ Textur: Sandsack-Muster der Moerserstellung (page-7-barbarians-arizona, Bereich 
 sandbag.py OUT"""
 import sys, os, json, math
 import numpy as np
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sbuv as SB
 
 OUT = sys.argv[1]
-PAGE = "page-7-barbarians-arizona.png"
-SIZE = 1024.0
+PAGE = "page-431-trench.png"          # (17.11. 14:44) nahtloser, hellerer Sandsack-Streifen (trenchtex.SB2) statt page-7
+SIZE = 512.0
 LEN = 64.0                                            # halbe Laenge (ein Feld = 128)
 COURSES = [(0.0, 6.5, 12.0), (6.5, 13.0, 10.5), (13.0, 19.5, 9.0), (19.5, 26.0, 7.5)]   # (y0, y1, halbe Dicke): unten 24, oben 15 breit, 26 hoch
 PX = 1.57                                              # Texel pro Einheit (ein Sack ca. 11 x 30 Texel = 7 x 19 Einheiten)
@@ -57,35 +59,19 @@ def rnd_uv(wpx, lpx):
     return ua, va
 
 def side(m, axis, fixed, a0, a1, y0, y1, centre):
-    """Seitenflaeche: Saecke liegen waagerecht, die lange Achse des Sackmusters (Textur v) laeuft entlang der Mauer"""
-    n = max(1, int(math.ceil((a1 - a0) / 30.0)))
-    hpx = (y1 - y0) * PX
-    for i in range(n):
-        s0 = a0 + (a1 - a0) * i / n; s1 = a0 + (a1 - a0) * (i + 1) / n
-        lpx = (s1 - s0) * PX
-        ua, va = rnd_uv(hpx, lpx)
-        uvs = [(ua, va), (ua, va + lpx), (ua + hpx, va + lpx), (ua + hpx, va)]       # bl, br, tr, tl
-        if axis == "x":
-            m.quad_px((s0, y0, fixed), (s1, y0, fixed), (s1, y1, fixed), (s0, y1, fixed), uvs, centre)
-        else:
-            m.quad_px((fixed, y0, s0), (fixed, y0, s1), (fixed, y1, s1), (fixed, y1, s0), uvs, centre)
+    """Seitenflaeche: Saecke liegen waagerecht (17.11. 14:44: nahtlos nach Weltkoordinate, sbuv.py)"""
+    p0, p1 = ((a0, fixed), (a1, fixed)) if axis == "x" else ((fixed, a0), (fixed, a1))
+    for (a, b, uvs) in SB.side_pieces(p0, p1, y0, y1):
+        m.quad_px((a[0], y0, a[1]), (b[0], y0, b[1]), (b[0], y1, b[1]), (a[0], y1, a[1]), uvs, centre)
 
 def top(m, x0, x1, z0, z1, y1, centre, along):
-    """Oberseite in quadratischen Feldern: Sackoberseiten liegen mit der langen Achse entlang der Mauer"""
-    L = (x1 - x0) if along == "x" else (z1 - z0)
-    Wd = (z1 - z0) if along == "x" else (x1 - x0)
-    n = max(1, int(round(L / max(Wd, 1.0))))
-    wpx = min(U1 - U0 - 1, Wd * PX)
-    for i in range(n):
-        if along == "x":
-            s0 = x0 + L * i / n; s1 = x0 + L * (i + 1) / n; lpx = (s1 - s0) * PX
-            ua, va = rnd_uv(wpx, lpx)
-            m.quad_px((s0, y1, z1), (s1, y1, z1), (s1, y1, z0), (s0, y1, z0), [(ua, va), (ua, va + lpx), (ua + wpx, va + lpx), (ua + wpx, va)], centre)
-        else:
-            s0 = z0 + L * i / n; s1 = z0 + L * (i + 1) / n; lpx = (s1 - s0) * PX
-            ua, va = rnd_uv(wpx, lpx)
-            # bl=(x0,z1) -> tl=(x0,z0): entlang -z wachsendes v
-            m.quad_px((x0, y1, s1), (x1, y1, s1), (x1, y1, s0), (x0, y1, s0), [(ua, va), (ua + wpx, va), (ua + wpx, va + lpx), (ua, va + lpx)], centre)
+    """Oberseite: Sackoberseiten liegen mit der langen Achse entlang der Mauer (nahtlos, sbuv.py)"""
+    if along == "x":
+        q = ((x0, z1), (x1, z1), (x1, z0), (x0, z0)); w = z1 - z0
+    else:
+        q = ((x0, z0), (x0, z1), (x1, z1), (x1, z0)); w = x1 - x0
+    for (qq, uvs) in SB.top_pieces(*q, w):
+        m.quad_px(*[(p[0], y1, p[1]) for p in qq], uvs, centre)
 
 def rect(m, x0, x1, z0, z1, y0, y1, free, along="x"):
     """Quader ohne Boden; free = Seiten, die gezeichnet werden ('+x','-x','+z','-z')"""

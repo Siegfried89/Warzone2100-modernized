@@ -1,4 +1,4 @@
-"""Vor dem Generator: Scav-Klone fuer Rumpfe/Antriebe/Cyborgs, Forschung + Vorlagen. sc_pre.py IN OUT"""
+"""Vor dem Generator: Scav-Klone fuer Rumpfe/Antriebe/Cyborgs und Forschung; Vorlagen werden nicht mehr kopiert (26.11.). sc_pre.py IN OUT"""
 import json, os, sys, re
 IN, OUT = sys.argv[1], sys.argv[2]
 os.makedirs(OUT, exist_ok=True)
@@ -45,23 +45,24 @@ for k, r in rs.items():
     if not rc: continue
     add = [bmap[c] for c in rc if c in bmap] + [pmap[c] for c in rc if c in pmap]
     if add: r["resultComponents"] = rc + [a for a in add if a not in rc]; n_r += 1
-# --- Vorlagen: Scav-Klone, fertig als Liste in der Fabrik ---
+# --- Vorlagen: (Wunsch 26.11. 23:17 "die Kopien ... ganz rausloeschen") keine Scav-Kopien der WZ-Vorlagen mehr (vorher 256 Kopien, die
+# scavdups.py gleich wieder loeschte). Wie bisher bleiben die Original-Vorlagen mit einem Rumpf, der eine Scav-Fassung hat, in der Fabrik
+# ausgeblendet; die Startvorlagen des Spielers in der Kampagne bekommen unten die Scav-Teile.
 n_t = 0
-new = {}
+conv = {}
 for k, t in tp.items():
     if not isinstance(t, dict) or k.endswith(S): continue
     b, p = t.get("body"), t.get("propulsion")
     if b not in bmap: continue
-    c = json.loads(json.dumps(t)); c["id"] = k + S; c["body"] = bmap[b]; c["propulsion"] = pmap.get(p, p)
-    nm = c.get("name", k)
+    c = {"body": bmap[b], "propulsion": pmap.get(p, p)}
+    nm = t.get("name", k)
     if b in OLDNAME: nm = re.sub(OLDNAME[b], TANK[b][1], nm)
     else: nm = nm + " (Scav)" if "Scav" not in nm else nm
-    c["name"] = nm; c["available"] = True
+    c["name"] = nm
     if t.get("construct") and "B2crane1" in bd: c["body"] = "B2crane2"; c["construct"] = "scavCrane2"; c["name"] = "Bagger"   # Bagger/Kran mit Arm
-    new[k + S] = c
+    conv[k] = c
     if t.get("available") and t.get("type") != "TRANSPORTER": t["available"] = False
     n_t += 1
-tp.update(new)
 for d_, m_ in ((bd, bmap), (pr, pmap)):      # Project-Originale nicht mehr im Editor waehlbar
     for k_ in m_:
         if k_ in d_ and "designable" in d_[k_]: d_[k_]["designable"] = 0
@@ -75,8 +76,8 @@ for f in glob.glob("/tmp/claude-0/cmp/base/wrf/**/dinit.bjo", recursive=True):
         (P0 if struct.unpack("<I", b[60:64])[0] == 0 else EN).add(nm)
 n_in = 0
 for k in sorted(P0 - EN):
-    if k in new or k + S in new:
-        src = tp[k + S]; t = tp[k]
+    if k in conv:
+        src = conv[k]; t = tp[k]
         t["body"], t["propulsion"] = src["body"], src["propulsion"]
         if src.get("construct"): t["construct"] = src["construct"]
         t["name"] = src["name"]; t["available"] = tp[k].get("available", False)
@@ -94,4 +95,4 @@ for nm, d in (("structure", st), ("body", bd), ("propulsion", pr), ("templates",
     json.dump(d, open(os.path.join(OUT, nm + ".json"), "w", encoding="utf-8"), indent="\t", sort_keys=True)
 for f in ("weapons", "sensor", "features", "repair"):
     json.dump(J(f), open(os.path.join(OUT, f + ".json"), "w", encoding="utf-8"), indent="\t", sort_keys=True)
-print("Klone: Rumpfe", len(bmap), "Antriebe", len(pmap), "Forschungen", n_r, "Vorlagen", n_t)
+print("Klone: Rumpfe", len(bmap), "Antriebe", len(pmap), "Forschungen", n_r, "- Vorlagen ausgeblendet (ohne Kopien)", n_t)

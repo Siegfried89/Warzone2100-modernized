@@ -32,6 +32,7 @@ EFFECT_RULES = [
 ]
 TOWER_MODELS = {"blguard1.pie", "blguard2.pie", "blguard3.pie", "blguardn.pie", "blguardr.pie", "blgrdnex.pie"}
 KEEP = 1.0
+ORIGINAL_STRUCTURES = True   # 16.11. 19:38: alle Bauwerke in Originalgroesse
 SCAV_WEAPONS = {"BabaFlame", "BusCannon", "BJeepMG", "bTrikeMG", "BaBaMG", "BabaRocket", "BuggyMG", "BabaPitRocket", "BabaPitRocketAT", "BabaCannon", "BaBaCannon", "bbaawep"}
 EXTRA_HALF = {"CoolingTower", "NX-ANTI-SATSite"}   # Deko/inoffizielle Gebaeude, die bisher Originalgroesse hatten -> 50 %
 SCAV_INFANTRY_FACTOR = 0.5   # Scav-Infanterie (Stehmodell) = Groesse der Rennanimation (runanim.pie, 0.5)
@@ -506,6 +507,8 @@ def main():
             f, nw, nb = KEEP, w, b
         elif sid in EXTRA_HALF:
             f, nw, nb = 0.5, w, b
+        elif s["type"] == "RESOURCE EXTRACTOR":
+            f, nw, nb = 1.0, w, b    # Wunsch 16.11. 19:07: Bohrturm in ORIGINALGROESSE (50 % war "winzig", 85 % "warum fast?")
         elif s["type"] == "GATE" or "TankTrap" in sid:
             f, nw, nb = KEEP, w, b
         elif s["type"] in WALL_TYPES:
@@ -530,12 +533,17 @@ def main():
                     bw, bd = bbox_xz(open(hit[1], encoding="latin-1").read())
                     if bw >= 110 and bd >= 110:   # fuellt das Tile -> Wandturm
                         f = KEEP
+        # (16.11. 19:38) "Scav-Mauern und viele Gebaeude sind sehr klein - erstmal alle auf Originalgroesse": ALLE Bauwerke 1:1
+        # (Modell und Grundflaeche wie im Original-WZ). Die Einheiten bleiben halbiert. Wieder anpassen, sobald die echte
+        # Kachel-Viertelung (Q91) kommt.
+        if ORIGINAL_STRUCTURES:
+            f, nw, nb = KEEP, w, b
         # Betontuerme: schlanker (Breite/Tiefe), Hoehe nur leicht unter Original
         hit0 = by_name.get(mfirst)
         tall = (s["type"] == "DEFENSE" and hit0 is not None and not scav
                 and sid not in ("CoolingTower", "LookOutTower", "UplinkCentre") and not mfirst.startswith(("blbr", "bbaa"))
                 and height_y(open(hit0[1], encoding="latin-1").read()) >= 90)
-        if (mfirst in TOWER_MODELS or tall) and not scav:
+        if (mfirst in TOWER_MODELS or tall) and not scav and not ORIGINAL_STRUCTURES:
             u = f if not isinstance(f, tuple) else f[0]
             thick = bbox_xz(open(hit0[1], encoding="latin-1").read())[0] > 50 if hit0 else True
             k = u * (THIN_WALLTOWER if u >= 0.99 else THIN_SMALL) if thick else u   # schlanke Tuerme bleiben
@@ -752,7 +760,7 @@ def main():
     if a.research_json:
         res = json.load(open(a.research_json, encoding="utf-8"))
         res["R-Defense-TankTrap02"] = {"iconID": "IMAGE_RES_DEFENCE", "id": "R-Defense-TankTrap02",
-            "msgName": "RES_TTRAP2", "name": "Reinforced Tank Traps",
+            "msgName": res.get("R-Defense-TankTrap01", {}).get("msgName", "RES_DEF_TANKTRAP"), "name": "Reinforced Tank Traps",
             "requiredResearch": ["R-Defense-TankTrap01", "R-Defense-HardcreteWall"],
             "researchPoints": 480, "researchPower": 14, "resultStructures": ["A0TankTrapHeavy"],
             "statID": "A0TankTrapHeavy"}
