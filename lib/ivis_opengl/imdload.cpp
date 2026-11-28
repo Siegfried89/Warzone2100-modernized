@@ -58,8 +58,9 @@ using Vector4f = glm::vec4;
 // The maximum polygons for a model is influenced by several factors:
 // 1. The vertexCount *must* be less than UINT16_MAX (65535), because this special vertex index value is treated as restarting the assembly of primitives in some cases (example: Vulkan on MoltenVK) - NOTE: we currently use index_type::u16 for our model VBO_INDEX buffers
 // 2. Given how the game world and models are displayed, using a very large number of polygons is effectively a waste
-//#define MAX_PIE_POLYGONS 21844 // floor((UINT16_MAX-1) / 3)
-#define MAX_PIE_POLYGONS 8192
+// MOD (28.11. 21:32 "immer alles fixen"): grosse Mod-Modelle (SupCom-Rumpfe bis knapp 19000 Flaechen / 36000 Punkte) wurden mit "exceeds
+// maximum supported (8192)" abgewiesen und fehlten im Spiel - Grenze auf das, was die 16-Bit-Indizes zulassen (Schatten zeichnet in Paketen)
+#define MAX_PIE_POLYGONS 21844 // floor((UINT16_MAX-1) / 3)
 static_assert(MAX_PIE_POLYGONS <= ((UINT16_MAX-1) / 3), "MAX_PIE_POLYGONS must not currently exceed floor((UINT16_MAX-1) / 3)");
 #define MAX_PIE_POINTS (MAX_PIE_POLYGONS * 3)
 #define MAX_PIE_CONNECTORS 256
@@ -2122,7 +2123,8 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 				modTangentsWithoutNormals = !_imd_get_level_tileset_texture_file("NORMALMAP", levelSettings.tilesetTextureFiles[t], globalLevelSettings.tilesetTextureFiles[t]).empty();
 			}
 		}
-		const bool weldVertices = pie_level_normals.empty() && !modTangentsWithoutNormals;
+		// (28.11.) grosse Modelle nicht zusammenlegen: die Suche ist quadratisch (bei 20000 Flaechen Sekunden je Modell)
+		const bool weldVertices = pie_level_normals.empty() && !modTangentsWithoutNormals && s.polys.size() <= 8192;
 
 		vertexCount = 0;
 		// Go through all polygons for each frame

@@ -303,6 +303,7 @@ struct IMAGEFILE
 	inline size_t numImages() const { return imageDefs.size(); }
 
 	std::vector<Page> pages;          /// Texture pages.
+	std::vector<std::string> pageNames; /// MOD (28.11.): Namen der Seiten (beim Freigeben wieder abmelden)
 	std::vector<AtlasImageDef> imageDefs;  /// Stored images.
 	std::unordered_map<WzString, AtlasImageDef *> imageNamesMap; // Names of images -> AtlasImageDef
 };

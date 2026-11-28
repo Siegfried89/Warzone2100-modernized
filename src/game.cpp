@@ -7625,11 +7625,14 @@ bool loadSaveTemplate(const char *pFileName)
 	WzConfig ini(WzString::fromUtf8(pFileName), WzConfig::ReadOnly);
 	std::vector<WzString> list = ini.childGroups();
 
-	auto loadTemplate = [&]() {
+	// MOD (28.11.): ein Design mit unbekannten Teilen (Spielstand aus einer aelteren Mod-Fassung) wird uebersprungen.
+	// Vorher kam es trotzdem in die Liste - mit Rumpf/Antrieb Nr. 0 statt der echten Teile.
+	auto loadTemplate = [&](bool &ok) {
 		DROID_TEMPLATE t;
-		if (!loadTemplateCommon(ini, t))
+		ok = loadTemplateCommon(ini, t);
+		if (!ok)
 		{
-			debug(LOG_ERROR, "Stored template \"%s\" contains an unknown component.", ini.string("name").toUtf8().c_str());
+			debug(LOG_ERROR, "Stored template \"%s\" contains an unknown component - skipped (savegame from an older mod version?)", ini.string("name").toUtf8().c_str());
 		}
 		t.name = ini.string("name");
 		truncateTemplateName(t.name);
@@ -7661,7 +7664,9 @@ bool loadSaveTemplate(const char *pFileName)
 		ini.beginArray("templates");
 		while (ini.remainingArrayItems() > 0)
 		{
-			addTemplate(player, std::make_unique<DROID_TEMPLATE>(loadTemplate()));
+			bool ok = false;
+			DROID_TEMPLATE t = loadTemplate(ok);
+			if (ok) { addTemplate(player, std::make_unique<DROID_TEMPLATE>(std::move(t))); }
 		}
 		ini.endArray();
 		ini.endGroup();
@@ -7672,7 +7677,9 @@ bool loadSaveTemplate(const char *pFileName)
 		ini.beginArray("localTemplates");
 		while (ini.remainingArrayItems() > 0)
 		{
-			localTemplates.emplace_back(loadTemplate());
+			bool ok = false;
+			DROID_TEMPLATE t = loadTemplate(ok);
+			if (ok) { localTemplates.emplace_back(std::move(t)); }
 		}
 		ini.endArray();
 	}
