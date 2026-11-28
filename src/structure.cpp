@@ -820,6 +820,7 @@ bool loadStructureStats(WzConfig &ini)
 
 		psStats->combinesWithWall = ini.value("combinesWithWall", false).toBool();
 		psStats->wallPost = ini.value("wallPost", false).toBool();   // MOD (28.11.): Mayday-Torpfeiler
+		psStats->wallFamily = ini.value("wallFamily", "").toWzString();   // MOD (29.11.): Mauer-Familie
 		psStats->requiresPower = ini.value("requiresPower", false).toBool();   // MOD
 		psStats->barracks = ini.value("barracks", false).toBool();   // MOD (20.11. 19:06): Kaserne
 		psStats->trainDepot = ini.value("trainDepot", false).toBool();   // MOD (21.11.): Lokschuppen
@@ -1435,6 +1436,35 @@ static void structFindWallBlueprints(Vector2i map, bool aWallPresent[5][5])
 		}
 }
 
+// MOD (29.11. 00:22 "Wenn man Stacheldraht oder etwas anderes direkt vor den Mauern platziert, sollte sich da nicht das Stueckmodell
+// veraendern"): Mauern und Tore verbinden sich nur mit Teilen derselben Mauer-Familie (Stats "wallFamily"; leer = alle bisherigen Mauern
+// untereinander wie bisher). Tuerme, Bunker-Hardpoints und Bastionen (combinesWithWall, keine Mauer) fuegen sich weiter in jede Mauer.
+static bool wallFamiliesJoin(const STRUCTURE_STATS *a, const STRUCTURE_STATS *b)
+{
+	if (a == nullptr || b == nullptr || a->wallFamily == b->wallFamily)
+	{
+		return true;
+	}
+	const auto isWallPiece = [](const STRUCTURE_STATS *st) { return st->type == REF_WALL || st->type == REF_GATE || st->type == REF_WALLCORNER; };
+	return !isWallPiece(a) || !isWallPiece(b);
+}
+
+/// wie structWallScan, aber nur mit Nachbarn derselben Mauer-Familie
+static WallOrientation structWallScanJoined(bool aWallPresent[5][5], const STRUCTURE_STATS *st[5][5], int x, int y)
+{
+	bool f[5][5];
+	memcpy(f, aWallPresent, sizeof(f));
+	static const int dx[4] = {-1, 1, 0, 0};
+	static const int dy[4] = {0, 0, -1, 1};
+	for (int k = 0; k < 4; ++k)
+	{
+		const int nx = x + dx[k], ny = y + dy[k];
+		if (nx < 0 || ny < 0 || nx > 4 || ny > 4) { continue; }
+		f[nx][ny] = aWallPresent[nx][ny] && wallFamiliesJoin(st[x][y], st[nx][ny]);
+	}
+	return structWallScan(f, x, y);
+}
+
 // MOD (28.11., Wunsch "die beiden Tor-Pyramiden an den Seiten des Tors"): ein Torpfeiler (Stats "wallPost") ist ein Mauerstueck mit
 // nur einem Modell, dessen Seite -x (Mauerstummel) zur Mauer zeigt und dessen Seite +x (Tuer mit blauen Lampen) zum Tor bzw. zur
 // Durchfahrt. Mauer-Nachbar zuerst, sonst vom Tor weg. DEG(90) dreht gegen den Uhrzeigersinn: West -> Sued -> Ost -> Nord.
@@ -1458,6 +1488,10 @@ static void wallPostOrient(WorldMapState& mapState, STRUCTURE *psPost)
 		if (s == nullptr || s == psPost || psPost->player >= MAX_PLAYERS || !aiCheckAlliances(psPost->player, s->player))
 		{
 			continue;
+		}
+		if (!wallFamiliesJoin(psPost->pStructureType, s->pStructureType))
+		{
+			continue;   // (29.11.) Stacheldraht, Panzersperren usw. bestimmen die Richtung nicht
 		}
 		if (s->pStructureType->type == REF_GATE)
 		{
@@ -1542,7 +1576,7 @@ static WallOrientation structChooseWallTypeBlueprint(WorldMapState& mapState, Ve
 }
 
 // Choose a type of wall for a location - and update any neighbouring walls
-static WallOrientation structChooseWallType(WorldMapState& mapState, unsigned player, Vector2i map)
+static WallOrientation structChooseWallType(WorldMapState& mapState, unsigned player, Vector2i map, const STRUCTURE_STATS *newStats)
 {
 	bool		aWallPresent[5][5];
 	STRUCTURE	*psStruct;
@@ -1550,7 +1584,13 @@ static WallOrientation structChooseWallType(WorldMapState& mapState, unsigned pl
 
 	// scan around the location looking for walls
 	memset(aWallPresent, 0, sizeof(aWallPresent));
+	memset(apsStructs, 0, sizeof(apsStructs));
 	structFindWalls(mapState, player, map, aWallPresent, apsStructs);
+	const STRUCTURE_STATS *st[5][5];   // MOD (29.11.): Stats je Feld fuer die Mauer-Familien (Mitte = der neue Bau)
+	for (int x = 0; x < 5; ++x)
+		for (int y = 0; y < 5; ++y)
+			st[x][y] = (aWallPresent[x][y] && apsStructs[x][y] != nullptr) ? apsStructs[x][y]->pStructureType : nullptr;
+	st[2][2] = newStats;
 
 	// now make sure that all the walls around this one are OK
 	for (int x = 1; x <= 3; ++x)
@@ -1571,7 +1611,7 @@ static WallOrientation structChooseWallType(WorldMapState& mapState, unsigned pl
 				}
 
 				// see what type the wall should be
-				WallOrientation scanType = structWallScan(aWallPresent, x, y);
+				WallOrientation scanType = structWallScanJoined(aWallPresent, st, x, y);   // MOD (29.11.): nur dieselbe Mauer-Familie
 
 				// Got to change the wall
 				if (scanType != WallConnectNone)
@@ -1584,8 +1624,14 @@ static WallOrientation structChooseWallType(WorldMapState& mapState, unsigned pl
 		}
 	}
 
-	// finally return the type for this wall
-	return structWallScanTerrain(mapState, aWallPresent, map);
+	// finally return the type for this wall (MOD 29.11.: nur Nachbarn derselben Mauer-Familie)
+	bool joined[5][5];
+	memcpy(joined, aWallPresent, sizeof(joined));
+	joined[1][2] = aWallPresent[1][2] && wallFamiliesJoin(newStats, st[1][2]);
+	joined[3][2] = aWallPresent[3][2] && wallFamiliesJoin(newStats, st[3][2]);
+	joined[2][1] = aWallPresent[2][1] && wallFamiliesJoin(newStats, st[2][1]);
+	joined[2][3] = aWallPresent[2][3] && wallFamiliesJoin(newStats, st[2][3]);
+	return structWallScanTerrain(mapState, joined, map);
 }
 
 
@@ -1778,7 +1824,7 @@ STRUCTURE *buildStructureDir(GameWorld& world, STRUCTURE_STATS *pStructureType, 
 				for (int dx = 0; dx < size.x; ++dx)
 				{
 					Vector2i pos = map_coord(Vector2i(x, y) - size * TILE_UNITS / 2) + Vector2i(dx, dy);
-					wallOrientation = structChooseWallType(world.map, player, pos);  // This makes neighbouring walls match us, even if we're a hardpoint, not a wall.
+					wallOrientation = structChooseWallType(world.map, player, pos, pStructureType);  // This makes neighbouring walls match us, even if we're a hardpoint, not a wall.
 				}
 		}
 
@@ -4917,16 +4963,19 @@ bool validLocation(GameWorld& world, BASE_STATS *psStats, Vector2i pos, uint16_t
 	}
 	if (psBuilding != nullptr && modupgrade::isUpgrade(psBuilding))
 	{
-		// MOD (Wunsch 17.11. 18:02): ein Ausbau (Betonbunker) darf nur genau auf ein eigenes, fertiges Grundbauwerk (Scav-Bunker) gesetzt werden
-		for (int j = 0; j < b.size.y; ++j)
+		// MOD (Wunsch 17.11. 18:02): ein Ausbau (Betonbunker) wird genau auf ein eigenes, fertiges Grundbauwerk (Scav-Bunker) gesetzt und
+		// ersetzt es. (Wunsch 29.11. 00:29 "immer als upgrade UND eigens baubar"): sonst gelten die gewoehnlichen Regeln - auf freiem
+		// Boden wird der Ausbau als eigenes Bauwerk gebaut
+		bool allBase = true;
+		for (int j = 0; j < b.size.y && allBase; ++j)
 		{
-			for (int i = 0; i < b.size.x; ++i)
+			for (int i = 0; i < b.size.x && allBase; ++i)
 			{
 				const MAPTILE *psTile = mapTile(world.map, b.map.x + i, b.map.y + j);
-				if (!TileHasStructure(psTile) || !modupgrade::canReplace(psBuilding, static_cast<const STRUCTURE *>(psTile->psObject), player)) { return false; }
+				allBase = TileHasStructure(psTile) && modupgrade::canReplace(psBuilding, static_cast<const STRUCTURE *>(psTile->psObject), player);
 			}
 		}
-		return true;
+		if (allBase) { return true; }
 	}
 	if (psBuilding != nullptr)
 	{
