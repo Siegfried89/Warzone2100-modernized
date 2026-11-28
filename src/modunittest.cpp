@@ -418,19 +418,20 @@ bool launch(const std::string &designJson, int fleet, std::string &err)
 {
 	nlohmann::json d = nlohmann::json::parse(designJson, nullptr, false);
 	if (d.is_discarded() || !d.is_object()) { err = _("This design cannot be tested"); return false; }
-	if (levFindDataSet(LEVEL) == nullptr || isLevelListCampaignOnly())
-	{
-		// (28.11. 20:56 "beim Klicken auf Test kommt die Testmap-Fehlermeldung"): nach Kampagne/Ladestand haelt die Level-Liste nur die
-		// Kampagnen-Karten, die Karten im Benutzerordner fehlen dann - wie das Mehrspieler-Menue die Liste fuer Gefechte neu aufbauen
-		ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
-		rebuildSearchPath(mod_multiplay, true);
-		levShutDown();
-		levInitialise();
-		pal_Init();
-		if (!buildMapList(false)) { debug(LOG_ERROR, "Testgelaende: Kartenliste konnte nicht neu aufgebaut werden"); }
-	}
-	if (levFindDataSet(LEVEL) == nullptr) { err = _("Test map missing (2c-Testgelaende.wz in the maps folder)"); return false; }
-	if (!PHYSFS_exists(CFG)) { err = _("Test range missing in the mod (modtest/unittest.json)"); return false; }
+	// (28.11. 20:56 / 23:13 "Es soll OHNE Umschweife direkt in die Map gehen - nicht erst in Kampagne oder Skirmish gehen muessen"):
+	// immer so vorbereiten wie das Gefechts-Menue beim Start (Suchpfad fuer Gefechte mit dem Mod, Level-Liste neu). Die Karte liegt im
+	// Mod-Paket (Sk-Testgelaende-T1.addon.lev + multiplay/maps/2c-Testgelaende), also unabhaengig vom Benutzerordner.
+	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
+	rebuildSearchPath(mod_multiplay, true);
+	levShutDown();
+	levInitialise();
+	pal_Init();
+	if (!buildMapList(false)) { debug(LOG_ERROR, "Testgelaende: Kartenliste konnte nicht neu aufgebaut werden"); }
+	const bool haveLevel = levFindDataSet(LEVEL) != nullptr;
+	const bool haveCfg = PHYSFS_exists(CFG) != 0;
+	debug(LOG_INFO, "Testgelaende: Karte %s %s, Aufstellung %s %s", LEVEL, haveLevel ? "gefunden" : "FEHLT", CFG, haveCfg ? "gefunden" : "FEHLT");
+	if (!haveLevel) { err = _("Test map missing in the mod (Sk-Testgelaende-T1)"); return false; }
+	if (!haveCfg) { err = _("Test range missing in the mod (modtest/unittest.json)"); return false; }
 	if (!d.contains("name") || !d["name"].is_string() || d["name"].get<std::string>().empty()) { d["name"] = "Test unit"; }
 	s_design = d;
 	s_fleet = fleet;
