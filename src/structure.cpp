@@ -819,6 +819,7 @@ bool loadStructureStats(WzConfig &ini)
 		ASSERT(types <= 1, "Too many turret types for structure '%s'", getID(psStats));
 
 		psStats->combinesWithWall = ini.value("combinesWithWall", false).toBool();
+		psStats->wallPost = ini.value("wallPost", false).toBool();   // MOD (28.11.): Mayday-Torpfeiler
 		psStats->requiresPower = ini.value("requiresPower", false).toBool();   // MOD
 		psStats->barracks = ini.value("barracks", false).toBool();   // MOD (20.11. 19:06): Kaserne
 		psStats->trainDepot = ini.value("trainDepot", false).toBool();   // MOD (21.11.): Lokschuppen
@@ -1434,6 +1435,71 @@ static void structFindWallBlueprints(Vector2i map, bool aWallPresent[5][5])
 		}
 }
 
+// MOD (28.11., Wunsch "die beiden Tor-Pyramiden an den Seiten des Tors"): ein Torpfeiler (Stats "wallPost") ist ein Mauerstueck mit
+// nur einem Modell, dessen Seite -x (Mauerstummel) zur Mauer zeigt und dessen Seite +x (Tuer mit blauen Lampen) zum Tor bzw. zur
+// Durchfahrt. Mauer-Nachbar zuerst, sonst vom Tor weg. DEG(90) dreht gegen den Uhrzeigersinn: West -> Sued -> Ost -> Nord.
+static void wallPostOrient(WorldMapState& mapState, STRUCTURE *psPost)
+{
+	if (psPost == nullptr || !psPost->pStructureType->wallPost)
+	{
+		return;
+	}
+	const Vector2i m = map_coord(psPost->pos.xy());
+	static const int dx[4] = {-1, 0, 1, 0};
+	static const int dy[4] = {0, 1, 0, -1};
+	int wallSide = -1, gateSide = -1;
+	for (int k = 0; k < 4; ++k)
+	{
+		if (!tileOnMap(mapState, m.x + dx[k], m.y + dy[k]))
+		{
+			continue;
+		}
+		STRUCTURE *s = castStructure(mapTile(mapState, m.x + dx[k], m.y + dy[k])->psObject);
+		if (s == nullptr || s == psPost || psPost->player >= MAX_PLAYERS || !aiCheckAlliances(psPost->player, s->player))
+		{
+			continue;
+		}
+		if (s->pStructureType->type == REF_GATE)
+		{
+			if (gateSide < 0) { gateSide = k; }
+		}
+		else if (isWallCombiningStructureType(s->pStructureType) && !s->pStructureType->wallPost)
+		{
+			if (wallSide < 0) { wallSide = k; }
+		}
+	}
+	const int side = wallSide >= 0 ? wallSide : (gateSide >= 0 ? (gateSide + 2) % 4 : -1);
+	if (side >= 0)
+	{
+		psPost->rot.direction = static_cast<uint16_t>(DEG(90 * side));
+	}
+}
+
+/// der neue Bau selbst und die Torpfeiler auf den vier Nachbarfeldern
+static void wallPostOrientAround(WorldMapState& mapState, STRUCTURE *psNew)
+{
+	wallPostOrient(mapState, psNew);
+	if (!isWallCombiningStructureType(psNew->pStructureType))
+	{
+		return;
+	}
+	const Vector2i m = map_coord(psNew->pos.xy());
+	static const int dx[4] = {-1, 0, 1, 0};
+	static const int dy[4] = {0, 1, 0, -1};
+	for (int k = 0; k < 4; ++k)
+	{
+		if (!tileOnMap(mapState, m.x + dx[k], m.y + dy[k]))
+		{
+			continue;
+		}
+		STRUCTURE *s = castStructure(mapTile(mapState, m.x + dx[k], m.y + dy[k])->psObject);
+		if (s != nullptr && s != psNew && s->pStructureType->wallPost)
+		{
+			wallPostOrient(mapState, s);
+		}
+	}
+}
+
 static bool wallBlockingTerrainJoin(WorldMapState& mapState, Vector2i map)
 {
 	MAPTILE *psTile = mapTile(mapState, map);
@@ -2020,6 +2086,10 @@ STRUCTURE *buildStructureDir(GameWorld& world, STRUCTURE_STATS *pStructureType, 
 				psBuilding->rot.direction = wallDir(wallOrientation);
 				psBuilding->sDisplay.imd = psBuilding->pStructureType->pIMD[std::min<unsigned>(psBuilding->pFunctionality->wall.type, psBuilding->pStructureType->pIMD.size() - 1)];
 			}
+		}
+		if (!FromSave || forceWallOrientation)
+		{
+			wallPostOrientAround(world.map, psBuilding);   // MOD (28.11.): Torpfeiler zur Mauer drehen
 		}
 
 		psBuilding->body = (UWORD)psBuilding->structureBody();

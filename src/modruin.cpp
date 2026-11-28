@@ -155,7 +155,15 @@ void tick()
 		todo.swap(s_pending);
 		for (const Pending &p : todo)
 		{
-			FEATURE_STATS *fs = ruinStats(p.size);
+			// MOD (28.11.): eigene Ruine je Bauwerk (Merkmal "ModRuin_M_<Bauwerk>", z. B. die Mayday-Truemmerbilder), sonst die allgemeine
+			FEATURE_STATS *fs = nullptr;
+			if (p.statsIdx >= 0 && p.statsIdx < static_cast<int>(numStructureStats))
+			{
+				const int own = getFeatureStatFromName(WzString::fromUtf8("ModRuin_M_") + asStructureStats[p.statsIdx].id);
+				if (own >= 0) { fs = &asFeatureStats[own]; }
+			}
+			const bool ownRuin = fs != nullptr;
+			if (fs == nullptr) { fs = ruinStats(p.size); }
 			if (fs == nullptr) { continue; }
 			// Feld frei? (Ruine nur dort, wo das Bauwerk stand und nichts Neues steht)
 			const StructureBounds b = getStructureBounds(fs, p.pos);
@@ -170,6 +178,7 @@ void tick()
 			if (!free) { continue; }
 			FEATURE *f = buildFeature(gameWorld, fs, p.pos.x, p.pos.y, false);
 			if (f == nullptr) { continue; }
+			if (ownRuin) { f->rot.direction = p.dir; }          // eigene Ruine liegt so wie das Bauwerk stand
 			Info in;
 			in.statsIdx = p.statsIdx; in.pos = p.pos; in.dir = p.dir; in.player = p.player; in.born = gameTime;
 			s_info[f->id] = in;
