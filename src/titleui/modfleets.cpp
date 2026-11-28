@@ -843,6 +843,7 @@ const bool s_slotShowInit = []() { for (bool &b : s_slotShow) { b = true; } retu
 constexpr unsigned ID_D_TAB = 4599600, ID_D_ITEM = 4599620, ID_D_PREV = 4599660, ID_D_NEXT = 4599661, ID_D_SAVE = 4599662, ID_D_BACK = 4599663;
 constexpr unsigned ID_D_NAME = 4599664, ID_D_VIEW = 4599665, ID_D_INFO = 4599666, ID_D_HEAD = 4599700, ID_D_SUB = 4599680;
 constexpr unsigned ID_D_FORGE = 4599667;   // (23.11. 04:23) Rumpf-Baukasten
+constexpr unsigned ID_D_COPY = 4599668;    // (Wunsch 28.11. 20:56) Entwurf kopieren
 constexpr unsigned ID_D_SLOT = 4599800, ID_D_SPREV = 4599840, ID_D_SNEXT = 4599841, ID_D_SCLEAR = 4599842, ID_D_SFILL = 4599843;
 constexpr unsigned ID_D_SLOTEYE = 4599844;   // (27.11.) alle Plaetze anzeigen/ausblenden
 constexpr unsigned ID_D_DRIVE = 4599870;     // (27.11.) + Index: Antriebsplatz-Knoepfe (bis 8)
@@ -1175,7 +1176,8 @@ bool freeSlots() { return bodySlots() >= 2 && !vtolProp(); }
 bool turretValid(int slot, const DesignPart &t)
 {
 	if (t.kind < PK_WEAPON) { return false; }
-	if (!inFaction(t)) { return false; }
+	// (Wunsch 28.11. 20:56 "frei alle Fraktionen und Reiter kombinieren") gueltig unabhaengig vom Reiter - die Liste zeigt weiter nur den
+	// gewaehlten Reiter (candidates), gewaehlte Teile aus anderen Reitern bleiben stehen
 	// Kommandoturm: nur allein auf Platz 1 (Kommandeure tragen nur ihn); steht er dort, bleiben die anderen Plaetze leer
 	if (t.kind == PK_BRAIN && slot != 0) { return false; }
 	if (slot > 0) { const DesignPart *t0 = partAt(s_ds.slot[0]); if (t0 != nullptr && t0->kind == PK_BRAIN) { return false; } }
@@ -1311,11 +1313,14 @@ void fixOwnLegs()
 	}
 	else if (p != nullptr && p->ownLegs)
 	{
+		int best = -1;
 		for (int i = 0; i < static_cast<int>(s_parts.size()); ++i)
 		{
 			const DesignPart &q = s_parts[static_cast<size_t>(i)];
-			if (q.kind == PK_PROP && !q.ownLegs && q.ptype != "Lift" && inFaction(q)) { s_ds.prop = i; break; }
+			if (q.kind != PK_PROP || q.ownLegs || q.ptype == "Lift") { continue; }
+			if (best < 0 || (inFaction(q) && !inFaction(s_parts[static_cast<size_t>(best)]))) { best = i; }
 		}
+		if (best >= 0) { s_ds.prop = best; }
 	}
 	s_ownLegsBody = s_ds.body;
 }
@@ -1332,7 +1337,7 @@ std::vector<int> candidates(int tab)
 			if (p.ownLegs && !bodyWalks()) { continue; }   // (28.11.) "Own Legs" nur fuer Rumpfe mit Lauf-Animation
 			out.push_back(i);
 		}
-		else if (tab == 2 && turretValid(s_ds.cur, p) && inSub(2, p)) { out.push_back(i); }
+		else if (tab == 2 && inFaction(p) && turretValid(s_ds.cur, p) && inSub(2, p)) { out.push_back(i); }
 	}
 	if (tab == 1)
 	{
@@ -1375,28 +1380,24 @@ void fixTurrets()
 			if (s_parts[static_cast<size_t>(i)].kind == PK_PROP && s_parts[static_cast<size_t>(i)].ptype == "Lift") { s_ds.prop = i; break; }
 		}
 	}
-	// Rumpf aus der gewaehlten Fraktion (Wechsel des Fraktions-Reiters): der erste ihrer Rumpfe
-	const DesignPart *b = partAt(s_ds.body);
-	if (b == nullptr || !inFaction(*b))
+	// (Wunsch 28.11. 20:56 "Antrieb oder Rumpf setzt immer zurueck, sobald man einen aus einem anderen Reiter nimmt - soll nicht
+	// zuruecksetzen") Rumpf und Antrieb bleiben, egal welcher Reiter gewaehlt ist; nur ohne Teil (neuer Entwurf) der erste passende
+	if (partAt(s_ds.body) == nullptr)
 	{
 		for (int i = 0; i < static_cast<int>(s_parts.size()); ++i)
 		{
 			if (s_parts[static_cast<size_t>(i)].kind == PK_BODY && inFaction(s_parts[static_cast<size_t>(i)])) { s_ds.body = i; break; }
 		}
 	}
-	// Antrieb aus der Fraktion: das Gegenstueck (Scav-Laufwerk <-> WZ-Original), sonst dieselbe Art, sonst der erste
 	const DesignPart *p = partAt(s_ds.prop);
-	if (p == nullptr || !inFaction(*p) || (flyOnlyBody() && p->ptype != "Lift"))
+	if (p == nullptr || (flyOnlyBody() && p->ptype != "Lift"))
 	{
-		std::string twin;
-		if (p != nullptr) { twin = (p->id.size() > 5 && p->id.compare(p->id.size() - 5, 5, "-Scav") == 0) ? p->id.substr(0, p->id.size() - 5) : p->id + "-Scav"; }
 		int best = -1;
 		for (int i = 0; i < static_cast<int>(s_parts.size()); ++i)
 		{
 			const DesignPart &q = s_parts[static_cast<size_t>(i)];
-			if (q.kind != PK_PROP || !inFaction(q) || (flyOnlyBody() && q.ptype != "Lift")) { continue; }
-			if (q.id == twin) { best = i; break; }
-			if (best < 0 || (p != nullptr && q.ptype == p->ptype && s_parts[static_cast<size_t>(best)].ptype != p->ptype)) { best = i; }
+			if (q.kind != PK_PROP || (flyOnlyBody() && q.ptype != "Lift") || q.ownLegs) { continue; }
+			if (best < 0 || (inFaction(q) && !inFaction(s_parts[static_cast<size_t>(best)]))) { best = i; }
 		}
 		if (best >= 0) { s_ds.prop = best; }
 	}
@@ -1417,10 +1418,13 @@ void fixTurrets()
 void defaultTurret()
 {
 	for (int s = 0; s < bodySlots(); ++s) { if (s_ds.slot[s] >= 0) { return; } }
-	for (int i = 0; i < static_cast<int>(s_parts.size()); ++i)
+	for (int pass = 0; pass < 2; ++pass)   // zuerst eine Waffe aus dem gewaehlten Reiter
 	{
-		const DesignPart &t = s_parts[static_cast<size_t>(i)];
-		if (t.kind == PK_WEAPON && turretValid(0, t)) { s_ds.slot[0] = i; return; }
+		for (int i = 0; i < static_cast<int>(s_parts.size()); ++i)
+		{
+			const DesignPart &t = s_parts[static_cast<size_t>(i)];
+			if (t.kind == PK_WEAPON && (pass == 1 || inFaction(t)) && turretValid(0, t)) { s_ds.slot[0] = i; return; }
+		}
 	}
 }
 
@@ -2170,13 +2174,15 @@ void WzUnitDesignTitleUI::build()
 	form->attach(edit);
 	edit->id = ID_D_NAME;
 	edit->FontID = font_regular;
-	edit->setGeometry(254, 384, 260, 26);
+	edit->setGeometry(254, 384, 200, 26);
 	edit->setBoxColours(pal_RGBA(80, 100, 150, 255), pal_RGBA(80, 100, 150, 255), pal_RGBA(10, 12, 20, 255));
 	edit->setMaxStringSize(60);
 	edit->setPlaceholder(_("Design name"));
 	edit->setString(WzString::fromUtf8(s_ds.name));
 	wzImgButton(form, ID_D_SAVE, 524, 380, 45 * 13 / 10, 24 * 13 / 10, IMAGE_DES_SAVE, IMAGE_DES_SAVEH, _("Save this design into the fleet and into every game mode"), IC_STAR);
 	headLabel(form, ID_D_HEAD + 5, 514, 414, 82, _("Save"), pal_RGBA(255, 214, 110, 255), font_small, 16, true);
+	// (Wunsch 28.11. 20:56 "ein selbst gebautes Unit Design kopieren") Kopie unter neuem Namen; das Original bleibt, wie es gespeichert war
+	wzTextButton(form, ID_D_COPY, 460, 384, 58, 26, _("Copy"), _("Save as a copy with a new name - the original stays as it was saved, you keep working on the copy"));
 
 	// ---- Fusszeile
 	addMultiBut(*form, ID_D_BACK, 16, PANEL_H - 34, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
@@ -2291,7 +2297,6 @@ TITLECODE WzUnitDesignTitleUI::run()
 			fixTurrets();
 			defaultTurret();
 			s_ds.sub[0] = subOfCurrent(0); s_ds.sub[1] = subOfCurrent(1); s_ds.sub[2] = subOfCurrent(2);
-			s_ds.edited = false;
 		}
 	}
 	else if (id >= ID_D_TAB && id < ID_D_TAB + 3)
@@ -2409,8 +2414,9 @@ TITLECODE WzUnitDesignTitleUI::run()
 	}
 	else if (id == ID_D_PREV) { --s_ds.page; }
 	else if (id == ID_D_NEXT) { ++s_ds.page; }
-	else if (id == ID_D_SAVE)
+	else if (id == ID_D_SAVE || id == ID_D_COPY)
 	{
+		const bool asCopy = id == ID_D_COPY;
 		nlohmann::json t;
 		std::string err;
 		if (!designJson(t, err))
@@ -2420,7 +2426,6 @@ TITLECODE WzUnitDesignTitleUI::run()
 		else
 		{
 			std::string name = s_ds.name.empty() ? autoName() : s_ds.name;
-			t["name"] = name;
 			// in die Flotte (ohne Doppelte); ohne Flotte entsteht "Fleet 1"
 			if (fleets().empty())
 			{
@@ -2432,8 +2437,24 @@ TITLECODE WzUnitDesignTitleUI::run()
 			fleet = std::clamp(fleet, 0, static_cast<int>(fleets().size()) - 1);
 			nlohmann::json &designs = fleets()[fleet]["designs"];
 			if (!designs.is_array()) { designs = nlohmann::json::array(); }
+			if (asCopy)
+			{
+				// Kopie: "Name (2)", "Name (3)" ... - ein Name, den es in der Flotte noch nicht gibt
+				std::string base = name;
+				const size_t lp = base.rfind(" (");
+				if (lp != std::string::npos && base.size() > lp + 3 && base.back() == ')'
+				    && base.find_first_not_of("0123456789", lp + 2) == base.size() - 1) { base = base.substr(0, lp); }
+				for (int n = 2; n < 1000; ++n)
+				{
+					const std::string cand = base + " (" + std::to_string(n) + ")";
+					bool used = false;
+					for (const auto &e : designs) { if (e.is_object() && e.value("name", std::string()) == cand) { used = true; break; } }
+					if (!used) { name = cand; break; }
+				}
+			}
+			t["name"] = name;
 			// per Doppelklick bearbeiteter Entwurf mit unveraendertem Namen: ersetzen (neuer Name = neuer Entwurf)
-			const bool replace = !s_ds.editId.empty() && name == s_ds.editName;
+			const bool replace = !asCopy && !s_ds.editId.empty() && name == s_ds.editName;
 			bool done = false;
 			if (replace && s_ds.editFleet == fleet && s_ds.editIdx >= 0 && s_ds.editIdx < static_cast<int>(designs.size())
 			    && identity(designs[static_cast<size_t>(s_ds.editIdx)]) == s_ds.editId)
@@ -2477,6 +2498,14 @@ TITLECODE WzUnitDesignTitleUI::run()
 			               : std::string(_("Could not write the design files"));
 			s_ds.edited = false;
 			if (replace) { s_ds.editId = identity(t); }   // weitere Aenderungen ersetzen wieder diesen Entwurf
+			if (asCopy)
+			{
+				// weiter an der Kopie arbeiten: Speichern ersetzt ab jetzt die Kopie, das Original bleibt
+				s_ds.name = name; s_ds.edited = true;
+				s_ds.editFleet = fleet; s_ds.editName = name; s_ds.editId = identity(t); s_ds.editIdx = -1;
+				for (size_t k = 0; k < designs.size(); ++k) { if (identity(designs[k]) == s_ds.editId) { s_ds.editIdx = static_cast<int>(k); } }
+				if (ok) { s_ds.info = astringf(_("Copy saved as \"%s\" - the original stays as it was saved; you are now working on the copy"), name.c_str()); }
+			}
 		}
 	}
 	else if (id == ID_D_BACK) { s_fleetReturnSelect = fleet; changeTitleUI(std::make_shared<WzFleetTitleUI>()); rebuild = false; }
