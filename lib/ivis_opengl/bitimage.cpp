@@ -324,6 +324,8 @@ IMAGEFILE *iV_LoadImageFile(const char *fileName)
 			return nullptr;
 		}
 		imageFile->pages[p].id = pie_AddTexPage(pTexture, arbitraryName, gfx_api::texture_type::user_interface);
+		imageFile->pageNames.resize(pageLayout.pages.size());
+		imageFile->pageNames[p] = arbitraryName;
 	}
 	ivImages.clear();
 
@@ -346,6 +348,12 @@ void iV_FreeImageFile(IMAGEFILE *imageFile)
 
 IMAGEFILE::~IMAGEFILE()
 {
+	// MOD (28.11. 21:32): Seiten wieder abmelden - sonst blieben Textur und Name stehen ("tex page images/modforge.img-000 already
+	// exists" beim zweiten Oeffnen der Hull Forge, Grafikspeicher wuchs). Nur wenn die Seite noch diesem Bild gehoert.
+	for (size_t p = 0; p < pages.size() && p < pageNames.size(); ++p)
+	{
+		pie_ReleaseTexPage(pages[p].id, pageNames[p]);
+	}
 	auto it = std::find(files.begin(), files.end(), this);
 	ASSERT(it != files.end(), "Calling iV_FreeImageFile for IMAGEFILE that wasn't loaded??");
 	if (it != files.end())

@@ -134,10 +134,21 @@ void spawn(const Comp &c, int x, int y)
 		if (s.id.toUtf8() == fid) { fs = &s; break; }
 	}
 	if (fs == nullptr || fs->psImd == nullptr) { return; }
-	x += static_cast<int>(gameRand(129)) - 64;
-	y += static_cast<int>(gameRand(129)) - 64;
-	if (x < 0 || y < 0 || !tileOnMap(gameWorld.map, map_coord(x), map_coord(y))) { return; }
-	FEATURE *f = buildFeature(gameWorld, fs, static_cast<UDWORD>(x), static_cast<UDWORD>(y), false);
+	// MOD (28.11., Log "Turret (salvage) already placed ... when trying to place Salvage Laser Legs - removing it"):
+	// ein freies Feld in der Naehe suchen - sonst verdraengt das neue Beuteteil ein schon liegendes (wie in modcombot)
+	int px = -1, py = -1;
+	for (int attempt = 0; attempt < 12; ++attempt)
+	{
+		const int r = 64 + attempt * 24;
+		const int cx = x + static_cast<int>(gameRand(static_cast<uint32_t>(2 * r + 1))) - r;
+		const int cy = y + static_cast<int>(gameRand(static_cast<uint32_t>(2 * r + 1))) - r;
+		if (cx < 0 || cy < 0 || !tileOnMap(gameWorld.map, map_coord(cx), map_coord(cy))) { continue; }
+		if (mapTile(gameWorld.map, map_coord(cx), map_coord(cy))->psObject != nullptr) { continue; }   // dort liegt schon etwas
+		px = cx; py = cy;
+		break;
+	}
+	if (px < 0) { return; }
+	FEATURE *f = buildFeature(gameWorld, fs, static_cast<UDWORD>(px), static_cast<UDWORD>(py), false);
 	if (f != nullptr) { f->rot.direction = gameRand(DEG(360)); }
 }
 }   // namespace

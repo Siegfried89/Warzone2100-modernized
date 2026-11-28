@@ -172,6 +172,16 @@ size_t pie_AddTexPage(gfx_api::texture *pTexture, const char *filename, gfx_api:
 	return pie_AddTexPage_Impl(pTexture, filename, textureType, page);
 }
 
+void pie_ReleaseTexPage(size_t page, const std::string &expectedName)
+{
+	if (page >= _TEX_PAGE.size() || expectedName.empty() || _TEX_PAGE[page].filename != expectedName) { return; }
+	auto it = _NAME_TO_TEX_PAGE_MAP.find(expectedName);
+	if (it != _NAME_TO_TEX_PAGE_MAP.end() && it->second == page) { _NAME_TO_TEX_PAGE_MAP.erase(it); }
+	if (_TEX_PAGE[page].id) { delete _TEX_PAGE[page].id; _TEX_PAGE[page].id = nullptr; }
+	_TEX_PAGE[page].filename.clear();
+	_TEX_PAGE[page].originalFilename.clear();
+}
+
 /*!
  * Turns page filename into a pagename + tc mask if possible
  * \param[in,out] filename Filename to pagify

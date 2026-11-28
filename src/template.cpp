@@ -140,9 +140,20 @@ bool researchedTemplate(const DROID_TEMPLATE *psCurr, int player, bool allowRedu
 	return researchedEverything;
 }
 
+// MOD (28.11.): ein gespeichertes Design aus einer aelteren Mod-Fassung kann Teile enthalten, die es nicht mehr gibt (z.B. B3MFV14-19).
+// Das ist kein Programmfehler: nur die eine Fehlerzeile unten, kein Assert pro Teil (vorher 4 Log-Zeilen je Teil).
+static int templateCompIndexQuiet(COMPONENT_TYPE compType, const WzString &name)
+{
+	if (getCompStatsFromName(name) == nullptr)
+	{
+		return -1;
+	}
+	return getCompFromName(compType, name);
+}
+
 bool droidTemplate_LoadPartByName(COMPONENT_TYPE compType, const WzString &name, DROID_TEMPLATE &outputTemplate)
 {
-	int index = getCompFromName(compType, name);
+	int index = templateCompIndexQuiet(compType, name);
 	if (index < 0)
 	{
 		debug(LOG_ERROR, "Stored template contains an unknown (type: %d) component: %s.", compType, name.toUtf8().c_str());
@@ -160,7 +171,7 @@ bool droidTemplate_LoadPartByName(COMPONENT_TYPE compType, const WzString &name,
 
 bool droidTemplate_LoadWeapByName(size_t destIndex, const WzString &name, DROID_TEMPLATE &outputTemplate)
 {
-	int index = getCompFromName(COMP_WEAPON, name);
+	int index = templateCompIndexQuiet(COMP_WEAPON, name);
 	if (index < 0)
 	{
 		debug(LOG_ERROR, "Stored template contains an unknown (type: %d) component: %s.", COMP_WEAPON, name.toUtf8().c_str());

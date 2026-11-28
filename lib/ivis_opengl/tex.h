@@ -76,6 +76,7 @@ std::vector<std::pair<std::string, std::string>> getReplacedTextures();
 void restoreReplacedTextures(const std::vector<std::pair<std::string, std::string>> &replaced);
 size_t pie_AddTexPage(gfx_api::texture *pTexture, const char *filename, gfx_api::texture_type textureType);
 size_t pie_AddTexPage(gfx_api::texture *pTexture, const char *filename, gfx_api::texture_type textureType, size_t page);
+void pie_ReleaseTexPage(size_t page, const std::string &expectedName);   // MOD (28.11.): Seite freigeben (Platz bleibt leer)
 void pie_TexInit();
 
 std::string pie_MakeTexPageName(const std::string& filename);

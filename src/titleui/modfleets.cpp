@@ -1519,11 +1519,15 @@ bool projectUI(const glm::mat4 &m, const glm::vec3 &p, Vector2i &out)
 	return pie_RotateProjectWithPerspective(&zero, mm, &out) > 0 && out.x != LONG_WAY;
 }
 
+// (28.11. 21:32) Ziffern-Texte nicht mehr als Funktions-Statik: die wurden erst nach dem Abbau der Grafik zerstoert ("Texture resource
+// not cleaned up: text::1 ... text::10" beim Beenden) - jetzt mit den Sinnbildern in modfleetsui::shutdown() freigegeben
+std::map<int, WzText> s_slotNumTexts;
+std::map<int, WzText> s_slotBtnTexts;
+
 WzText &slotNumberText(int n)
 {
-	static std::map<int, WzText> cache;
-	auto it = cache.find(n);
-	if (it == cache.end()) { it = cache.emplace(n, WzText(WzString::fromUtf8(std::to_string(n)), font_small)).first; }
+	auto it = s_slotNumTexts.find(n);
+	if (it == s_slotNumTexts.end()) { it = s_slotNumTexts.emplace(n, WzText(WzString::fromUtf8(std::to_string(n)), font_small)).first; }
 	return it->second;
 }
 
@@ -1820,9 +1824,8 @@ void displaySlotButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	modwzhd::textButton(x0, y0, w, h, std::string(), sel, b->isMouseOverWidget(), down);
 	if (shown) { iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, pal_RGBA(255, 210, 90, 255)); }
 	{
-		static std::map<int, WzText> nums;
-		auto it = nums.find(slot + 1);
-		if (it == nums.end()) { it = nums.emplace(slot + 1, WzText(WzString::fromUtf8(std::to_string(slot + 1)), font_regular)).first; }
+		auto it = s_slotBtnTexts.find(slot + 1);
+		if (it == s_slotBtnTexts.end()) { it = s_slotBtnTexts.emplace(slot + 1, WzText(WzString::fromUtf8(std::to_string(slot + 1)), font_regular)).first; }
 		WzText &tx = it->second;
 		const PIELIGHT col = shown ? pal_RGBA(255, 222, 120, 255) : (sel ? pal_RGBA(235, 240, 255, 255) : pal_RGBA(150, 156, 196, 255));
 		tx.render(x0 + (w - tx.width()) / 2, y0 + (h - tx.lineSize()) / 2 - tx.aboveBase(), col);
@@ -2600,6 +2603,8 @@ namespace modfleetsui
 void shutdown()
 {
 	modhullforge::shutdown();   // (17:55) Baukasten-Sinnbilder liegen ebenfalls in Texturen, die frontendShutdown freigibt
+	s_slotNumTexts.clear();     // (28.11.) Ziffern der Platz-Markierungen
+	s_slotBtnTexts.clear();
 	if (s_icons != nullptr)
 	{
 		iV_FreeImageFile(s_icons);
