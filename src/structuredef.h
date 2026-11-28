@@ -126,6 +126,7 @@ struct STRUCTURE_STATS : public BASE_STATS
 	struct WEAPON_STATS *psWeapStat[MAX_WEAPONS];
 	uint64_t flags;
 	bool combinesWithWall;			//If the structure will trigger nearby walls to try combining with it
+	bool wallPost = false;			// MOD (28.11.): Torpfeiler (Mayday) - Modell -x = Mauerstummel zeigt zur Mauer, +x = Tuerseite zum Tor (siehe wallPostOrientAround)
 	unsigned turretSpinMs = 3000;	// MOD: Drehzeit eines Sensor-Turms ohne Waffe in ms (Standard 3 s; Baukran langsamer)
 	bool infantryBuildable = false;	// MOD: darf auch von Kampf-Infanterie mit Spaten gebaut werden (Graeben, Gruben, Sandsaecke, MG-Nester)
 	bool infantryPassable = false;	// MOD: Infanterie darf das Feld betreten (Graeben, Gruben) und bekommt dort Schutz
