@@ -1063,6 +1063,7 @@ void kf_MaxScrollLimits()
 /* Rotates and pitches the camera by the given amounts, wrapping yaw and clamping pitch */
 void cameraRotate(int deltaYaw, int deltaPitch)
 {
+	if (modfacing::addLook(deltaYaw, deltaPitch)) { return; }   // MOD (29.11.): Verfolgerkamera - Blick um die Einheit drehen
 	playerPos.r.y += deltaYaw;
 	while (playerPos.r.y < 0)
 	{

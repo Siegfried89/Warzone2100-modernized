@@ -1862,7 +1862,22 @@ void displayWorld()
 
 	if (rotateMouseKey.has_value() && rotActive)
 	{
-		if (mouseDown(rotateMouseKey.value()))
+		// MOD (29.11. 21:10): in der Verfolgerkamera dreht das Ziehen den Blick um die Einheit (bleibt danach so) - sonst ueberschrieb die
+		// Verfolgerkamera die Drehung in jedem Bild (die Kamera "sprang zurueck")
+		static bool s_modChaseRot = false;
+		static int s_modChaseRotX = 0, s_modChaseRotY = 0;
+		if (getWarCamStatus() && mouseDown(rotateMouseKey.value()))
+		{
+			if (!s_modChaseRot) { s_modChaseRot = true; s_modChaseRotX = static_cast<int>(rotX); s_modChaseRotY = static_cast<int>(rotY); }
+			const int ddx = mouseX() - s_modChaseRotX, ddy = mouseY() - s_modChaseRotY;
+			s_modChaseRotX = mouseX(); s_modChaseRotY = mouseY();
+			modfacing::addLook(DEG(-ddx) / 4, (bInvertMouse ? -1 : 1) * DEG(ddy) / 4);
+		}
+		else if (!mouseDown(rotateMouseKey.value()))
+		{
+			s_modChaseRot = false;
+		}
+		if (mouseDown(rotateMouseKey.value()) && !getWarCamStatus())
 		{
 			float mouseDeltaX = mouseX() - rotX;
 			float mouseDeltaY = mouseY() - rotY;
@@ -1877,7 +1892,7 @@ void displayWorld()
 			playerPos.r.x = rotationVerticalTracker->setTargetDelta(static_cast<int>(DEG(mouseDeltaY) / 4))->update()->getCurrent();
 			playerPos.r.x = glm::clamp(playerPos.r.x, DEG(360 + MIN_PLAYER_X_ANGLE), DEG(360 + MAX_PLAYER_X_ANGLE));
 		}
-		else
+		else if (!mouseDown(rotateMouseKey.value()))
 		{
 			rotActive = false;
 			ignoreRMBC = true;

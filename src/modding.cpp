@@ -25,6 +25,7 @@
 #include "lib/netplay/netplay.h"
 
 #include "modding.h"
+#include "init.h"   // MOD (29.11.): versionedModsPath
 
 #include <string>
 #include <vector>
@@ -191,7 +192,18 @@ void printSearchPath()
 void setOverrideMods(char *modlist)
 {
 	override_mods = split(modlist, ", ");
-	override_mod_list = modlist;
+	// MOD (29.11. "Failed to load a save game"): Mods im Ordner "autoload" laufen immer mit. Ein Spielstand merkt sich seine Mods - einer
+	// von vor der Teilung des Mod-Pakets kennt nur "ScavMod.wz", ohne "ScavModAssets.wz" fehlten dann Ordner (audio/mf) und das Laden brach ab.
+	WZ_PHYSFS_enumerateFiles(versionedModsPath(MODS_AUTOLOAD), [](const char *i) -> bool {
+		const std::string n = i ? i : "";
+		const bool isWz = n.size() > 3 && (n.compare(n.size() - 3, 3, ".wz") == 0 || n.compare(n.size() - 3, 3, ".WZ") == 0);
+		if (isWz && n[0] != '.' && std::find(override_mods.begin(), override_mods.end(), n) == override_mods.end()) { override_mods.push_back(n); }
+		return true;
+	});
+	std::vector<std::string> sortedMods = override_mods;   // wie getModList(): sortiert, ohne Doppelte
+	std::sort(sortedMods.begin(), sortedMods.end());
+	sortedMods.erase(std::unique(sortedMods.begin(), sortedMods.end()), sortedMods.end());
+	override_mod_list = strJoin(sortedMods, ", ");
 	use_override_mods = true;
 }
 

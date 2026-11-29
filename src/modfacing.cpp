@@ -74,6 +74,8 @@ bool s_steering = false;   // (27.11.) die Tastensteuerung bewegt gerade selbst 
 bool s_lookArmed = false, s_looking = false;
 int s_lookPressX = 0;
 int s_lookYaw = 0;
+int s_lookPressYaw = 0;   // (29.11.) Blick beim Druecken - Ziehen dreht von dort weiter
+int s_lookPitch = 0;      // (29.11.) Neigung zusaetzlich zum flachen Hinterher-Blick (Bild hoch/runter wie im Normalmodus)
 
 DROID *findOwn(int player, uint32_t id)
 {
@@ -415,7 +417,7 @@ void tick()
 	{
 		stopDriving();
 	}
-	if (!getWarCamStatus()) { s_lookArmed = s_looking = false; s_lookYaw = 0; }
+	if (!getWarCamStatus()) { s_lookArmed = s_looking = false; s_lookYaw = 0; s_lookPitch = 0; }
 	for (auto it = s_pending.begin(); it != s_pending.end();)
 	{
 		const Pending &p = it->second;
@@ -488,12 +490,26 @@ int lookYaw()
 	return s_lookYaw;
 }
 
+int lookPitch()
+{
+	return s_lookPitch;
+}
+
+bool addLook(int deltaYaw, int deltaPitch)
+{
+	if (!getWarCamStatus()) { return false; }
+	s_lookYaw = static_cast<int>(static_cast<int16_t>(static_cast<uint16_t>(s_lookYaw + deltaYaw)));   // ganz herum erlaubt
+	s_lookPitch = std::clamp(s_lookPitch + deltaPitch, -DEG(40), DEG(14));
+	return true;
+}
+
 bool processLook(bool overUi)
 {
 	if (!getWarCamStatus())
 	{
 		s_lookArmed = s_looking = false;
 		s_lookYaw = 0;
+		s_lookPitch = 0;
 		return false;
 	}
 	if (!s_lookArmed)
@@ -502,6 +518,7 @@ bool processLook(bool overUi)
 		s_lookArmed = true;
 		s_looking = false;
 		s_lookPressX = mouseX();
+		s_lookPressYaw = s_lookYaw;
 		return false;   // noch ein moeglicher Klick - WZ sieht den Druck wie gewohnt
 	}
 	const int dx = mouseX() - s_lookPressX;
@@ -513,13 +530,13 @@ bool processLook(bool overUi)
 	{
 		// eine Bildschirmbreite ziehen = eine halbe Drehung; nach rechts ziehen = nach rechts schauen
 		const int w = std::max(1, static_cast<int>(pie_GetVideoBufferWidth()));
-		s_lookYaw = std::clamp(-dx * DEG(180) / w, -DEG(170), DEG(170));
+		s_lookYaw = static_cast<int>(static_cast<int16_t>(static_cast<uint16_t>(s_lookPressYaw - dx * DEG(180) / w)));
 	}
 	if (mouseReleased(MOUSE_LMB) || !mouseDown(MOUSE_LMB))
 	{
 		const bool was = s_looking;
 		s_lookArmed = s_looking = false;
-		s_lookYaw = 0;   // losgelassen: wieder geradeaus hinter dem Fahrzeug
+		// (29.11. 21:10 "Sie springt zurueck, nachdem man sie mit der Maus in eine Richtung gezogen hat"): der Blick bleibt, wohin gezogen wurde
 		return was;      // nur ein Klick: WZ behandelt ihn wie gewohnt
 	}
 	return s_looking;   // waehrend des Umschauens kein Auswahlrahmen
@@ -529,6 +546,7 @@ void reset()
 {
 	s_lookArmed = s_looking = false;
 	s_lookYaw = 0;
+	s_lookPitch = 0;
 	s_steering = false;
 	s_pending.clear();
 	s_armed = s_active = false;
