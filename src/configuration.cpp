@@ -443,6 +443,11 @@ bool loadConfig()
 			war_SetCameraSpeed(CAMERASPEED_DEFAULT);
 			war_setModDefaultsPending(true);
 		}
+		const auto savedCamRev = iniGetIntegerOpt("modCameraRev");
+		if (!savedCamRev.has_value() || savedCamRev.value() < MOD_CAMERA_REV)
+		{
+			war_SetCameraSpeed(CAMERASPEED_DEFAULT);   // (29.11.) einmalig 500, danach gilt wieder die eigene Einstellung
+		}
 	}
 	setShakeStatus(iniGetBool("shake", false).value());
 	atmosSetWeatherEnabled(iniGetBool("weather", true).value());
@@ -1079,6 +1084,7 @@ bool saveConfig()
 	iniSetInteger("difficulty", getDifficultyLevel());		// level
 	iniSetInteger("cameraSpeed", war_GetCameraSpeed());	// camera speed
 	iniSetInteger("modDefaultsRev", MOD_DEFAULTS_REV);	// MOD
+	iniSetInteger("modCameraRev", MOD_CAMERA_REV);	// MOD (29.11.)
 	iniSetBool("radarJump", war_GetRadarJump());		// radar jump
 	iniSetInteger("lodDistanceBias", war_getLODDistanceBiasPercentage());
 	iniSetBool("cameraAccel", getCameraAccel());		// camera acceleration

@@ -34,7 +34,9 @@
 
 #define	CAMERASPEED_MAX		(5000)
 #define	CAMERASPEED_MIN		(100)
-#define	CAMERASPEED_DEFAULT	(1800)
+#define	CAMERASPEED_DEFAULT	(500)	// MOD (29.11. 18:38 "Kamerageschwindigkeit 500 default bitte"), vorher 1800
+/// MOD (29.11.): steigt sie, wird NUR das Kameratempo einmalig auf den Standard gesetzt (die Tastenbelegung bleibt, anders als bei MOD_DEFAULTS_REV)
+#define MOD_CAMERA_REV	(1)
 /// MOD: Version der Mod-Standardwerte; steigt sie, werden Kameratempo und Tastenbelegung einmalig auf die Standardwerte gesetzt
 #define MOD_DEFAULTS_REV	(5)	// 3 (17.11.): Numblock * / - = Zeitfaktor; 4 (21.11.): F = Baumenue (statt Feuer frei); 5 (21.11.): L = Ausrichten
 #define	CAMERASPEED_STEP	(100)
