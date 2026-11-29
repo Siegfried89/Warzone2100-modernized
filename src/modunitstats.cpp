@@ -43,6 +43,8 @@ constexpr int ROW_H = 26, ICON_W = 36, ICON_H = 24, VAL_W = 66, PAD = 4;
 std::shared_ptr<W_SCREEN> s_screen;
 std::shared_ptr<W_CLICKFORM> s_panel;
 std::shared_ptr<W_BUTTON> s_toggle;
+std::shared_ptr<W_CLICKFORM> s_name;   // (29.11.) Name + kurze Beschreibung der gewaehlten Einheit (oben links ueber dem Knopf)
+constexpr int NAME_W = 236, NAME_H = 38;
 std::vector<std::shared_ptr<W_BUTTON>> s_rowTips;   // MOD (21.11.): Tooltips der Zeilen (was bedeutet das Symbol)
 IMAGEFILE *s_img = nullptr;
 bool s_tried = false;
@@ -166,6 +168,44 @@ void drawPanel(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	}
 }
 
+/// (Wunsch 29.11. 21:19 "oben links in der Ecke, ueber dem Button 'Unit values on/off', ein kleines Fenster mit der kurzen
+/// Einheitenbeschreibung / Name - bleibt bis abgewaehlt oder neu ausgewaehlt"): Zeile 1 Name, Zeile 2 Rumpf · Antrieb · Turm
+std::string shortDescription(const DROID *d)
+{
+	std::vector<std::string> parts;
+	auto add = [&parts](const char *n) { if (n != nullptr && n[0] != '\0') { parts.emplace_back(n); } };
+	if (d->droidType == DROID_PERSON) { add(_("Infantry")); }
+	else if (d->isCyborg()) { add(_("Cyborg")); }
+	else
+	{
+		if (const BODY_STATS *b = d->getBodyStats()) { add(getLocalizedStatsName(b)); }
+		if (const PROPULSION_STATS *pr = d->getPropulsionStats()) { add(getLocalizedStatsName(pr)); }
+	}
+	if (d->numWeaps > 0 && d->asWeaps[0].nStat > 0) { add(getLocalizedStatsName(&asWeaponStats[d->asWeaps[0].nStat])); }
+	else if (d->droidType == DROID_CONSTRUCT || d->droidType == DROID_CYBORG_CONSTRUCT) { add(_("Construction")); }
+	else if (d->droidType == DROID_REPAIR || d->droidType == DROID_CYBORG_REPAIR) { add(_("Repair")); }
+	else if (d->droidType == DROID_SENSOR) { add(_("Sensor")); }
+	else if (d->droidType == DROID_COMMAND) { add(_("Commander")); }
+	else if (d->droidType == DROID_ECM) { add(_("ECM")); }
+	std::string out;
+	for (const std::string &pt : parts) { if (!out.empty()) { out += " \xC2\xB7 "; } out += pt; }
+	return out;
+}
+
+void drawName(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
+{
+	const DROID *d = chosen();
+	if (d == nullptr) { return; }
+	const int x0 = static_cast<int>(xOffset) + psWidget->x(), y0 = static_cast<int>(yOffset) + psWidget->y();
+	modui::wzPanel(x0, y0, x0 + psWidget->width(), y0 + psWidget->height());
+	int more = -1;
+	for (const DROID *o : gameWorld.objects.droids[selectedPlayer]) { if (o->selected && !o->died) { more++; } }
+	std::string name = droidGetName(d);
+	if (more > 0) { name += astringf("  (+%d)", more); }
+	modui::text(modui::fit(name, psWidget->width() - 12, 1), x0 + 6, y0 + 3, pal_RGBA(235, 240, 255, 255), 1);
+	modui::text(modui::fit(shortDescription(d), psWidget->width() - 12, 0), x0 + 6, y0 + 21, pal_RGBA(150, 190, 230, 255), 0);
+}
+
 void drawToggle(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 {
 	const W_BUTTON *b = static_cast<const W_BUTTON *>(psWidget);
@@ -197,10 +237,15 @@ void ensureScreen()
 	t->displayFunction = drawToggle;
 	t->setTip(_("Unit values on/off"));
 	t->addOnClickHandler([](W_BUTTON &) { s_on = !s_on; });
+	auto nm = std::make_shared<W_CLICKFORM>();
+	screen->psForm->attach(nm);
+	nm->displayFunction = drawName;
+	nm->setTransparentToClicks(true);
 	widgRegisterOverlayScreenOnTopOfScreen(screen, psWScreen);
 	s_screen = screen;
 	s_panel = panel;
 	s_toggle = t;
+	s_name = nm;
 }
 }
 
@@ -212,6 +257,7 @@ void tick()
 	const DROID *d = chosen();
 	s_toggle->show(want && d != nullptr);
 	s_panel->show(want && d != nullptr && s_on);
+	s_name->show(want && d != nullptr);
 	if (!want || d == nullptr) { return; }
 	// oben links unter der oberen Leiste - (18.11. 12:10 "die Menues ueberlappen sich immer noch extrem") ist links ein WZ-Fenster offen
 	// (Bau-/Fabrik-/Forschungsliste), steht die Werteleiste rechts daneben statt darauf
@@ -224,6 +270,7 @@ void tick()
 			x = std::max(x, f->screenPosX() + f->width() + 6);
 		}
 	}
+	s_name->setGeometry(x, std::max(2, y - NAME_H - 4), NAME_W, NAME_H);   // (29.11.) darueber: Name + Beschreibung
 	s_toggle->setGeometry(x, y, ICON_W, ICON_H);
 	const std::vector<Row> rowList = rowsFor(d);
 	const int rows = static_cast<int>(rowList.size());
@@ -242,7 +289,7 @@ void tick()
 void shutdown()
 {
 	if (s_screen) { widgRemoveOverlayScreen(s_screen); }
-	s_screen = nullptr; s_panel = nullptr; s_toggle = nullptr; s_rowTips.clear();
+	s_screen = nullptr; s_panel = nullptr; s_toggle = nullptr; s_name = nullptr; s_rowTips.clear();
 	if (s_img != nullptr) { iV_FreeImageFile(s_img); s_img = nullptr; }
 	s_tried = false;
 }
