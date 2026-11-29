@@ -805,17 +805,16 @@ static modcompbody::AnimCtx modCompAnimCtx(const DROID *psDroid, bool bButton)
 	if (a.seen != graphicsTime)
 	{
 		const float dt = a.seen == 0 ? 0.f : std::min(0.25f, static_cast<float>(graphicsTime - a.seen) / 1000.f);
-		const double dx = static_cast<double>(psDroid->pos.x - a.x), dy = static_cast<double>(psDroid->pos.y - a.y);
-		const float step = static_cast<float>(std::sqrt(dx * dx + dy * dy));
-		if (a.seen != 0 && dt > 0.f && step < 512.f)   // Spruenge (Transport, Laden) zaehlen nicht
+		if (a.seen != 0 && dt > 0.f)
 		{
-			a.spd += (step / dt - a.spd) * (1.f - std::exp(-dt / 0.2f));
-			const float target = a.spd > 12.f ? 1.f : 0.f;
-			a.moveW += (target - a.moveW) * (1.f - std::exp(-dt / 0.18f));
-			// (29.11. 18:01 "die Own-Legs-Animation extrem quaelend langsam, nicht so schnell wie die eigentliche Animation"): der Lauf-Ablauf
-			// spielt mindestens so schnell wie in der Hull Forge (dort: 1 Durchlauf je eingestellter Dauer) - vorher nur nach Weg (Weg/128),
-			// bei langsamen Einheiten ein Bruchteil davon. Schnelle Einheiten laufen weiter nach Weg (schneller).
-			a.moveClock += std::max(step / 128.f, dt * a.moveW);
+			// (29.11. 21:10 "auf der Map viel weniger smooth (wie abgehackt) und nicht annaehernd so schnell und grazioes wie in der Hull Forge
+			// Preview - exakt die gleiche Geschwindigkeit und Pace"): die Uhr laeuft nur nach Bildzeit, genau wie in der Hull Forge (1 Durchlauf
+			// je eingestellter Dauer). Faehrt/steht kommt aus der Fahrgeschwindigkeit des Spiels - vorher aus den Lagespruengen je Spielschritt
+			// (10 je Sekunde): die Uhr sprang im Takt der Spiellogik, darum abgehackt.
+			a.spd = static_cast<float>(std::abs(psDroid->sMove.speed));
+			const bool moving = psDroid->sMove.Status != MOVEINACTIVE && psDroid->sMove.Status != MOVEHOVER && a.spd > 12.f;
+			a.moveW += ((moving ? 1.f : 0.f) - a.moveW) * (1.f - std::exp(-dt / 0.12f));
+			a.moveClock += dt * a.moveW;
 			a.standClock += dt * (1.f - a.moveW);
 		}
 		uint32_t last = 0;

@@ -23,6 +23,7 @@
 #include "lib/ivis_opengl/pielighting.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/piestate.h"
+#include <physfs.h>   // MOD (29.11.): PHYSFS_exists
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -42,6 +43,23 @@ const iIMDShape *raysShape()
 	{
 		const iIMDBaseShape *b = modelGet(WzString::fromUtf8("modeyerays.pie"));
 		shape = b ? b->displayModel() : nullptr;
+	}
+	return shape;
+}
+
+/// (29.11.) Lichtkegel nach vorn (Spitze am Auge, Achse -z)
+const iIMDShape *coneShape()
+{
+	static const iIMDShape *shape = nullptr;
+	static unsigned gen = 0;
+	if (modelCacheStale(gen))
+	{
+		shape = nullptr;
+		if (PHYSFS_exists("effects/modeyecone.pie"))
+		{
+			const iIMDBaseShape *b = modelGet(WzString::fromUtf8("modeyecone.pie"));
+			shape = b ? b->displayModel() : nullptr;
+		}
 	}
 	return shape;
 }
@@ -145,6 +163,24 @@ int glowHook(const iIMDShape *lvl, int pieFlag, const glm::mat4 &model, const gl
 				                     * glm::rotate(glm::mat4(1.f), t * 0.35f + ph, glm::vec3(0.f, 0.f, 1.f)) * glm::scale(glm::mat4(1.f), glm::vec3(sc));
 				const float a = (cmdEye ? (110.f + 120.f * cmdPulse) : (165.f + 35.f * std::sin(t * 5.1f + ph))) * fade;
 				pie_Draw3DShape(rays, 0, 0, WZCOL_WHITE, pie_ADDITIVE, std::clamp(static_cast<int>(a), 0, 255), bb, view, 0.f, true);
+			}
+			// (Wunsch 29.11. 21:12 "kurze, schnell auslaufende, nach vorne gerichtete, sich konisch oeffnende Strahlen - anstatt so einer
+			// Sonne"): Lichtkegel aus Strahlen-Streifen im Modellraum, Spitze am Auge, nach vorn (-z); dreht sich langsam um die eigene Achse
+			// (die Streifen schimmern), pulsiert mit dem Auge. Von der Seite gut sichtbar, von hinten schwach.
+			if (const iIMDShape *cone = coneShape())
+			{
+				const float coneFade = std::clamp((facing + 0.75f) / 0.9f, 0.f, 1.f);
+				if (coneFade > 0.02f)
+				{
+					const float ext = static_cast<float>(std::max(lvl->max.x - lvl->min.x, lvl->max.y - lvl->min.y));
+					const float sizeK = cmdEye ? std::clamp(ext / 1.8f, 1.f, 6.f) : 1.f;
+					const float flick = 1.f + 0.08f * std::sin(t * 9.7f + ph) + 0.05f * std::sin(t * 23.3f + ph * 0.7f);
+					const glm::mat4 cm = model * glm::translate(glm::mat4(1.f), c + fwdM * (0.25f * sizeK))
+					                     * glm::rotate(glm::mat4(1.f), t * 0.6f + ph, glm::vec3(0.f, 0.f, 1.f))
+					                     * glm::scale(glm::mat4(1.f), glm::vec3(sizeK * (cmdEye ? (0.9f + 0.2f * cmdPulse) : 1.f), sizeK * (cmdEye ? (0.9f + 0.2f * cmdPulse) : 1.f), sizeK * flick));
+					const float ca = (cmdEye ? (120.f + 110.f * cmdPulse) : (175.f + 30.f * std::sin(t * 5.1f + ph))) * coneFade;
+					pie_Draw3DShape(cone, 0, 0, WZCOL_WHITE, pie_ADDITIVE, std::clamp(static_cast<int>(ca), 0, 255), cm, view, 0.f, true);
+				}
 			}
 		}
 	}

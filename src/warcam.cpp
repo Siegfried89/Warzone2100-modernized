@@ -921,7 +921,7 @@ static bool camTrackCamera()
 		trackingCamera.velocity = Vector3f(0.f, 0.f, 0.f);
 		trackingCamera.acceleration = Vector3f(0.f, 0.f, 0.f);
 		trackingCamera.rotation.y = static_cast<float>(static_cast<uint16_t>(yaw + DEG(180)));
-		trackingCamera.rotation.x = static_cast<float>(static_cast<uint16_t>(-DEG(MOD_CHASE_PITCH_DEG)));
+		trackingCamera.rotation.x = static_cast<float>(static_cast<uint16_t>(-DEG(MOD_CHASE_PITCH_DEG) + modfacing::lookPitch()));   // (29.11.) + Neigen
 		trackingCamera.rotVel = Vector3f(0.f, 0.f, 0.f);
 		trackingCamera.rotAccel = Vector3f(0.f, 0.f, 0.f);
 	}
