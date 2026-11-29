@@ -863,10 +863,12 @@ bool orderSelected(unsigned player, int worldX, int worldY)
 	for (DROID *d : gameWorld.objects.droids[player])
 	{
 		// (18.11.) Pickup/Tanker bauen nicht mehr (kein Baufahrzeug) - beladene Lkw laden mit Strg + Klick trotzdem hier ab
-		if (d == nullptr || !d->selected || !(canFortify(d) || modcrates::wantsUnload(d))) { continue; }
+		if (d == nullptr || !d->selected || !(canFortify(d) || modcrates::wantsUnload(d) || modoil::wantsUnload(d))) { continue; }
 		DroidOrder sOrder(DORDER_FORTIFY, Vector2i(worldX, worldY));
 		// MOD (16.11.): Lkw mit Munitionskisten laden sie hier ab statt eine Befestigung zu bauen
-		sOrder.direction = modcrates::wantsUnload(d) ? modcrates::CODE_UNLOAD : static_cast<uint16_t>(s_tier);
+		// (Wunsch 29.11. 01:18) Lkw/Tanker mit Oelfaessern stellen sie hier als Haufen ab
+		sOrder.direction = modcrates::wantsUnload(d) ? modcrates::CODE_UNLOAD
+		                 : (modoil::wantsUnload(d) ? modoil::CODE_OIL_DROP : static_cast<uint16_t>(s_tier));
 		sendDroidInfo(d, sOrder, false, currentOrderSource());
 		any = true;
 	}

@@ -65,7 +65,7 @@ namespace
 // kleiner Bonus) -> Kraftwerk und Tankstelle. Rohoel geht nur noch in die Raffinerie; Kraftwerk, Lager und Tankstelle bekommen nur
 // veredelte Faesser vom Tanker. Alle Speicher starten leer.
 constexpr int DERRICK_CAP = 20;             // Fass-Plaetze am Oelturm ("deutlich mehr als 5")
-constexpr int DERRICK_SECS = 180;           // jeder Oelturm foerdert gleich: 1 Fass alle 3 Minuten, ohne Kraftwerk-Verknuepfung
+constexpr int DERRICK_SECS = 180 / DERRICK_MULT;   // jeder Oelturm foerdert gleich: 1 Fass alle 60 s (29.11., vorher 3 Minuten), ohne Kraftwerk-Verknuepfung
 constexpr int GEN_ENERGY = 100;             // Energie je Fass im Kraftwerk ohne Modul (Modul +50 %, Forschung wie WZ) = WZ-Foerderung
 constexpr int GEN_REF_POINTS = 55;          // Bezug: Kraftwerk ohne Modul hat 55 Leistungspunkte (WZ-Wert)
 constexpr int STORE_BONUS = 10;             // Fass ueber das Lager: +10 % Energie
@@ -114,6 +114,7 @@ struct CargoState
 	bool manualWait = false;    // (18.11.) nach einem Spieler-Befehl: erst kurz frei stehen, dann wieder Autopilot
 	int idleSec = 0;
 	bool forced = false;        // (21.11.) Auftrag kam per Klick auf ein Oel-Gebaeude (startOrder) - kein "fremder" Spieler-Befehl
+	bool optIn = false;         // (29.11.) Lkw mit Ladeflaeche: faehrt Oel erst, nachdem der Spieler ihn auf ein Oel-Gebaeude geklickt hat
 };
 
 struct Boom
@@ -140,6 +141,8 @@ std::map<uint32_t, int> s_storeR;           // Wasserturm (Feature) -> veredelte
 std::map<uint32_t, int> s_refIn, s_refOut, s_refT;   // Raffinerie: Eingang, Ausgang, Sekunden im laufenden Fass
 std::map<uint32_t, CargoState> s_cargo;     // Lkw -> Zustand
 std::map<uint32_t, int> s_station;           // (16.11.) Tankstelle -> Vorrat in Promille-Faessern (1000 = 1 Fass)
+std::map<uint32_t, int> s_pile;              // (29.11.) Fass-Haufen -> Faesser + Inhalt * 65536 (1 roh, 2 veredelt)
+constexpr int PILE_CAP = 12;                 // Faesser je Haufen
 std::map<std::pair<int, int>, int> s_lowered;   // tiefe Graeben: abgesenkte Kachel -> Tiefe (modterrain)
 std::vector<Boom> s_booms;
 std::vector<Replace> s_repl;
@@ -218,10 +221,82 @@ int cargoCapacity(const DROID *d)
 {
 	const CONSTRUCT_STATS *cs = d->getConstructStats();
 	if (cs == nullptr) { return 0; }
-	// (Wunsch 24.11. 17:01 "Fasstransporter-Trucks GANZ entfernen ... Den Oeltransport von jeder Stelle zu jeder Stelle uebernehmen ab jetzt
-	// NUR noch die Oeltanker"): Ladeflaechen (Pickup, Pritsche, Schaufel) fahren kein Oel mehr (Munitionskisten weiterhin, modcrates)
 	if (idIs(cs->id, "ScavTank") || idIs(cs->id, "ScavTankB")) { return 10; }
+	// (Wunsch 29.11. 01:18 "bring LKWs wieder zurueck. Sie sollen Faesser aufnehmen koennen (sichtbar auf der Ladeflaeche), und per Klick
+	// wieder abstellbar sein"): Scav-Lkw mit offener Ladeflaeche ScavBed1/2/3 tragen 4/6/8 Faesser - aber nur auf Befehl (CargoState.optIn)
+	if (idIs(cs->id, "ScavBed1")) { return 4; }
+	if (idIs(cs->id, "ScavBed2")) { return 6; }
+	if (idIs(cs->id, "ScavBed3")) { return 8; }
 	return 0;
+}
+
+bool isPileStats(const STRUCTURE_STATS *st)
+{
+	return st != nullptr && st->id.startsWith("A0BarrelPile");
+}
+
+int pileN(uint32_t id)
+{
+	const auto it = s_pile.find(id);
+	return it == s_pile.end() ? 0 : (it->second & 0xffff);
+}
+
+int pileContent(uint32_t id)
+{
+	const auto it = s_pile.find(id);
+	return it == s_pile.end() ? 0 : ((it->second >> 16) & 3);
+}
+
+void setPile(uint32_t id, int n, int content)
+{
+	s_pile[id] = std::clamp(n, 0, PILE_CAP) + std::clamp(content, 0, 3) * 65536;
+}
+
+bool pileTileFree(int tx, int ty)
+{
+	if (tx < 1 || ty < 1 || tx >= gameWorld.map.width - 1 || ty >= gameWorld.map.height - 1) { return false; }
+	MAPTILE *t = mapTile(gameWorld.map, tx, ty);
+	return t != nullptr && !TileIsOccupied(t) && terrainType(t) != TER_WATER && terrainType(t) != TER_CLIFFFACE;
+}
+
+/// (Wunsch 29.11. 01:18) n Faesser bei (wx, wy) abstellen: zuerst auf einen eigenen Haufen gleichen Inhalts mit Platz in der Naehe,
+/// sonst als neuer Haufen "A0BarrelPile" auf das naechste freie Feld (nicht unter dem Lkw). Gibt die Faesser zurueck, die nicht passten.
+int dropBarrels(const DROID *d, int wx, int wy, int n, int content)
+{
+	if (d == nullptr || n <= 0 || d->player >= MAX_PLAYERS) { return n; }
+	const int cx = map_coord(wx), cy = map_coord(wy);
+	for (STRUCTURE *s : gameWorld.objects.structures[d->player])
+	{
+		if (n <= 0) { break; }
+		if (s == nullptr || s->died || !isPileStats(s->pStructureType) || pileContent(s->id) != content) { continue; }
+		if (std::max(std::abs(map_coord(s->pos.x) - cx), std::abs(map_coord(s->pos.y) - cy)) > 1) { continue; }
+		const int put = std::min(n, PILE_CAP - pileN(s->id));
+		if (put > 0) { setPile(s->id, pileN(s->id) + put, content); n -= put; }
+	}
+	const int idx = getStructStatFromName(WzString::fromUtf8("A0BarrelPile"));
+	if (idx < 0) { return n; }
+	for (int r = 0; r <= 2 && n > 0; ++r)
+	{
+		for (int dy = -r; dy <= r && n > 0; ++dy)
+		{
+			for (int dx = -r; dx <= r && n > 0; ++dx)
+			{
+				if (std::max(std::abs(dx), std::abs(dy)) != r) { continue; }
+				const int tx = cx + dx, ty = cy + dy;
+				if (!pileTileFree(tx, ty) || (tx == map_coord(d->pos.x) && ty == map_coord(d->pos.y))) { continue; }
+				STRUCTURE *s = buildStructureDir(gameWorld, &asStructureStats[idx], static_cast<UDWORD>(world_coord(tx) + TILE_UNITS / 2),
+				                                 static_cast<UDWORD>(world_coord(ty) + TILE_UNITS / 2), static_cast<uint16_t>((d->id * 9973u) & 0xc000u),
+				                                 d->player, false, generateSynchronisedObjectId(), false, true, true);
+				if (s == nullptr) { continue; }
+				s->status = SS_BUILT;
+				buildingComplete(s, gameWorld);
+				const int put = std::min(n, PILE_CAP);
+				setPile(s->id, put, content);
+				n -= put;
+			}
+		}
+	}
+	return n;
 }
 
 bool isTank(const DROID *d)
@@ -603,7 +678,7 @@ EconomyView economyView(int p)
 			const int pip = pipedDerricks(s);
 			v.pipedDerricks += pip;
 			v.pipeSlots += PIPE_PER_GEN;
-			pipeRateNum += static_cast<int64_t>(60) * getPowerModifier(p) * std::max(1, getBuildingPowerPoints(s)) * pip;
+			pipeRateNum += static_cast<int64_t>(60) * getPowerModifier(p) * std::max(1, getBuildingPowerPoints(s)) * pip * DERRICK_MULT;   // (29.11.) x3
 			const int f = generatorFuel(s);
 			if (generatorRunning(s)) { v.gensRunning++; }
 			if (modgrid::generatorStandby(s)) { v.gensStandby++; }
@@ -698,6 +773,19 @@ int stationBarrels(const STRUCTURE *st)
 	return (stationMilli(st) + 999) / 1000;
 }
 
+int derrickBarrels(const STRUCTURE *s)
+{
+	if (s == nullptr || s->pStructureType->type != REF_RESOURCE_EXTRACTOR || !manages(static_cast<int>(s->player))) { return 0; }
+	const auto it = s_barrels.find(s->id);
+	return it == s_barrels.end() ? 0 : std::clamp(it->second, 0, DERRICK_CAP);
+}
+
+int pileBarrels(const STRUCTURE *s)
+{
+	if (s == nullptr || !isPileStats(s->pStructureType)) { return -1; }
+	return pileN(s->id);
+}
+
 void noteIncome(int player, int kind, int amount)
 {
 	if (player < 0 || player >= MAX_PLAYERS || kind < 0 || kind >= INC_COUNT) { return; }
@@ -737,6 +825,7 @@ void reset()
 	s_cargo.clear();
 	s_lowered.clear();
 	s_station.clear();
+	s_pile.clear();
 	s_booms.clear();
 	s_repl.clear();
 	for (int p = 0; p < MAX_PLAYERS; p++) { s_gift[p] = 0; s_bank[p] = 0; s_payRate[p] = 0; s_oilFP[p] = 0; s_lastIncome[p] = 0; s_lastWaste[p] = 0; s_wasteMark[p] = 0; }
@@ -770,6 +859,7 @@ void saveState(std::vector<int64_t> &out)
 		if (s_bank[p] > 0) { out.push_back(12); out.push_back(p); out.push_back(s_bank[p]); }
 	}
 	for (int p = 0; p < MAX_PLAYERS; p++) { if (s_freeTankers[p] > 0) { out.push_back(14); out.push_back(p); out.push_back(s_freeTankers[p]); } }
+	saveMap(out, 15, s_pile);   // (29.11.) abgestellte Fass-Haufen: Faesser + Inhalt * 65536
 	// (24.11. 17:01) geladene Faesser der Tanker (vorher gingen sie beim Speichern verloren): Wert = Anzahl + Inhalt * 65536
 	for (const auto &kv : s_cargo)
 	{
@@ -794,6 +884,7 @@ void loadState(const std::vector<int64_t> &in)
 		case 11: break;   // (26.11.) frueher Strompflicht-Merker (nie ausgewertet, entfernt) - in alten Spielstaenden ueberspringen
 		case 12: if (id < MAX_PLAYERS) { s_bank[id] = iv; } break;
 		case 14: if (id < MAX_PLAYERS) { s_freeTankers[id] = iv; } break;
+		case 15: s_pile[id] = iv; break;
 		case 13: { CargoState &c = s_cargo[id]; c.n = iv & 0xffff; c.content = (iv >> 16) & 3; if (c.content == 0) { c.content = 2; } } break;
 		case 5: s_storeR[id] += iv; break;
 		case 6: s_refIn[id] = iv; break;
@@ -914,13 +1005,34 @@ bool isOilTarget(const DROID *d, const STRUCTURE *s)
 	if (cargoCapacity(d) <= 0) { return false; }
 	const STRUCTURE_STATS *st = s->pStructureType;
 	// (24.11. 17:01) der Tanker faehrt alles: Rohoel am Oelturm, Raffinerie (Rohoel abgeben / veredeltes laden), Kraftwerk, Tankstelle, Lager
-	return st->type == REF_RESOURCE_EXTRACTOR || isRefinery(st) || st->type == REF_POWER_GEN || modfuel::isStation(s) || isOilStore(st);
+	// (29.11.) dazu abgestellte Fass-Haufen (aufnehmen bzw. dazustellen); Lkw mit Ladeflaeche wie der Tanker
+	return st->type == REF_RESOURCE_EXTRACTOR || isRefinery(st) || st->type == REF_POWER_GEN || modfuel::isStation(s) || isOilStore(st) || isPileStats(st);
+}
+
+bool wantsUnload(const DROID *d)
+{
+	if (d == nullptr || cargoCapacity(d) <= 0 || !manages(static_cast<int>(d->player))) { return false; }
+	const auto it = s_cargo.find(d->id);
+	return it != s_cargo.end() && it->second.n > 0;
 }
 
 bool startOrder(DROID *d, int x, int y, uint16_t code)
 {
-	if (code != CODE_OIL) { return false; }
+	if (code != CODE_OIL && code != CODE_OIL_DROP) { return false; }
 	if (d == nullptr || d->player >= MAX_PLAYERS) { return true; }
+	if (code == CODE_OIL_DROP)
+	{
+		// (Wunsch 29.11. 01:18) Strg + Klick auf den Boden: hinfahren und alle Faesser dort als Haufen abstellen
+		if (cargoCapacity(d) <= 0) { return true; }
+		CargoState &c = s_cargo[d->id];
+		if (c.n <= 0) { return true; }
+		d->order = DroidOrder(DORDER_NONE);
+		actionDroid(d, DACTION_NONE);
+		c.player = static_cast<int>(d->player); c.cap = cargoCapacity(d); c.tank = isTank(d);
+		c.manualWait = false; c.idleSec = 0; c.pause = 0; c.stuck = 0; c.forced = true;
+		c.mode = 3; c.kind = 5; c.target = 0; c.tx = x; c.ty = y;
+		return true;
+	}
 	STRUCTURE *tgt = nullptr;
 	for (STRUCTURE *s : gameWorld.objects.structures[d->player])
 	{
@@ -933,13 +1045,21 @@ bool startOrder(DROID *d, int x, int y, uint16_t code)
 	c.cap = cargoCapacity(d);
 	c.tank = isTank(d);
 	c.manualWait = false; c.idleSec = 0; c.pause = 0; c.stuck = 0; c.forced = true;
+	c.optIn = true;   // (29.11.) Lkw: ab jetzt im Arbeitsmodus (Dauerschleife), bis der Spieler ihm etwas anderes befiehlt
 	c.mode = 0;   // nichts Sinnvolles an diesem Gebaeude (z. B. leer zum Kraftwerk): einfach sofort weiter im Arbeitsmodus
 	if (tgt == nullptr) { return true; }
 	const STRUCTURE_STATS *st = tgt->pStructureType;
 	int mode = 0, kind = 0;
 	if (c.n <= 0) { c.content = 0; }
 	const bool raw = c.n > 0 && c.content == 1, refined = c.n > 0 && c.content != 1;
-	if (st->type == REF_RESOURCE_EXTRACTOR) { if (!refined && c.n < c.cap) { mode = 1; kind = 3; } }   // Rohoel am Oelturm laden
+	if (isPileStats(st))
+	{
+		// (29.11.) Fass-Haufen: gleiche Ladung dazustellen, sonst (leer oder gleicher Inhalt) aufnehmen
+		const int pc = pileContent(tgt->id), pn = pileN(tgt->id);
+		if (c.n > 0 && c.content == pc && pn < PILE_CAP) { mode = 2; kind = 6; }
+		else if ((c.n <= 0 || c.content == pc) && c.n < c.cap && pn > 0) { mode = 1; kind = 6; }
+	}
+	else if (st->type == REF_RESOURCE_EXTRACTOR) { if (!refined && c.n < c.cap) { mode = 1; kind = 3; } }   // Rohoel am Oelturm laden
 	else if (isRefinery(st)) { if (raw) { mode = 2; kind = 2; } else if (c.n < c.cap) { mode = 1; kind = 2; } }   // Rohoel abgeben / Veredeltes laden
 	else if (st->type == REF_POWER_GEN) { if (refined) { mode = 2; kind = 0; } }
 	else if (modfuel::isStation(tgt)) { if (refined) { mode = 2; kind = 4; } }
@@ -967,7 +1087,7 @@ void drawCargo(const DROID *d, const iIMDShape *bed, const glm::mat4 &m, const g
 	const CONSTRUCT_STATS *cs = d->getConstructStats();
 	if (cs == nullptr || !cs->id.startsWith("ScavBed")) { return; }   // offene Ladeflaechen; Tanker/Schaufel zeigen nichts
 	const auto it = s_cargo.find(d->id);
-	const int barrels = (it != s_cargo.end() && !it->second.tank) ? std::max(0, it->second.n) : 0;   // (24.11.) immer 0: nur Tanker fahren Oel
+	const int barrels = (it != s_cargo.end() && !it->second.tank) ? std::max(0, it->second.n) : 0;   // (29.11.) Lkw fahren wieder Faesser
 	const int crates = std::max(0, modcrates::crates(d));
 	const int n = std::min(8, barrels + crates);
 	if (n <= 0) { return; }
@@ -1046,6 +1166,12 @@ void onStructureDestroyed(const STRUCTURE *psDel)
 		s_refIn.erase(psDel->id);
 		s_refOut.erase(psDel->id);
 		s_refT.erase(psDel->id);
+	}
+	else if (isPileStats(st))
+	{
+		const int n = pileN(psDel->id);   // (29.11.) abgestellte Faesser gehen hoch
+		s_pile.erase(psDel->id);
+		if (n > 0) { queueBoom(psDel->pos.x, psDel->pos.y, psDel->pos.z, n, true, 100); }
 	}
 	else if (isPipe(st) && !isBroken(st) && psDel->status == SS_BUILT)
 	{
@@ -1225,6 +1351,7 @@ void logistics()
 			else if (st->type == REF_POWER_GEN) { sn.gens.push_back(s); liveStruct.insert(s->id); sById[s->id] = s; }
 			else if (isRefinery(st)) { sn.refs.push_back(s); liveStruct.insert(s->id); sById[s->id] = s; }
 			else if (modfuel::isStation(s)) { sn.stations.push_back(s); liveStruct.insert(s->id); sById[s->id] = s; if (s_station.find(s->id) == s_station.end()) { s_station[s->id] = STATION_START * 1000; } }
+			else if (isPileStats(st)) { liveStruct.insert(s->id); sById[s->id] = s; }   // (29.11.) abgestellte Faesser
 			else if (isPipe(st))
 			{
 				if (isBroken(st)) { brokenPieces.push_back(s); }
@@ -1411,6 +1538,8 @@ void logistics()
 			c.x = d->pos.x; c.y = d->pos.y; c.z = d->pos.z;
 			liveDroid.insert(d->id);
 			if (modcrates::busy(d->id)) { continue; }   // MOD: faehrt gerade Munitionskisten - kein Oel-Autopilot
+			// (29.11.) Lkw mit Ladeflaeche: nur nach einem Oel-Befehl (Klick auf Oel-Gebaeude/Fass-Haufen, Strg + Klick zum Abstellen)
+			if (!c.tank && !c.optIn && c.mode == 0) { continue; }
 			if (c.pause > 0) { c.pause--; continue; }
 
 			const bool ownMove = d->order.type == DORDER_MOVE && d->order.pos == Vector2i(c.tx, c.ty);
@@ -1431,9 +1560,15 @@ void logistics()
 				c.mode = 0;       // der Spieler hat selbst einen Befehl gegeben: Autopilot wartet, bis der Lkw wieder frei ist
 				c.manualWait = true;
 				c.idleSec = 0;
+				if (!c.tank) { c.optIn = false; }   // (29.11.) Lkw: anderer Befehl beendet den Oel-Arbeitsmodus (die Ladung bleibt drauf)
 				continue;
 			}
-			if (c.mode == 0 && (!idleOrder || freshOrder)) { c.manualWait = true; c.idleSec = 0; continue; }
+			if (c.mode == 0 && (!idleOrder || freshOrder))
+			{
+				c.manualWait = true; c.idleSec = 0;
+				if (!c.tank) { c.optIn = false; }
+				continue;
+			}
 			// (Wunsch 18.11. 02:44) nach einem Spieler-Befehl nimmt der Lkw/Tanker seine Arbeit nach kurzer Wartezeit (5 s frei) wieder auf
 			if (c.mode == 0 && c.manualWait)
 			{
@@ -1459,6 +1594,7 @@ void logistics()
 					const auto it = towerById.find(c.target);
 					if (it != towerById.end()) { exists = true; wx = it->second->pos.x; wy = it->second->pos.y; }
 				}
+				else if (c.kind == 5) { exists = c.n > 0; wx = c.tx; wy = c.ty; }   // (29.11.) Abstellplatz am Boden
 				else
 				{
 					const auto it = sById.find(c.target);
@@ -1467,6 +1603,37 @@ void logistics()
 				if (!exists) { c.mode = 0; }
 				else if (d2(d->pos.x, d->pos.y, wx, wy) <= LR2)
 				{
+					if (c.kind == 5)
+					{
+						// (29.11.) alle Faesser hier als Haufen abstellen (naechstes freies Feld, gleicher Haufen wird aufgefuellt)
+						const int left = dropBarrels(d, c.tx, c.ty, c.n, c.content);
+						c.n = left;
+						if (c.n <= 0) { c.n = 0; c.content = 0; }
+						c.optIn = c.tank ? c.optIn : false;
+						c.mode = 0;
+						continue;
+					}
+					if (c.kind == 6)
+					{
+						// (29.11.) Fass-Haufen: aufnehmen bzw. dazustellen
+						const int pc = pileContent(c.target);
+						int pn = pileN(c.target);
+						if (c.mode == 1 && (c.n <= 0 || c.content == pc))
+						{
+							const int take = std::min(cap - c.n, pn);
+							if (take > 0) { c.n += take; c.content = pc; pn -= take; }
+						}
+						else if (c.mode == 2 && c.content == pc)
+						{
+							const int put = std::min(c.n, PILE_CAP - pn);
+							if (put > 0) { c.n -= put; pn += put; }
+						}
+						if (c.n <= 0) { c.n = 0; c.content = 0; }
+						if (pn <= 0) { s_pile.erase(c.target); if (ts != nullptr) { removeStruct(ts, true, gameWorld); } }
+						else { setPile(c.target, pn, pc); }
+						c.mode = 0;
+						continue;
+					}
 					if (c.mode == 1)
 					{
 						const int kindContent = (c.kind == 3) ? 1 : 2;   // Oelturm: Rohoel, Raffinerie: veredelt
@@ -1683,6 +1850,7 @@ void logistics()
 	// Aufraeumen: Eintraege nicht mehr vorhandener Objekte
 	for (auto it = s_fuel.begin(); it != s_fuel.end();) { it = liveStruct.count(it->first) ? std::next(it) : s_fuel.erase(it); }
 	for (auto it = s_barrels.begin(); it != s_barrels.end();) { it = liveStruct.count(it->first) ? std::next(it) : s_barrels.erase(it); }
+	for (auto it = s_pile.begin(); it != s_pile.end();) { it = liveStruct.count(it->first) ? std::next(it) : s_pile.erase(it); }
 	for (auto it = s_progress.begin(); it != s_progress.end();) { it = liveStruct.count(it->first) ? std::next(it) : s_progress.erase(it); }
 	for (auto it = s_refIn.begin(); it != s_refIn.end();) { it = liveStruct.count(it->first) ? std::next(it) : s_refIn.erase(it); }
 	for (auto it = s_station.begin(); it != s_station.end();) { it = liveStruct.count(it->first) ? std::next(it) : s_station.erase(it); }

@@ -1033,6 +1033,20 @@ bool buildMapList(bool campaignOnly)
 	if (!campaignOnly)
 	{
 		loadLevFile("addon.lev", mod_multiplay, false, nullptr);
+		// MOD (29.11. 02:08 "die Testmap funktioniert immer noch nicht"): "addon.lev" laedt nur die gleichnamige Datei - die Testkarte des
+		// Mod-Pakets (Sk-Testgelaende-T1.addon.lev, Daten lose unter multiplay/maps/) wurde nie gelesen. Jetzt auch "*.addon.lev" im
+		// Wurzelordner der Mod-Pakete.
+		std::vector<std::string> modLevs;
+		WZ_PHYSFS_enumerateFiles("", [&modLevs](const char *name) -> bool {
+			const std::string n = name ? name : "";
+			if (n.size() > 10 && n != "addon.lev" && n.compare(n.size() - 10, 10, ".addon.lev") == 0) { modLevs.push_back(n); }
+			return true;
+		});
+		std::sort(modLevs.begin(), modLevs.end());
+		for (const std::string &lf : modLevs)
+		{
+			if (!loadLevFile(lf, mod_multiplay, false, nullptr)) { debug(LOG_ERROR, "MOD: Karten-Eintrag %s nicht lesbar", lf.c_str()); }
+		}
 	}
 	WZ_Maps.clear();
 	if (inMemoryMapArchive != nullptr)

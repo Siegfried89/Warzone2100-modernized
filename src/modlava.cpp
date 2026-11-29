@@ -6,6 +6,9 @@
 
 #include "lib/framework/frame.h"
 #include "lib/gamelib/gtime.h"
+#include "lib/ivis_opengl/piedef.h"
+#include "lib/ivis_opengl/ivisdef.h"
+#include "lib/ivis_opengl/imd.h"
 
 #include "baseobject.h"
 #include "console.h"
@@ -30,6 +33,10 @@
 #include "stats.h"
 #include "structure.h"
 
+#ifndef GLM_ENABLE_EXPERIMENTAL
+	#define GLM_ENABLE_EXPERIMENTAL
+#endif
+#include <glm/gtx/transform.hpp>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -49,6 +56,9 @@ constexpr int FIELD_URANIUM = 30;          // Uran-Einheiten je Lavafeld
 constexpr int HARVEST_SECONDS = 20;        // ein Harvester am Feld foerdert eine Einheit je 20 s
 constexpr unsigned SEEK_IDLE_MS = 4000;    // so lange untaetig, dann faehrt er von selbst zum naechsten erreichbaren Feld
 std::map<uint32_t, int> s_harvestSec;      // Harvester -> Sekunden seit der letzten Einheit
+std::map<uint32_t, int> s_basket;          // (29.11.) Harvester -> Uranfaesser im Korb (0..BASKET)
+constexpr int64_t UNLOAD_RANGE = 2 * 128 + 64;   // so nah am Uranlager wird abgeladen
+unsigned s_noStoreHint[MAX_PLAYERS] = {};    // Hinweis "Uranlager fehlt" hoechstens jede Minute
 std::map<uint32_t, unsigned> s_idleSince;  // Harvester -> Spielzeit, seit der er untaetig ist
 std::map<uint32_t, bool> s_hint;           // Hinweis "nur im Untergrund" je Harvester gegeben
 std::map<uint32_t, bool> s_shaftDone;      // Schacht -> eigenes Start-Lavafeld angelegt
@@ -500,6 +510,43 @@ void tick(GameWorld &world)
 			const bool idle = d->order.type == DORDER_NONE && (d->action == DACTION_NONE || d->action == DACTION_ATTACK);
 			if (!idle) { s_idleSince.erase(d->id); continue; }
 			const unsigned since = s_idleSince.emplace(d->id, gameTime).first->second;
+			// (Wunsch 29.11. 01:35) Uranfaesser im Korb: am Uranlager (Untergrund) abladen - steht der Harvester dort untaetig, gehen die
+			// Faesser ins Uranlager des Spielers (modnuke); ist der Korb voll, faehrt er von selbst zum naechsten eigenen Uranlager
+			int &load = s_basket.emplace(d->id, 0).first->second;
+			if (load > 0)
+			{
+				STRUCTURE *store = nullptr;
+				int64_t sd = INT64_MAX;
+				for (STRUCTURE *s : world.objects.structures[p])
+				{
+					if (s->died || s->status != SS_BUILT || !isUraniumStore(s->pStructureType) || modlayer::layerOf(s) != modlayer::layerOf(d)) { continue; }
+					const int64_t dx = s->pos.x - d->pos.x, dy = s->pos.y - d->pos.y;
+					if (dx * dx + dy * dy < sd) { sd = dx * dx + dy * dy; store = s; }
+				}
+				if (store != nullptr && sd <= UNLOAD_RANGE * UNLOAD_RANGE)
+				{
+					while (load > 0 && modnuke::addUranium(p, 1)) { load--; }
+					if (load > 0) { continue; }   // Uranlager voll: mit dem Rest warten
+					s_idleSince[d->id] = gameTime;
+					continue;
+				}
+				if (load >= BASKET)
+				{
+					if (store == nullptr)
+					{
+						if (static_cast<unsigned>(p) == selectedPlayer && (s_noStoreHint[p] == 0 || gameTime - s_noStoreHint[p] >= 60000))
+						{
+							s_noStoreHint[p] = std::max(1u, gameTime);
+							addConsoleMessage(_("Harvester basket full - build a uranium store underground to unload the uranium barrels"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+						}
+						continue;
+					}
+					double ux = static_cast<double>(d->pos.x - store->pos.x), uy = static_cast<double>(d->pos.y - store->pos.y);
+					const double len = std::max(1.0, std::sqrt(ux * ux + uy * uy));
+					orderDroidLoc(d, DORDER_MOVE, static_cast<UDWORD>(store->pos.x + ux / len * 200.0), static_cast<UDWORD>(store->pos.y + uy / len * 200.0), ModeImmediate);
+					continue;
+				}
+			}
 			FEATURE *f = nearestLava(world, d);
 			if (f == nullptr)
 			{
@@ -544,7 +591,7 @@ void tick(GameWorld &world)
 				}
 				continue;
 			}
-			if (modnuke::uraniumFull(p)) { continue; }   // Lager voll: warten
+			if (load >= BASKET) { continue; }   // (29.11.) Korb voll: abladen (oben)
 			int &hsec = s_harvestSec.emplace(d->id, 0).first->second;
 			// Staub und Funken an den Krallen (nur Anzeige, wenn sichtbar und auf der angezeigten Ebene)
 			if (d->visibleForLocalDisplay() && modlayer::layerOf(d) == modlayer::current() && (s_sec + d->id) % 2 == 0)
@@ -558,11 +605,9 @@ void tick(GameWorld &world)
 			hsec = 0;
 			int &left = s_left.emplace(f->id, FIELD_URANIUM).first->second;
 			if (left <= 0) { continue; }
-			if (modnuke::addUranium(p, 1))
-			{
-				left--;
-				if (left <= 0) { empty.push_back(f->id); }
-			}
+			load++;   // (29.11.) ein Uranfass in den Korb
+			left--;
+			if (left <= 0) { empty.push_back(f->id); }
 		}
 	}
 	for (uint32_t id : empty)
@@ -584,6 +629,7 @@ void tick(GameWorld &world)
 		std::map<uint32_t, bool> alive;
 		for (int p = 0; p < MAX_PLAYERS; p++) { for (const DROID *d : world.objects.droids[p]) { if (!d->died) { alive[d->id] = true; } } }
 		for (auto it = s_harvestSec.begin(); it != s_harvestSec.end();) { it = alive.count(it->first) ? std::next(it) : s_harvestSec.erase(it); }
+		for (auto it = s_basket.begin(); it != s_basket.end();) { it = alive.count(it->first) ? std::next(it) : s_basket.erase(it); }
 		for (auto it = s_idleSince.begin(); it != s_idleSince.end();) { it = alive.count(it->first) ? std::next(it) : s_idleSince.erase(it); }
 		for (auto it = s_hint.begin(); it != s_hint.end();) { it = alive.count(it->first) ? std::next(it) : s_hint.erase(it); }
 	}
@@ -593,6 +639,8 @@ void reset()
 {
 	s_left.clear();
 	s_harvestSec.clear();
+	s_basket.clear();
+	for (unsigned &t : s_noStoreHint) { t = 0; }
 	s_idleSince.clear();
 	s_hint.clear();
 	s_shaftDone.clear();
@@ -603,5 +651,64 @@ void reset()
 	s_placedUnder = false;
 	s_landfill = false;
 	for (int &c : s_cap) { c = 0; }
+}
+
+int basketLoad(const DROID *d)
+{
+	if (d == nullptr) { return 0; }
+	const auto it = s_basket.find(d->id);
+	return it == s_basket.end() ? 0 : it->second;
+}
+
+bool isUraniumStore(const STRUCTURE_STATS *st)
+{
+	return st != nullptr && st->id.startsWith("A0UraniumStore");
+}
+
+void drawBasket(const DROID *d, bool button, const glm::mat4 &m, const glm::mat4 &viewMatrix, int team, PIELIGHT brightness, int pieFlag,
+                int pieFlagData, float stretchDepth)
+{
+	if (d == nullptr || !isMiner(d)) { return; }
+	static iIMDBaseShape *s_basketImd = nullptr, *s_barrelImd = nullptr;
+	static unsigned s_tried = 0;
+	if (modelCacheStale(s_tried))
+	{
+		s_basketImd = modelGet(WzString::fromUtf8("modharvbasket.pie"));
+		s_barrelImd = modelGet(WzString::fromUtf8("moduranbarrel.pie"));
+	}
+	if (s_basketImd == nullptr) { return; }
+	const iIMDShape *bk = s_basketImd->displayModel();
+	pie_Draw3DShape(bk, 0, team, brightness, pieFlag, pieFlagData, m, viewMatrix, stretchDepth);
+	const int n = button ? 0 : std::clamp(basketLoad(d), 0, BASKET);
+	if (n <= 0 || s_barrelImd == nullptr) { return; }
+	// zwei Stapel nebeneinander (links/rechts), je zwei Faesser uebereinander; Fass (37 hoch) auf 70 %
+	const float sc = 0.70f;
+	const float cx = static_cast<float>(bk->max.x) * 0.48f;
+	const float cz = (static_cast<float>(bk->min.z) + static_cast<float>(bk->max.z)) * 0.5f + 1.5f;
+	const float floorY = static_cast<float>(bk->min.y) + 2.0f;
+	for (int k = 0; k < n; ++k)
+	{
+		const float px = (k % 2 == 0) ? -cx : cx;
+		const float py = floorY + static_cast<float>(k / 2) * 37.f * sc;
+		const glm::mat4 mm = m * glm::translate(glm::vec3(px, py, cz)) * glm::rotate(static_cast<float>(k) * 1.3f, glm::vec3(0.f, 1.f, 0.f))
+		                     * glm::scale(glm::vec3(sc));
+		pie_Draw3DShape(s_barrelImd->displayModel(), 0, team, brightness, pieFlag, pieFlagData, mm, viewMatrix, stretchDepth);
+	}
+}
+
+void saveState(std::vector<int64_t> &out)
+{
+	for (const auto &kv : s_basket)
+	{
+		if (kv.second > 0) { out.push_back(static_cast<int64_t>(kv.first)); out.push_back(kv.second); }
+	}
+}
+
+void loadState(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 2 <= in.size(); i += 2)
+	{
+		s_basket[static_cast<uint32_t>(in[i])] = static_cast<int>(std::clamp<int64_t>(in[i + 1], 0, BASKET));
+	}
 }
 }

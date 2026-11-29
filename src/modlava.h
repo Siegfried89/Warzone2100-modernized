@@ -9,9 +9,14 @@
 // Alles haengt nur von Spielzustand und gameRand ab, rechnet also auf allen Rechnern gleich.
 #pragma once
 
-#include "lib/framework/vector.h"
+#include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
+#include <glm/fwd.hpp>
+#include <cstdint>
+#include <vector>
+#include "lib/ivis_opengl/pietypes.h"   // PIELIGHT
 
 struct DROID;
+struct STRUCTURE_STATS;
 struct FEATURE;
 struct BASE_OBJECT;
 struct GameWorld;
@@ -30,4 +35,18 @@ int remaining(const FEATURE *psLava);
 void tick(GameWorld &world);
 /// neues Spiel
 void reset();
+
+/// MOD (Wunsch 29.11. 01:35 "Die Faesser erscheinen im Harvester in einem Korb hinten am Fahrzeug. Kann bis zu 4 (jeweils 2
+/// uebereinandergestapelt) laden ... Die Faesser werden dann am Uranlager abgeladen. Das Lager soll im Untergrund stehen."):
+/// Uranfaesser im Korb des Harvesters (0..BASKET)
+constexpr int BASKET = 4;
+int basketLoad(const DROID *psDroid);
+/// ist das ein Uranlager (A0UraniumStore)?
+bool isUraniumStore(const STRUCTURE_STATS *psStats);
+/// Korb hinten am Harvester (features/modharvbasket.pie) samt geladener Uranfaesser zeichnen; m = Matrix des Rumpfes. Nur Anzeige.
+void drawBasket(const DROID *psDroid, bool button, const glm::mat4 &m, const glm::mat4 &viewMatrix, int team, PIELIGHT brightness, int pieFlag,
+                int pieFlagData, float stretchDepth);
+/// Spielstand: Korb-Ladungen (Paare Harvester-Id, Faesser)
+void saveState(std::vector<int64_t> &out);
+void loadState(const std::vector<int64_t> &in);
 }

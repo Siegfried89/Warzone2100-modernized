@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp> // Must come before WZ includes
 
 #include "modsave.h"
+#include "modlava.h"
 #include "modslots_json.h"
 #include "modshield.h"
 
@@ -135,6 +136,9 @@ void write(const std::string &folder)
 		j["craters"] = terrain;
 		j["fuel"] = fuel;
 		j["oil"] = oil;
+		std::vector<int64_t> basket;
+		modlava::saveState(basket);   // MOD (29.11.): Uranfaesser im Harvester-Korb
+		j["uraniumBasket"] = basket;
 		// (17.11.) Wracks (Alter, Lage, Bauplan) und Abschlepp-Lkw mit Ladung - nach dem Laden bergbar
 		nlohmann::json wr = nlohmann::json::array();
 		for (const modwreck::SavedWreck &w : modwreck::saveState())
@@ -203,6 +207,9 @@ void applyPending()
 		modterrain::loadState(terrain);
 		modfuel::loadState(fuel);
 		modoil::loadState(oil);
+		std::vector<int64_t> basket;
+		readArray(*j, "uraniumBasket", basket);
+		modlava::loadState(basket);
 		std::vector<int> shields;
 		readArray(*j, "shields", shields);
 		modshield::loadState(shields);

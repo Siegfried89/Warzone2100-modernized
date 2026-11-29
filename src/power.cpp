@@ -359,7 +359,7 @@ static void updateCurrentPower(STRUCTURE *psStruct, UDWORD player, int ticks)
 		// MOD (Wunsch 23.11. 19:57 "Ein Oilrig muss per Pipeline angeschlossen sein, damit er staendig fliesst"): je Oelturm, der per
 		// Pipeline an diesem Kraftwerk haengt (modoil, hoechstens 4), fliesst stetig so viel wie bei einem verknuepften WZ-Oelturm
 		const int piped = modoil::pipedDerricks(psStruct);
-		extractedPower = static_cast<int64_t>(piped) * asPower[player].powerModifier * EXTRACT_POINTS * FP_ONE / (100 * GAME_UPDATES_PER_SEC);
+		extractedPower = static_cast<int64_t>(piped) * modoil::DERRICK_MULT * asPower[player].powerModifier * EXTRACT_POINTS * FP_ONE / (100 * GAME_UPDATES_PER_SEC);   // (29.11.) Oeltuerme x3
 	}
 
 	extractedPower *= modoil::INCOME_MULT;   // MOD (24.11. 15:19): alle Energieeinnahmen x3

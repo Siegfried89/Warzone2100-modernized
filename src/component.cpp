@@ -38,6 +38,7 @@
 
 #include "action.h"
 #include "component.h"
+#include "modlava.h"
 #include "modcompbody.h" // MOD (23.11.)
 #include "modoil.h"
 #include "modimpostor.h"
@@ -1478,6 +1479,8 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 		{
 			didDrawSomething = true;
 		}
+		// MOD (Wunsch 29.11. 01:35): Uranfaesser-Korb hinten am Harvester (im Designer/Knopf leer)
+		modlava::drawBasket(psDroid, bButton, bodyMatrix, viewMatrix, static_cast<int>(colour), brightness, pieFlag, iPieData, -(psDroid->heightAboveMap));
 		if (!bButton && modicbm::drawTelJacks(psDroid, bodyMatrix, viewMatrix, static_cast<int>(colour), brightness, pieFlag, psDroid->heightAboveMap))
 		{
 			didDrawSomething = true;   // MOD (18.11. 20:46): Stuetzen des Atomraketen-Werfers
