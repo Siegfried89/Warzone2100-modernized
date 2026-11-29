@@ -15,6 +15,7 @@ struct FEATURE;
 struct PROJECTILE;
 struct FEATURE_STATS;
 struct GameWorld;
+struct iIMDShape;
 
 namespace modwreck
 {
@@ -52,6 +53,13 @@ struct WreckInfo
 };
 /// gelandetes Wrack mit bekanntem Bauplan? (Wracks aus alten Spielstaenden haben keinen)
 bool wreckInfo(const FEATURE *f, WreckInfo &out);
+/// (29.11.) Anzeige: Wrack zeigt das ganze Fahrzeug verkohlt (Rumpf, Laufwerk, Tuerme) - Bauplan in out. Fuer Rumpfe ohne eigenes
+/// Wrack-Modell (vorher: zufaelliges Zivil-/Scav-Autowrack - "Aus einem Python, Ketten, schwere Kanone ist ein Scavenger-Wrack geworden")
+bool fullWreck(const FEATURE *f, WreckInfo &out);
+/// Umriss des ganzen Fahrzeugs (Rumpf + Laufwerk) im Modellraum; false = unbekannt
+bool partsBounds(const WreckInfo &info, Vector3f &mn, Vector3f &mx);
+/// Laufwerk-Modelle des Bauplans (links/rechts bzw. Lauf-Beine in L; keine bei "Own Legs")
+void wreckPropShapes(const WreckInfo &info, const iIMDShape *&L, const iIMDShape *&R);
 /// (Wunsch 27.11.) Wracks liegen frei (keiner Kachel zugeordnet) - die Maus fand sie darum nie: gelandetes Wrack auf dieser Kachel
 /// (nullptr = keins). Fuer Mauszeiger und Klick (Angriff mit allen Waffen, Bergen).
 FEATURE *wreckAtTile(GameWorld &world, int tileX, int tileY);
@@ -71,6 +79,7 @@ struct SavedWreck
 	int xe = 0, ye = 0, halfH = 12, halfW = 12, rollTotal = 90;
 	bool hasInfo = false;
 	bool hull = false;           // (23.11.) hochgeschleuderter Rumpf: zeigt das Rumpf-Modell (aus info.parts)
+	bool full = false;           // (29.11.) ganzes Fahrzeug verkohlt (aus info.parts)
 	WreckInfo info;
 };
 std::vector<SavedWreck> saveState();

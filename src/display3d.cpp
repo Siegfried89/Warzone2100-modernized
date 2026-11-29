@@ -3005,11 +3005,15 @@ void	renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::m
 	}
 
 	iIMDBaseShape *imd = psFeature->sDisplay.imd;
+	modwreck::WreckInfo modFullWreck;
+	const bool modFull = imd && isWreck && modwreck::fullWreck(psFeature, modFullWreck);   // MOD (29.11.): ganzes Fahrzeug verkohlt
 	if (imd && isWreck && modwreck::charred(psFeature))
 	{
 		// MOD (23.11. 03:05): hochgeschleuderter Rumpf - verkohlt (dunkler), Drehpunkt in der Modellmitte
 		const iIMDShape *hm = imd->displayModel();
-		modelMatrix *= glm::translate(glm::vec3(-(hm->min.x + hm->max.x) / 2.f, -(hm->min.y + hm->max.y) / 2.f, -(hm->min.z + hm->max.z) / 2.f));
+		Vector3f mn(hm->min.x, hm->min.y, hm->min.z), mx(hm->max.x, hm->max.y, hm->max.z);
+		if (modFull) { modwreck::partsBounds(modFullWreck, mn, mx); }   // (29.11.) Mitte von Rumpf + Laufwerk
+		modelMatrix *= glm::translate(glm::vec3(-(mn.x + mx.x) / 2.f, -(mn.y + mx.y) / 2.f, -(mn.z + mx.z) / 2.f));
 		brightness.byte.r = static_cast<uint8_t>(brightness.byte.r * 45 / 100);
 		brightness.byte.g = static_cast<uint8_t>(brightness.byte.g * 42 / 100);
 		brightness.byte.b = static_cast<uint8_t>(brightness.byte.b * 40 / 100);
@@ -3044,7 +3048,41 @@ void	renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::m
 		{
 		/* Translate the feature  - N.B. We can also do rotations here should we require
 		buildings to face different ways - Don't know if this is necessary - should be IMO */
-		pie_Draw3DShape(strImd, 0, 0, brightness, pieFlags, 0, modelMatrix, viewMatrix, stretchDepth);
+		glm::mat4 modBodyMat = modelMatrix;
+		const iIMDShape *L = nullptr, *R = nullptr;
+		if (modFull)
+		{
+			modwreck::wreckPropShapes(modFullWreck, L, R);
+			// Lauf-Beine: der Rumpf sitzt auf ihrem Anschluss (Huefte) wie im Spiel
+			const uint32_t pi = modFullWreck.parts[COMP_PROPULSION];
+			if (L != nullptr && pi < asPropulsionStats.size() && asPropulsionStats[pi].walkerIMD != nullptr && !L->connectors.empty())
+			{
+				modBodyMat *= glm::translate(glm::vec3(L->connectors[0].xzy()));
+			}
+		}
+		pie_Draw3DShape(strImd, 0, 0, brightness, pieFlags, 0, modBodyMat, viewMatrix, stretchDepth);
+		if (modFull)
+		{
+			// MOD (29.11.): das ganze Fahrzeug liegt verkohlt da - Laufwerk und Tuerme (Halterung + Waffe) an den Anschluessen des Rumpfes
+			if (L != nullptr) { pie_Draw3DShape(L, 0, 0, brightness, pieFlags, 0, modelMatrix, viewMatrix); }
+			if (R != nullptr && R != L) { pie_Draw3DShape(R, 0, 0, brightness, pieFlags, 0, modelMatrix, viewMatrix); }
+			for (unsigned wi = 0; wi < modFullWreck.numWeaps && wi < MAX_WEAPONS; ++wi)
+			{
+				const uint32_t ws = modFullWreck.weaps[wi];
+				if (ws == 0 || ws >= asWeaponStats.size() || strImd->connectors.empty()) { continue; }
+				const int c = modFullWreck.slots.conn(static_cast<int>(wi));
+				const size_t ci = (c >= 0 && static_cast<size_t>(c) < strImd->connectors.size()) ? static_cast<size_t>(c) : 0;
+				glm::mat4 wm = modBodyMat * glm::translate(glm::vec3(strImd->connectors[ci].xzy()));
+				const WEAPON_STATS &wst = asWeaponStats[ws];
+				if (wst.pMountGraphic != nullptr && wst.pMountGraphic->displayModel() != nullptr)
+				{
+					const iIMDShape *mnt = wst.pMountGraphic->displayModel();
+					pie_Draw3DShape(mnt, 0, 0, brightness, pieFlags, 0, wm, viewMatrix);
+					if (!mnt->connectors.empty()) { wm *= glm::translate(glm::vec3(mnt->connectors[0].xzy())); }
+				}
+				if (wst.pIMD != nullptr && wst.pIMD->displayModel() != nullptr) { pie_Draw3DShape(wst.pIMD->displayModel(), 0, 0, brightness, pieFlags, 0, wm, viewMatrix); }
+			}
+		}
 		// MOD (26.11.): die grossen Landfills haben mehrere Ebenen (je Ebene hoechstens 8192 Flaechen) - alle zeichnen
 		if (strImd != nullptr && strImd->next && psFeature->psStats != nullptr && psFeature->psStats->id.startsWith("Landfill"))
 		{
