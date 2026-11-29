@@ -48,6 +48,7 @@
 #include "modbuild.h"
 #include "modicbm.h"
 #include "modupgrade.h"
+#include "modlava.h"
 #include "modgroundfire.h"   // MOD
 #include "modsound.h"
 #include "modaidiff.h"
@@ -4941,6 +4942,10 @@ bool validLocation(GameWorld& world, BASE_STATS *psStats, Vector2i pos, uint16_t
 	if (psBuilding != nullptr && modsat::isSatellite(psBuilding) && &world == &gameWorld && modlayermap::resident() != modlayer::ORBIT)
 	{
 		return false;   // MOD (22:13): NASDA-Satelliten nur auf einer Orbit-Insel bauen (oder als Modul ans Raketensilo)
+	}
+	if (psBuilding != nullptr && modlava::isUraniumStore(psBuilding) && &world == &gameWorld && modlayermap::resident() != modlayer::UNDERGROUND)
+	{
+		return false;   // MOD (Wunsch 29.11. 01:35 "Das Lager soll im Untergrund stehen"): Uranlager nur im Untergrund
 	}
 	if (psBuilding != nullptr && TileHasStructure(mapTile(world.map, b.map.x, b.map.y)) && &world == &gameWorld)
 	{

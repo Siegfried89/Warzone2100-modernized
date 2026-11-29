@@ -78,7 +78,7 @@ const char *const NIGHT_SKY_KEY = "sky-night";
 const char *const NIGHT_PAGE = "texpages/page-305-sky-night.png";
 const char *const NIGHT_PAGE_OLD = "texpages/page-438-sky-night.png";
 constexpr unsigned DAY_CYCLE_MS = 20 * 60 * 1000;   // ein Tag (Spielzeit): 20 Minuten
-constexpr unsigned NIGHT_MS = DAY_CYCLE_MS * 3 / 10; // davon 30 % Nacht (6 Minuten)
+constexpr unsigned NIGHT_MS = DAY_CYCLE_MS / 2;      // (Wunsch 29.11. 01:20 "Die Naechte auf 50% 50% lang machen") davon 50 % Nacht (10 Minuten)
 constexpr unsigned TWILIGHT_MS = 60 * 1000;          // Daemmerung (Licht blendet ueber)
 float s_nightK = 0.f;          // (20:36) Tag/Nacht-Wechsel: 0 Tag .. 1 Nacht (Daemmerung dazwischen) - Licht an der Oberflaeche
 bool s_skyNight = false;       // Sternenhimmel aufgelegt (Oberflaeche und Orbit)
@@ -332,7 +332,7 @@ void onSkybox(const char *page)
 
 float nightFactor(unsigned t)
 {
-	// Ablauf je Zyklus: Tag (70 %), Abenddaemmerung, Nacht (30 %), Morgendaemmerung; das Spiel beginnt am Morgen
+	// Ablauf je Zyklus: Tag (50 %), Abenddaemmerung, Nacht (50 %), Morgendaemmerung; das Spiel beginnt am Morgen
 	const unsigned ph = (t + TWILIGHT_MS) % DAY_CYCLE_MS;   // Spielbeginn: heller Morgen (Daemmerung gerade vorbei)
 	const unsigned dusk = DAY_CYCLE_MS - NIGHT_MS;
 	auto ramp = [](int x) { return std::min(1.f, std::max(0.f, static_cast<float>(x) / static_cast<float>(TWILIGHT_MS) + 0.5f)); };

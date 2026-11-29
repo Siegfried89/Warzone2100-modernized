@@ -2342,6 +2342,32 @@ TITLECODE WzUnitDesignTitleUI::run()
 		const int k = static_cast<int>(id - ID_D_ANIM);
 		s_prevClip = s_prevClip == k ? -1 : k;
 		s_prevClipStart = realTime;
+		// (29.11. 02:08 "Das Vorschaupreview ... bei Own Legs funktioniert nicht"): Befund ins Log - Rumpf, Posen je Ablauf, bewegte Teile
+		const DesignPart *bp = partAt(s_ds.body);
+		const modcompbody::Def *dd = bp != nullptr ? modcompbody::find(bp->id) : nullptr;
+		if (dd != nullptr && s_prevClip >= 0)
+		{
+			std::vector<glm::mat4> W;
+			int moved = 0;
+			for (int step = 1; step <= 8; ++step)
+			{
+				modcompbody::AnimCtx c;
+				const float t = static_cast<float>(step) * 0.17f;
+				c.time = t;
+				if (s_prevClip == modcompbody::CLIP_MOVING) { c.moveW = 1.f; c.moveClock = t; }
+				else if (s_prevClip == modcompbody::CLIP_STANDING) { c.standClock = t; }
+				else { c.fireAge = t * 0.25f; c.fireW = 1.f; c.fireClock = t; c.standClock = t; }
+				modcompbody::evalAnim(*dd, c, W);
+				int m = 0;
+				for (const glm::mat4 &w : W) { if (std::abs(w[3][0]) + std::abs(w[3][1]) + std::abs(w[3][2]) + std::abs(w[0][0] - 1.f) + std::abs(w[1][1] - 1.f) > 1e-3f) { m++; } }
+				moved = std::max(moved, m);
+			}
+			const iIMDShape *ms = shapeOf(bp->model);
+			size_t lv = 0; for (const iIMDShape *q = ms; q != nullptr; q = q->next.get()) { lv++; }
+			debug(LOG_INFO, "Designer-Vorschau: %s Ablauf %d, Teile %zu, Modell-Ebenen %zu, Posen bewegt/stehend/feuernd %d/%d/%d, bewegte Teile %d",
+			      dd->id.c_str(), s_prevClip, dd->parts.size(), lv, dd->poseCount[modcompbody::CLIP_MOVING], dd->poseCount[modcompbody::CLIP_STANDING],
+			      dd->poseCount[modcompbody::CLIP_FIRING], moved);
+		}
 	}
 	else if (id == ID_D_SLOTEYE)
 	{

@@ -3463,6 +3463,40 @@ static void modDrawStationBarrels(const STRUCTURE *psStructure, int colour, PIEL
 	}
 }
 
+// MOD (Wunsch 29.11. 01:18 "jeder Oelbohrturm stellt sichtbar seine Oelfaesser davor ab. Ich sehe in keinem Fall sichtbar irgendwelche
+// Faesser"): vor dem Oelturm stehen so viele WZ-Oelfaesser, wie er gerade fertig hat (bis 20, Reihen zu fuenf); abgestellte Fass-Haufen
+// (A0BarrelPile) zeigen alle ihre Faesser (das Modell selbst ist das mittlere Fass). Reine Anzeige.
+static void modDrawOilBarrels(const STRUCTURE *psStructure, int colour, PIELIGHT brightness, const glm::mat4 &viewMatrix)
+{
+	if (psStructure->isBlueprint() || psStructure->status != SS_BUILT) { return; }
+	const bool derrick = psStructure->pStructureType->type == REF_RESOURCE_EXTRACTOR;
+	const int pile = derrick ? -1 : modoil::pileBarrels(psStructure);
+	if (!derrick && pile < 0) { return; }
+	const int n = derrick ? modoil::derrickBarrels(psStructure) : pile - 1;
+	if (n <= 0) { return; }
+	static iIMDBaseShape *s_drum = nullptr;
+	static unsigned s_tried = 0;
+	if (modelCacheStale(s_tried)) { s_drum = modelGet("mioil.pie"); }
+	if (s_drum == nullptr) { return; }
+	static const int RING[11][2] = { { 18, 0 }, { -18, 0 }, { 0, 18 }, { 0, -18 }, { 18, 18 }, { -18, -18 }, { 18, -18 }, { -18, 18 }, { 36, 0 }, { -36, 0 }, { 0, 36 } };
+	const int b = std::max(1, static_cast<int>(psStructure->pStructureType->baseBreadth));
+	const float dir = UNDEG(-psStructure->rot.direction);
+	const float cs = std::cos(dir), sn = std::sin(dir);
+	for (int i = 0; i < std::min(n, derrick ? 20 : 11); ++i)
+	{
+		float ox, oz;
+		if (derrick) { ox = -40.f + static_cast<float>(i % 5) * 20.f; oz = static_cast<float>(b * TILE_UNITS / 2 + 16 + (i / 5) * 18); }
+		else { ox = static_cast<float>(RING[i][0]); oz = static_cast<float>(RING[i][1]); }
+		const float wx = static_cast<float>(psStructure->pos.x) + ox * cs + oz * sn;
+		const float wz = static_cast<float>(psStructure->pos.y) - (-ox * sn + oz * cs);
+		if (!worldOnMap(gameWorld.map, static_cast<int>(wx), static_cast<int>(wz))) { continue; }
+		const float gy = static_cast<float>(map_Height(gameWorld.map, static_cast<int>(wx), static_cast<int>(wz)));
+		const float yaw = dir + static_cast<float>((psStructure->id + static_cast<unsigned>(i) * 53u) % 360u) * 0.01745f;
+		const glm::mat4 m = glm::translate(glm::vec3(wx, gy, -wz)) * glm::rotate(yaw, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(0.6f));
+		pie_Draw3DShape(s_drum->displayModel(), 0, colour, brightness, pie_SHADOW, 0, m, viewMatrix);
+	}
+}
+
 void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix)
 {
 	int colour, pieFlagData, ecmFlag = 0, pieFlag = 0;
@@ -3649,6 +3683,7 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 		strImd = strImd->next.get();
 	}
 	modDrawStationBarrels(psStructure, colour, buildingBrightness, viewMatrix);   // MOD: Oelfaesser an der Tankstelle
+	modDrawOilBarrels(psStructure, colour, buildingBrightness, viewMatrix);   // MOD (29.11.): Faesser vor dem Oelturm / im Fass-Haufen
 	setScreenDispWithPerspective(&psStructure->sDisplay, perspectiveViewMatrix * modelMatrix);
 }
 

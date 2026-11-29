@@ -5,7 +5,7 @@
 //  - Schneesturm: dichter, schraeger Schnee, weisser Dunst (Schneekarten); Regen und Schnee wie bisher bei ruhigem Wetter
 //  - ziehende Wolken: der Himmel dreht sich bei Unwetter schneller; passende umgefaerbte Himmelstexturen (page-436..439)
 //  - Nacht: setzt eine Karte/ein Skript einen "...sky-night.png"-Himmel, wird die Landschaft entsprechend abgedunkelt; (20:36) dazu ein
-//    Tag/Nacht-Wechsel (70 % Tag, 30 % Nacht, Sternenhimmel aus dem Nighttime-Mod)
+//    Tag/Nacht-Wechsel (50 % Tag, 50 % Nacht - 29.11., vorher 70/30; Sternenhimmel aus dem Nighttime-Mod)
 // Das Wetter wechselt zufaellig (ruhige Phasen und Unwetter mit weichen Uebergaengen). Karten mit Skript-Wetter (Regen/Schnee) bekommen
 // zusaetzlich Gewitter bzw. Schneesturm. Wird die Wettereinstellung des Spielers ausgeschaltet, bleibt alles still.
 #pragma once
@@ -22,7 +22,7 @@ void onSkybox(const char *page);
 const char *baseSkyPage(const char *current);
 /// bei neuem Spiel / Laden
 void reset();
-/// (17.11. 20:36) Tag/Nacht-Wechsel: 20 Minuten Spielzeit je Tag, davon 30 % Nacht, Daemmerung 1 Minute. Reine Funktionen der Spielzeit
+/// (17.11. 20:36) Tag/Nacht-Wechsel: 20 Minuten Spielzeit je Tag, davon 50 % Nacht (29.11.), Daemmerung 1 Minute. Reine Funktionen der Spielzeit
 /// (auf allen Rechnern gleich). 0 = Tag, 1 = Nacht (Anzeige mit weicher Daemmerung)
 float nightFactor(unsigned gameTimeMs);
 /// ist es Nacht? (Spiellogik: Solarpaneele an der Oberflaeche liefern nachts nichts)

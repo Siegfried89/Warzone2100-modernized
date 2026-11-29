@@ -37,6 +37,9 @@ enum IncomeKind { INC_BARRELS = 0, INC_SOLAR, INC_LAVA, INC_SALVAGE, INC_NUCLEAR
 /// (Wunsch 24.11. 15:19 "Da man in diesem Mod so viel baut, muessen wir alle Energieeinnahmen verdreifachen. Es geht VIEL zu langsam"):
 /// alle Einnahmen x3 - Oeltuerme (WZ-Verknuepfung und Pipeline), Faesser, Solar, Atom, Bergung
 constexpr int INCOME_MULT = 3;
+/// (Wunsch 29.11. 01:18 "ein einzelner Oelbohrturm liefert immer noch VIEL zu langsam. Noch einmal verdreifachen"): jeder Oelturm foerdert
+/// dreimal so viel - Faesser alle 60 s statt alle 3 Minuten, per Pipeline dreimal so viel Fluss (zusaetzlich zu INCOME_MULT)
+constexpr int DERRICK_MULT = 3;
 void noteIncome(int player, int kind, int amount);
 /// (17.11. 20:35) Gebaeude fertig gebaut: Kraftwerk -> ein Oeltanker und ein Fracht-Lkw stehen sofort daneben, Raffinerie -> ein Fracht-Lkw
 void onBuilt(STRUCTURE *psStruct);
@@ -107,6 +110,14 @@ int stationBarrels(const STRUCTURE *psStation);
 void drawOverlay(const glm::mat4 &perspectiveViewMatrix);
 /// (20.11.) Fracht-Lkw oder Oeltanker (Fahrzeug mit Ladeflaeche/Tank fuer Faesser)?
 bool isCargoVehicle(const DROID *psDroid);
+/// (Wunsch 29.11. 01:18 "jeder Oelbohrturm stellt sichtbar seine Oelfaesser davor ab") Faesser, die am Oelturm stehen (Anzeige)
+int derrickBarrels(const STRUCTURE *psDerrick);
+/// (Wunsch 29.11. 01:18 "LKWs ... Faesser aufnehmen ... per Klick wieder abstellbar") abgestellter Fass-Haufen "A0BarrelPile":
+/// Faesser darin, -1 = kein Haufen
+int pileBarrels(const STRUCTURE *psStruct);
+/// Strg + Klick auf den Boden: beladener Lkw/Tanker stellt dort alle Faesser ab (DORDER_FORTIFY.direction)
+constexpr uint16_t CODE_OIL_DROP = 96;
+bool wantsUnload(const DROID *psDroid);
 /// (20.11. 19:06) Fortschritt des laufenden Fasses in der Raffinerie 1..1000; 0 = arbeitet gerade nicht; -1 = keine Raffinerie
 int refineryProgress(const STRUCTURE *psStruct);
 /// (20.11.) geladene Faesser eines Fracht-Lkw / Oeltankers; cap = Plaetze (0 = kein Frachtfahrzeug)
