@@ -23,6 +23,7 @@
 
 /* Standard library headers */
 #include <physfs.h>
+#include <filesystem>   // MOD (29.11.): Spielstaende sicher umbenennen
 #include <string.h>
 
 /* Warzone src and library headers */
@@ -3661,7 +3662,103 @@ LoadingTask<> loadGame(ResourceLoadingController& controller, const GameLoadDeta
 }
 // -----------------------------------------------------------------------------------------
 
+static bool saveGameUnsafe(const char *aFileName, GAME_TYPE saveType, bool isAutoSave);
+
+// MOD (29.11. Engine-Umbau "keine korrupten und unsauberen Spielstaende"): jeder Spielstand wird erst unter einem Zwischennamen
+// geschrieben und geprueft; erst dann wird der alte Stand gleichen Namens zur Sicherung (Unterordner "Sicherungen", die letzten 3 Staende:
+// <Name>-1 = der vorige, -2, -3) und der neue bekommt den richtigen Namen. Bricht das Speichern ab (Absturz, voller Datentraeger, Fehler),
+// bleibt der alte Stand unberuehrt.
+namespace
+{
+std::filesystem::path modRealSavePath(const std::string &virt)
+{
+	const char *wd = PHYSFS_getWriteDir();
+	const std::string s = std::string(wd != nullptr ? wd : "") + "/" + virt;
+	return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t *>(s.data()), s.size()));
+}
+bool modPathExists(const std::filesystem::path &p) { std::error_code ec; return std::filesystem::exists(p, ec); }
+void modPathRemove(const std::filesystem::path &p) { std::error_code ec; std::filesystem::remove_all(p, ec); }
+bool modPathRename(const std::filesystem::path &a, const std::filesystem::path &b)
+{
+	std::error_code ec;
+	if (!std::filesystem::exists(a, ec)) { return true; }
+	std::filesystem::remove_all(b, ec);
+	ec.clear();
+	std::filesystem::rename(a, b, ec);
+	if (ec) { debug(LOG_ERROR, "MOD: Umbenennen fehlgeschlagen: %s", ec.message().c_str()); }
+	return !ec;
+}
+/// beide Teile eines Spielstands (<base>.gam + Ordner <base>) umbenennen
+bool modRenameSave(const std::string &fromBase, const std::string &toBase)
+{
+	const bool a = modPathRename(modRealSavePath(fromBase + ".gam"), modRealSavePath(toBase + ".gam"));
+	const bool b = modPathRename(modRealSavePath(fromBase), modRealSavePath(toBase));
+	return a && b;
+}
+void modRemoveSave(const std::string &base)
+{
+	modPathRemove(modRealSavePath(base + ".gam"));
+	modPathRemove(modRealSavePath(base));
+}
+}
+
 bool saveGame(const char *aFileName, GAME_TYPE saveType, bool isAutoSave)
+{
+	ASSERT_OR_RETURN(false, aFileName && strlen(aFileName) > 4, "Bad savegame filename");
+	const std::string fin = aFileName;
+	if (PHYSFS_getWriteDir() == nullptr || fin.size() < 5 || fin.compare(fin.size() - 4, 4, ".gam") != 0)
+	{
+		return saveGameUnsafe(aFileName, saveType, isAutoSave);
+	}
+	const std::string base = fin.substr(0, fin.size() - 4);
+	const std::string tmpBase = base + "_neu";
+	modRemoveSave(tmpBase);   // Reste eines abgebrochenen Speicherns
+	if (!saveGameUnsafe((tmpBase + ".gam").c_str(), saveType, isAutoSave))
+	{
+		modRemoveSave(tmpBase);
+		return false;
+	}
+	// Pruefung: die .gam-Datei hat Inhalt, der Ordner enthaelt den Spielzustand
+	{
+		std::error_code ec;
+		const auto gamSize = std::filesystem::file_size(modRealSavePath(tmpBase + ".gam"), ec);
+		const bool blob = modPathExists(modRealSavePath(tmpBase + "/gamestate.wz")) || modPathExists(modRealSavePath(tmpBase + "/main.json"));
+		if (ec || gamSize == 0 || !blob)
+		{
+			debug(LOG_ERROR, "MOD: Spielstand %s unvollstaendig geschrieben - der alte Stand bleibt", aFileName);
+			modRemoveSave(tmpBase);
+			return false;
+		}
+	}
+	// Sicherungen weiterschieben: -3 faellt weg, -2 -> -3, -1 -> -2, bisheriger Stand -> -1
+	const size_t slash = base.find_last_of('/');
+	const std::string folder = slash == std::string::npos ? std::string() : base.substr(0, slash + 1);
+	const std::string name = slash == std::string::npos ? base : base.substr(slash + 1);
+	const std::string bk = folder + "Sicherungen/" + name;
+	{
+		std::error_code ec;
+		std::filesystem::create_directories(modRealSavePath(folder + "Sicherungen"), ec);
+	}
+	modRemoveSave(bk + "-3");
+	modRenameSave(bk + "-2", bk + "-3");
+	modRenameSave(bk + "-1", bk + "-2");
+	const bool hadOld = modPathExists(modRealSavePath(fin));
+	if (hadOld && !modRenameSave(base, bk + "-1"))
+	{
+		// alter Stand laesst sich nicht wegschieben (z. B. gesperrt): der neue bleibt unter dem Zwischennamen liegen - nichts geht verloren
+		debug(LOG_ERROR, "MOD: alter Spielstand %s nicht verschiebbar - neuer Stand liegt unter %s_neu", aFileName, base.c_str());
+		return true;
+	}
+	if (!modRenameSave(tmpBase, base))
+	{
+		debug(LOG_ERROR, "MOD: neuer Spielstand nicht umbenennbar - alter Stand zurueck");
+		if (hadOld) { modRenameSave(bk + "-1", base); }
+		return false;
+	}
+	return true;
+}
+
+static bool saveGameUnsafe(const char *aFileName, GAME_TYPE saveType, bool isAutoSave)
 {
 	modlayermap::Scope saveLayerScope(modlayer::SURFACE);   // MOD: Ebenen - gespeichert wird immer die Oberflaechenkarte
 	size_t			fileExtension;

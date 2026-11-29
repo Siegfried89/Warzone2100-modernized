@@ -1806,7 +1806,9 @@ static void displayLoadingErrors()
 		{
 			modelErrorDescription += _("Base game files may be corrupt or outdated - please try reinstalling the game.");
 		}
-		wzDisplayDialog(Dialog_Error, _("Error Loading Game Data"), modelErrorDescription.c_str());
+		// MOD (29.11. Engine-Umbau "Fehler uebergehen statt abstuerzen"): kein Fehlerfenster mehr (es sah aus wie ein Absturz) - die Partie
+		// laeuft mit Ersatz weiter, die Liste steht im Log
+		debug(LOG_ERROR, "MOD: Beim Laden fehlerhafte Spieldaten (Partie laeuft mit Ersatz weiter):\n%s", modelErrorDescription.c_str());
 	}
 }
 

@@ -271,7 +271,7 @@ optional<size_t> iV_GetTexture(const char *filename, gfx_api::texture_type textu
 
 void iV_PrefetchTexturePages(const std::vector<std::pair<std::string, gfx_api::texture_type>> &pages)
 {
-	std::vector<std::pair<std::string, bool>> files;
+	std::vector<gfx_api::ModPrefetchFile> files;
 	std::unordered_set<std::string> seen;
 	for (const auto &pg : pages)
 	{
@@ -280,11 +280,17 @@ void iV_PrefetchTexturePages(const std::vector<std::pair<std::string, gfx_api::t
 		std::string path = WZ_CURRENT_GRAPHICS_OVERRIDES_PREFIX "/texpages/" + pg.first;
 		if (!PHYSFS_exists(path.c_str())) { path = "texpages/" + pg.first; }
 		const WzString load = gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(path));
-		if (!load.endsWith(".png")) { continue; }
-		const bool forceRGB = pg.second == gfx_api::texture_type::game_texture || pg.second == gfx_api::texture_type::user_interface;
-		files.emplace_back(load.toUtf8(), forceRGB);
+		// (29.11.) auch KTX2 (fast alle Mod-Texturen): Umwandlung auf den Hilfsfaeden
+		const bool isKtx2 = load.endsWith(".ktx2");
+		if (!load.endsWith(".png") && !isKtx2) { continue; }
+		gfx_api::ModPrefetchFile f;
+		f.path = load.toUtf8();
+		f.forceRGB = pg.second == gfx_api::texture_type::game_texture || pg.second == gfx_api::texture_type::user_interface;
+		f.ktx2 = isKtx2;
+		f.type = static_cast<int>(pg.second);
+		files.push_back(std::move(f));
 	}
-	gfx_api::modPngPrefetchBegin(std::move(files));
+	gfx_api::modTexPrefetchBegin(std::move(files));
 }
 
 void iV_PrefetchTexturePagesEnd()

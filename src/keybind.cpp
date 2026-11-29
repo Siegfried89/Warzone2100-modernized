@@ -2808,11 +2808,8 @@ void kf_QuickSave()
 	// At the next safe point (see gamestate_capture.h)
 	requestGameStateCapture([]() {
 		const char *filename = bMultiPlayer ? QUICKSAVE_SKI_FILENAME : QUICKSAVE_CAM_FILENAME;
-		const char *quickSaveFolder = bMultiPlayer ? QUICKSAVE_SKI_FOLDER : QUICKSAVE_CAM_FOLDER;
-		if (WZ_PHYSFS_isDirectory(quickSaveFolder))
-		{
-			deleteSaveGame(quickSaveFolder);
-		}
+		// MOD (29.11. Engine-Umbau): der alte Schnellspeicherstand wird nicht mehr vorher geloescht - saveGame() schreibt sicher unter einem
+		// Zwischennamen und schiebt den alten in die Sicherungen (die letzten 3)
 		if (saveGame(filename, GTYPE_SAVE_MIDMISSION)) // still expects a .gam filename... TODO: FIX
 		{
 			console(_("QuickSave"));
