@@ -107,6 +107,8 @@ const char *savegameWithoutExtension(const char *name);
 void gameScreenSizeDidChange(unsigned int oldWidth, unsigned int oldHeight, unsigned int newWidth, unsigned int newHeight);
 void gameDisplayScaleFactorDidChange(float newDisplayScaleFactor);
 nonstd::optional<nlohmann::json> parseJsonFile(const char *filename);
+/// MOD (Runde 2): Standard-Bauteile aus dem Spielstand nach dem Laden der Werte pruefen
+void modValidateDefaultComponents();
 bool saveJSONToFile(const nlohmann::json& obj, const char* pFileName);
 
 #if defined(__EMSCRIPTEN__)
