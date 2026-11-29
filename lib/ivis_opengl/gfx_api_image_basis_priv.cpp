@@ -582,7 +582,10 @@ gfx_api::texture* gfx_api::loadImageTextureFromFile_KTX2(const std::string& file
 	uint32_t maxWidth_u32 = (maxWidth > 0) ? static_cast<uint32_t>(maxWidth) : UINT32_MAX;
 	uint32_t maxHeight_u32 = (maxHeight > 0) ? static_cast<uint32_t>(maxHeight) : UINT32_MAX;
 
-	auto images = gfx_api::loadiVImagesFromFile_Basis(filename.c_str(), textureType, gfx_api::pixel_format_target::texture_2d, nullopt /* auto-detect best possible format */, maxWidth_u32, maxHeight_u32);
+	std::vector<std::unique_ptr<iV_BaseImage>> images;
+	// MOD (29.11.): im Voraus von den Hilfsfaeden umgewandelt (nur ohne Groessengrenze - der Vorlauf wandelt alle Stufen um)
+	if (!(maxWidth > 0 || maxHeight > 0) && gfx_api::modKtx2Take(filename, textureType, images) && !images.empty()) { }
+	else { images = gfx_api::loadiVImagesFromFile_Basis(filename.c_str(), textureType, gfx_api::pixel_format_target::texture_2d, nullopt /* auto-detect best possible format */, maxWidth_u32, maxHeight_u32); }
 	if (images.empty())
 	{
 		// Failed to load

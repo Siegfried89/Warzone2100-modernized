@@ -486,6 +486,12 @@ iIMDBaseShape *modelGet(const WzString &filename)
 		++modelLoadingErrors;
 		return nullptr;
 	}
+	// MOD (29.11. Engine-Umbau): ein fehlendes/kaputtes Modell wird nur EINMAL gesucht und gemeldet (vorher in jedem Bild erneut: 4 Fehlerzeilen
+	// je Versuch, Hunderte Versuche - Ladezeit und Log-Flut). Die Liste gilt bis zum naechsten Neuladen der Modelle.
+	static std::unordered_set<std::string> s_modMissing;
+	static unsigned s_modMissingGen = 0;
+	if (s_modMissingGen != s_modelGeneration) { s_modMissing.clear(); s_modMissingGen = s_modelGeneration; }
+	if (s_modMissing.count(name.toStdString()) != 0) { modelsBeingLoaded.erase(name.toStdString()); return nullptr; }
 	const bool loaded = tryLoad("structs/", name) || tryLoad("misc/", name) || tryLoad("effects/", name)
 	         || tryLoad("components/prop/", name) || tryLoad("components/weapons/", name)
 	         || tryLoad("components/bodies/", name) || tryLoad("features/", name)
@@ -496,6 +502,7 @@ iIMDBaseShape *modelGet(const WzString &filename)
 		return models.at(name.toStdString()).get();
 	}
 	debug(LOG_ERROR, "Could not find: %s", name.toUtf8().c_str());
+	s_modMissing.insert(name.toStdString());
 	return nullptr;
 }
 

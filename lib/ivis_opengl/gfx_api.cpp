@@ -299,6 +299,9 @@ struct ModPngSlot
 	bool forceRGB = false;
 	bool done = false, ok = false, taken = false;
 	iV_Image img;
+	bool ktx2 = false;                                 // (29.11.) KTX2: im Voraus umgewandelte Mip-Stufen
+	int type = 0;
+	std::vector<std::unique_ptr<iV_BaseImage>> mips;
 };
 std::vector<ModPngSlot> s_pngSlots;
 std::unordered_map<std::string, size_t> s_pngIndex;
@@ -320,10 +323,22 @@ void modPngWorker()
 			i = s_pngNext++;
 		}
 		iV_Image img;
-		const bool ok = iV_loadImage_PNG2(s_pngSlots[i].file.c_str(), img, s_pngSlots[i].forceRGB, true);
+		std::vector<std::unique_ptr<iV_BaseImage>> mips;
+		bool ok = false;
+#if defined(BASIS_ENABLED)
+		if (s_pngSlots[i].ktx2)
+		{
+			mips = gfx_api::loadiVImagesFromFile_Basis(s_pngSlots[i].file, static_cast<gfx_api::texture_type>(s_pngSlots[i].type), gfx_api::pixel_format_target::texture_2d);
+			ok = !mips.empty();
+		}
+		else
+#endif
+		{
+			ok = iV_loadImage_PNG2(s_pngSlots[i].file.c_str(), img, s_pngSlots[i].forceRGB, true);
+		}
 		{
 			std::lock_guard<std::mutex> lk(s_pngMx);
-			if (ok) { s_pngSlots[i].img = std::move(img); }
+			if (ok) { s_pngSlots[i].img = std::move(img); s_pngSlots[i].mips = std::move(mips); }
 			s_pngSlots[i].ok = ok;
 			s_pngSlots[i].done = true;
 		}
@@ -339,7 +354,7 @@ bool modPngTake(const std::string &file, bool forceRGB, iV_Image &out)
 	const auto it = s_pngIndex.find(file);
 	if (it == s_pngIndex.end()) { return false; }
 	ModPngSlot &slot = s_pngSlots[it->second];
-	if (slot.taken || slot.forceRGB != forceRGB) { return false; }
+	if (slot.taken || slot.ktx2 || slot.forceRGB != forceRGB) { return false; }
 	slot.taken = true;
 	s_pngFront = std::max(s_pngFront, it->second + 1);
 	s_pngCv.notify_all();
@@ -350,15 +365,42 @@ bool modPngTake(const std::string &file, bool forceRGB, iV_Image &out)
 }
 }
 
+bool gfx_api::modKtx2Take(const std::string& filename, gfx_api::texture_type textureType, std::vector<std::unique_ptr<iV_BaseImage>>& out)
+{
+	if (s_pngThreads.empty()) { return false; }
+	std::unique_lock<std::mutex> lk(s_pngMx);
+	const auto it = s_pngIndex.find(filename);
+	if (it == s_pngIndex.end()) { return false; }
+	ModPngSlot &slot = s_pngSlots[it->second];
+	if (slot.taken || !slot.ktx2 || slot.type != static_cast<int>(textureType)) { return false; }
+	slot.taken = true;
+	s_pngFront = std::max(s_pngFront, it->second + 1);
+	s_pngCv.notify_all();
+	s_pngCv.wait(lk, [&slot] { return slot.done; });
+	if (!slot.ok) { return false; }   // Fehler: der normale Weg laedt noch einmal und meldet ihn
+	out = std::move(slot.mips);
+	return true;
+}
+
 void gfx_api::modPngPrefetchBegin(std::vector<std::pair<std::string, bool>> files)
+{
+	std::vector<ModPrefetchFile> f;
+	f.reserve(files.size());
+	for (auto &e : files) { ModPrefetchFile m; m.path = std::move(e.first); m.forceRGB = e.second; f.push_back(std::move(m)); }
+	modTexPrefetchBegin(std::move(f));
+}
+
+void gfx_api::modTexPrefetchBegin(std::vector<ModPrefetchFile> files)
 {
 	modPngPrefetchEnd();
 	if (files.size() < 4) { return; }
 	s_pngSlots.resize(files.size());
 	for (size_t i = 0; i < files.size(); ++i)
 	{
-		s_pngSlots[i].file = std::move(files[i].first);
-		s_pngSlots[i].forceRGB = files[i].second;
+		s_pngSlots[i].file = std::move(files[i].path);
+		s_pngSlots[i].forceRGB = files[i].forceRGB;
+		s_pngSlots[i].ktx2 = files[i].ktx2;
+		s_pngSlots[i].type = files[i].type;
 		s_pngIndex.emplace(s_pngSlots[i].file, i);
 	}
 	const unsigned workers = std::max(1u, wzparallel::workerCount() - 1);   // der Hauptfaden laedt hoch

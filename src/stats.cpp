@@ -283,9 +283,11 @@ static iIMDBaseShape *statsGetIMD(WzConfig &json, BASE_STATS *psStats, const WzS
 		if (retval == nullptr)
 		{
 			++statModelLoadingFailures;
+			// MOD (29.11. Engine-Umbau "Fehler uebergehen"): fehlt das Modell, steht eine graue Ersatz-Kiste da (misc/modmissing.pie) statt
+			// eines unsichtbaren Teils mit Folgefehlern
+			debug(LOG_ERROR, "MOD: Modell %s fuer %s (%s) fehlt - Ersatz-Kiste", filename.toUtf8().c_str(), getStatsName(psStats), json.fileName().toUtf8().c_str());
+			retval = modelGet("modmissing.pie");
 		}
-		ASSERT(retval != nullptr, "Cannot find the PIE model %s for stat %s in %s",
-		       filename.toUtf8().c_str(), getStatsName(psStats), json.fileName().toUtf8().c_str());
 	}
 	return retval;
 }

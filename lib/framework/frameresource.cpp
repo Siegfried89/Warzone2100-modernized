@@ -56,6 +56,10 @@ static SDWORD resBlockID;
 static void ResetResourceFile();
 
 static ResLoadPlan *activeResLoadPlan = nullptr;
+// MOD (29.11. Engine-Umbau "Fehler uebergehen statt abstuerzen"): ein fehlender Ordner in einer .wrf-Liste (z. B. audio/mf, wenn ein
+// Mod-Paket fehlt) brach das Laden ab ("Failed to parse wrf/audio.wrf" -> Absturz). Jetzt werden seine Eintraege uebersprungen.
+static bool s_modResSkipDir = false;
+static size_t s_modResSkipped = 0;
 static size_t resLoadPlanEntriesPerStepSetting = 1;
 
 bool resParserBeginLoadPlanBuild(ResLoadPlan *plan)
@@ -71,11 +75,14 @@ bool resParserBeginLoadPlanBuild(ResLoadPlan *plan)
 	activeResLoadPlan->entries.clear();
 	activeResLoadPlan->nextEntry = 0;
 	sstrcpy(aCurrResDir, aResDir);
+	s_modResSkipDir = false;
+	s_modResSkipped = 0;
 	return true;
 }
 
 void resParserEndLoadPlanBuild()
 {
+	if (s_modResSkipped > 0) { debug(LOG_INFO, "MOD: %zu Eintraege aus fehlenden Ressourcen-Ordnern uebersprungen", s_modResSkipped); }
 	activeResLoadPlan = nullptr;
 }
 
@@ -107,13 +114,14 @@ bool resParserSetDirectory(const char *directory)
 		sstrcat(aCurrResDir, directory);
 	}
 
+	s_modResSkipDir = false;
 	if (strlen(directory) > 0)
 	{
-		ASSERT(WZ_PHYSFS_isDirectory(aCurrResDir), "%s is not a directory!", aCurrResDir);
 		if (!WZ_PHYSFS_isDirectory(aCurrResDir))
 		{
-			debug(LOG_ERROR, "Resource directory does not exist: %s", aCurrResDir);
-			return false;
+			debug(LOG_ERROR, "MOD: Ressourcen-Ordner fehlt: %s - seine Eintraege werden uebersprungen", aCurrResDir);
+			s_modResSkipDir = true;
+			return true;
 		}
 
 		len = strlen(aCurrResDir);
@@ -136,6 +144,7 @@ bool resParserAddFile(const char *type, const char *file)
 	}
 
 	debug(LOG_NEVER, "file: %s %s", type, file);
+	if (s_modResSkipDir) { ++s_modResSkipped; return true; }   // MOD (29.11.): Ordner fehlt
 	activeResLoadPlan->entries.push_back({aCurrResDir, type, file});
 	return true;
 }
@@ -316,7 +325,15 @@ bool resLoadPlanStep(ResLoadPlan &plan, size_t maxEntriesPerStep)
 		sstrcpy(aCurrResDir, entry.resourceDirectory.c_str());
 		if (!resLoadFile(entry.type.c_str(), entry.file.c_str()))
 		{
-			return false;
+			// MOD (29.11. Engine-Umbau): Ton, Modell, Bild, Film oder Text, der nicht laedt, wird uebersprungen (Ersatz/Stille) statt
+			// das ganze Laden abzubrechen. Nur Spielwerte (S...) und Forschung bleiben Pflicht - ohne sie waere das Spiel inkonsistent.
+			const std::string &t = entry.type;
+			const bool soft = t == "WAV" || t == "IMD" || t == "IMG" || t == "TERTILES" || t == "FLIC" || t == "STR_RES" || t == "AUDIOCFG" || t == "RESEARCHMSG";
+			if (!soft)
+			{
+				return false;
+			}
+			debug(LOG_ERROR, "MOD: %s %s%s laedt nicht - uebersprungen", t.c_str(), entry.resourceDirectory.c_str(), entry.file.c_str());
 		}
 	}
 

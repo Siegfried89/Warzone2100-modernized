@@ -94,6 +94,10 @@ namespace gfx_api
 	// forceRGB in der Reihenfolge, in der sie danach geladen werden. Was nicht in der Liste steht, laedt wie bisher.
 	void modPngPrefetchBegin(std::vector<std::pair<std::string, bool>> files);
 	void modPngPrefetchEnd();
+	// MOD (29.11. Engine-Umbau "Tempo"): auch die KTX2-Seiten (fast alle Mod-Texturen) werden von den Hilfsfaeden im Voraus umgewandelt
+	// (UASTC -> Grafikkarten-Format, alle Mip-Stufen) - vorher wandelte der Hauptfaden ~700 Seiten nacheinander um (~9 s). type je Datei.
+	struct ModPrefetchFile { std::string path; bool forceRGB = false; bool ktx2 = false; int type = 0; };
+	void modTexPrefetchBegin(std::vector<ModPrefetchFile> files);
 }
 
 namespace gfx_api
