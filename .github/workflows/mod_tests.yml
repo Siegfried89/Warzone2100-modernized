@@ -1,0 +1,85 @@
+name: Mod-Test
+
+# MOD (29.11. "Automatische Tests bei jedem Engine-Update - ja erlaube ich"): baut bei jedem Push auf master eine Linux-Fassung und
+# laesst sie ohne Bildschirm spielen: Gefechte mit KI und Bewegungs-Szenarien, Speichern mitten im Spiel, Laden in einem neuen Prozess,
+# Vergleich, ob das geladene Spiel genau so weiterlaeuft (tests/gamestate), und eine Durchsicht der Logs auf Abbrueche und Asserts.
+# Laeuft mit den Original-Spieldaten (die Mod-Pakete enthalten fremdes Material und bleiben lokal) - prueft also die Engine selbst.
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: mod-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mod-test:
+    name: 'Mod-Test (Linux, ohne Bildschirm)'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          path: 'src'
+      - name: Prepare Git Repo for autorevision
+        working-directory: '${{ github.workspace }}/src'
+        run: cmake -P .ci/githubactions/prepare_git_repo.cmake
+      - name: Init Git Submodules
+        working-directory: '${{ github.workspace }}/src'
+        run: git submodule update --init --recursive
+      - name: Build the Docker image
+        working-directory: '${{ github.workspace }}/src'
+        run: docker build --build-arg UID=$UID -f docker/ubuntu-24.04/Dockerfile -t ubuntu .
+      - name: CMake Configure
+        run: |
+          mkdir -p "${{ github.workspace }}/build"
+          docker run --rm -w "${GITHUB_WORKSPACE}/build" -e "CC=/usr/bin/gcc" -e "CXX=/usr/bin/g++" -e "CI=true" -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}" ubuntu \
+            cmake -DCMAKE_BUILD_TYPE=Release -DWZ_ENABLE_WARNINGS:BOOL=OFF -DWZ_BUILD_SENTRY:BOOL=OFF -DENABLE_DISCORD:BOOL=OFF -G"Ninja" "${{ github.workspace }}/src"
+      - name: CMake Build
+        run: |
+          docker run --rm -w "${GITHUB_WORKSPACE}/build" -e "CI=true" -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}" ubuntu cmake --build . -- -k0
+      - name: Smoke - lange Gefechte ohne Bildschirm
+        run: |
+          cat > "${GITHUB_WORKSPACE}/smoke.sh" <<'EOF'
+          #!/bin/sh
+          # je Test ein Gefecht mit KI bis zum Ende-Tick; Abbruch, Zeitueberschreitung oder "fatal" im Log = Fehler
+          BIN="$1"; OUT="$2"; mkdir -p "$OUT"; FAIL=0
+          for T in highground miza; do
+            rm -rf "$OUT/cfg-$T"; mkdir -p "$OUT/cfg-$T"
+            timeout 1200 "$BIN" --configdir="$OUT/cfg-$T" --headless --autogame --skirmish=$T.json --gamestate-test-seed=1 \
+              --gamestate-exit-at-tick=180000 > "$OUT/$T.out" 2>&1
+            RC=$?
+            LOG=$(ls -t "$OUT/cfg-$T"/logs/WZlog-*.txt 2>/dev/null | head -1)
+            NFATAL=$(grep -c "^fatal" "$LOG" 2>/dev/null || echo 0)
+            NASSERT=$(grep -c "Assert in Warzone" "$LOG" 2>/dev/null || echo 0)
+            echo "== $T: Exit $RC, fatal $NFATAL, Asserts $NASSERT"
+            grep "Assert in Warzone" "$LOG" 2>/dev/null | sed 's/.*Assert in Warzone: //' | sort | uniq -c | sort -rn | head -15
+            if [ "$RC" -ne 0 ] || [ "$NFATAL" -ne 0 ]; then FAIL=1; tail -40 "$OUT/$T.out"; fi
+          done
+          exit $FAIL
+          EOF
+          chmod +x "${GITHUB_WORKSPACE}/smoke.sh"
+          docker run --rm -w "${GITHUB_WORKSPACE}" -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}" ubuntu "${GITHUB_WORKSPACE}/smoke.sh" "${GITHUB_WORKSPACE}/build/src/warzone2100" "${GITHUB_WORKSPACE}/modtest-smoke"
+      - name: Speichern + Laden - laeuft das geladene Spiel genau gleich weiter? (Auswahl aus tests/gamestate)
+        if: always()
+        run: |
+          docker run --rm -w "${GITHUB_WORKSPACE}/src" -e OUT="${GITHUB_WORKSPACE}/gamestate-out" -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}" ubuntu \
+            sh tests/gamestate/matrix.sh "${GITHUB_WORKSPACE}/build/src/warzone2100" 'perf_battle 20000 100000 --no-loaded$|highground 60000 90000$|gamestate_deaths' | tee "${GITHUB_WORKSPACE}/matrix.txt"
+          if grep -q "DIFFER\|FAIL\|CRASH" "${GITHUB_WORKSPACE}/matrix.txt"; then exit 1; fi
+      - name: Logs hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mod-test-logs
+          path: |
+            ${{ github.workspace }}/modtest-smoke/**/logs/*.txt
+            ${{ github.workspace }}/modtest-smoke/*.out
+            ${{ github.workspace }}/matrix.txt
+            ${{ github.workspace }}/gamestate-out/*.log
+          if-no-files-found: ignore
