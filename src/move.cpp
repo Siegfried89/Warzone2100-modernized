@@ -51,6 +51,7 @@
 #include "modfacing.h"   // MOD (27.11.): Tastensteuerung hat Vorrang
 #include "modmines.h"      // MOD: Minenraeumer    // MOD (17.11. 19:45): Anlassen + Traegheit
 #include "move.h"
+#include "modterrain.h"
 #include "modbridge.h"
 
 #include "objects.h"
@@ -657,6 +658,17 @@ void updateDroidOrientation(DROID *psDroid, const WorldMapState& mapState)
 	//update height in case were in the bottom of a trough
 	psDroid->pos.z = MAX(psDroid->pos.z, (hx0 + hx1) / 2);
 	psDroid->pos.z = MAX(psDroid->pos.z, (hy0 + hy1) / 2);
+
+	// MOD (29.11. 18:41 "Es sieht bloed aus, wenn Panzer und andere Fahrzeuge in einen Krater fast hineinkippen / sich schraeg stellen"):
+	// die Neigung kommt vom Gelaende OHNE Krater- und Grabenabsenkung (modterrain::sinkAt) - das Fahrzeug sinkt weiter in den Krater ein,
+	// bleibt dabei aber so gerade wie auf dem Boden ringsum
+	if (&mapState == &gameWorld.map)
+	{
+		hx1 += modterrain::sinkAt(mapState, psDroid->pos.x + d, psDroid->pos.y);
+		hx0 += modterrain::sinkAt(mapState, MAX(0, psDroid->pos.x - d), psDroid->pos.y);
+		hy1 += modterrain::sinkAt(mapState, psDroid->pos.x, psDroid->pos.y + d);
+		hy0 += modterrain::sinkAt(mapState, psDroid->pos.x, MAX(0, psDroid->pos.y - d));
+	}
 
 	// Vector of length 65536 pointing in direction droid is facing.
 	vX = iSin(psDroid->rot.direction);

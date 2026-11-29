@@ -66,6 +66,7 @@ struct Wreck
 	bool endFx = false;
 	// (23.11. 03:05) hochgeschleuderter Rumpf
 	bool hull = false;     // zeigt das Rumpf-Modell (verkohlt)
+	bool full = false;     // (29.11.) dazu Laufwerk und Tuerme (ganzes Fahrzeug verkohlt; nur mit hull und hasInfo)
 	int pitchTotal = 0;    // Ueberschlag nach vorn/hinten in Grad
 	int height = 0;        // Gipfelhoehe der Flugbahn ueber dem Boden
 	int halfL = 12;        // halbe Laenge (Ueberschlag nach vorn)
@@ -449,6 +450,62 @@ bool charred(const FEATURE *f)
 	return f != nullptr && charredWreck(f);
 }
 
+namespace
+{
+/// Laufwerk-Modelle eines Bauplans (links, rechts; Lauf-Beine; ohne "Own Legs")
+void propShapes(const WreckInfo &info, const iIMDShape *&L, const iIMDShape *&R)
+{
+	L = R = nullptr;
+	const uint32_t bi = info.parts[COMP_BODY], pi = info.parts[COMP_PROPULSION];
+	if (bi >= asBodyStats.size() || pi >= asPropulsionStats.size()) { return; }
+	const PROPULSION_STATS &ps = asPropulsionStats[pi];
+	if (ps.ownLegs) { return; }
+	auto disp = [](const iIMDBaseShape *b) { return b != nullptr ? b->displayModel() : nullptr; };
+	if (ps.walkerIMD != nullptr) { L = disp(ps.walkerIMD); return; }
+	const BODY_STATS &bs = asBodyStats[bi];
+	const size_t kl = static_cast<size_t>(pi) * NUM_PROP_SIDES + LEFT_PROP, kr = static_cast<size_t>(pi) * NUM_PROP_SIDES + RIGHT_PROP;
+	L = kl < bs.ppIMDList.size() ? disp(bs.ppIMDList[kl]) : nullptr;
+	R = kr < bs.ppIMDList.size() ? disp(bs.ppIMDList[kr]) : nullptr;
+	if (L == nullptr && R == nullptr) { L = disp(ps.pIMD); }
+}
+}
+
+bool partsBounds(const WreckInfo &info, Vector3f &mn, Vector3f &mx)
+{
+	const uint32_t bi = info.parts[COMP_BODY];
+	if (bi >= asBodyStats.size() || asBodyStats[bi].pIMD == nullptr || asBodyStats[bi].pIMD->displayModel() == nullptr) { return false; }
+	const iIMDShape *bm = asBodyStats[bi].pIMD->displayModel();
+	mn = Vector3f(bm->min.x, bm->min.y, bm->min.z);
+	mx = Vector3f(bm->max.x, bm->max.y, bm->max.z);
+	const iIMDShape *L = nullptr, *R = nullptr;
+	propShapes(info, L, R);
+	for (const iIMDShape *s : {L, R})
+	{
+		if (s == nullptr) { continue; }
+		mn = Vector3f(std::min<float>(mn.x, s->min.x), std::min<float>(mn.y, s->min.y), std::min<float>(mn.z, s->min.z));
+		mx = Vector3f(std::max<float>(mx.x, s->max.x), std::max<float>(mx.y, s->max.y), std::max<float>(mx.z, s->max.z));
+	}
+	return true;
+}
+
+bool fullWreck(const FEATURE *f, WreckInfo &out)
+{
+	if (f == nullptr) { return false; }
+	for (const Wreck &w : s_wrecks)
+	{
+		if (w.id != f->id) { continue; }
+		if (!w.full || !w.hasInfo) { return false; }
+		out = w.info;
+		return true;
+	}
+	return false;
+}
+
+void wreckPropShapes(const WreckInfo &info, const iIMDShape *&L, const iIMDShape *&R)
+{
+	propShapes(info, L, R);
+}
+
 bool pose(const FEATURE *f, unsigned renderTime, Placement &out)
 {
 	if (f == nullptr) { return false; }
@@ -560,6 +617,9 @@ bool onDroidDestroyed(const DROID *psDel, GameWorld &world)
 		const auto it = s_byBody.find(body->id.toStdString());
 		if (it != s_byBody.end()) { stat = it->second; }
 	}
+	// (29.11. 18:44 "Aus einem Python, Ketten, schwere Kanone ist ein Scavenger-Wrack geworden"): Rumpf ohne eigenes Wrack-Modell -
+	// das Fahrzeug selbst bleibt verkohlt liegen (Rumpf, Laufwerk, Tuerme); die Feature-Art (Lebenspunkte, Groesse) wie bisher nach Groesse
+	const bool ownModel = stat == nullptr && body != nullptr && body->pIMD != nullptr && body->pIMD->displayModel() != nullptr;
 	if (stat == nullptr)
 	{
 		int cls = size <= SIZE_LIGHT ? 0 : (size == SIZE_MEDIUM ? 1 : 2);
@@ -598,6 +658,21 @@ bool onDroidDestroyed(const DROID *psDel, GameWorld &world)
 	const auto *imd = stat->psImd;
 	w.halfH = imd != nullptr ? (imd->max.y - imd->min.y) / 2 : 12;
 	w.halfW = imd != nullptr ? (imd->max.x - imd->min.x) / 2 : 12;
+	if (ownModel)
+	{
+		WreckInfo wi;
+		for (int c = 0; c < DROID_MAXCOMP; ++c) { wi.parts[c] = psDel->asBits[c]; }
+		Vector3f mn, mx;
+		if (partsBounds(wi, mn, mx))
+		{
+			w.hull = true;   // verkohlt, Drehpunkt in der Mitte (wie der hochgeschleuderte Rumpf)
+			w.full = true;
+			f->sDisplay.imd = body->pIMD;
+			w.halfH = std::max(2, static_cast<int>(mx.y - mn.y) / 2);
+			w.halfW = std::max(2, static_cast<int>(mx.x - mn.x) / 2);
+			w.halfL = std::max(2, static_cast<int>(mx.z - mn.z) / 2);
+		}
+	}
 
 	// Endlage ins Feature schreiben (Richtung des Fahrzeugs, gekippt wie am Ende der Animation)
 	const int finalRoll = static_cast<int>((static_cast<int64_t>(rollTotal) * 65536 / 360) & 0xFFFF);
@@ -905,6 +980,7 @@ std::vector<SavedWreck> saveState()
 		s.hasInfo = w.hasInfo;
 		s.info = w.info;
 		s.hull = w.hull;
+		s.full = w.full;
 		out.push_back(s);
 	}
 	return out;
@@ -932,6 +1008,7 @@ void loadState(const std::vector<SavedWreck> &wrecks, GameWorld &world)
 		if (s.hull && s.hasInfo && s.info.parts[COMP_BODY] < asBodyStats.size() && asBodyStats[s.info.parts[COMP_BODY]].pIMD != nullptr)
 		{
 			w.hull = true;   // (23.11.) hochgeschleuderter Rumpf: wieder das Rumpf-Modell zeigen
+			w.full = s.full;   // (29.11.) ganzes Fahrzeug
 			f->sDisplay.imd = asBodyStats[s.info.parts[COMP_BODY]].pIMD;
 		}
 		// Lage wie vor dem Speichern (der Spielstand kennt die Hoehe des liegenden Wracks nicht)
