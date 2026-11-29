@@ -1093,7 +1093,7 @@ static void freeAutoSaveSlot(SAVEGAME_LOC loc)
 	{
 		WZ_PHYSFS_enumerateFolders(path, [path, &oldestKey, &oldestEpoch, &count](const char* dirName){
 			if (!dirName) { return true; }
-			if (strcmp(dirName, "auto") == 0)
+			if (strcmp(dirName, "auto") == 0 || strcmp(dirName, "Sicherungen") == 0)   // MOD: Sicherungs-Ordner der Spielstaende ist kein Spielstand
 			{
 				return true; // continue
 			}

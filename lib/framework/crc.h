@@ -52,6 +52,21 @@ struct Sha256
 	uint8_t bytes[Bytes] = {0};
 };
 Sha256 sha256Sum(void const *data, size_t dataLen);
+
+/// MOD (Engine-Umbau Runde 2): SHA256 stueckweise berechnen (grosse Dateien, ohne sie ganz in den Speicher zu laden)
+class Sha256Stream
+{
+public:
+	Sha256Stream();
+	~Sha256Stream();
+	Sha256Stream(const Sha256Stream &) = delete;
+	Sha256Stream &operator=(const Sha256Stream &) = delete;
+	void update(void const *data, size_t dataLen);
+	Sha256 finish();
+private:
+	struct State;
+	std::unique_ptr<State> state;
+};
 template <>
 struct std::hash<Sha256>
 {

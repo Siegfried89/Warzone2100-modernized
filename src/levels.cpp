@@ -1204,7 +1204,7 @@ static LoadingTask<> levLoadMissionBranchesBeforeMainLoop(ResourceLoadingControl
 			}
 
 			debug(LOG_NEVER, "Loading savegame: %s", ctx.pSaveName);
-			{ std::string f(ctx.pSaveName); if (f.size() > 4) { f.resize(f.size() - 4); } modsave::setPending(f); }   // MOD
+			modsave::setPending(ctx.pSaveName);   // MOD (setPending schneidet ".gam" selbst ab)
 			if (!(co_await loadGame(controller, GameLoadDetails::makeUserSaveGameLoad(ctx.pSaveName), false, true)))
 			{
 				debug(LOG_ERROR, "Failed loadGame(%s)!", ctx.pSaveName);
@@ -1291,7 +1291,7 @@ static LoadingTask<> levLoadMissionDataLoop(ResourceLoadingController& controlle
 				}
 
 				debug(LOG_NEVER, "Loading save game %s", ctx.pSaveName);
-				{ std::string f(ctx.pSaveName); if (f.size() > 4) { f.resize(f.size() - 4); } modsave::setPending(f); }   // MOD
+				modsave::setPending(ctx.pSaveName);   // MOD (setPending schneidet ".gam" selbst ab)
 				if (!(co_await loadGame(controller, GameLoadDetails::makeUserSaveGameLoad(ctx.pSaveName), false, true)))
 				{
 					debug(LOG_ERROR, "Failed loadGame(%s)!", ctx.pSaveName);

@@ -158,6 +158,8 @@ public:
 
 	// loaded mods changed
 	virtual void loadedModsChanged(const std::vector<Sha256>& loadedModHashes) { }
+	/// MOD (Runde 2): will diese Senke die Pruefsummen der geladenen Mods? (Berechnen liest die ganzen Pakete - nur wenn jemand zuhoert)
+	virtual bool wantsLoadedModHashes() const { return true; }
 
 	// game exit
 	virtual void gameExiting() { }

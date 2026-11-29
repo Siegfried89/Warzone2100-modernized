@@ -208,6 +208,11 @@ public:
 	}
 
 	// loaded mods changed
+	virtual bool wantsLoadedModHashes() const override
+	{
+		return enabled_debug[LOG_ACTIVITY];   // nur fuer die Protokollzeile - ohne --debug=activity nicht berechnen
+	}
+
 	virtual void loadedModsChanged(const std::vector<Sha256>& loadedModHashes) override
 	{
 		debug(LOG_ACTIVITY, "- loadedModsChanged: %s", modListToStr(loadedModHashes).c_str());
@@ -684,6 +689,11 @@ void ActivityManager::cheatUsed(const std::string& cheatName)
 // mods reloaded / possibly changed
 void ActivityManager::rebuiltSearchPath()
 {
+	// MOD (Runde 2): ohne interessierte Senke keine Pruefsummen berechnen (sonst je Neuaufbau beide Mod-Pakete komplett lesen)
+	if (std::none_of(activitySinks.begin(), activitySinks.end(), [](const std::shared_ptr<ActivitySink>& sink) { return sink && sink->wantsLoadedModHashes(); }))
+	{
+		return;
+	}
 	auto newLoadedModHashes = getModHashList();
 	if (!lastLoadedMods.has_value() || newLoadedModHashes != lastLoadedMods.value())
 	{

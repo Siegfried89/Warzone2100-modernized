@@ -3686,6 +3686,15 @@ void modRemoveSave(const std::string &base)
 	modPathRemove(modRealSavePath(base + ".gam"));
 	modPathRemove(modRealSavePath(base));
 }
+/// der Spielstand wurde unter "<Name>_neu" geschrieben - in der Info-Datei (nur Anzeige) den richtigen Namen eintragen
+void modFixSidecarName(const std::string &virtPath, const std::string &name)
+{
+	auto j = parseJsonFile(virtPath.c_str());
+	if (!j.has_value() || !j->is_object() || !j->contains("saveName")) { return; }
+	(*j)["saveName"] = name;
+	const std::string out = j->dump(4);
+	saveFile(virtPath.c_str(), out.data(), static_cast<UDWORD>(out.size()));
+}
 }
 
 bool saveGame(const char *aFileName, GAME_TYPE saveType, bool isAutoSave)
@@ -3704,12 +3713,19 @@ bool saveGame(const char *aFileName, GAME_TYPE saveType, bool isAutoSave)
 		modRemoveSave(tmpBase);
 		return false;
 	}
-	// Pruefung: die .gam-Datei hat Inhalt, der Ordner enthaelt den Spielzustand
+	// Pruefung: der Ordner enthaelt gam.json (mit Inhalt) und den Spielzustand. (29.11. 23:55: Spielstaende sind nur noch ein Ordner -
+	// eine <Name>.gam-Datei gibt es nicht mehr; die erste Fassung dieser Pruefung verlangte sie und verwarf darum JEDEN neuen Stand.)
 	{
 		std::error_code ec;
-		const auto gamSize = std::filesystem::file_size(modRealSavePath(tmpBase + ".gam"), ec);
+		const auto gamSize = std::filesystem::file_size(modRealSavePath(tmpBase + "/gam.json"), ec);
 		const bool blob = modPathExists(modRealSavePath(tmpBase + "/gamestate.wz")) || modPathExists(modRealSavePath(tmpBase + "/main.json"));
-		if (ec || gamSize == 0 || !blob)
+		bool legacyOk = true;   // eine alte <Name>.gam-Datei (falls doch geschrieben) darf nicht leer sein
+		if (modPathExists(modRealSavePath(tmpBase + ".gam")))
+		{
+			std::error_code ec2;
+			legacyOk = std::filesystem::file_size(modRealSavePath(tmpBase + ".gam"), ec2) > 0 && !ec2;
+		}
+		if (ec || gamSize == 0 || !blob || !legacyOk)
 		{
 			debug(LOG_ERROR, "MOD: Spielstand %s unvollstaendig geschrieben - der alte Stand bleibt", aFileName);
 			modRemoveSave(tmpBase);
@@ -3728,7 +3744,7 @@ bool saveGame(const char *aFileName, GAME_TYPE saveType, bool isAutoSave)
 	modRemoveSave(bk + "-3");
 	modRenameSave(bk + "-2", bk + "-3");
 	modRenameSave(bk + "-1", bk + "-2");
-	const bool hadOld = modPathExists(modRealSavePath(fin));
+	const bool hadOld = modPathExists(modRealSavePath(base)) || modPathExists(modRealSavePath(fin));   // Ordner (heutiges Format) oder alte .gam
 	if (hadOld && !modRenameSave(base, bk + "-1"))
 	{
 		// alter Stand laesst sich nicht wegschieben (z. B. gesperrt): der neue bleibt unter dem Zwischennamen liegen - nichts geht verloren
@@ -3741,6 +3757,7 @@ bool saveGame(const char *aFileName, GAME_TYPE saveType, bool isAutoSave)
 		if (hadOld) { modRenameSave(bk + "-1", base); }
 		return false;
 	}
+	modFixSidecarName(base + "/gamestate-info.json", name);
 	return true;
 }
 

@@ -129,7 +129,7 @@ void runCmd(Cmd c)
 	case C_STAY: setSecondary(DSO_HALTTYPE, DSS_HALT_HOLD); break;
 	case C_TETHER: setSecondary(DSO_HALTTYPE, DSS_HALT_GUARD); break;
 	case C_PURSUE: setSecondary(DSO_HALTTYPE, DSS_HALT_PURSUE); break;
-	case C_GUARD: forEachSelected([&](DROID *d) { orderDroid(d, DORDER_GUARD, ModeQueue); }); break;
+	case C_GUARD: forEachSelected([&](DROID *d) { orderDroidLoc(d, DORDER_GUARD, d->pos.x, d->pos.y, ModeQueue); }); break;   // eigene Stelle bewachen (ohne Ort: Kartenecke 0,0 + Assert)
 	case C_ATTACK: setSecondary(DSO_ATTACK_LEVEL, DSS_ALEV_ALWAYS); break;
 	case C_MOVE: setSecondary(DSO_ATTACK_LEVEL, DSS_ALEV_NEVER); break;
 	case C_RETFIRE: setSecondary(DSO_ATTACK_LEVEL, DSS_ALEV_ATTACKED); break;
