@@ -35,6 +35,7 @@
 #include "screen.h"
 
 #include <algorithm>
+#include <chrono>
 #include <unordered_map>
 
 #if defined(__clang__)
@@ -312,7 +313,15 @@ LoadingTask<optional<size_t>> iV_GetTextureTask(
 		co_return load_fail();
 	}
 
-	co_await controller.yieldFrame();
+	// MOD (29.11. 18:02 "die Ladezeit fuer die Testmap war extrem lange"): nicht nach JEDER neu geladenen Texturseite ein ganzes Bild
+	// abwarten (bei ~700 Seiten der Mod-Modelle waren das ~9 s Warten auf den Ladebildschirm, die Texturarbeit selbst nur einen Bruchteil),
+	// sondern hoechstens alle 30 ms - der Ladebildschirm bleibt fluessig
+	static std::chrono::steady_clock::time_point s_lastYield = std::chrono::steady_clock::now();
+	if (std::chrono::steady_clock::now() - s_lastYield > std::chrono::milliseconds(30))
+	{
+		co_await controller.yieldFrame();
+		s_lastYield = std::chrono::steady_clock::now();
+	}
 	co_return load_ok(page);
 }
 

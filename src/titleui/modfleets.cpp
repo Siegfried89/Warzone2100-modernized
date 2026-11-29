@@ -774,6 +774,7 @@ void WzFleetTitleUI::render()
 // drehende 3D-Vorschau der Einheit. "Save to fleet" legt den Entwurf in die gewaehlte Flotte UND in die gespeicherten Entwuerfe aller
 // Spielarten (er steht in jeder Fabrik bereit). Rein lokal, beruehrt keinen Spielzustand.
 #include "lib/ivis_opengl/imd.h"
+#include <set>
 #include "lib/ivis_opengl/piedef.h"
 #include "lib/ivis_opengl/piematrix.h"
 #include "lib/ivis_opengl/pietypes.h"
@@ -1024,7 +1025,14 @@ const DesignPart *partAt(int i) { return (i >= 0 && i < static_cast<int>(s_parts
 const iIMDShape *shapeOf(const std::string &model)
 {
 	if (model.empty()) { return nullptr; }
+	// (29.11. "die Ladezeit fuer die Testmap war extrem lange"): ein fehlendes/kaputtes Modell wurde in jedem Bild neu geladen (je Versuch
+	// 4 Fehlerzeilen im Log, 250 x in 20 s) - Fehlschlaege merken, bis die Modelle neu geladen werden
+	static std::set<std::string> s_missing;
+	static unsigned s_gen = 0;
+	if (modelCacheStale(s_gen)) { s_missing.clear(); }
+	if (s_missing.count(model) != 0) { return nullptr; }
 	iIMDBaseShape *b = modelGet(WzString::fromUtf8(model));
+	if (b == nullptr) { s_missing.insert(model); }
 	return b ? b->displayModel() : nullptr;
 }
 
@@ -2289,7 +2297,7 @@ TITLECODE WzUnitDesignTitleUI::run()
 	}
 	bool rebuild = true;
 	s_ds.info.clear();
-	if (id >= ID_D_FACTION && id < ID_D_FACTION + 32)
+	if (id >= ID_D_FACTION && id < ID_D_DRIVE)   // (29.11.) vorher + 32: verschluckte die Antriebsplatz-Knoepfe (ID_D_DRIVE) und Move/Stand (ID_D_ANIM)
 	{
 		const std::vector<std::string> fl = factionList();
 		const size_t k = id - ID_D_FACTION;

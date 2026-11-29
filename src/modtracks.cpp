@@ -128,7 +128,7 @@ void addMark(float wx, float wy, float dirX, float dirY, float len, float width,
 void emit(const DROID *d, float x0, float y0, float x1, float y1, uint8_t phase)
 {
 	const PROPULSION_STATS *ps = d->getPropulsionStats();
-	if (ps == nullptr) { return; }
+	if (ps == nullptr || ps->ownLegs) { return; }   // (29.11.) Own Legs: keine Kettenspuren
 	Kind kind;
 	switch (ps->propulsionType)
 	{
