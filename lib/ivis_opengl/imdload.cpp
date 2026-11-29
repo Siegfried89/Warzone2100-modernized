@@ -296,6 +296,8 @@ size_t getModelTextureLoadingFailuresCount()
 }
 
 static unsigned s_modelGeneration = 1;
+static uint64_t s_modModelLoadUs = 0;   // MOD (29.11.): Zeit fuer das Einlesen von Modellen seit dem letzten Bericht
+static uint64_t s_modModelLoads = 0;
 unsigned modelGeneration()
 {
 	return s_modelGeneration;
@@ -492,6 +494,8 @@ iIMDBaseShape *modelGet(const WzString &filename)
 	static unsigned s_modMissingGen = 0;
 	if (s_modMissingGen != s_modelGeneration) { s_modMissing.clear(); s_modMissingGen = s_modelGeneration; }
 	if (s_modMissing.count(name.toStdString()) != 0) { modelsBeingLoaded.erase(name.toStdString()); return nullptr; }
+	const auto modT0 = std::chrono::steady_clock::now();   // MOD (29.11.): Ladezeit der Modelle messen (Bericht beim Textur-Vorladen)
+	struct ModModelTimer { std::chrono::steady_clock::time_point t0; ~ModModelTimer() { s_modModelLoadUs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count()); ++s_modModelLoads; } } modModelTimer{modT0};
 	const bool loaded = tryLoad("structs/", name) || tryLoad("misc/", name) || tryLoad("effects/", name)
 	         || tryLoad("components/prop/", name) || tryLoad("components/weapons/", name)
 	         || tryLoad("components/bodies/", name) || tryLoad("features/", name)
@@ -1486,6 +1490,8 @@ static bool imdTryAssignLoadedTexturesSync(const iIMDShape& s, size_t tilesetIdx
 
 LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller)
 {
+	debug(LOG_INFO, "MOD-Ladezeit Modelle einlesen (seit dem letzten Bericht): %llu Modelle, %llu ms", static_cast<unsigned long long>(s_modModelLoads), static_cast<unsigned long long>(s_modModelLoadUs / 1000));
+	s_modModelLoads = 0; s_modModelLoadUs = 0;
 	gfx_api::modTexLoadStatsReset();   // MOD (20.11.): Ladezeit je Texturart messen (Bericht unten)
 	const auto modT0 = std::chrono::steady_clock::now();
 	size_t modModels = 0, modLevelsFast = 0, modLevelsSlow = 0, modYields = 0;
