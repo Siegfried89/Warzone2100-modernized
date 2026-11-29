@@ -139,6 +139,9 @@ void write(const std::string &folder)
 		std::vector<int64_t> basket;
 		modlava::saveState(basket);   // MOD (29.11.): Uranfaesser im Harvester-Korb
 		j["uraniumBasket"] = basket;
+		std::vector<int64_t> lava;
+		modlava::saveFull(lava);   // (Runde 2) Takt, Verteilungen, Restmengen der Lavafelder, Harvester
+		j["lava"] = lava;
 		// (17.11.) Wracks (Alter, Lage, Bauplan) und Abschlepp-Lkw mit Ladung - nach dem Laden bergbar
 		nlohmann::json wr = nlohmann::json::array();
 		for (const modwreck::SavedWreck &w : modwreck::saveState())
@@ -223,6 +226,9 @@ void applyPending()
 		std::vector<int64_t> basket;
 		readArray(*j, "uraniumBasket", basket);
 		modlava::loadState(basket);
+		std::vector<int64_t> lava;
+		readArray(*j, "lava", lava);
+		modlava::loadFull(lava);
 		std::vector<int> shields;
 		readArray(*j, "shields", shields);
 		modshield::loadState(shields);

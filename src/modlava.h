@@ -49,4 +49,7 @@ void drawBasket(const DROID *psDroid, bool button, const glm::mat4 &m, const glm
 /// Spielstand: Korb-Ladungen (Paare Harvester-Id, Faesser)
 void saveState(std::vector<int64_t> &out);
 void loadState(const std::vector<int64_t> &in);
+/// (Runde 2) restlicher Zustand fuer das genaue Weiterlaufen nach dem Laden (Takt, Verteilungen, Lavafelder, Harvester)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }
