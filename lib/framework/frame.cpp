@@ -330,17 +330,32 @@ bool loadFileToBufferNoError(const char *pFileName, char *pFileBuffer, UDWORD bu
 
 Sha256 findHashOfFile(char const *realFileName)
 {
-	char *realFileData = nullptr;
-	uint32_t realFileSize = 0;
-	if (loadFile(realFileName, &realFileData, &realFileSize))
-	{
-		Sha256 realFileHash = sha256Sum(realFileData, realFileSize);
-		free(realFileData);
-		return realFileHash;
-	}
+	// MOD (Engine-Umbau Runde 2): stueckweise lesen (vorher: ganze Datei in den Speicher - bei den Mod-Paketen 240 MB auf einmal)
 	Sha256 zero;
 	zero.setZero();
-	return zero;
+	PHYSFS_file *f = PHYSFS_openRead(realFileName);   // realFileName ist als nicht-null deklariert (WZ_DECL_NONNULL)
+	if (f == nullptr)
+	{
+		debug(LOG_ERROR, "Could not open %s for hashing: %s", realFileName, WZ_PHYSFS_getLastError());
+		return zero;
+	}
+	Sha256Stream hash;
+	std::vector<unsigned char> buf(1 << 20);
+	bool ok = true;
+	for (;;)
+	{
+		const PHYSFS_sint64 n = WZ_PHYSFS_readBytes(f, buf.data(), static_cast<PHYSFS_uint32>(buf.size()));
+		if (n < 0) { ok = false; break; }
+		if (n == 0) { break; }
+		hash.update(buf.data(), static_cast<size_t>(n));
+	}
+	PHYSFS_close(f);
+	if (!ok)
+	{
+		debug(LOG_ERROR, "Read error while hashing %s", realFileName);
+		return zero;
+	}
+	return hash.finish();
 }
 
 bool PHYSFS_printf(PHYSFS_file *file, const char *format, ...)

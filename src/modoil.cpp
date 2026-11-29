@@ -865,6 +865,34 @@ void saveState(std::vector<int64_t> &out)
 	{
 		if (kv.second.n > 0) { out.push_back(13); out.push_back(static_cast<int64_t>(kv.first)); out.push_back(kv.second.n + kv.second.content * 65536); }
 	}
+	// (Engine-Umbau Runde 2, Sicherheit: geladenes Spiel laeuft genau wie das gespeicherte weiter) bisher fehlende Zustaende:
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(73, s_have ? 1 : 0, s_lastSec);   // Sekundentakt der Logistik (sonst laeuft sie nach dem Laden in derselben Sekunde ein zweites Mal)
+	for (int p = 0; p < MAX_PLAYERS; p++)
+	{
+		if (s_payRate[p] != 0) { put(72, p, s_payRate[p]); }
+		if (s_startChecked[p]) { put(71, p, 1); }
+	}
+	for (const auto &kv : s_cargo)   // kompletter Fahrauftrag der Lkw/Tanker (vorher nur Ladung)
+	{
+		const CargoState &c = kv.second;
+		const int64_t id = static_cast<int64_t>(kv.first);
+		put(30, id, c.player); put(31, id, c.cap); put(32, id, c.mode); put(33, id, c.target); put(34, id, c.kind); put(35, id, c.tank ? 1 : 0);
+		put(36, id, c.tx); put(37, id, c.ty); put(38, id, c.stuck); put(39, id, c.pause); put(40, id, c.x); put(41, id, c.y); put(42, id, c.z);
+		put(43, id, c.manualWait ? 1 : 0); put(44, id, c.idleSec); put(45, id, c.forced ? 1 : 0); put(46, id, c.optIn ? 1 : 0);
+		put(47, id, c.n); put(48, id, c.content);
+	}
+	for (size_t i = 0; i < s_booms.size(); ++i)   // anstehende Explosionen (Kettenreaktion)
+	{
+		const Boom &b = s_booms[i];
+		put(50, i, b.due); put(51, i, b.x); put(52, i, b.y); put(53, i, b.z); put(54, i, b.n); put(55, i, b.damage ? 1 : 0);
+	}
+	for (size_t i = 0; i < s_repl.size(); ++i)   // anstehende Pipeline-Ersatzstuecke
+	{
+		const Replace &r = s_repl[i];
+		put(60, i, r.x); put(61, i, r.y); put(62, i, r.dir); put(63, i, r.player); put(64, i, r.broken ? 1 : 0);
+	}
+	for (size_t i = 0; i < s_tankRespawn.size(); ++i) { put(70, i, s_tankRespawn[i].first * 2 + (s_tankRespawn[i].second ? 1 : 0)); }
 }
 
 void loadState(const std::vector<int64_t> &in)
@@ -891,6 +919,50 @@ void loadState(const std::vector<int64_t> &in)
 		case 7: s_refOut[id] = iv; break;
 		case 8: s_refT[id] = iv; break;
 		case 9: s_station[id] = iv; break;
+		// (Runde 2) volle Zustaende - aeltere Spielstaende haben sie nicht (dann wie bisher)
+		case 73: s_have = id != 0; s_lastSec = static_cast<UDWORD>(std::max<int64_t>(0, v)); break;
+		case 72: if (id < MAX_PLAYERS) { s_payRate[id] = iv; } break;
+		case 71: if (id < MAX_PLAYERS) { s_startChecked[id] = v != 0; } break;
+		case 30: s_cargo[id].player = std::clamp(static_cast<int>(v), 0, MAX_PLAYERS - 1); break;
+		case 31: s_cargo[id].cap = iv; break;
+		case 32: s_cargo[id].mode = iv; break;
+		case 33: s_cargo[id].target = static_cast<uint32_t>(v); break;
+		case 34: s_cargo[id].kind = iv; break;
+		case 35: s_cargo[id].tank = v != 0; break;
+		case 36: s_cargo[id].tx = static_cast<int>(v); break;
+		case 37: s_cargo[id].ty = static_cast<int>(v); break;
+		case 38: s_cargo[id].stuck = iv; break;
+		case 39: s_cargo[id].pause = iv; break;
+		case 40: s_cargo[id].x = static_cast<int>(v); break;
+		case 41: s_cargo[id].y = static_cast<int>(v); break;
+		case 42: s_cargo[id].z = static_cast<int>(v); break;
+		case 43: s_cargo[id].manualWait = v != 0; break;
+		case 44: s_cargo[id].idleSec = iv; break;
+		case 45: s_cargo[id].forced = v != 0; break;
+		case 46: s_cargo[id].optIn = v != 0; break;
+		case 47: s_cargo[id].n = iv; break;
+		case 48: s_cargo[id].content = iv; break;
+		case 50: case 51: case 52: case 53: case 54: case 55:
+		{
+			if (id >= 100000) { break; }
+			if (s_booms.size() <= id) { s_booms.resize(id + 1, Boom{0, 0, 0, 0, 0, false}); }
+			Boom &b = s_booms[id];
+			switch (static_cast<int>(in[i])) { case 50: b.due = static_cast<UDWORD>(std::max<int64_t>(0, v)); break; case 51: b.x = static_cast<int>(v); break;
+				case 52: b.y = static_cast<int>(v); break; case 53: b.z = static_cast<int>(v); break; case 54: b.n = iv; break; default: b.damage = v != 0; break; }
+			break;
+		}
+		case 60: case 61: case 62: case 63: case 64:
+		{
+			if (id >= 100000) { break; }
+			if (s_repl.size() <= id) { s_repl.resize(id + 1, Replace{0, 0, 0, 0, false}); }
+			Replace &r = s_repl[id];
+			switch (static_cast<int>(in[i])) { case 60: r.x = static_cast<int>(v); break; case 61: r.y = static_cast<int>(v); break;
+				case 62: r.dir = static_cast<uint16_t>(v); break; case 63: r.player = std::clamp(static_cast<int>(v), 0, MAX_PLAYERS - 1); break; default: r.broken = v != 0; break; }
+			break;
+		}
+		case 70:
+			if (id < 100000) { if (s_tankRespawn.size() <= id) { s_tankRespawn.resize(id + 1, {0, false}); } s_tankRespawn[id] = {std::clamp(static_cast<int>(v / 2), 0, MAX_PLAYERS - 1), (v % 2) != 0}; }
+			break;
 		default: break;
 		}
 	}

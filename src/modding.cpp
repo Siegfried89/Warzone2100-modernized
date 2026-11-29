@@ -25,6 +25,8 @@
 #include "lib/netplay/netplay.h"
 
 #include "modding.h"
+
+#include <unordered_map>
 #include "init.h"   // MOD (29.11.): versionedModsPath
 
 #include <string>
@@ -296,11 +298,39 @@ WzMods::LoadedMod::LoadedMod(const std::string& name, const std::string& filenam
 , fullRealPath(fullRealPath)
 { }
 
+// MOD (Engine-Umbau Runde 2, Tempo): Pruefsummen der Mod-Pakete ueber Suchpfad-Neuaufbauten hinweg merken (Schluessel: echter Pfad,
+// Groesse, Aenderungszeit). Vorher wurde bei JEDEM Neuaufbau (Start, Spielbeginn, Spielende, Beenden) jedes Paket komplett gelesen.
+namespace
+{
+struct CachedModHash
+{
+	PHYSFS_sint64 size = -1;
+	PHYSFS_sint64 mtime = -1;
+	Sha256 hash;
+};
+std::unordered_map<std::string, CachedModHash> s_modHashCache;
+}
+
 Sha256& WzMods::LoadedMod::getHash()
 {
 	if (fileHash.isZero())
 	{
-		fileHash = findHashOfFile(filename.c_str());
+		PHYSFS_Stat st = {};
+		const bool haveStat = PHYSFS_stat(filename.c_str(), &st) != 0;
+		const std::string key = fullRealPath.empty() ? filename : fullRealPath;
+		auto it = s_modHashCache.find(key);
+		if (haveStat && it != s_modHashCache.end() && it->second.size == st.filesize && it->second.mtime == st.modtime && !it->second.hash.isZero())
+		{
+			fileHash = it->second.hash;
+		}
+		else
+		{
+			fileHash = findHashOfFile(filename.c_str());
+			if (haveStat && !fileHash.isZero())
+			{
+				s_modHashCache[key] = CachedModHash{st.filesize, st.modtime, fileHash};
+			}
+		}
 	}
 	return fileHash;
 }

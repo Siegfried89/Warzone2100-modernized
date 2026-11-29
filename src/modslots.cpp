@@ -102,7 +102,8 @@ void removeSysT(DROID_TEMPLATE &t, unsigned i)
 /// alle Waffen bekommen ihren Anschluss fest eingetragen (vor dem Verschieben/Einfuegen)
 void pinWeapons(DROID_TEMPLATE &t)
 {
-	for (int k = 0; k < t.numWeaps; ++k)
+	const int n = std::min<int>(t.numWeaps, MAX_WEAPONS);   // Grenze: kaputte Vorlagen (Spielstand, Fremd-Daten) duerfen nicht ueber das Feld schreiben
+	for (int k = 0; k < n; ++k)
 	{
 		t.modSlots.weapConn[k] = static_cast<int8_t>(t.modSlots.conn(k));
 	}
@@ -386,7 +387,7 @@ void normalize(DROID_TEMPLATE &t, unsigned player)
 		return;
 	}
 	for (unsigned i = static_cast<unsigned>(std::max<int>(0, t.numWeaps)); i < MAX_WEAPONS; ++i) { s.weapConn[i] = -1; }
-	for (int i = 0; i < t.numWeaps; ++i) { s.weapConn[i] = static_cast<int8_t>(s.conn(i)); }
+	for (int i = 0; i < std::min<int>(t.numWeaps, MAX_WEAPONS); ++i) { s.weapConn[i] = static_cast<int8_t>(s.conn(i)); }
 	// bester Sensor (Reichweite) und bester Stoersender stehen in asParts: Sicht, Ortung, Aufwertungen wie gewohnt
 	int bestS = -1, bestE = -1, rangeS = -1, rangeE = -1;
 	for (unsigned i = 0; i < s.numSys; ++i)

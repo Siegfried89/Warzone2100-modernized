@@ -111,6 +111,33 @@ Sha256 sha256Sum(void const *data, size_t dataLen)
 	return ret;
 }
 
+struct Sha256Stream::State
+{
+	crypto_hash_sha256_state st;
+};
+
+Sha256Stream::Sha256Stream() : state(std::make_unique<State>())
+{
+	crypto_hash_sha256_init(&state->st);
+}
+
+Sha256Stream::~Sha256Stream() = default;
+
+void Sha256Stream::update(void const *data, size_t dataLen)
+{
+	if (data != nullptr && dataLen > 0)
+	{
+		crypto_hash_sha256_update(&state->st, (const unsigned char *)data, dataLen);
+	}
+}
+
+Sha256 Sha256Stream::finish()
+{
+	Sha256 ret;
+	crypto_hash_sha256_final(&state->st, ret.bytes);
+	return ret;
+}
+
 bool Sha256::operator ==(Sha256 const &b) const
 {
 	return memcmp(bytes, b.bytes, Bytes) == 0;

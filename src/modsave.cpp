@@ -187,7 +187,15 @@ void write(const std::string &folder)
 
 void setPending(const std::string &folder)
 {
-	s_pending = folder;
+	// (Runde 2, Sicherheit) Ordner des Spielstands: ".gam" am Ende abschneiden und doppelte '/' zusammenfassen - der Lader fuer das
+	// neue Format uebergab "savegames//skirmish/<Name>.gam", modstate.json wurde darum nie gefunden: beim Laden gingen ALLE Mod-Zustaende
+	// verloren (Krater, Tankfuellungen, Oelfaesser, Wracks, Schilde, Uran-Korb, Logistik)
+	std::string f;
+	f.reserve(folder.size());
+	for (char c : folder) { if (c == '/' && !f.empty() && f.back() == '/') { continue; } f.push_back(c); }
+	if (f.size() > 4 && f.compare(f.size() - 4, 4, ".gam") == 0) { f.resize(f.size() - 4); }
+	while (!f.empty() && f.back() == '/') { f.pop_back(); }
+	s_pending = f;
 }
 
 void applyPending()
@@ -195,7 +203,11 @@ void applyPending()
 	if (s_pending.empty()) { return; }
 	const std::string path = s_pending + "/modstate.json";
 	s_pending.clear();
-	if (!PHYSFS_exists(path.c_str())) { return; }
+	if (!PHYSFS_exists(path.c_str()))
+	{
+		debug(LOG_INFO, "MOD: kein Mod-Zustand im Spielstand (%s) - Mod-Werte starten frisch", path.c_str());
+		return;
+	}
 	const auto j = parseJsonFile(path.c_str());
 	if (!j.has_value() || !j->is_object()) { return; }
 	try

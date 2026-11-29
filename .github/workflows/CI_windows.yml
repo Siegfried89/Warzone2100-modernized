@@ -606,6 +606,13 @@ jobs:
         WZ_BUILD_BRANCH: ${{ github.ref == 'refs/heads/viertel' && 'winbuild-viertel' || 'winbuild' }}
       run: |
         set -e
+        # MOD (29.11. 23:45): nur veroeffentlichen, wenn dieser Commit noch der neueste des Zweigs ist - sonst ueberschreibt ein
+        # langsamer, aelterer Bau den schon fertigen neueren (so geschehen: 3076554 ueberschrieb 056d3a3 zwei Minuten spaeter)
+        head="$(git ls-remote "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "${GITHUB_REF}" | cut -f1)"
+        if [ -n "${head}" ] && [ "${head}" != "${GITHUB_SHA}" ]; then
+          echo "Zweig ${GITHUB_REF} steht schon auf ${head} (neuer als ${GITHUB_SHA}) - dessen Bau veroeffentlicht; hier nichts tun."
+          exit 0
+        fi
         src="$(cygpath -u "${WZ_ARCHIVE_DIR}" 2>/dev/null || echo "${WZ_ARCHIVE_DIR}")"
         zip="$(ls "${src}"/*.zip | head -n 1)"
         work="${RUNNER_TEMP:-/tmp}/winbuild"

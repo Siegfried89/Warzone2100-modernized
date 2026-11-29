@@ -28,6 +28,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <cstring>
 #include <unordered_set>
 #include <array>
 #include <limits>
@@ -1594,6 +1595,43 @@ static std::vector<gfx_api::gfxFloat> tangents;
 static std::vector<uint16_t> indices; // size is npolys * 3 * numFrames
 static uint16_t vertexCount = 0;
 
+// MOD (Engine-Umbau Runde 2, Tempo): Eckpunkte zusammenlegen ueber eine Hash-Tabelle statt jeden neuen Punkt mit allen bisherigen
+// zu vergleichen (das war quadratisch: ein Drittel der ganzen Ladezeit). Gleiches Ergebnis wie vorher: derselbe Punkt bekommt den
+// ersten (kleinsten) passenden Index; -0.0 und 0.0 gelten wie beim Vergleich mit == als gleich, Punkte mit NaN werden nie zusammengelegt.
+namespace
+{
+struct WeldKey
+{
+	std::array<uint32_t, 10> v;
+	bool operator==(const WeldKey &o) const { return v == o.v; }
+};
+struct WeldKeyHash
+{
+	size_t operator()(const WeldKey &k) const
+	{
+		uint64_t h = 1469598103934665603ull;   // FNV-1a ueber die zehn Werte
+		for (uint32_t x : k.v) { h = (h ^ x) * 1099511628211ull; }
+		return static_cast<size_t>(h ^ (h >> 29));
+	}
+};
+std::unordered_map<WeldKey, uint16_t, WeldKeyHash> s_weldIndex;
+
+/// false, wenn ein Wert NaN ist (dann gibt es keinen gleichen Punkt)
+inline bool makeWeldKey(WeldKey &k, const float (&f)[10])
+{
+	for (size_t n = 0; n < 10; ++n)
+	{
+		float x = f[n];
+		if (x != x) { return false; }
+		if (x == 0.f) { x = 0.f; }   // -0.0 -> 0.0
+		uint32_t bits;
+		memcpy(&bits, &x, sizeof(bits));
+		k.v[n] = bits;
+	}
+	return true;
+}
+}
+
 static bool ReadNormals(const char **ppFileData, const char *FileDataEnd, std::vector<Vector3f> &pie_level_normals, uint32_t num_normal_lines)
 {
 	const char *pFileData = *ppFileData;
@@ -1649,29 +1687,14 @@ static bool _imd_load_normals(const char **ppFileData, const char *FileDataEnd, 
 static inline uint16_t addVertex(iIMDShape &s, size_t i, const iIMDPoly *p, size_t polyIdx, std::vector<Vector3f> &pie_level_normals, bool weld)
 {
 	const Vector3f* normal;
+	bool lookup = false;
 
  	// Do not weld for for models with normals, those are presumed to be correct. Otherwise, it will break tangents
  	// (MOD: also not for models without file normals that have a normal map - they get tangents too, see _imd_load_level)
  	if (pie_level_normals.empty())
  	{
 		normal = &p->normal;
-		// See if we already have this defined, if so, return reference to it.
-		for (uint16_t j = 0; weld && j < vertexCount; j++)
-		{
-			if (texcoords[j * 4 + 0] == p->texCoord[i].x
- 			    && texcoords[j * 4 + 1] == p->texCoord[i].y
-				&& texcoords[j * 4 + 2] == p->texAnim.x
-				&& texcoords[j * 4 + 3] == p->texAnim.y
- 			    && vertices[j * 3 + 0] == s.points[p->pindex[i]].x
- 			    && vertices[j * 3 + 1] == s.points[p->pindex[i]].y
- 			    && vertices[j * 3 + 2] == s.points[p->pindex[i]].z
- 			    && normals[j * 3 + 0] == normal->x
- 			    && normals[j * 3 + 1] == normal->y
- 			    && normals[j * 3 + 2] == normal->z)
- 			{
- 				return j;
- 			}
-		}
+		lookup = weld;
 	}
 	else if (polyIdx * 3 + i < pie_level_normals.size())
 	{
@@ -1682,6 +1705,22 @@ static inline uint16_t addVertex(iIMDShape &s, size_t i, const iIMDPoly *p, size
 		normal = &p->normal;   // MOD: Zusatz-Dreieck aus einem Vieleck (keine eigene Normale in der Datei)
 	}
 
+	const Vector3f &pt = s.points[p->pindex[i]];
+	// lookup ist je Ebene fest: ohne Zusammenlegen braucht es weder Schluessel noch Tabelle
+	WeldKey key{};
+	bool keyOk = false;
+	if (lookup)
+	{
+		const float f[10] = {p->texCoord[i].x, p->texCoord[i].y, p->texAnim.x, p->texAnim.y, pt.x, pt.y, pt.z, normal->x, normal->y, normal->z};
+		keyOk = makeWeldKey(key, f);
+	}
+	if (keyOk)
+	{
+		// See if we already have this defined, if so, return reference to it.
+		auto it = s_weldIndex.find(key);
+		if (it != s_weldIndex.end()) { return it->second; }
+	}
+
 	// We don't have it, add it.
 	normals.emplace_back(normal->x);
  	normals.emplace_back(normal->y);
@@ -1690,9 +1729,10 @@ static inline uint16_t addVertex(iIMDShape &s, size_t i, const iIMDPoly *p, size
 	texcoords.emplace_back(p->texCoord[i].y);
 	texcoords.emplace_back(p->texAnim.x);
 	texcoords.emplace_back(p->texAnim.y);
-	vertices.emplace_back(s.points[p->pindex[i]].x);
-	vertices.emplace_back(s.points[p->pindex[i]].y);
-	vertices.emplace_back(s.points[p->pindex[i]].z);
+	vertices.emplace_back(pt.x);
+	vertices.emplace_back(pt.y);
+	vertices.emplace_back(pt.z);
+	if (keyOk) { s_weldIndex.emplace(key, vertexCount); }   // der erste Punkt mit diesen Werten behaelt seinen Index
 	vertexCount++;
 
 	return vertexCount - 1;
@@ -2136,10 +2176,12 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 				modTangentsWithoutNormals = !_imd_get_level_tileset_texture_file("NORMALMAP", levelSettings.tilesetTextureFiles[t], globalLevelSettings.tilesetTextureFiles[t]).empty();
 			}
 		}
-		// (28.11.) grosse Modelle nicht zusammenlegen: die Suche ist quadratisch (bei 20000 Flaechen Sekunden je Modell)
-		const bool weldVertices = pie_level_normals.empty() && !modTangentsWithoutNormals && s.polys.size() <= 8192;
+		// (Runde 2) Zusammenlegen ueber die Hash-Tabelle kostet nichts mehr - auch grosse Modelle werden zusammengelegt (weniger Eckpunkte)
+		const bool weldVertices = pie_level_normals.empty() && !modTangentsWithoutNormals;
 
 		vertexCount = 0;
+		s_weldIndex.clear();
+		if (weldVertices) { s_weldIndex.reserve(s.polys.size() * 3); }
 		// Go through all polygons for each frame
 		for (size_t npol = 0; npol < s.polys.size(); ++npol)
 		{

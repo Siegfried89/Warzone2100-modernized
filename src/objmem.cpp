@@ -661,6 +661,9 @@ static void freeAllEntitiesImpl(PerPlayerObjectLists<Entity, PlayerCount>& entit
 			audio_RemoveObj((BASE_OBJECT*)ent);
 			if (map != nullptr)
 			{
+				// MOD: Ebenen - die Sicht steht in der Karte der Ebene des Objekts; beim Herunterfahren liegt aber die angezeigte
+				// Ebene in gameWorld.map (sonst ~1700 "No radar on watched tile"-Asserts, wenn zuletzt Untergrund/Orbit angezeigt war)
+				modlayermap::Scope objLayerScope(map == &gameWorld.map ? modlayer::layerOf((BASE_OBJECT*)ent) : modlayer::SURFACE);
 				visRemoveVisibility((BASE_OBJECT*)ent, *map);
 			}
 			else
