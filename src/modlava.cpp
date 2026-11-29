@@ -711,4 +711,51 @@ void loadState(const std::vector<int64_t> &in)
 		s_basket[static_cast<uint32_t>(in[i])] = static_cast<int>(std::clamp<int64_t>(in[i + 1], 0, BASKET));
 	}
 }
+
+// (Engine-Umbau Runde 2, Sicherheit) restlicher Zustand: Takt, einmalige Verteilungen, Restmengen der Lavafelder, Harvester-Fortschritt.
+// Vorher fehlte das: nach dem Laden wurden die Felder wieder voll, und die Deko-Verteilung lief erneut (Spiel lief anders weiter).
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(1, 0, s_lastSec); put(2, 0, s_sec); put(3, 0, s_landfill ? 1 : 0); put(4, 0, s_placed ? 1 : 0); put(5, 0, s_placedUnder ? 1 : 0);
+	for (const auto &kv : s_left) { put(10, kv.first, kv.second); }
+	for (const auto &kv : s_harvestSec) { put(11, kv.first, kv.second); }
+	for (const auto &kv : s_idleSince) { put(12, kv.first, kv.second); }
+	for (const auto &kv : s_hint) { put(13, kv.first, kv.second ? 1 : 0); }
+	for (const auto &kv : s_shaftDone) { put(14, kv.first, kv.second ? 1 : 0); }
+	for (int p = 0; p < MAX_PLAYERS; p++)
+	{
+		if (s_solarAcc[p] != 0) { put(15, p, s_solarAcc[p]); }
+		if (s_cap[p] != 0) { put(16, p, s_cap[p]); }
+		if (s_noStoreHint[p] != 0) { put(17, p, s_noStoreHint[p]); }
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t id = in[i + 1];
+		const int64_t v = in[i + 2];
+		const uint32_t oid = static_cast<uint32_t>(id);
+		const bool pl = id >= 0 && id < MAX_PLAYERS;
+		switch (static_cast<int>(in[i]))
+		{
+		case 1: s_lastSec = static_cast<unsigned>(std::max<int64_t>(0, v)); break;
+		case 2: s_sec = static_cast<unsigned>(std::max<int64_t>(0, v)); break;
+		case 3: s_landfill = v != 0; break;
+		case 4: s_placed = v != 0; break;
+		case 5: s_placedUnder = v != 0; break;
+		case 10: s_left[oid] = static_cast<int>(std::clamp<int64_t>(v, 0, 1000000)); break;
+		case 11: s_harvestSec[oid] = static_cast<int>(std::clamp<int64_t>(v, 0, 1000000)); break;
+		case 12: s_idleSince[oid] = static_cast<unsigned>(std::max<int64_t>(0, v)); break;
+		case 13: s_hint[oid] = v != 0; break;
+		case 14: s_shaftDone[oid] = v != 0; break;
+		case 15: if (pl) { s_solarAcc[id] = static_cast<int>(v); } break;
+		case 16: if (pl) { s_cap[id] = static_cast<int>(v); } break;
+		case 17: if (pl) { s_noStoreHint[id] = static_cast<unsigned>(std::max<int64_t>(0, v)); } break;
+		default: break;
+		}
+	}
+}
 }
