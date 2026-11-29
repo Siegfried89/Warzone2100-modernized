@@ -812,7 +812,10 @@ static modcompbody::AnimCtx modCompAnimCtx(const DROID *psDroid, bool bButton)
 			a.spd += (step / dt - a.spd) * (1.f - std::exp(-dt / 0.2f));
 			const float target = a.spd > 12.f ? 1.f : 0.f;
 			a.moveW += (target - a.moveW) * (1.f - std::exp(-dt / 0.18f));
-			a.moveClock += step / 128.f;
+			// (29.11. 18:01 "die Own-Legs-Animation extrem quaelend langsam, nicht so schnell wie die eigentliche Animation"): der Lauf-Ablauf
+			// spielt mindestens so schnell wie in der Hull Forge (dort: 1 Durchlauf je eingestellter Dauer) - vorher nur nach Weg (Weg/128),
+			// bei langsamen Einheiten ein Bruchteil davon. Schnelle Einheiten laufen weiter nach Weg (schneller).
+			a.moveClock += std::max(step / 128.f, dt * a.moveW);
 			a.standClock += dt * (1.f - a.moveW);
 		}
 		uint32_t last = 0;
@@ -1304,7 +1307,9 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 	// MOD (Wunsch 27.11. 19:16 "mehrere Propulsion-Slots ... gemischte Antriebe"): Verbundrumpf mit Antriebsplaetzen - je Platz ein Laufwerk
 	// (beide Seiten) mit seinem Antrieb (modslots driveProp, sonst der Hauptantrieb) in der Groesse seines Rumpfes; Lauf-Beine stehen dort
 	// als Stand-Modell. Das eine Laufwerk unter dem Fahrgestell entfaellt dann.
-	const size_t modDrives = modWalker ? 0 : modcompbody::driveCount(psDroid->asBits[COMP_BODY]);
+	// (29.11. 18:01 "obwohl Own Legs ausgewaehlt waren, noch immer Ketten zu sehen"): Own Legs hat kein sichtbares Laufwerk
+	const bool modOwnLegs = psPropStats != nullptr && psPropStats->ownLegs;
+	const size_t modDrives = (modWalker || modOwnLegs) ? 0 : modcompbody::driveCount(psDroid->asBits[COMP_BODY]);
 	if (modDrives > 0)
 	{
 		const glm::mat4 driveBase = shaking ? modifiedModelMatrix * propShake : modifiedModelMatrix;
@@ -1346,7 +1351,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 			}
 		}
 	}
-	const iIMDBaseShape *psShapeProp = modDrives > 0 ? nullptr : (leftFirst ? getLeftPropulsionIMD(psDroid) : getRightPropulsionIMD(psDroid));
+	const iIMDBaseShape *psShapeProp = (modDrives > 0 || modOwnLegs) ? nullptr : (leftFirst ? getLeftPropulsionIMD(psDroid) : getRightPropulsionIMD(psDroid));
 	if (psShapeProp)
 	{
 		if (pie_Draw3DShape(psShapeProp->displayModel(), modTrackFrame(psDroid, psShapeProp->displayModel(), bButton), colour, brightness, pieFlag, iPieData, propMatrix, viewMatrix, -(psDroid->heightAboveMap)))
@@ -1933,7 +1938,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 	}
 
 	// now render the other propulsion side
-	psShapeProp = modDrives > 0 ? nullptr : (leftFirst ? getRightPropulsionIMD(psDroid) : getLeftPropulsionIMD(psDroid));   // MOD (27.11.): Antriebsplaetze schon gezeichnet
+	psShapeProp = (modDrives > 0 || modOwnLegs) ? nullptr : (leftFirst ? getRightPropulsionIMD(psDroid) : getLeftPropulsionIMD(psDroid));   // MOD (27.11.): Antriebsplaetze schon gezeichnet
 	if (psShapeProp)
 	{
 		if (pie_Draw3DShape(psShapeProp->displayModel(), modTrackFrame(psDroid, psShapeProp->displayModel(), bButton), colour, brightness, pieFlag, iPieData, modifiedModelMatrix, viewMatrix, -(psDroid->heightAboveMap)))
