@@ -54,6 +54,32 @@
 
 #include <glm/vec4.hpp>
 #include <chrono>
+
+// MOD (Engine-Umbau Runde 3, Tempo): Zahlen der Modelldateien lesen wie sscanf("%f"/"%u"/"%x"), aber ohne dessen Aufwand je Aufruf
+// (Formatstring auswerten, Ersatz-Datei aufbauen): strtof/strtoul sind genau die Umwandlungen, die sscanf intern benutzt, und
+// ueberspringen fuehrende Leerzeichen genauso - das Ergebnis ist dasselbe.
+namespace
+{
+inline bool modReadFloat(const char *&p, float &out)
+{
+	char *end = nullptr;
+	const float v = strtof(p, &end);
+	if (end == p) { return false; }
+	out = v;
+	p = end;
+	return true;
+}
+inline bool modReadU32(const char *&p, uint32_t &out, int base)
+{
+	char *end = nullptr;
+	const unsigned long v = strtoul(p, &end, base);
+	if (end == p) { return false; }
+	out = static_cast<uint32_t>(v);
+	p = end;
+	return true;
+}
+}
+
 using Vector4f = glm::vec4;
 
 // The maximum polygons for a model is influenced by several factors:
@@ -857,12 +883,16 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 		}
 
 		const char* pRestOfLine = lineToProcess.lineContents.c_str();
-		if (sscanf(pRestOfLine, "%x %u%n", &flags, &npnts, &cnt) != 2)
 		{
-			debug(LOG_ERROR, "(_load_polys) [poly %u] error loading flags and npoints", i);
-			return false;
+			uint32_t f32 = 0, n32 = 0;
+			if (!modReadU32(pRestOfLine, f32, 16) || !modReadU32(pRestOfLine, n32, 10))
+			{
+				debug(LOG_ERROR, "(_load_polys) [poly %u] error loading flags and npoints", i);
+				return false;
+			}
+			flags = f32;
+			npnts = n32;
 		}
-		pRestOfLine += cnt;
 
 		if (shadowPolys)
 		{
@@ -874,12 +904,11 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 		uint32_t pindex[MOD_MAX_POLY_POINTS] = {};
 		for (unsigned k = 0; k < npnts; ++k)
 		{
-			if (sscanf(pRestOfLine, "%" PRIu32 "%n", &pindex[k], &cnt) != 1)
+			if (!modReadU32(pRestOfLine, pindex[k], 10))
 			{
 				debug(LOG_ERROR, "failed reading polygon %d, point %u", i, k);
 				return false;
 			}
-			pRestOfLine += cnt;
 			// sanity check
 			ASSERT_OR_RETURN(false, (pindex[k] < npoints), "Point index (%" PRIu32 ") exceeds max index (%" PRIu32 ")", pindex[k], (npoints - 1));
 		}
@@ -944,12 +973,11 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 			{
 				float VertexU, VertexV;
 
-				if (sscanf(pRestOfLine, "%f %f%n", &VertexU, &VertexV, &cnt) != 2)
+				if (!modReadFloat(pRestOfLine, VertexU) || !modReadFloat(pRestOfLine, VertexV))
 				{
 					debug(LOG_ERROR, "(_load_polys) [poly %u] error reading tex outline", i);
 					return false;
 				}
-				pRestOfLine += cnt;
 
 				if (pieVersion < PIE_FLOAT_VER)
 				{
@@ -1001,7 +1029,6 @@ static bool _imd_load_polys(const WzString &filename, const char **ppFileData, c
 static bool ReadPoints(const char **ppFileData, const char *FileDataEnd, iIMDShape &s)
 {
 	const char *pFileData = *ppFileData;
-	int cnt;
 	IMD_Line lineToProcess;
 	lineToProcess.pNextLineBegin = pFileData;
 
@@ -1013,10 +1040,13 @@ static bool ReadPoints(const char **ppFileData, const char *FileDataEnd, iIMDSha
 			debug(LOG_ERROR, "File corrupt - could not read points (EOF)");
 			return false;
 		}
-		if (sscanf(lineToProcess.lineContents.c_str(), "%f %f %f%n", &points.x, &points.y, &points.z, &cnt) != 3)
 		{
-			debug(LOG_ERROR, "File corrupt - could not read points");
-			return false;
+			const char *pp = lineToProcess.lineContents.c_str();
+			if (!modReadFloat(pp, points.x) || !modReadFloat(pp, points.y) || !modReadFloat(pp, points.z))
+			{
+				debug(LOG_ERROR, "File corrupt - could not read points");
+				return false;
+			}
 		}
 		pFileData = lineToProcess.pNextLineBegin;
 	}
@@ -1635,7 +1665,6 @@ inline bool makeWeldKey(WeldKey &k, const float (&f)[10])
 static bool ReadNormals(const char **ppFileData, const char *FileDataEnd, std::vector<Vector3f> &pie_level_normals, uint32_t num_normal_lines)
 {
 	const char *pFileData = *ppFileData;
-	int dataCnt;
 	IMD_Line lineToProcess;
 	lineToProcess.pNextLineBegin = pFileData;
 	Vector3f *pNormals = nullptr;
@@ -1653,12 +1682,11 @@ static bool ReadNormals(const char **ppFileData, const char *FileDataEnd, std::v
 		pRestOfLine = lineToProcess.lineContents.c_str();
 		for (size_t i = 0; i < 3; ++i)
 		{
-			if (sscanf(pRestOfLine, "%f %f %f%n", &(pNormals[i].x), &(pNormals[i].y), &(pNormals[i].z), &dataCnt) != 3)
+			if (!modReadFloat(pRestOfLine, pNormals[i].x) || !modReadFloat(pRestOfLine, pNormals[i].y) || !modReadFloat(pRestOfLine, pNormals[i].z))
 			{
 				debug(LOG_ERROR, "File corrupt - could not read normal(%zu) from normals line: %zu", i, normalLine);
 				return false;
 			}
-			pRestOfLine += dataCnt;
 		}
 		pFileData = lineToProcess.pNextLineBegin;
 	}

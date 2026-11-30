@@ -196,6 +196,36 @@ LEVEL_DATASET *levFindDataSet(char const *name, Sha256 const *hash)
 	return nullptr;
 }
 
+/// MOD (Runde 4, Sicherheit): wie levFindDataSet, aber nachsichtig fuer Spielstaende aelterer Fassungen: erst genau (Name + Pruefsumme),
+/// dann gleicher Name ohne Pruefsumme (Karte inzwischen bearbeitet), dann ohne/mit Technikstufe ("Sk-Stadt" <-> "Sk-Stadt-T1"..T4).
+/// Kampagnen-Datensaetze werden bei den Ersatz-Versuchen nicht genommen. outName bekommt den gefundenen Namen.
+LEVEL_DATASET *levFindDataSetLenient(char const *name, Sha256 const *hash, std::string *outName)
+{
+	if (LEVEL_DATASET *exact = levFindDataSet(name, hash))
+	{
+		if (outName) { *outName = name; }
+		return exact;
+	}
+	const std::string full = name != nullptr ? name : "";
+	std::string base = full;
+	if (base.size() > 3 && base[base.size() - 3] == '-' && base[base.size() - 2] == 'T' && base.back() >= '1' && base.back() <= '9') { base.resize(base.size() - 3); }
+	std::vector<std::string> tries;
+	if (hash != nullptr) { tries.push_back(full); }
+	if (base != full) { tries.push_back(base); }
+	for (int t = 1; t <= 4; ++t) { const std::string n = base + "-T" + std::to_string(t); if (n != full) { tries.push_back(n); } }
+	for (const std::string &n : tries)
+	{
+		LEVEL_DATASET *alt = levFindDataSet(n.c_str(), nullptr);
+		if (alt != nullptr && alt->type != LEVEL_TYPE::LDS_CAMPAIGN)
+		{
+			debug(LOG_INFO, "MOD: Karte %s -> %s (Name ohne/mit Technikstufe oder Karte inzwischen bearbeitet)", full.c_str(), n.c_str());
+			if (outName) { *outName = n; }
+			return alt;
+		}
+	}
+	return nullptr;
+}
+
 LEVEL_DATASET *levFindDataSetByRealFileName(char const *realFileName, Sha256 const *hash)
 {
 	if (hash != nullptr && hash->isZero())
@@ -1099,6 +1129,18 @@ static LevDatasetResolveResult levResolveDatasetForLoad(LevLoadContext& ctx)
 
 	// find the level dataset
 	ctx.psNewLevel = levFindDataSet(ctx.name.c_str(), ctx.hash.has_value() ? &ctx.hash.value() : nullptr);
+	if (ctx.psNewLevel == nullptr)
+	{
+		// MOD (Runde 4, Sicherheit): aeltere Spielstaende - Karte ohne/mit Technikstufe oder inzwischen bearbeitet (levFindDataSetLenient)
+		std::string found;
+		ctx.psNewLevel = levFindDataSetLenient(ctx.name.c_str(), ctx.hash.has_value() ? &ctx.hash.value() : nullptr, &found);
+		if (ctx.psNewLevel != nullptr && ctx.psNewLevel->type == LEVEL_TYPE::LDS_CAMPAIGN && found != ctx.name) { ctx.psNewLevel = nullptr; }
+		if (ctx.psNewLevel != nullptr)
+		{
+			ctx.name = found;
+			sstrcpy(currentLevelName, ctx.name.c_str());
+		}
+	}
 	if (ctx.psNewLevel == nullptr)
 	{
 		debug(LOG_INFO, "Dataset %s not found - trying to load as WRF", ctx.name.c_str());

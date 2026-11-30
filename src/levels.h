@@ -121,6 +121,8 @@ LoadingTask<> makeLevLoadDataLoadingTask(ResourceLoadingController &controller,
 
 // find the level dataset
 LEVEL_DATASET *levFindDataSet(char const *name, Sha256 const *hash = nullptr);
+/// MOD (Runde 4): nachsichtige Suche fuer Spielstaende aelterer Fassungen (ohne Pruefsumme, ohne/mit Technikstufe)
+LEVEL_DATASET *levFindDataSetLenient(char const *name, Sha256 const *hash, std::string *outName = nullptr);
 
 Sha256 levGetFileHash(LEVEL_DATASET *level);
 Sha256 levGetMapNameHash(char const *name);

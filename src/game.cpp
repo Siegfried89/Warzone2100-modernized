@@ -2287,13 +2287,43 @@ static bool IsScenario;
 
 static uint32_t validateSavedDefaultComponent(uint32_t index, size_t numStats, const char *componentName, int player)
 {
+	if (numStats == 0)
+	{
+		// (Runde 2) Werte noch nicht geladen (Kampagnen-Stand: gam.json wird vor den Werten gelesen) - den gespeicherten Index behalten,
+		// geprueft wird nach dem Laden der Werte (modValidateDefaultComponents). Vorher: auf 0 zurueckgesetzt = falscher Standard-Sensor.
+		return index;
+	}
 	if (index >= numStats)
 	{
-		if (index == 0) { return 0; }   // MOD (20.11.): Werte noch nicht geladen, 0 bleibt 0 - keine Fehlerzeile (165x im Log)
 		debug(LOG_ERROR, "Saved default %s (%" PRIu32 ") for player %d is out of range (%zu stats) - resetting", componentName, index, player, numStats);
 		return 0;
 	}
 	return index;
+}
+
+static uint32_t modDefaultSensorWithoutShield(uint32_t index);
+
+/// MOD (Runde 2): Standard-Bauteile aus dem Spielstand pruefen, sobald die Werte geladen sind (ungueltig -> 0), Selbstreparatur einschalten
+void modValidateDefaultComponents()
+{
+	for (int player = 0; player < MAX_PLAYERS; player++)
+	{
+		aDefaultSensor[player] = modDefaultSensorWithoutShield(aDefaultSensor[player]);   // Fatboy-Schild als Standard-Sensor (alte Staende)
+		auto check = [player](UDWORD &idx, size_t n, const char *name) {
+			if (n > 0 && idx >= n)
+			{
+				debug(LOG_ERROR, "Saved default %s (%u) for player %d is out of range (%zu stats) - resetting", name, static_cast<unsigned>(idx), player, n);
+				idx = 0;
+			}
+		};
+		check(aDefaultSensor[player], asSensorStats.size(), "sensor");
+		check(aDefaultECM[player], asECMStats.size(), "ECM");
+		check(aDefaultRepair[player], asRepairStats.size(), "repair");
+		if (aDefaultRepair[player] != 0 && aDefaultRepair[player] < asRepairStats.size() && asRepairStats[aDefaultRepair[player]].location == LOC_DEFAULT)
+		{
+			enableSelfRepair(static_cast<UBYTE>(player));
+		}
+	}
 }
 
 /// MOD (Wunsch 23.11. 19:29 "Der Pitbull hat einen Schildgenerator?"): aeltere Spielstaende fuehren den eingebauten Fatboy-Schild als
@@ -2886,8 +2916,8 @@ LoadingTask<> loadGame(ResourceLoadingController& controller, const GameLoadDeta
 				aDefaultSensor[player]				= modDefaultSensorWithoutShield(validateSavedDefaultComponent(saveGameData.aDefaultSensor[player], asSensorStats.size(), "sensor", player));
 				aDefaultECM[player]					= validateSavedDefaultComponent(saveGameData.aDefaultECM[player], asECMStats.size(), "ECM", player);
 				aDefaultRepair[player]				= validateSavedDefaultComponent(saveGameData.aDefaultRepair[player], asRepairStats.size(), "repair", player);
-				//check for self repair having been set
-				if (aDefaultRepair[player] != 0
+				//check for self repair having been set (MOD: nur wenn die Werte schon geladen sind - sonst in modValidateDefaultComponents)
+				if (aDefaultRepair[player] != 0 && aDefaultRepair[player] < asRepairStats.size()
 				    && asRepairStats[aDefaultRepair[player]].location == LOC_DEFAULT)
 				{
 					enableSelfRepair((UBYTE)player);

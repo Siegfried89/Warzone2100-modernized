@@ -542,7 +542,7 @@ void loadMultiScripts()
 	bool defaultRules = true;
 	char aFileName[256];
 	char aPathName[256];
-	LEVEL_DATASET *psLevel = levFindDataSet(game.map, &game.hash);
+	LEVEL_DATASET *psLevel = levFindDataSetLenient(game.map, &game.hash);   // MOD (Runde 4): auch fuer Spielstaende mit bearbeiteter Karte
 	ASSERT_OR_RETURN(, psLevel, "No level found for %s", game.map);
 	ASSERT_OR_RETURN(, psLevel->game >= 0 && psLevel->game < LEVEL_MAXFILES, "Invalid psLevel->game: %" PRIi16 " - may be a corrupt level load (%s; hash: %s)", psLevel->game, game.map, game.hash.toString().c_str());
 	sstrcpy(aFileName, psLevel->apDataFiles[psLevel->game].c_str());

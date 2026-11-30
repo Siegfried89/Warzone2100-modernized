@@ -2034,6 +2034,7 @@ static bool stageThreeInitialiseSync()
 
 	if (fromSave)
 	{
+		modValidateDefaultComponents();   // MOD (Runde 2): erst jetzt sind die Werte geladen
 		modsave::applyPending();   // MOD: Krater, Tankfuellungen, Oelfaesser aus dem Spielstand
 	}
 
