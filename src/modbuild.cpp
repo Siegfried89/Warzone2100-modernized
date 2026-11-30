@@ -77,7 +77,7 @@ struct Job
 	unsigned startTime = 0;
 };
 
-std::unordered_map<uint32_t, Job> s_jobs;
+std::map<uint32_t, Job> s_jobs;   // (30.11.) geordnet: nach dem Laden gleiche Reihenfolge wie vorher
 int s_tier = 2;
 bool s_ringOn = false;
 // (16.11. 19:54) gruene Bauplan-Vorschau schon beim Drueberfahren (vor dem Klick)
@@ -2119,5 +2119,84 @@ std::vector<Placement> planDefenseNet(unsigned player, const std::vector<Vector2
 	std::stable_sort(items.begin(), items.end(), [](const Item &a, const Item &b) { return a.key < b.key; });
 	for (const Item &it : items) { out.push_back(it.p); }
 	return out;
+}
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(1, 0, s_nextArea); put(2, 0, s_nextHelp); put(3, 0, s_nextHelperCleanup);
+	for (const auto &kv : s_jobs)
+	{
+		const Job &j = kv.second;
+		put(10, kv.first, j.player); put(11, kv.first, j.center.x); put(12, kv.first, j.center.y); put(13, kv.first, j.tier);
+		put(14, kv.first, j.moving ? 1 : 0); put(15, kv.first, j.moveTarget.x); put(16, kv.first, j.moveTarget.y); put(17, kv.first, j.startTime);
+	}
+	for (const auto &kv : s_areas)
+	{
+		const RestoreArea &a = kv.second;
+		put(30, kv.first, a.player);
+		for (const Vector2i &t : a.tiles) { put(31, kv.first, t.x); put(32, kv.first, t.y); }   // in Reihenfolge
+		for (const int k : a.skipped) { put(33, kv.first, k); }
+		put(34, kv.first, a.x0); put(35, kv.first, a.y0); put(36, kv.first, a.x1); put(37, kv.first, a.y1);
+	}
+	for (const auto &kv : s_restore)
+	{
+		const RestoreJob &r = kv.second;
+		put(40, kv.first, r.area); put(41, kv.first, r.cur); put(42, kv.first, r.moving ? 1 : 0); put(43, kv.first, r.moveTarget.x);
+		put(44, kv.first, r.moveTarget.y); put(45, kv.first, r.tileSince); put(46, kv.first, r.startTime);
+	}
+	for (const auto &kv : s_helpers) { put(50, kv.first, kv.second.wasBuilding ? 1 : 0); put(51, kv.first, kv.second.idleSince); }
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	std::map<uint32_t, int> pendingX;
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], v = in[i + 2];
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		const int iv = static_cast<int>(v);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		switch (tag)
+		{
+		case 1: s_nextArea = std::max<uint32_t>(1, u); break;
+		case 2: s_nextHelp = u; break;
+		case 3: s_nextHelperCleanup = u; break;
+		case 10: s_jobs[id].player = std::min<unsigned>(u, MAX_PLAYERS - 1); break;
+		case 11: s_jobs[id].center.x = iv; break;
+		case 12: s_jobs[id].center.y = iv; break;
+		case 13: s_jobs[id].tier = std::clamp(iv, 1, 3); break;
+		case 14: s_jobs[id].moving = v != 0; break;
+		case 15: s_jobs[id].moveTarget.x = iv; break;
+		case 16: s_jobs[id].moveTarget.y = iv; break;
+		case 17: s_jobs[id].startTime = u; break;
+		case 30: s_areas[id].player = std::min<unsigned>(u, MAX_PLAYERS - 1); break;
+		case 31: pendingX[id] = iv; break;
+		case 32: { const auto px = pendingX.find(id); if (px != pendingX.end()) { s_areas[id].tiles.emplace_back(px->second, iv); pendingX.erase(px); } break; }
+		case 33: s_areas[id].skipped.insert(iv); break;
+		case 34: s_areas[id].x0 = iv; break;
+		case 35: s_areas[id].y0 = iv; break;
+		case 36: s_areas[id].x1 = iv; break;
+		case 37: s_areas[id].y1 = iv; break;
+		case 40: s_restore[id].area = u; break;
+		case 41: s_restore[id].cur = iv; break;
+		case 42: s_restore[id].moving = v != 0; break;
+		case 43: s_restore[id].moveTarget.x = iv; break;
+		case 44: s_restore[id].moveTarget.y = iv; break;
+		case 45: s_restore[id].tileSince = u; break;
+		case 46: s_restore[id].startTime = u; break;
+		case 50: s_helpers[id].wasBuilding = v != 0; break;
+		case 51: s_helpers[id].idleSince = u; break;
+		default: break;
+		}
+	}
+	// Zuschuett-Auftraege ohne ihr Gebiet (beschaedigter Stand) weglassen, ungueltige Kachel-Indizes auf "noch keine" setzen
+	for (auto it = s_restore.begin(); it != s_restore.end();)
+	{
+		const auto a = s_areas.find(it->second.area);
+		if (a == s_areas.end()) { it = s_restore.erase(it); continue; }
+		if (it->second.cur >= static_cast<int>(a->second.tiles.size())) { it->second.cur = -1; }
+		++it;
+	}
 }
 }

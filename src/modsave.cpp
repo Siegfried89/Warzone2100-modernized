@@ -6,6 +6,7 @@
 #include "modlava.h"
 #include "modparts.h"
 #include "modinertia.h"
+#include "modbuild.h"
 #include "modsalvage.h"
 #include "modinvade.h"
 #include "modicbm.h"
@@ -177,6 +178,7 @@ void write(const std::string &folder)
 		std::vector<int64_t> inertia;
 		modinertia::saveFull(inertia);   // Anlass-Verzoegerung beim Losfahren
 		j["inertia"] = inertia;
+		{ std::vector<int64_t> st_modbuild; modbuild::saveFull(st_modbuild); j["fortbuild"] = st_modbuild; }   // Befestigungsbau: Auftraege, Zuschuett-Plaene, Helfer
 		{ std::vector<int64_t> st_modsalvage; modsalvage::saveFull(st_modsalvage); j["salvage"] = st_modsalvage; }   // Beuteteile: Analysefortschritt
 		{ std::vector<int64_t> st_modinvade; modinvade::saveFull(st_modinvade); j["invade"] = st_modinvade; }   // Invade: laufende Uebernahmen, Verstaerker
 		{ std::vector<int64_t> st_modicbm; modicbm::saveFull(st_modicbm); j["icbm"] = st_modicbm; }   // modicbm
@@ -291,6 +293,7 @@ void applyPending()
 		std::vector<int64_t> inertia;
 		readArray(*j, "inertia", inertia);
 		modinertia::loadFull(inertia);
+		{ std::vector<int64_t> st_modbuild; readArray(*j, "fortbuild", st_modbuild); modbuild::loadFull(st_modbuild); }
 		{ std::vector<int64_t> st_modsalvage; readArray(*j, "salvage", st_modsalvage); modsalvage::loadFull(st_modsalvage); }
 		{ std::vector<int64_t> st_modinvade; readArray(*j, "invade", st_modinvade); modinvade::loadFull(st_modinvade); }
 		{ std::vector<int64_t> st_modicbm; readArray(*j, "icbm", st_modicbm); modicbm::loadFull(st_modicbm); }

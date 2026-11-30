@@ -11,6 +11,7 @@
 
 struct DroidOrder;
 
+#include <cstdint>
 #include <vector>
 #include "lib/framework/vector.h"
 
@@ -135,4 +136,7 @@ void tick(GameWorld &world);
 void startRestore(const std::vector<DROID *> &builders, const std::vector<Vector2i> &tiles);
 /// bei neuem Spiel
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }
