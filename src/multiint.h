@@ -276,7 +276,6 @@ bool lobbyNameChangeRequestAllowed(uint32_t sender);
 #define MULTIOP_PLAYERS_TABS	10232
 #define MULTIOP_PLAYERS_TABS_H	24
 #define MULTIOP_PLAYERSH		(384 + MULTIOP_PLAYERS_TABS_H + 1)
-#define MULTIOP_BLIND_WAITING_ROOM	10233
 
 #define MULTIOP_ROW_WIDTH		298
 

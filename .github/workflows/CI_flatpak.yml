@@ -236,7 +236,6 @@ jobs:
         WZ_FLATPAK_LOCAL_REPO_NAME: repo
         WZ_FLATPAK_BRANCH: ${{ steps.settings.outputs.WZ_FLATPAK_BRANCH }}
         SENTRY_IO_DSN: '${{ secrets.CRASHREPORTING_SENTRY_IO_DSN }}'
-        DISCORD_RPC_APPID: '${{ secrets.DISCORD_RPC_APPID }}'
       run: |
         dbus-run-session -- bash src/.ci/flatpak/build.sh
     - name: Output generated files listing

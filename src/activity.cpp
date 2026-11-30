@@ -757,35 +757,6 @@ void ActivityManager::hostLobbyQuit(LOBBY_ERROR_TYPES errorResult)
 	for (auto sink : activitySinks) { sink->leftMultiplayerGameLobby(true, errorResult); }
 }
 
-// called when an attempt to join fails
-void ActivityManager::joinGameFailed()
-{
-	// currently, no-op
-}
-
-// called when joining a multiplayer game (direct)
-void ActivityManager::joinGameSucceeded(const char *host, uint32_t port)
-{
-	currentMode = ActivitySink::GameMode::JOINING_IN_PROGRESS;
-	currentMultiplayGameInfo.isHost = false;
-
-	// NOTE: This is called once the join is accepted, but before all game information has been received from the host
-	// Therefore, delay ActivitySink::joinedMultiplayerGame until after we receive the initial game data
-}
-
-// called when joining a multiplayer game (lobby)
-void ActivityManager::joinLobbyGameSucceeded(const std::string& lobbyAddress, const std::string& gameId, const char *host, uint32_t port)
-{
-	currentMode = ActivitySink::GameMode::JOINING_IN_PROGRESS;
-	currentMultiplayGameInfo.isHost = false;
-
-	currentMultiplayGameInfo.lobbyAddress = lobbyAddress;
-	currentMultiplayGameInfo.lobbyGameId = gameId;
-
-	// NOTE: This is called once the join is accepted, but before all game information has been received from the host
-	// Therefore, delay ActivitySink::joinedMultiplayerGame until after we receive the initial game data
-}
-
 void ActivityManager::joinedLobbyQuit(LOBBY_ERROR_TYPES errorResult)
 {
 	if (currentMode != ActivitySink::GameMode::JOINING_IN_PROGRESS && currentMode != ActivitySink::GameMode::JOINING_IN_LOBBY)

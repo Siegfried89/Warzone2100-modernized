@@ -326,8 +326,6 @@ static lru11::Cache<std::string, TmpBadIPInfo> tmp_badIPs(512, 64);
 
 static IConnectionPollGroup* tmp_socket_set = nullptr;
 static int32_t          NetGameFlags[4] = { 0, 0, 0, 0 };
-char iptoconnect[PATH_MAX] = "\0"; // holds IP/hostname from command line
-bool cliConnectAsSpectator = false; // for cli option
 
 static NETSTATS nStats              = {{0, 0}, {0, 0}, {0, 0}};
 static NETSTATS nStatsLastSec       = {{0, 0}, {0, 0}, {0, 0}};

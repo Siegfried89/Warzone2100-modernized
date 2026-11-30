@@ -115,7 +115,6 @@ private:
 
 	void processMultiopWidgets(UDWORD button);
 
-	void handleKickRedirect(uint8_t kickerPlayerIdx, const std::string& redirectString);
 
 	std::shared_ptr<W_SCREEN> psInlineChooserOverlayScreen = nullptr;
 	std::shared_ptr<WzTitleUI> parent;

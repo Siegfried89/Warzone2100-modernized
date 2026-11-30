@@ -40,7 +40,7 @@ jobs:
         run: |
           mkdir -p "${{ github.workspace }}/build"
           docker run --rm -w "${GITHUB_WORKSPACE}/build" -e "CC=/usr/bin/gcc" -e "CXX=/usr/bin/g++" -e "CI=true" -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}" ubuntu \
-            cmake -DCMAKE_BUILD_TYPE=Release -DWZ_ENABLE_WARNINGS:BOOL=OFF -DWZ_BUILD_SENTRY:BOOL=OFF -DENABLE_DISCORD:BOOL=OFF -G"Ninja" "${{ github.workspace }}/src"
+            cmake -DCMAKE_BUILD_TYPE=Release -DWZ_ENABLE_WARNINGS:BOOL=OFF -DWZ_BUILD_SENTRY:BOOL=OFF -G"Ninja" "${{ github.workspace }}/src"
       - name: CMake Build
         run: |
           docker run --rm -w "${GITHUB_WORKSPACE}/build" -e "CI=true" -v "${GITHUB_WORKSPACE}:${GITHUB_WORKSPACE}" ubuntu cmake --build . -- -k0

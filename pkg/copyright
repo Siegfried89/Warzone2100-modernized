@@ -133,10 +133,6 @@ Copyright: 2015, 2016, 2017 Howard Hinnant
            2019 Jiangang Zhuang
 License: Expat
 
-Files: 3rdparty/discord-rpc/*
-Copyright: 2017 Discord, Inc.
-License: Expat
-
 Files: 3rdparty/ControllerImage/*
 Copyright: 2023-2025 Ryan C. Gordon and others
 License: Zlib

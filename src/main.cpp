@@ -124,14 +124,10 @@
 #include <cctype>
 #include <LaunchInfo.h>
 #include <sodium.h>
-#include "updatemanager.h"
 #include "activity.h"
 #include "stdinreader.h"
 #include "gamehistorylogger.h"
 #include "campaigninfo.h"
-#if defined(ENABLE_DISCORD)
-#include "integrations/wzdiscordrpc.h"
-#endif
 #include "wzcrashhandlingproviders.h"
 #include "wzpropertyproviders.h"
 #include "buildprovenance/wzbindetails.h"
@@ -1449,9 +1445,6 @@ void mainLoop()
 	gamepadLayoutMaybeAutoShow();
 	runNotifications();
 	wz_command_interface_process_queued_status_output();
-#if defined(ENABLE_DISCORD)
-	discordRPCPerFrame();
-#endif
 }
 
 void requestMapPreviewLoad(bool hideInterface)
@@ -1926,38 +1919,6 @@ static void cleanupOldLogFiles()
 	});
 }
 
-static void mainProcessCompatCheckResults(CompatCheckResults results)
-{
-	// Since this may be called from any thread, use wzAsyncExecOnMainThread
-	wzAsyncExecOnMainThread([results]() {
-		if (!results.successfulCheck)
-		{
-			return;
-		}
-		if (!results.hasIssue())
-		{
-			return;
-		}
-
-		// supported_terrain
-		auto& configFlags = results.issue.value().configFlags;
-		if (configFlags.supportedTerrain.count(getTerrainShaderQuality()) == 0)
-		{
-			// current terrain mode is not in supported list
-			// if not in a game, change the terrain shader quality back to default
-			if (GetGameMode() != GS_NORMAL)
-			{
-				setTerrainShaderQuality(TerrainShaderQuality::MEDIUM);
-			}
-		}
-		// multilobby
-		if (!configFlags.multilobby)
-		{
-			NET_setLobbyDisabled(results.issue.value().infoLink);
-		}
-	});
-}
-
 // for backend detection
 extern const char *BACKEND;
 
@@ -1988,9 +1949,6 @@ void mainShutdown()
 	saveConfig();
 	writeFavoriteStructsFile(FavoriteStructuresPath);
 	modBreadcrumb("Beenden: Einstellungen gespeichert");
-#if defined(ENABLE_DISCORD)
-	discordRPCShutdown();
-#endif
 	wzCmdInterfaceShutdown();
 	perf::close();
 	camtrace::close();
@@ -2431,11 +2389,6 @@ int realmain(int argc, char *argv[])
 		break;
 	}
 
-	asyncGetCompatCheckResults(mainProcessCompatCheckResults);
-	WzInfoManager::initialize();
-#if defined(ENABLE_DISCORD)
-	discordRPCInitialize();
-#endif
 
 #if defined(WZ_CC_MSVC) && defined(DEBUG)
 	debug_MEMSTATS();
