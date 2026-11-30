@@ -344,7 +344,7 @@ std::vector<LaunchFx> s_launchFx;
 
 int telWeapon()
 {
-	if (s_telWeapon == -2) { s_telWeapon = getCompFromID(COMP_WEAPON, WzString::fromUtf8("NukeTEL")); }
+	if (s_telWeapon == -2) { s_telWeapon = findCompFromID(COMP_WEAPON, WzString::fromUtf8("NukeTEL")); }
 	return s_telWeapon;
 }
 

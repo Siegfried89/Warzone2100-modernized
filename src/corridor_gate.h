@@ -50,6 +50,9 @@ struct CorridorGateCarry
 {
 	uint32_t mapChecksum = 0;
 	std::vector<uint8_t> flow;   ///< per corridor, bit 0 flow toward the far mouth, bit 1 toward the near one
+	/// (30.11.) per corridor, whether the last update found it contested. The congestion overlays built at the end of
+	/// that update read it, so a loaded game needs it to rebuild the same overlays. Empty in older saves.
+	std::vector<uint8_t> contested;
 };
 
 /// One cohort's corridor flow state, derived each update from the droids of one player and its

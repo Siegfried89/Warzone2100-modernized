@@ -166,7 +166,7 @@ bool texLoad(const char *fileName)
 	{
 		char *xbuf = nullptr;
 		UDWORD xsize = 0;
-		if (loadFile("texpages/modisland.txt", &xbuf, &xsize))
+		if (PHYSFS_exists("texpages/modisland.txt") && loadFile("texpages/modisland.txt", &xbuf, &xsize))   // (30.11.) fehlt im Originalspiel: still ueberspringen
 		{
 			int cnt0 = 0, pos = 0;
 			if (sscanf(xbuf, "%d%n", &cnt0, &pos) == 1 && cnt0 > 0 && 256 + cnt0 <= MAX_TILES)

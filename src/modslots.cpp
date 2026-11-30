@@ -544,7 +544,7 @@ bool fromJson(const nlohmann::json &j, ModSlots &s)
 			if (s.numSys >= MOD_MAX_SYS || !e.is_object()) { break; }
 			const std::string type = e.value("type", std::string("sensor"));
 			const int comp = type == "ecm" ? COMP_ECM : type == "construct" ? COMP_CONSTRUCT : type == "repair" ? COMP_REPAIRUNIT : COMP_SENSOR;
-			const int idx = getCompFromID(static_cast<COMPONENT_TYPE>(comp), WzString::fromUtf8(e.value("id", std::string())));
+			const int idx = findCompFromID(static_cast<COMPONENT_TYPE>(comp), WzString::fromUtf8(e.value("id", std::string())));
 			const int slot = e.value("slot", -1);
 			if (idx < 0 || slot < 0 || slot >= static_cast<int>(MAX_WEAPONS)) { continue; }
 			s.sysComp[s.numSys] = static_cast<uint8_t>(comp);
@@ -559,7 +559,7 @@ bool fromJson(const nlohmann::json &j, ModSlots &s)
 		for (const auto &e : *drv)
 		{
 			if (s.numDrive >= MOD_MAX_DRIVES) { break; }
-			int idx = e.is_string() ? getCompFromID(COMP_PROPULSION, WzString::fromUtf8(e.get<std::string>())) : -1;
+			int idx = e.is_string() ? findCompFromID(COMP_PROPULSION, WzString::fromUtf8(e.get<std::string>())) : -1;
 			if (idx < 0) { idx = 0; }   // unbekannter Antrieb: Platz nimmt den Hauptantrieb (beim Zeichnen/Rechnen)
 			s.driveProp[s.numDrive] = static_cast<uint16_t>(idx);
 			s.numDrive = static_cast<uint8_t>(s.numDrive + 1);

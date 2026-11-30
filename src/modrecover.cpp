@@ -224,6 +224,11 @@ std::vector<std::pair<uint32_t, modwreck::WreckInfo>> saveTows()
 	return out;
 }
 
+namespace
+{
+std::map<uint32_t, unsigned> s_loadedTowNext;   // (30.11.) aus loadFull, fuer loadTows (laeuft danach)
+}
+
 void loadTows(const std::vector<std::pair<uint32_t, modwreck::WreckInfo>> &tows)
 {
 	for (const auto &t : tows)
@@ -235,10 +240,95 @@ void loadTows(const std::vector<std::pair<uint32_t, modwreck::WreckInfo>> &tows)
 			Tow tw;
 			tw.player = static_cast<uint8_t>(p);
 			tw.info = t.second;
-			tw.nextOrder = gameTime + 2000;
+			const auto nx = s_loadedTowNext.find(d->id);
+			tw.nextOrder = nx != s_loadedTowNext.end() ? nx->second : gameTime + 2000;
 			s_tow[d->id] = tw;
 			break;
 		}
+	}
+	s_loadedTowNext.clear();
+}
+
+// (30.11.) Spielstand: abgeschossene Tuerme (liegende Teile, wartende Fahrzeuge, Traeger). Frueher fehlte das - nach dem Laden galt
+// jedes Fahrzeug ohne Turm als "Teil bereit": bei voller Gesundheit bekam es Turm und Laufwerk sofort zurueck.
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (const auto &kv : s_parts)
+	{
+		const Part &p = kv.second;
+		if (p.feature == nullptr || p.feature->died) { continue; }
+		put(10, kv.first, p.ownerId); put(11, kv.first, p.ownerPlayer); put(12, kv.first, p.weapon); put(13, kv.first, p.helperId); put(14, kv.first, p.helperRetry);
+	}
+	for (const auto &kv : s_wait)
+	{
+		const Wait &w = kv.second;
+		put(20, kv.first, w.player); put(21, kv.first, w.weapon); put(22, kv.first, w.since); put(23, kv.first, w.ready ? 1 : 0); put(24, kv.first, w.nextRtr);
+	}
+	for (const auto &kv : s_carry)
+	{
+		const Carry &c = kv.second;
+		put(30, kv.first, c.player); put(31, kv.first, c.ownerId); put(32, kv.first, c.ownerPlayer); put(33, kv.first, c.weapon);
+	}
+	for (const auto &kv : s_tow) { put(40, kv.first, kv.second.nextOrder); }
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	s_parts.clear();
+	s_wait.clear();
+	s_carry.clear();
+	s_loadedTowNext.clear();
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], v = in[i + 2];
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		const uint8_t pl = static_cast<uint8_t>(std::min<unsigned>(u, MAX_PLAYERS - 1));
+		if (tag >= 10 && tag <= 14)
+		{
+			Part &p = s_parts[id];
+			switch (tag)
+			{
+			case 10: p.ownerId = u; break;
+			case 11: p.ownerPlayer = pl; break;
+			case 12: p.weapon = u; break;
+			case 13: p.helperId = u; break;
+			case 14: p.helperRetry = u; break;
+			}
+		}
+		else if (tag >= 20 && tag <= 24)
+		{
+			Wait &w = s_wait[id];
+			switch (tag)
+			{
+			case 20: w.player = pl; break;
+			case 21: w.weapon = u; break;
+			case 22: w.since = u; break;
+			case 23: w.ready = v != 0; break;
+			case 24: w.nextRtr = u; break;
+			}
+		}
+		else if (tag >= 30 && tag <= 33)
+		{
+			Carry &c = s_carry[id];
+			switch (tag)
+			{
+			case 30: c.player = pl; break;
+			case 31: c.ownerId = u; break;
+			case 32: c.ownerPlayer = pl; break;
+			case 33: c.weapon = u; break;
+			}
+		}
+		else if (tag == 40) { s_loadedTowNext[id] = u; }
+	}
+	// liegende Teile: das Feature muss noch da sein (sonst wie ein unbekanntes Teil)
+	for (auto it = s_parts.begin(); it != s_parts.end();)
+	{
+		FEATURE *f = IdToFeature(gameWorld.objects, it->first, 0);
+		if (f == nullptr || f->died) { it = s_parts.erase(it); continue; }
+		it->second.feature = f;
+		++it;
 	}
 }
 

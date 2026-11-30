@@ -58,7 +58,7 @@ bool isGdiStat(uint32_t stat)
 	static const char *const ids[2] = { "MechGDIArtillery", "MechGDIHowitzer" };   // GDI Juggernaut (Kanonen / Haubitzen)
 	for (int k = 0; k < 2; ++k)
 	{
-		if (s_weapon[k] == -2) { s_weapon[k] = getCompFromID(COMP_WEAPON, WzString::fromUtf8(ids[k])); }
+		if (s_weapon[k] == -2) { s_weapon[k] = findCompFromID(COMP_WEAPON, WzString::fromUtf8(ids[k])); }
 		if (s_weapon[k] > 0 && stat == static_cast<uint32_t>(s_weapon[k])) { return true; }
 	}
 	return false;

@@ -1838,6 +1838,11 @@ std::optional<CorridorGateCarry> corridorGateCarry(const GameWorld &world, unsig
 	CorridorGateCarry carry;
 	carry.mapChecksum = cmap->checksum;
 	carry.flow = flow.prevFlow;
+	if (flow.contested.size() == cmap->corridors.size()
+	    && std::any_of(flow.contested.begin(), flow.contested.end(), [](uint8_t c) { return c != 0; }))
+	{
+		carry.contested = flow.contested;
+	}
 	return carry;
 }
 
@@ -1886,6 +1891,10 @@ void corridorGateRestoreCarry(GameWorld &world, unsigned player, const CorridorG
 	}
 	world.corridorFlow.perPlayer[player].prevFlow = carry.flow;
 	world.corridorFlow.perPlayer[player].prevFlowChecksum = carry.mapChecksum;
+	if (carry.contested.size() == cmap->corridors.size())
+	{
+		world.corridorFlow.perPlayer[player].contested = carry.contested;
+	}
 	++g_queryStamp;   // the joint flow changed, so no earlier answer holds
 }
 

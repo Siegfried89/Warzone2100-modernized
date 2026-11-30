@@ -14,7 +14,7 @@
 # The miza 28102 cells are saved right before the messages for the next tick request a route.
 # The betweenticks cell (betweenticks.sh) is saved between two ticks with coverage changes pending.
 # "cam:" tests are campaign games, which run campaign scripts but no AI bots
-# (keep their end ticks short of the level ending).
+# (keep their end ticks short of the level ending: CAM_3A started on its own has no trucks and is lost at 68002).
 # The skirmish tests run bundled AIs.
 set -u
 BIN=$(cd "$(dirname "${1:?binary}")" && pwd)/$(basename "$1")
@@ -59,8 +59,8 @@ mb:dead_grid 17000 19900 --no-loaded --dying
 cam:CAM_2A 60000 120000
 cam:CAM_2A 60000 120000 --no-loaded
 cam:CAM_2A 30000 150000 --no-loaded --dying
-cam:CAM_3A 30000 150000 --no-loaded --dying
-cam:CAM_3A 60000 150000 --rewind 20000
+cam:CAM_3A 30000 66000 --no-loaded --dying
+cam:CAM_3A 30000 66000 --rewind 20000
 highground 60000 90000 --rewind 5000
 highground 60000 130000 --rewind 60000
 mb:gamestate_rewind 20000 60000 --rewind 20000
