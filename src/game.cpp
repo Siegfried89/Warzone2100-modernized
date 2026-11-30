@@ -83,6 +83,7 @@
 #include "formationdef.h"
 #include "formation.h"
 #include "warzoneconfig.h"
+#include "feature.h"
 #include "multiplay.h"
 #include "frontend.h"
 #include "levels.h"
@@ -5948,6 +5949,10 @@ static void loadSaveObject(WzConfig &ini, BASE_OBJECT *psObj)
 	}
 	psObj->periodicalDamage = ini.value("periodicalDamage", 0).toInt();
 	psObj->periodicalDamageStart = ini.value("periodicalDamageStart", 0).toInt();
+	if (psObj->periodicalDamageStart != 0)
+	{
+		featureNoteBurning(psObj);   // (30.11.) features only
+	}
 	psObj->timeAnimationStarted = ini.value("timeAnimationStarted", 0).toInt();
 	psObj->animationEvent = ini.value("animationEvent", 0).toInt();
 	psObj->timeLastHit = ini.value("timeLastHit", UDWORD_MAX).toInt();

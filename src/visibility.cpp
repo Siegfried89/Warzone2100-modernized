@@ -706,9 +706,72 @@ bool hasSharedVision(unsigned viewer, unsigned ally)
 	return viewer == ally || (bMultiPlayer && alliancesSharedVision(game.alliance) && aiCheckAlliances(viewer, ally));
 }
 
+// (30.11.) A big map has ten thousand features; reading each of them in every pass of every tick took a fifth of the
+// tick. A feature only needs the passes when its seenThisTick is raised (its visibility can only grow from that), when
+// a satellite uplink or god mode sees everything (then all of them), or to clear its targeted flag. These lists hold
+// exactly those features; ~FEATURE takes a freed feature off them.
+static std::vector<FEATURE *> &featuresSeen()
+{
+	static auto *list = new std::vector<FEATURE *>();
+	return *list;
+}
+
+static std::vector<FEATURE *> &featuresTargeted()
+{
+	static auto *list = new std::vector<FEATURE *>();
+	return *list;
+}
+
+static inline void noteFeatureSeen(BASE_OBJECT *psObj)
+{
+	if (psObj->type == OBJ_FEATURE && !psObj->flags.test(OBJECT_FLAG_SEEN_LISTED))
+	{
+		psObj->flags.set(OBJECT_FLAG_SEEN_LISTED);
+		featuresSeen().push_back(static_cast<FEATURE *>(psObj));
+	}
+}
+
+void visNoteFeatureSeen(BASE_OBJECT *psObj)
+{
+	if (psObj != nullptr)
+	{
+		noteFeatureSeen(psObj);
+	}
+}
+
+void visNoteFeatureTargeted(BASE_OBJECT *psObj)
+{
+	if (psObj != nullptr && psObj->type == OBJ_FEATURE)
+	{
+		featuresTargeted().push_back(static_cast<FEATURE *>(psObj));
+	}
+}
+
+void visClearFeaturesSeen()
+{
+	for (FEATURE *psFeature : featuresSeen())
+	{
+		memset(psFeature->seenThisTick, 0, sizeof(psFeature->seenThisTick));
+		psFeature->flags.reset(OBJECT_FLAG_SEEN_LISTED);
+	}
+	featuresSeen().clear();
+}
+
+void visForgetFeature(const FEATURE *psFeature)
+{
+	for (std::vector<FEATURE *> *list : { &featuresSeen(), &featuresTargeted() })
+	{
+		list->erase(std::remove(list->begin(), list->end(), psFeature), list->end());
+	}
+}
+
 static void setSeenBy(BASE_OBJECT *psObj, unsigned viewer, int val /*= UBYTE_MAX*/)
 {
 	if (viewer >= MAX_PLAYERS) { return; }
+	if (val > 0)
+	{
+		noteFeatureSeen(psObj);
+	}
 
 	//forward out vision to our allies
 	for (int ally = 0; ally < MAX_PLAYERS; ++ally)
@@ -723,6 +786,10 @@ static void setSeenBy(BASE_OBJECT *psObj, unsigned viewer, int val /*= UBYTE_MAX
 static void setSeenByInstantly(BASE_OBJECT *psObj, unsigned viewer, int val /*= UBYTE_MAX*/)
 {
 	if (viewer >= MAX_PLAYERS) { return; }
+	if (val > 0)
+	{
+		noteFeatureSeen(psObj);
+	}
 
 	//forward out vision to our allies
 	for (int ally = 0; ally < MAX_PLAYERS; ++ally)
@@ -931,10 +998,19 @@ void processVisibility()
 			processVisibilitySelf(psObj);
 		}
 	}
-	for (BASE_OBJECT* psObj : gameWorld.objects.features[0])
+	// Features: the self pass only lets the see-everything players see them and clears targeting locks
+	if (s_numSeeAllViewers > 0)
 	{
-		processVisibilitySelf(psObj);
+		for (BASE_OBJECT* psObj : gameWorld.objects.features[0])
+		{
+			processVisibilitySelf(psObj);
+		}
 	}
+	for (FEATURE *psFeature : featuresTargeted())
+	{
+		psFeature->flags.set(OBJECT_FLAG_TARGETED, false);   // Remove any targetting locks from last update.
+	}
+	featuresTargeted().clear();
 	for (int player = 0; player < MAX_PLAYERS; ++player)
 	{
 		for (BASE_OBJECT* psObj : gameWorld.objects.droids[player])
@@ -974,10 +1050,17 @@ void processVisibility()
 			processVisibilityLevel(psObj, addedMessage);
 		}
 	}
-	for (BASE_OBJECT* psObj : gameWorld.objects.features[0])
+	// Features: only those seen this tick can become more visible (the others' visibility stays as it is), in id order
+	std::vector<FEATURE *> &seen = featuresSeen();
+	std::sort(seen.begin(), seen.end(), [](const FEATURE *a, const FEATURE *b) { return a->id < b->id; });
+	for (FEATURE *psFeature : seen)
 	{
-		processVisibilityLevel(psObj, addedMessage);
+		if (!psFeature->died)
+		{
+			processVisibilityLevel(psFeature, addedMessage);
+		}
 	}
+	visClearFeaturesSeen();
 	if (addedMessage)
 	{
 		jsDebugMessageUpdate();

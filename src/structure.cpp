@@ -5320,6 +5320,7 @@ bool removeStruct(STRUCTURE *psDel, bool bDestroy, GameWorld& world)
 			if (psOil != nullptr)
 			{
 				memcpy(psOil->seenThisTick, psDel->visible, sizeof(psOil->seenThisTick));
+				visNoteFeatureSeen(psOil);   // (30.11.) the visibility pass reads (and gridReset clears) only listed features
 				resourceFound = true;
 			}
 		}

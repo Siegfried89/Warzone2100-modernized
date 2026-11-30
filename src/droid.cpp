@@ -1097,6 +1097,7 @@ void droidUpdate(DROID *psDroid)
 			|| (psBeingTargetted = orderStateObj(psDroid, DORDER_OBSERVE)))
 		{
 			psBeingTargetted->flags.set(OBJECT_FLAG_TARGETED, true);
+			visNoteFeatureTargeted(psBeingTargetted);
 		}
 		else if (secondaryGetState(psDroid, DSO_HALTTYPE) != DSS_HALT_PURSUE &&
 			psDroid->psActionTarget[0] != nullptr &&
@@ -1107,6 +1108,7 @@ void droidUpdate(DROID *psDroid)
 		{
 			psBeingTargetted = psDroid->psActionTarget[0];
 			psBeingTargetted->flags.set(OBJECT_FLAG_TARGETED, true);
+			visNoteFeatureTargeted(psBeingTargetted);
 		}
 	}
 	// ------------------------

@@ -82,6 +82,7 @@ enum OBJECT_FLAG
 	OBJECT_FLAG_TARGETED,
 	OBJECT_FLAG_DIRTY,
 	OBJECT_FLAG_UNSELECTABLE,
+	OBJECT_FLAG_SEEN_LISTED,   ///< (30.11.) feature: on the visibility pass's list of features seen this tick (never saved)
 	OBJECT_FLAG_COUNT
 };
 

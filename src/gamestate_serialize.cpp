@@ -1357,7 +1357,7 @@ static nlohmann::ordered_json writeBaseObjectCommon(const BASE_OBJECT *psObj)
 	j["lastHitWeapon"] = static_cast<uint8_t>(psObj->lastHitWeapon);
 	// OBJECT_FLAG bitset. OBJECT_FLAG_DIRTY is a deferred body/speed-upgrade trigger consumed on the
 	// object's next update; off-world/limbo units never update, so a pending flag must survive restore.
-	j["flags"] = static_cast<uint32_t>(psObj->flags.to_ulong());
+	j["flags"] = static_cast<uint32_t>(psObj->flags.to_ulong() & ~(1ul << OBJECT_FLAG_SEEN_LISTED));   // (30.11.) list membership is not state
 	nlohmann::ordered_json vis = nlohmann::ordered_json::array();
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 	{
@@ -1393,6 +1393,10 @@ static void readBaseObjectCommon(const nlohmann::ordered_json &j, BASE_OBJECT *p
 	psObj->time = j.at("time").get<uint32_t>();
 	psObj->periodicalDamage = j.at("periodicalDamage").get<uint32_t>();
 	psObj->periodicalDamageStart = j.at("periodicalDamageStart").get<uint32_t>();
+	if (psObj->periodicalDamageStart != 0)
+	{
+		featureNoteBurning(psObj);   // (30.11.) features only; featureUpdateAll visits only burning ones
+	}
 	psObj->timeLastHit = j.at("timeLastHit").get<uint32_t>();
 	const unsigned lastHitWeapon = j.at("lastHitWeapon").get<uint8_t>();
 	if (lastHitWeapon > WSC_NUM_WEAPON_SUBCLASSES)  // sentinel WSC_NUM_WEAPON_SUBCLASSES = "no weapon"
@@ -1401,6 +1405,7 @@ static void readBaseObjectCommon(const nlohmann::ordered_json &j, BASE_OBJECT *p
 	}
 	psObj->lastHitWeapon = static_cast<WEAPON_SUBCLASS>(lastHitWeapon);
 	psObj->flags = std::bitset<OBJECT_FLAG_COUNT>(j.at("flags").get<uint32_t>());
+	psObj->flags.reset(OBJECT_FLAG_SEEN_LISTED);
 	const nlohmann::ordered_json &jvis = j.at("visible");
 	if (!jvis.is_array() || jvis.size() != MAX_PLAYERS)
 	{
@@ -1942,9 +1947,8 @@ static STRUCTURE *readStructurePass1(GameWorld &world, const nlohmann::ordered_j
 
 	// Weapons:
 	const nlohmann::ordered_json &weapons = j.at("weapons");
-	for (unsigned w = 0; w < psStruct->numWeaps && w < weapons.size(); ++w)
+	for (unsigned w = 0; w < psStruct->numWeaps && w < weapons.size() && w < MAX_WEAPONS; ++w)
 	{
-		if (psStruct->asWeaps[w].nStat > 0)
 		{
 			psStruct->asWeaps[w].ammo = weapons[w].at("ammo").get<uint32_t>();
 			psStruct->asWeaps[w].lastFired = weapons[w].at("lastFired").get<uint32_t>();
@@ -2779,7 +2783,8 @@ static void readDroidPass1(GameWorld &world, const nlohmann::ordered_json &j, st
 	const nlohmann::ordered_json &weapons = j.at("weapons");
 	for (unsigned w = 0; w < d->numWeaps && w < weapons.size() && w < MAX_WEAPONS; ++w)
 	{
-		if (d->asWeaps[w].nStat > 0)
+		// (30.11.) also for an empty slot: a vehicle whose turret was shot off (modparts) keeps its slot and gets the
+		// weapon back later - with its old firing state, as in the run that was saved (load + re-save lost it)
 		{
 			d->asWeaps[w].ammo = weapons[w].at("ammo").get<uint32_t>();
 			d->asWeaps[w].lastFired = weapons[w].at("lastFired").get<uint32_t>();

@@ -31,6 +31,7 @@
 #include "lib/ivis_opengl/imd.h"
 #include "lib/ivis_opengl/ivisdef.h"
 
+#include <algorithm>
 #include "feature.h"
 #include "modoil.h"
 #include "modwreck.h"
@@ -398,8 +399,42 @@ FEATURE::FEATURE(uint32_t id, FEATURE_STATS const *psStats)
 {}
 
 /* Release the resources associated with a feature */
+static std::vector<FEATURE *> &featuresBurning()
+{
+	static auto *list = new std::vector<FEATURE *>();
+	return *list;
+}
+
 FEATURE::~FEATURE()
-{}
+{
+	visForgetFeature(this);   // (30.11.) off the visibility pass's lists
+	std::vector<FEATURE *> &burning = featuresBurning();
+	burning.erase(std::remove(burning.begin(), burning.end(), this), burning.end());
+}
+
+void featureNoteBurning(BASE_OBJECT *psObj)
+{
+	if (psObj != nullptr && psObj->type == OBJ_FEATURE)
+	{
+		std::vector<FEATURE *> &burning = featuresBurning();
+		if (std::find(burning.begin(), burning.end(), psObj) == burning.end())
+		{
+			burning.push_back(static_cast<FEATURE *>(psObj));
+		}
+	}
+}
+
+void featureUpdateAll()
+{
+	// In id order, so a loaded game (which lists them in load order) updates them in the same order
+	std::vector<FEATURE *> &burning = featuresBurning();
+	std::sort(burning.begin(), burning.end(), [](const FEATURE *a, const FEATURE *b) { return a->id < b->id; });
+	for (FEATURE *psFeat : burning)
+	{
+		featureUpdate(psFeat);
+	}
+	burning.erase(std::remove_if(burning.begin(), burning.end(), [](const FEATURE *f) { return f->periodicalDamageStart == 0; }), burning.end());
+}
 
 void _syncDebugFeature(const char *function, FEATURE const *psFeature, char ch)
 {

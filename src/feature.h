@@ -48,6 +48,11 @@ FEATURE *buildFeature(GameWorld& world, FEATURE_STATS *psStats, UDWORD x, UDWORD
 
 /* Update routine for features */
 void featureUpdate(FEATURE *psFeat);
+/// (30.11.) Update the features that need it: only burning ones (periodicalDamageStart != 0) do anything in featureUpdate.
+/// Reading all ten thousand features of a big map every tick cost a tenth of the tick.
+void featureUpdateAll();
+/// (30.11.) periodicalDamageStart of a feature went from 0 to non-zero (projectile fire, a load)
+void featureNoteBurning(BASE_OBJECT *psObj);
 
 // free up a feature with no visual effects
 bool removeFeature(FEATURE *psDel, GameWorld& world);
