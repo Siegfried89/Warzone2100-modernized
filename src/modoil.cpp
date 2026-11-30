@@ -54,6 +54,7 @@
 #include "modcrates.h"
 #include "modfuel.h"
 #include "modnuke.h"
+#include "modlayer.h"   // (30.11.) Anzeigen nur in der Ebene des Objekts
 
 namespace modoil
 {
@@ -2386,9 +2387,10 @@ void drawOverlay(const glm::mat4 &m)
 	const PIELIGHT okOn = pal_RGBA(70, 255, 90, 255), lowOn = pal_RGBA(255, 60, 50, 255), barOff = pal_RGBA(30, 30, 30, 255);
 
 	std::vector<const STRUCTURE *> gens;
+	const modlayer::Layer view = modlayer::current();   // (30.11.) Anzeigen nur in der Ebene des Objekts
 	for (const STRUCTURE *s : gameWorld.objects.structures[p])
 	{
-		if (s->died || s->status != SS_BUILT) { continue; }
+		if (s->died || s->status != SS_BUILT || modlayer::layerOf(s) != view) { continue; }
 		if (s->pStructureType->type == REF_RESOURCE_EXTRACTOR)
 		{
 			const auto it = s_barrels.find(s->id);
@@ -2420,7 +2422,7 @@ void drawOverlay(const glm::mat4 &m)
 	}
 	for (const FEATURE *f : gameWorld.objects.features[0])
 	{
-		if (f->died || f->psStats == nullptr || !idIs(f->psStats->id, "WaterTower")) { continue; }
+		if (f->died || f->psStats == nullptr || !idIs(f->psStats->id, "WaterTower") || modlayer::layerOf(f) != view) { continue; }
 		bool closeBy = false;
 		for (const STRUCTURE *g : gens)
 		{
@@ -2434,7 +2436,7 @@ void drawOverlay(const glm::mat4 &m)
 	}
 	for (const DROID *d : gameWorld.objects.droids[p])
 	{
-		if (d->died) { continue; }
+		if (d->died || modlayer::layerOf(d) != view) { continue; }
 		const auto it = s_cargo.find(d->id);
 		if (it == s_cargo.end()) { continue; }
 		squares(m, d->pos.x, d->pos.y, d->pos.z + 140, it->second.n, it->second.cap, barrelOn, barrelOff);

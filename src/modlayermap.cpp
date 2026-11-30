@@ -34,6 +34,8 @@
 #include <utility>
 #include <vector>
 
+int modTileUndergroundRank(int tileNo);   // map.cpp (30.11.)
+
 namespace modlayermap
 {
 
@@ -155,14 +157,31 @@ bool pickPalette(Palette &p)
 	{
 		if (terrainTypes[id] == TER_CLIFFFACE) { p.rock.push_back(static_cast<uint16_t>(id)); }
 	}
-	const unsigned order[] = { TER_BAKEDEARTH, TER_SANDYBRUSH, TER_REDBRUSH, TER_PINKROCK, TER_GREENMUD };
-	for (const unsigned want : order)
+	// (Wunsch 30.11. "im Untergrund gibt es anscheinend Strassen, Stromkabel und Beton - da sollte aber keine Zivilisation sein"): vorher
+	// kamen ueber die Bodenart "gebackene Erde" auch Strassen-, Beton- und Mod-Betonkacheln (ab 78) in die Hoehlen. Jetzt nur ausgesuchte
+	// natuerliche Kacheln je Kartensatz (rissige Erde, Geroell, steiniger Boden - kein Gras, keine Bueschel, kein Pflaster).
+	auto usable = [](int id) { return id >= 0 && id < static_cast<int>(MOD_TILE_VOID) && terrainTypes[id] != TER_CLIFFFACE && terrainTypes[id] != TER_WATER && terrainTypes[id] != TER_ROAD; };
+	std::vector<int> wanted;
+	switch (currentMapTileset)
 	{
-		for (int id = 0; id < maxId; ++id)
+	case MAP_TILESET::ARIZONA: wanted = { 5, 6, 7, 8, 36, 44, 76 }; break;    // rissige braune Erde, roter Boden ohne Bueschel
+	case MAP_TILESET::URBAN:   wanted = { 22, 33, 34, 60, 72, 73 }; break;     // braune Steine, Geroell
+	case MAP_TILESET::ROCKIES: wanted = { 4, 5, 6, 7, 53 }; break;            // steiniger grauer Boden, braune Erde
+	default: break;
+	}
+	for (const int id : wanted) { if (usable(id)) { p.floor.push_back(static_cast<uint16_t>(id)); } }
+	if (p.floor.empty())
+	{
+		// anderer Kartensatz: Kacheln mit natuerlichem Boden an allen vier Ecken (Erde vor Sand)
+		std::vector<uint16_t> sand;
+		for (int id = 0; id < static_cast<int>(MOD_TILE_VOID); ++id)
 		{
-			if (terrainTypes[id] == want) { p.floor.push_back(static_cast<uint16_t>(id)); }
+			if (!usable(id)) { continue; }
+			const int r = modTileUndergroundRank(id);
+			if (r == 2) { p.floor.push_back(static_cast<uint16_t>(id)); }
+			else if (r == 1) { sand.push_back(static_cast<uint16_t>(id)); }
 		}
-		if (p.floor.size() >= 3) { break; }
+		if (p.floor.empty()) { p.floor = std::move(sand); }
 	}
 	if (p.floor.empty() || p.rock.empty())
 	{
@@ -201,6 +220,13 @@ struct Grid
 };
 
 constexpr int MARGIN = 3;
+
+/// Hoehe eines Eckpunkts im Untergrund. (Wunsch 30.11. "Der Boden sollte ebener sein (wie in MF)"): Boden ganz eben, Fels als
+/// gleichmaessige Decke mit nur wenig Schwankung (vorher Boden 0..23 und Fels 330..439 - spitze Zacken)
+int32_t undergroundHeight(bool low, uint32_t hv)
+{
+	return low ? 8 : static_cast<int32_t>(340u + (hv >> 8) % 24u);
+}
 
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -409,14 +435,22 @@ std::unique_ptr<MAPTILE[]> makeTiles(Layer layer, const Grid &g, const Palette &
 		for (int x = 0; x < W; ++x)
 		{
 			MAPTILE &t = tiles[static_cast<size_t>(x) + static_cast<size_t>(y) * W];
-			const bool isOpenTile = g.at(x, y);
+			bool isOpenTile = g.at(x, y);
+			if (!isOpenTile && layer == modlayer::UNDERGROUND && x >= MARGIN && y >= MARGIN && x < W - MARGIN && y < H - MARGIN)
+			{
+				// (Wunsch 30.11. "Dieser Durchgang ist anscheinend zu klein und kann nicht durchquert werden"): ein Felsfeld, dessen vier
+				// Eckpunkte alle auf Bodenhoehe liegen (z. B. eine nur ein Feld dicke Wand zwischen zwei Gaengen), sah wie Boden aus, blieb
+				// aber gesperrt. Es wird jetzt wirklich Boden. (Die Eckpunkte aendern sich dadurch nicht - keine Kettenreaktion.)
+				auto cornerLow = [&g](int cx, int cy) { return g.at(cx, cy) || g.at(cx - 1, cy) || g.at(cx, cy - 1) || g.at(cx - 1, cy - 1); };
+				isOpenTile = cornerLow(x, y) && cornerLow(x + 1, y) && cornerLow(x, y + 1) && cornerLow(x + 1, y + 1);
+			}
 			// Eckpunkt liegt auf Bodenhoehe, wenn irgendeines der vier angrenzenden Felder offen ist; so bleiben offene Felder eben
 			// und die Neigung liegt ganz auf den Felswand-Kacheln.
 			const bool low = g.at(x, y) || g.at(x - 1, y) || g.at(x, y - 1) || g.at(x - 1, y - 1);
 			const uint32_t hv = hash2(x, y, salt);
 			if (layer == modlayer::UNDERGROUND)
 			{
-				t.height = low ? static_cast<int32_t>(hv % 24u) : static_cast<int32_t>(330u + (hv >> 8) % 110u);
+				t.height = undergroundHeight(low, hv);
 			}
 			else
 			{
@@ -842,7 +876,22 @@ bool drillTile(int tileX, int tileY, int player, int revealRad)
 			if (!tileOnMap(m, cx, cy)) { continue; }
 			const bool low = isOpen(cx, cy) || isOpen(cx - 1, cy) || isOpen(cx, cy - 1) || isOpen(cx - 1, cy - 1);
 			const uint32_t hv = hash2(cx, cy, salt);
-			setTileHeight(m, cx, cy, low ? static_cast<int32_t>(hv % 24u) : static_cast<int32_t>(330u + (hv >> 8) % 110u));   // (30.11.) meldet die Aenderung (Sicht)
+			setTileHeight(m, cx, cy, undergroundHeight(low, hv));   // (30.11.) meldet die Aenderung (Sicht)
+		}
+	}
+	// (Wunsch 30.11.) Felsfelder ringsum, deren vier Eckpunkte jetzt alle auf Bodenhoehe liegen, sehen wie Boden aus - sie werden
+	// auch Boden (gleiche Regel wie makeTiles), sonst bleibt ein scheinbarer Durchgang gesperrt
+	for (int ny = tileY - 1; ny <= tileY + 1; ++ny)
+	{
+		for (int nx = tileX - 1; nx <= tileX + 1; ++nx)
+		{
+			if ((nx == tileX && ny == tileY) || nx < MARGIN || ny < MARGIN || nx >= W - MARGIN || ny >= H - MARGIN || isOpen(nx, ny)) { continue; }
+			auto cornerLow = [&isOpen](int cx, int cy) { return isOpen(cx, cy) || isOpen(cx - 1, cy) || isOpen(cx, cy - 1) || isOpen(cx - 1, cy - 1); };
+			if (cornerLow(nx, ny) && cornerLow(nx + 1, ny) && cornerLow(nx, ny + 1) && cornerLow(nx + 1, ny + 1))
+			{
+				MAPTILE &t = m.tiles[static_cast<size_t>(nx) + static_cast<size_t>(ny) * W];
+				t.texture = pal.floor[(hash2(nx, ny, salt) >> 16) % pal.floor.size()];
+			}
 		}
 	}
 	mapSetupLayerWorld(m);

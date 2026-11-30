@@ -185,6 +185,7 @@ struct Stroke
 	int side = 0;                  // Verteidigungslinie: Seite der Querstriche (zum Feind)
 	uint32_t id = 0;               // (27.11.) Kennung - die Planauftraege der Einheiten verweisen darauf
 	bool planned = false;          // (27.11.) hat Einheiten einen Planauftrag gegeben (bleibt, solange einer davon besteht)
+	int layer = modlayer::SURFACE; // (30.11.) Ebene, in der gezeichnet wurde - nur dort sichtbar
 };
 
 std::shared_ptr<W_SCREEN> s_screen;
@@ -2821,6 +2822,7 @@ struct Elem
 	int goal = 12;
 	int side = 1;
 	unsigned waves = 0;
+	int layer = modlayer::SURFACE;   // (30.11.) Ebene, in der der Baustein gesetzt wurde - nur dort sichtbar
 };
 enum UPhase { U_TO_STAGE = 0, U_AT_STAGE, U_FERRY, U_TO_TARGET, U_AT_TARGET, U_ATTACK };
 struct URec
@@ -3553,6 +3555,7 @@ Elem &add(int kind)
 	e.id = s_nextId++;
 	e.kind = kind;
 	e.prio = defaultPrio(kind);
+	e.layer = modlayer::current();
 	s_elems.push_back(e);
 	return s_elems.back();
 }
@@ -3902,6 +3905,7 @@ void draw(const glm::mat4 &m)
 	}
 	for (const Elem &e : s_elems)
 	{
+		if (!s_proj && e.layer != modlayer::current()) { continue; }   // (30.11.) nur in der Ebene, in der er gesetzt wurde
 		switch (e.kind)
 		{
 		case K_STAGING:
@@ -3960,13 +3964,16 @@ void save(std::vector<int64_t> &out)
 {
 	out.clear();
 	if (s_elems.empty()) { return; }
-	out.push_back(1);
+	// (30.11.) Fassung 2: zusaetzlich die Ebene je Baustein - nur, wenn einer ausserhalb der Oberflaeche liegt (sonst unveraendert Fassung 1)
+	const bool withLayer = std::any_of(s_elems.begin(), s_elems.end(), [](const Elem &e) { return e.layer != modlayer::SURFACE; });
+	out.push_back(withLayer ? 2 : 1);
 	out.push_back(s_nextId);
 	out.push_back(static_cast<int64_t>(s_elems.size()));
 	for (const Elem &e : s_elems)
 	{
 		out.insert(out.end(), { static_cast<int64_t>(e.id), e.kind, e.prio, e.c.x, e.c.y, e.r, e.beacon ? 1 : 0, e.beaconPos.x, e.beaconPos.y, e.goal, e.side, e.waves,
 		                        static_cast<int64_t>(e.pts.size()) });
+		if (withLayer) { out.push_back(e.layer); }
 		for (const Vector2i &p : e.pts) { out.push_back(p.x); out.push_back(p.y); }
 	}
 	out.push_back(static_cast<int64_t>(s_units.size()));
@@ -3989,7 +3996,7 @@ void load(const std::vector<int64_t> &in)
 	size_t i = 0;
 	auto next = [&in, &i](int64_t &v) { if (i >= in.size()) { return false; } v = in[i++]; return true; };
 	int64_t ver = 0, v = 0, n = 0;
-	if (!next(ver) || ver != 1 || !next(v)) { return; }
+	if (!next(ver) || (ver != 1 && ver != 2) || !next(v)) { return; }
 	s_nextId = static_cast<uint32_t>(std::max<int64_t>(1, v));
 	if (!next(n)) { return; }
 	for (int64_t k = 0; k < n; ++k)
@@ -4001,6 +4008,12 @@ void load(const std::vector<int64_t> &in)
 		e.c = Vector2i(static_cast<int>(f[3]), static_cast<int>(f[4])); e.r = static_cast<int>(f[5]);
 		e.beacon = f[6] != 0; e.beaconPos = Vector2i(static_cast<int>(f[7]), static_cast<int>(f[8]));
 		e.goal = static_cast<int>(f[9]); e.side = static_cast<int>(f[10]); e.waves = static_cast<unsigned>(f[11]);
+		if (ver == 2)
+		{
+			int64_t ly = 0;
+			if (!next(ly)) { clearAll(); return; }
+			e.layer = std::clamp(static_cast<int>(ly), static_cast<int>(modlayer::UNDERGROUND), static_cast<int>(modlayer::ORBIT));
+		}
 		for (int64_t q = 0; q < f[12]; ++q)
 		{
 			int64_t x = 0, y = 0;
@@ -4191,6 +4204,7 @@ bool processMouse(bool overUi, const Vector2i &worldPos)
 	st.pts = s_cur;
 	st.born = realTime;
 	st.id = strokeId;
+	st.layer = modlayer::current();
 	for (const auto &kv : s_plan) { if (kv.second.stroke == strokeId) { st.planned = true; break; } }
 	if (m == M_TRAPS || m == M_MINES) { st.marks = fieldSpots(s_cur, m == M_MINES); }
 	if (m == M_DEFEND || m == M_OFFENSE || m == M_DEFNET) { st.side = defendSide(s_cur); }
@@ -4209,6 +4223,7 @@ void drawOverlay(const glm::mat4 &m)
 	plan::draw(m);   // (22.11.) Angriffsplaner (bleibt stehen)
 	for (const Stroke &st : s_done)
 	{
+		if (st.layer != modlayer::current()) { continue; }   // (30.11.) nur in der Ebene, in der gezeichnet wurde
 		drawStroke(st.pts, st.mode, 230, m, &st.marks, st.side);   // (27.11.) bleibt stehen, verblasst nicht mehr
 	}
 	if (s_op.active)
@@ -4329,6 +4344,7 @@ void saveFull(std::vector<int64_t> &out)
 		put(10, i, static_cast<int>(st.mode)); put(11, i, st.born); put(12, i, st.side); put(13, i, st.id); put(14, i, st.planned ? 1 : 0);
 		for (const Vector2i &q : st.pts) { put(15, i, q.x); put(16, i, q.y); }
 		for (const Vector2i &q : st.marks) { put(17, i, q.x); put(18, i, q.y); }
+		if (st.layer != modlayer::SURFACE) { put(19, i, st.layer); }   // (30.11.) Ebene (nur ausserhalb der Oberflaeche)
 	}
 	for (const auto &kv : s_plan)
 	{
@@ -4372,7 +4388,7 @@ void loadFull(const std::vector<int64_t> &in)
 		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
 		const uint32_t did = static_cast<uint32_t>(id);
 		if (tag == 1) { s_strokeSeq = u; continue; }
-		if (tag >= 10 && tag <= 18)
+		if (tag >= 10 && tag <= 19)
 		{
 			Stroke &st = strokes.try_emplace(id, Stroke{M_MOVE, {}, 0, {}, 0, 0, false}).first->second;
 			switch (tag)
@@ -4385,6 +4401,7 @@ void loadFull(const std::vector<int64_t> &in)
 			case 15: case 17: pendX[id] = iv; break;
 			case 16: st.pts.emplace_back(pendX[id], iv); break;
 			case 18: st.marks.emplace_back(pendX[id], iv); break;
+			case 19: st.layer = std::clamp(iv, static_cast<int>(modlayer::UNDERGROUND), static_cast<int>(modlayer::ORBIT)); break;
 			}
 			continue;
 		}

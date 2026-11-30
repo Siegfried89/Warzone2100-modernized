@@ -68,6 +68,7 @@ struct Node
 	uint32_t id;
 	int x, y, z;
 	bool big = false;   // Fabrik/Forschung: groesserer Radius um das Kraftwerk
+	int layer = modlayer::SURFACE;   // (30.11.) nur Anzeige: Kabel und Marken erscheinen nur in ihrer Ebene
 };
 
 struct Cable
@@ -75,6 +76,7 @@ struct Cable
 	int player;
 	int ax, ay, az, bx, by, bz;
 	bool energized;
+	int layer = modlayer::SURFACE;   // (30.11.) -1: Enden in verschiedenen Ebenen (nicht zeichnen)
 };
 
 struct Marker
@@ -84,6 +86,7 @@ struct Marker
 	bool powered;
 	bool isPole;
 	int range = SUPPLY_RANGE;   // (26.11.) Versorgungsradius fuer die leuchtenden Ringe
+	int layer = modlayer::SURFACE;   // (30.11.)
 };
 
 std::unordered_map<uint32_t, bool> s_powered;
@@ -192,19 +195,20 @@ void update()
 		for (const STRUCTURE *s : gameWorld.objects.structures[p])
 		{
 			if (s->status != SS_BUILT) { continue; }
+			const int nodeLayer = static_cast<int>(modlayer::layerOf(s));
 			const STRUCTURE_STATS *st = s->pStructureType;
-			if (isPole(st)) { poles.push_back({s->id, s->pos.x, s->pos.y, s->pos.z}); }
-			else if (isSubstation(st)) { subs.push_back({s->id, s->pos.x, s->pos.y, s->pos.z}); s_hasSub[p] = true; }
+			if (isPole(st)) { poles.push_back({s->id, s->pos.x, s->pos.y, s->pos.z}); poles.back().layer = nodeLayer; }
+			else if (isSubstation(st)) { subs.push_back({s->id, s->pos.x, s->pos.y, s->pos.z}); subs.back().layer = nodeLayer; s_hasSub[p] = true; }
 			else if (st->type == REF_POWER_GEN)
 			{
 				s_hasGen[p] = true;
 				// alle Kraftwerke haengen am Netz; Leistung liefern nur die mit Brennstoff (oder in Bereitschaft)
-				gens.push_back({s->id, s->pos.x, s->pos.y, s->pos.z});
+				gens.push_back({s->id, s->pos.x, s->pos.y, s->pos.z}); gens.back().layer = nodeLayer;
 				genCap.push_back(modoil::generatorRunning(s) ? GEN_CAPACITY + GEN_MODULE_CAPACITY * static_cast<int>(s->capacity) : 0);
 			}
 			else if (st->type == REF_HQ)
 			{
-				panels.push_back({s->id, s->pos.x, s->pos.y, s->pos.z});
+				panels.push_back({s->id, s->pos.x, s->pos.y, s->pos.z}); panels.back().layer = nodeLayer;
 				panelCap.push_back(NOTSTROM_CAPACITY);
 				panelNuke.push_back(2);   // 2 = Notstrom der Kommandozentrale
 			}
@@ -214,7 +218,7 @@ void update()
 				const modlayer::Layer ly = modlayer::layerOf(s);
 				if (ly == modlayer::ORBIT || (ly == modlayer::SURFACE && !night))
 				{
-					panels.push_back({s->id, s->pos.x, s->pos.y, s->pos.z});
+					panels.push_back({s->id, s->pos.x, s->pos.y, s->pos.z}); panels.back().layer = nodeLayer;
 					panelCap.push_back(PANEL_CAPACITY);
 					panelNuke.push_back(0);
 				}
@@ -223,14 +227,14 @@ void update()
 			{
 				// (Wunsch 17.11. 21:13) Atomkraftwerk: stetige Quelle wie die Sonne, aber viel staerker (Tag und Nacht, solange Uran da ist)
 				s_hasGen[p] = true;
-				panels.push_back({s->id, s->pos.x, s->pos.y, s->pos.z});
+				panels.push_back({s->id, s->pos.x, s->pos.y, s->pos.z}); panels.back().layer = nodeLayer;
 				panelCap.push_back(modnuke::gridCapacity(s));
 				panelNuke.push_back(1);
 			}
 			if (st->requiresPower)
 			{
 				const bool big = st->type == REF_FACTORY || st->type == REF_CYBORG_FACTORY || st->type == REF_VTOL_FACTORY || st->type == REF_RESEARCH || st->id.startsWith("A0BaBaRefinery");
-				cons.push_back({s->id, s->pos.x, s->pos.y, s->pos.z, big});
+				cons.push_back({s->id, s->pos.x, s->pos.y, s->pos.z, big}); cons.back().layer = nodeLayer;
 			}
 		}
 		if (poles.empty() && gens.empty() && cons.empty() && subs.empty()) { continue; }
@@ -274,7 +278,7 @@ void update()
 		for (const auto &e : cableEdges) { unite(par, e.first, e.second); }
 
 		// Kraftwerke, Umspannwerke und Solarpaneele haengen sich an die Masten (und Umspannwerke) in Reichweite; Kabel zum naechsten
-		struct Link { int node; int x, y, z; int hb; int tx, ty, tz; int ht; };
+		struct Link { int node; int x, y, z; int hb; int tx, ty, tz; int ht; int layer; };
 		std::vector<Link> extraCables;
 		auto attach = [&](int node, const Node &a, int range, int heightA)
 		{
@@ -303,7 +307,7 @@ void update()
 			if (best >= 0)
 			{
 				const Node &b = bestIsSub ? subs[best] : poles[best];
-				extraCables.push_back({node, a.x, a.y, a.z, heightA, b.x, b.y, b.z, bestIsSub ? SUB_CABLE_HEIGHT : CABLE_HEIGHT});
+				extraCables.push_back({node, a.x, a.y, a.z, heightA, b.x, b.y, b.z, bestIsSub ? SUB_CABLE_HEIGHT : CABLE_HEIGHT, a.layer == b.layer ? a.layer : -1});
 			}
 		};
 		for (int k = 0; k < m; k++) { attach(S0 + k, subs[k], LINK_RANGE, SUB_CABLE_HEIGHT); }
@@ -464,19 +468,21 @@ void update()
 			for (const auto &e : cableEdges)
 			{
 				const Node &a = poles[e.first], &b = poles[e.second];
-				s_cables.push_back({p, a.x, a.y, a.z + CABLE_HEIGHT, b.x, b.y, b.z + CABLE_HEIGHT, fed[find(par, e.first)] != 0});
+				s_cables.push_back({p, a.x, a.y, a.z + CABLE_HEIGHT, b.x, b.y, b.z + CABLE_HEIGHT, fed[find(par, e.first)] != 0, a.layer == b.layer ? a.layer : -1});
 			}
 			for (const Link &l : extraCables)
 			{
-				s_cables.push_back({p, l.x, l.y, l.z + l.hb, l.tx, l.ty, l.tz + l.ht, fed[find(par, l.node)] != 0});
+				s_cables.push_back({p, l.x, l.y, l.z + l.hb, l.tx, l.ty, l.tz + l.ht, fed[find(par, l.node)] != 0, l.layer});
 			}
 			for (int i = 0; i < n; i++)
 			{
 				s_markers.push_back({p, poles[i].x, poles[i].y, poles[i].z, fed[find(par, i)] != 0, true});
+				s_markers.back().layer = poles[i].layer;
 			}
 			for (int k = 0; k < m; k++)
 			{
 				s_markers.push_back({p, subs[k].x, subs[k].y, subs[k].z, fed[find(par, S0 + k)] != 0, true, SUB_SUPPLY_RANGE});
+				s_markers.back().layer = subs[k].layer;
 			}
 		}
 
@@ -507,7 +513,7 @@ void update()
 				const auto was = wasPowered.find(c.id);
 				if (was == wasPowered.end() ? ok : was->second != ok) { rangeChanged |= 1u << p; }
 			}
-			if (show) { s_markers.push_back({p, c.x, c.y, c.z, ok, false}); }
+			if (show) { s_markers.push_back({p, c.x, c.y, c.z, ok, false}); s_markers.back().layer = c.layer; }
 		}
 	}
 	// versorgt gewesen und jetzt gar nicht mehr im Netz (z. B. Bauwerk umgebaut): gilt als nicht versorgt
@@ -643,8 +649,10 @@ void drawOverlay(const glm::mat4 &m)
 {
 	if (s_cables.empty() && s_markers.empty()) { return; }
 	std::vector<glm::ivec4> black, grey;
+	const int view = static_cast<int>(modlayer::current());
 	for (const Cable &c : s_cables)
 	{
+		if (c.layer != view) { continue; }   // (30.11.) Kabel nur in ihrer Ebene (vorher auch im Untergrund und im Orbit)
 		const double dx = c.bx - c.ax, dy = c.by - c.ay;
 		const double len = std::sqrt(dx * dx + dy * dy);
 		const double sag = std::min(48.0, len * 0.09);
@@ -671,7 +679,7 @@ void drawOverlay(const glm::mat4 &m)
 	std::vector<glm::ivec4> green, red;
 	for (const Marker &mk : s_markers)
 	{
-		if (mk.isPole || mk.player != static_cast<int>(selectedPlayer)) { continue; }
+		if (mk.isPole || mk.player != static_cast<int>(selectedPlayer) || mk.layer != view) { continue; }
 		auto &dst = mk.powered ? green : red;
 		Vector2i s(0, 0);
 		if (project(Vector3i(mk.x, mk.y, mk.z + 220), m, s))
@@ -688,7 +696,7 @@ void supplyRings(std::vector<glm::vec3> &powered, std::vector<glm::vec3> &unpowe
 {
 	for (const Marker &mk : s_markers)
 	{
-		if (!mk.isPole || mk.player != static_cast<int>(selectedPlayer)) { continue; }
+		if (!mk.isPole || mk.player != static_cast<int>(selectedPlayer) || mk.layer != static_cast<int>(modlayer::current())) { continue; }
 		(mk.powered ? powered : unpowered).emplace_back(static_cast<float>(mk.x), static_cast<float>(mk.y), static_cast<float>(mk.range));
 	}
 }
