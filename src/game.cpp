@@ -6997,9 +6997,10 @@ static bool loadSaveStructure2(const char *pFileName, GameWorld& world)
 		}
 		debug(LOG_NEVER, "trying to build structure %i;%i;%s;%i;%i", id, player, psStats->name.toUtf8().c_str(), map_coord(pos.y), map_coord(pos.y));
 		psStructure = buildStructureDir(world, psStats, pos.x, pos.y, rot.direction, player, true, id);
-		ASSERT(psStructure, "Unable to create structure");
 		if (!psStructure)
 		{
+			// MOD (30.11.): aelterer Spielstand (Platz inzwischen belegt, geaenderte Werte) - das Bauwerk auslassen statt Assert
+			debug(LOG_ERROR, "Structure %s (%s) at (%d, %d) could not be placed - skipped", name.toUtf8().c_str(), list[i].toUtf8().c_str(), map_coord(pos.x), map_coord(pos.y));
 			ini.endGroup();
 			continue;
 		}

@@ -14,4 +14,8 @@ void write(const std::string &folder);
 void setPending(const std::string &folder);
 /// nach dem Laden (Ende der Spielinitialisierung)
 void applyPending();
+/// (30.11.) Schnappschuss im laufenden Spiel (gamestate_snapshot: Zurueckspulen, Wiederholungs-Suche): Mod-Zustand als Text mitnehmen
+/// und beim Zuruecksetzen wieder einsetzen (vorher werden die Mod-Module geleert)
+std::string captureState();
+void restoreState(const std::string &text);
 }
