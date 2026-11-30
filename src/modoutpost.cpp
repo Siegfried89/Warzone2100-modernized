@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: Aussenposten-Teleport (Metal Fatigue) - siehe modoutpost.h
 #include "modoutpost.h"
+#include "modclock.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/fixedpoint.h"
@@ -25,11 +26,10 @@ namespace modoutpost
 {
 namespace
 {
-constexpr unsigned CHECK_MS = 250;
+constexpr unsigned CHECK_MS = 300;   // (30.11.) frueher 250 - lief wegen der 100-ms-Spielschritte ohnehin alle 300 ms
 constexpr unsigned POST_COOLDOWN_MS = 4000;
 constexpr unsigned UNIT_COOLDOWN_MS = 10000;
 
-uint32_t s_next = 0;
 std::unordered_map<uint32_t, uint32_t> s_postReady;   // Posten-ID -> naechster Sprung frei
 std::unordered_map<uint32_t, uint32_t> s_unitReady;   // Einheit-ID -> naechster Sprung frei
 
@@ -56,8 +56,7 @@ void flash(const Vector3i &p)
 
 void tick(GameWorld &world)
 {
-	if (&world != &gameWorld || gameTime < s_next) { return; }
-	s_next = gameTime + CHECK_MS;
+	if (&world != &gameWorld || !modclock::every(CHECK_MS, 100)) { return; }
 	for (unsigned p = 0; p < MAX_PLAYERS; p++)
 	{
 		std::vector<STRUCTURE *> posts;
@@ -104,7 +103,6 @@ void tick(GameWorld &world)
 
 void reset()
 {
-	s_next = 0;
 	s_postReady.clear();
 	s_unitReady.clear();
 }

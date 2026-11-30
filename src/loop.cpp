@@ -148,6 +148,7 @@
 #include "modferry.h"
 #include "modgroundfire.h"
 #include "modbuild.h"
+#include "modpaint.h"
 #include "modinvade.h"
 #include "modlava.h"
 #include "modammo.h"
@@ -640,6 +641,7 @@ static void gameStateUpdate()
 	modferry::tick(gameWorld);   // MOD: Transport-Dauerschleife zwischen den Leuchtfeuern
 	modtunnel::tick(gameWorld);  // MOD (22.11.): Tunnel wie Nydus-Kanaele (Bohrer graebt, Einheiten reisen durch, Einsturz)
 	modbuild::tick(gameWorld);   // MOD: Befestigungsbau (Mulden zuschaufeln, Bauplan einreihen)
+	modpaint::simTick();         // MOD (30.11.): Schlachtplan-Auftraege (frueher im Bild-Takt der Oberflaeche)
 	modai::tick(gameWorld);      // MOD: Computer-Spieler benutzen die Mod-Systeme (Tankstelle, Befestigung, Aussenposten, Orbit)
 	modfactech::tick();          // MOD (30.11.): Fraktions-Ruempfe zur Startausruestung (Nexus/Kollektiv/NP)
 	modoutpost::tick(gameWorld); // MOD: Aussenposten-Teleport (MF)

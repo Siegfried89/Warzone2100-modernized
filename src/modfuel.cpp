@@ -2,6 +2,7 @@
 // MOD: Treibstoff fuer Fahrzeuge - siehe modfuel.h
 #include "modcontrol.h"
 #include "modfuel.h"
+#include "modclock.h"
 #include "modoil.h"
 
 #include "lib/framework/frame.h"
@@ -48,7 +49,6 @@ struct State
 };
 
 std::unordered_map<uint32_t, State> s_state;
-unsigned s_nextTick = 0;
 
 bool stationRaw(const STRUCTURE *s)
 {
@@ -182,8 +182,7 @@ bool isHalfRepair(const STRUCTURE *s)
 
 void tick(GameWorld &world)
 {
-	if (gameTime < s_nextTick) { return; }
-	s_nextTick = gameTime + TICK_MS;
+	if (!modclock::every(TICK_MS, 100)) { return; }
 	std::unordered_map<uint32_t, bool> seen;
 	for (unsigned p = 0; p < MAX_PLAYERS; p++)
 	{
@@ -275,7 +274,6 @@ void tick(GameWorld &world)
 void reset()
 {
 	s_state.clear();
-	s_nextTick = 0;
 }
 
 void saveState(std::vector<int> &out)

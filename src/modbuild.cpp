@@ -2,6 +2,7 @@
 // MOD: Befestigungsbau - siehe modbuild.h
 #include "modcrates.h"
 #include "modbuild.h"
+#include "modclock.h"
 #include "modlayerdig.h"
 #include "modfort.h"
 #include "feature.h"
@@ -1130,7 +1131,6 @@ const char *activeLabel()
 // ===================================================================================================================================
 namespace
 {
-uint32_t s_nextOrganize = 0;
 
 bool lineOrder(DROID_ORDER o) { return o == DORDER_BUILD || o == DORDER_LINEBUILD; }
 
@@ -1276,8 +1276,7 @@ bool splitLine(const std::vector<DROID *> &workers, DROID *d)
 
 void organize(GameWorld &world)
 {
-	if (gameTime < s_nextOrganize) { return; }
-	s_nextOrganize = gameTime + 250;
+	if (!modclock::every(300, 0)) { return; }
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 	{
 		if (!isHumanPlayer(p)) { continue; }
