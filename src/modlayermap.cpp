@@ -269,9 +269,31 @@ constexpr int MARGIN = 3;
 
 /// Hoehe eines Eckpunkts im Untergrund. (Wunsch 30.11. "Der Boden sollte ebener sein (wie in MF)"): Boden ganz eben, Fels als
 /// gleichmaessige Decke mit nur wenig Schwankung (vorher Boden 0..23 und Fels 330..439 - spitze Zacken)
+/// (Wunsch 30.11. 20:51 "die Waende im Untergrund wie in MF weniger hoch machen, dafuer sofort oben schwarz ausblenden"): Fels nur noch
+/// gut eine Feldhoehe (vorher 340..363), die Felsdecke bekommt kein Licht (darkenRockTops)
 int32_t undergroundHeight(bool low, uint32_t hv)
 {
-	return low ? 8 : static_cast<int32_t>(340u + (hv >> 8) % 24u);
+	return low ? 8 : static_cast<int32_t>(150u + (hv >> 8) % 12u);
+}
+
+/// Eckpunkte oben auf dem Fels: kein Licht. Die Wand laeuft so vom beleuchteten Boden nach oben ins Schwarze (Lichtkarte wird
+/// zwischen den Eckpunkten verblendet), die Felsdecke ist schwarz wie in MF. Nur die Anzeige (Lichtkarte, Radar).
+static void darkenRockTops(WorldMapState &m, int x1, int y1, int x2, int y2)
+{
+	x1 = std::max(0, x1); y1 = std::max(0, y1);
+	x2 = std::min<int>(m.width, x2); y2 = std::min<int>(m.height, y2);
+	for (int y = y1; y < y2; ++y)
+	{
+		for (int x = x1; x < x2; ++x)
+		{
+			MAPTILE *t = mapTile(m, x, y);
+			if (t->height > 64)
+			{
+				t->illumination = 8;
+				t->ambientOcclusion = 0;
+			}
+		}
+	}
 }
 
 
@@ -751,6 +773,7 @@ bool ensureWorlds()
 	{
 		Scope sc(l);
 		initLighting(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height);
+		if (l == modlayer::UNDERGROUND) { darkenRockTops(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height); }
 		preProcessVisibility(gameWorld.map);
 	}
 	debug(LOG_INFO, "modlayermap: Untergrund- und Orbit-Karte erzeugt (%d x %d, Startwert %08X)", s_w, s_h, seed);
@@ -779,6 +802,7 @@ void placeHomes()
 		Scope sc(modlayer::UNDERGROUND);
 		mapSetupLayerWorld(gameWorld.map);
 		initLighting(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height);
+		darkenRockTops(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height);
 	}
 }
 
@@ -887,7 +911,11 @@ void openSite(int tileX, int tileY, int player, int rad, int revealRad)
 			}
 		}
 	}
-	if (!s_deferRefresh) { initLighting(m, 0, 0, static_cast<UDWORD>(W), static_cast<UDWORD>(H)); }
+	if (!s_deferRefresh)
+	{
+		initLighting(m, 0, 0, static_cast<UDWORD>(W), static_cast<UDWORD>(H));
+		darkenRockTops(m, 0, 0, W, H);
+	}
 	if (s_view == modlayer::UNDERGROUND) { s_dirtyView = true; }
 }
 
@@ -954,6 +982,7 @@ bool drillTile(int tileX, int tileY, int player, int revealRad)
 	}
 	initLighting(m, static_cast<UDWORD>(std::max(0, tileX - 3)), static_cast<UDWORD>(std::max(0, tileY - 3)),
 	             static_cast<UDWORD>(std::min(W, tileX + 5)), static_cast<UDWORD>(std::min(H, tileY + 5)));
+	darkenRockTops(m, tileX - 3, tileY - 3, tileX + 5, tileY + 5);
 	if (s_view == modlayer::UNDERGROUND) { s_dirtyView = true; }
 	s_drillLog.insert(s_drillLog.end(), {tileX, tileY, player, revealRad});   // MOD (17.11.): fuer den Spielstand
 	return true;
