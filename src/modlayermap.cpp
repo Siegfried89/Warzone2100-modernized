@@ -26,6 +26,7 @@
 #include "lib/ivis_opengl/piepalette.h"
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -148,12 +149,14 @@ struct Palette
 {
 	std::vector<uint16_t> floor;
 	std::vector<uint16_t> rock;
-	bool floorRotates = false;   ///< Boden aus den Mod-Daten: zufaellig gedreht/gespiegelt verlegen (eine Kachel, kein Muster)
+	std::vector<uint8_t> floorRotates;   ///< je Bodenkachel aus den Mod-Daten: zufaellig gedreht/gespiegelt verlegen (gleichmaessige Koernung)
 };
 
-/// (Wunsch 30.11. "der Boden sollte ebener sein, wie in MF - versuch mal die Untergrund-Bodentextur von MF"): die Mod-Daten koennen
-/// in texpages/modunderground.txt die Bodenkacheln des Untergrunds nennen (Zusatzkacheln ab 256, durch Leerzeichen getrennt).
-static bool modUndergroundFloor(std::vector<uint16_t> &out)
+/// (Wunsch 30.11. "der Boden sollte ebener sein, wie in MF - versuch mal die Untergrund-Bodentextur von MF", 20:50 "es gibt verschiedene
+/// Untergrund-Bodentexturen"): die Mod-Daten nennen in texpages/modunderground.txt je Kartensatz die Bodenkacheln des Untergrunds
+/// (Zusatzkacheln ab 256). Aufbau: ein Wort waehlt den Kartensatz (arizona, urban, rockies, * = alle), danach Kachelnummern;
+/// Endung "r" = die Kachel darf gedreht und gespiegelt werden (gerichtete Muster ohne "r"). "#" bis Zeilenende = Anmerkung.
+static bool modUndergroundFloor(Palette &p)
 {
 	if (!PHYSFS_exists("texpages/modunderground.txt")) { return false; }
 	char *buf = nullptr;
@@ -161,15 +164,31 @@ static bool modUndergroundFloor(std::vector<uint16_t> &out)
 	if (!loadFile("texpages/modunderground.txt", &buf, &size) || buf == nullptr) { return false; }
 	const std::string txt(buf, size);
 	free(buf);
+	const char *want = (currentMapTileset == MAP_TILESET::URBAN) ? "urban" : ((currentMapTileset == MAP_TILESET::ROCKIES) ? "rockies" : "arizona");
 	std::vector<uint16_t> ids;
-	const char *c = txt.c_str();
-	int id = 0, n = 0;
-	while (sscanf(c, "%d%n", &id, &n) == 1)
+	std::vector<uint8_t> rot;
+	std::string section = "*";
+	size_t pos = 0;
+	while (pos < txt.size())
 	{
-		c += n;
+		while (pos < txt.size() && isspace(static_cast<unsigned char>(txt[pos]))) { ++pos; }
+		if (pos >= txt.size()) { break; }
+		if (txt[pos] == '#')
+		{
+			while (pos < txt.size() && txt[pos] != '\n') { ++pos; }
+			continue;
+		}
+		size_t end = pos;
+		while (end < txt.size() && !isspace(static_cast<unsigned char>(txt[end]))) { ++end; }
+		const std::string tok = txt.substr(pos, end - pos);
+		pos = end;
+		if (!isdigit(static_cast<unsigned char>(tok[0]))) { section = tok; continue; }
+		if (section != "*" && section != want) { continue; }
+		const int id = atoi(tok.c_str());
 		if (id >= static_cast<int>(MOD_TILE_VOID) + 1 && id < static_cast<int>(MOD_TILE_VOID) + modExtTileCount && id <= TILE_NUMMASK)
 		{
 			ids.push_back(static_cast<uint16_t>(id));
+			rot.push_back(tok.back() == 'r' ? 1 : 0);
 		}
 		else
 		{
@@ -177,18 +196,20 @@ static bool modUndergroundFloor(std::vector<uint16_t> &out)
 		}
 	}
 	if (ids.empty()) { return false; }
-	out = std::move(ids);
+	p.floor = std::move(ids);
+	p.floorRotates = std::move(rot);
 	return true;
 }
 
-/// Bodenkachel fuer ein Feld (hv = Feld-Zufallswert): bei Mod-Boden zufaellig gedreht und gespiegelt
+/// Bodenkachel fuer ein Feld (hv = Feld-Zufallswert); Mod-Boden mit "r" zufaellig gedreht und gespiegelt
 static uint16_t floorTexture(const Palette &pal, uint32_t hv)
 {
-	const uint16_t id = pal.floor[(hv >> 16) % pal.floor.size()];
-	if (!pal.floorRotates) { return id; }
-	const uint16_t rot = static_cast<uint16_t>(((hv >> 4) & 3u) << TILE_ROTSHIFT);
+	const size_t k = (hv >> 16) % pal.floor.size();
+	const uint16_t id = pal.floor[k];
+	if (k >= pal.floorRotates.size() || !pal.floorRotates[k]) { return id; }
+	const uint16_t rotBits = static_cast<uint16_t>(((hv >> 4) & 3u) << TILE_ROTSHIFT);
 	const uint16_t flip = (hv & 0x100u) ? TILE_XFLIP : 0;
-	return static_cast<uint16_t>(id | rot | flip);
+	return static_cast<uint16_t>(id | rotBits | flip);
 }
 
 bool pickPalette(Palette &p)
@@ -198,9 +219,8 @@ bool pickPalette(Palette &p)
 	{
 		if (terrainTypes[id] == TER_CLIFFFACE) { p.rock.push_back(static_cast<uint16_t>(id)); }
 	}
-	if (modUndergroundFloor(p.floor))
+	if (modUndergroundFloor(p))
 	{
-		p.floorRotates = true;
 		return !p.rock.empty();
 	}
 	// (Wunsch 30.11. "im Untergrund gibt es anscheinend Strassen, Stromkabel und Beton - da sollte aber keine Zivilisation sein"): vorher
