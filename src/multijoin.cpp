@@ -105,12 +105,8 @@ void clearPlayer(GameWorld& world, UDWORD player, bool quietly)
 
 	debug(LOG_NET, "R.I.P. %s (%u). quietly is %s", getPlayerName(player), player, quietly ? "true" : "false");
 
-	ingame.LagCounter[player] = 0;
-	ingame.DesyncCounter[player] = 0;
 	ingame.JoiningInProgress[player] = false;	// if they never joined, reset the flag
-	ingame.DataIntegrity[player] = false;
 	ingame.hostChatPermissions[player] = false;
-	ingame.lastSentPlayerDataCheck2[player].reset();
 
 	if (player >= MAX_PLAYERS)
 	{
@@ -419,12 +415,8 @@ void handlePlayerLeftInGame(UDWORD player)
 
 	debug(LOG_NET, "R.I.P. %s (%u).", getPlayerName(player), player);
 
-	ingame.LagCounter[player] = 0;
-	ingame.DesyncCounter[player] = 0;
 	ingame.JoiningInProgress[player] = false;	// if they never joined, reset the flag
 	ingame.PendingDisconnect[player] = false;
-	ingame.DataIntegrity[player] = false;
-	ingame.lastSentPlayerDataCheck2[player].reset();
 
 	if (leftWhilePlayer)
 	{
@@ -728,80 +720,6 @@ bool MultiPlayerJoin(UDWORD playerIndex, optional<EcKey::Key> verifiedJoinIdenti
 	return true;
 }
 
-bool sendDataCheck()
-{
-	int i = 0;
-
-	auto w = NETbeginEncode(NETnetQueue(NetPlay.hostPlayer), NET_DATA_CHECK);		// only need to send to HOST
-	for (i = 0; i < DATA_MAXDATA; i++)
-	{
-		NETuint32_t(w, DataHash[i]);
-	}
-	NETend(w);
-	debug(LOG_NET, "sent hash to host");
-	return true;
-}
-
-bool recvDataCheck(NETQUEUE queue)
-{
-	int i = 0;
-	uint32_t player = queue.index;
-	uint32_t tempBuffer[DATA_MAXDATA] = {0};
-
-	if (!NetPlay.isHost)				// only host should act
-	{
-		ASSERT(false, "Host only routine detected for client!");
-		return false;
-	}
-
-	auto r = NETbeginDecode(queue, NET_DATA_CHECK);
-	for (i = 0; i < DATA_MAXDATA; i++)
-	{
-		NETuint32_t(r, tempBuffer[i]);
-	}
-	NETend(r);
-
-	if (player >= MAX_CONNECTED_PLAYERS) // invalid player number.
-	{
-		debug(LOG_ERROR, "invalid player number (%u) detected.", player);
-		return false;
-	}
-
-	if (whosResponsible(player) != queue.index)
-	{
-		HandleBadParam("NET_DATA_CHECK given incorrect params.", player, queue.index);
-		return false;
-	}
-
-	debug(LOG_NET, "** Received NET_DATA_CHECK from player %u", player);
-
-	if (NetPlay.isHost)
-	{
-		if (memcmp(DataHash, tempBuffer, sizeof(DataHash)))
-		{
-			char msg[256] = {'\0'};
-
-			for (i = 0; DataHash[i] == tempBuffer[i]; ++i)
-			{
-			}
-
-			snprintf(msg, sizeof(msg), _("%s (%u) has an incompatible mod, and has been kicked."), getPlayerName(player), player);
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::IncompatibleModKicked, 0, player);
-			addConsoleMessage(msg, LEFT_JUSTIFY, NOTIFY_MESSAGE);
-
-			kickPlayer(player, _("Your data doesn't match the host's!"), ERROR_WRONGDATA, false);
-			debug(LOG_ERROR, "%s (%u) has an incompatible mod. ([%d] got %x, expected %x)", getPlayerName(player), player, i, tempBuffer[i], DataHash[i]);
-
-			return false;
-		}
-		else
-		{
-			debug(LOG_NET, "DataCheck message received and verified for player %s (slot=%u)", getPlayerName(player), player);
-			ingame.DataIntegrity[player] = true;
-		}
-	}
-	return true;
-}
 // ////////////////////////////////////////////////////////////////////////////
 // Setup Stuff for a new player.
 void setupNewPlayer(UDWORD player)
@@ -810,15 +728,11 @@ void setupNewPlayer(UDWORD player)
 	ASSERT_OR_RETURN(, player < MAX_CONNECTED_PLAYERS, "Invalid player: %" PRIu32 "", player);
 
 	ingame.PingTimes[player] = 0;					// Reset ping time
-	ingame.LagCounter[player] = 0;
-	ingame.DesyncCounter[player] = 0;
 	ingame.VerifiedIdentity[player] = false;
 	ingame.JoiningInProgress[player] = true;			// Note that player is now joining
 	ingame.joinTimes[player] = std::chrono::steady_clock::now();
 	ingame.PendingDisconnect[player] = false;
-	ingame.DataIntegrity[player] = false;
 	ingame.hostChatPermissions[player] = (NetPlay.bComms) ? NETgetDefaultMPHostFreeChatPreference() : true;
-	ingame.lastSentPlayerDataCheck2[player].reset();
 	ingame.muteChat[player] = false;
 	ingame.lastReadyTimes[player].reset();
 	if (multiplayPlayersShouldCheckReady())

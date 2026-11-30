@@ -617,7 +617,6 @@ namespace wzapi
 		const std::string& scriptName() const { return m_scriptName; }
 		const std::string& scriptPath() const { return m_scriptPath; }
 		int player() const { return m_player; }
-		bool isHostAI() const;
 		ScriptBinding binding() const { return m_binding; }
 		void setBinding(ScriptBinding binding) { m_binding = binding; }
 

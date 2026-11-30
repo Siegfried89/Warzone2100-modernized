@@ -112,14 +112,11 @@ enum class InGameSide : bool {
 struct MULTIPLAYERINGAME
 {
 	UDWORD				PingTimes[MAX_CONNECTED_PLAYERS];				// store for pings.
-	int 				LagCounter[MAX_CONNECTED_PLAYERS];
-	int 				DesyncCounter[MAX_CONNECTED_PLAYERS];
 	bool				VerifiedIdentity[MAX_CONNECTED_PLAYERS];		// if the multistats identity has been verified.
 	bool				localOptionsReceived;							// used to show if we have game options yet..
 	bool				localJoiningInProgress;							// used before we know our player number.
 	bool				JoiningInProgress[MAX_CONNECTED_PLAYERS];
 	bool				PendingDisconnect[MAX_CONNECTED_PLAYERS];		// used to mark players who have disconnected after the game has "fired up" but before it actually starts (i.e. pre-game / loading phase) - UI only
-	bool				DataIntegrity[MAX_CONNECTED_PLAYERS];
 	std::array<bool, MAX_CONNECTED_PLAYERS> hostChatPermissions;		// the *host*-set free chat permission status for players (true if free chat is allowed, false if only Quick Chat is allowed)
 
 	// Used by the host to track players lingering in lobby without checking ready
@@ -132,14 +129,8 @@ struct MULTIPLAYERINGAME
 	InGameSide			side;
 	optional<int32_t>	TimeEveryoneIsInGame;
 	optional<bool>		cheatsLocked;
-	bool				isAllPlayersDataOK;
 	std::chrono::steady_clock::time_point startTime;
 	optional<std::chrono::steady_clock::time_point> endTime;
-	std::chrono::steady_clock::time_point lastLagCheck;
-	std::chrono::steady_clock::time_point lastDesyncCheck;
-	std::chrono::steady_clock::time_point lastNotReadyCheck;
-	optional<std::chrono::steady_clock::time_point> lastSentPlayerDataCheck2[MAX_CONNECTED_PLAYERS] = {};
-	std::chrono::steady_clock::time_point lastPlayerDataCheck2;
 	bool				muteChat[MAX_CONNECTED_PLAYERS] = {false};		// the local client-set mute status for this player
 	std::vector<MULTISTRUCTLIMITS> structureLimits;
 	uint8_t				flags;  ///< Bitmask, shows which structures are disabled.

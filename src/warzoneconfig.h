@@ -198,12 +198,6 @@ bool war_getAutoAdjustDisplayScale();
 void war_setAutoAdjustDisplayScale(bool autoAdjustDisplayScale);
 bool war_getArtRevolution();          // MOD (18.11.): AR-Grafik an/aus (Hauptmenue-Knopf)
 void war_setArtRevolution(bool enabled);
-int war_getAutoLagKickSeconds();
-void war_setAutoLagKickSeconds(int seconds);
-int war_getAutoLagKickAggressiveness();
-void war_setAutoLagKickAggressiveness(int aggressiveness);
-int war_getAutoDesyncKickSeconds();
-void war_setAutoDesyncKickSeconds(int seconds);
 int war_getAutoNotReadyKickSeconds();
 void war_setAutoNotReadyKickSeconds(int seconds);
 bool war_getDisableReplayRecording();

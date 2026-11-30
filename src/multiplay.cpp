@@ -114,14 +114,12 @@ MULTIPLAYERINGAME			ingame;
 
 char						beaconReceiveMsg[MAX_PLAYERS][MAX_CONSOLE_STRING_LENGTH];	//beacon msg for each player
 
-#define DATACHECK2_INTERVAL_MS 10000
 
 // ////////////////////////////////////////////////////////////////////////////
 // Local Prototypes
 
 static bool recvBeacon(NETQUEUE queue);
 static bool recvResearch(NETQUEUE queue);
-static bool sendDataCheck2();
 
 void startMultiplayerGame();
 
@@ -268,12 +266,6 @@ bool multiPlayerLoop()
 		{
 			ingame.TimeEveryoneIsInGame = gameTime;
 			debug(LOG_NET, "I have entered the game @ %u", gameTime);
-			if (!NetPlay.isHost)
-			{
-				debug(LOG_NET, "=== Sending hash to host ===");
-				sendDataCheck();
-			}
-			ingame.lastPlayerDataCheck2 = std::chrono::steady_clock::now();
 			wz_command_interface_output("WZEVENT: allPlayersJoined\n");
 			wz_command_interface_output_room_status_json();
 
@@ -293,40 +285,6 @@ bool multiPlayerLoop()
 						sendMultiStatsHostVerifiedIdentities(idx);
 					}
 				}
-			}
-		}
-		if (NetPlay.isHost && NetPlay.bComms)
-		{
-			sendDataCheck2();
-		}
-		// Only have to do this on a true MP game
-		if (NetPlay.isHost && !ingame.isAllPlayersDataOK && NetPlay.bComms)
-		{
-			if (gameTime - ingame.TimeEveryoneIsInGame.value() > GAME_TICKS_PER_SEC * 60)
-			{
-				// we waited 60 secs to make sure people didn't bypass the data integrity checks
-				int index;
-				for (index = 0; index < MAX_CONNECTED_PLAYERS; index++)
-				{
-					if (ingame.DataIntegrity[index] == false && isHumanPlayer(index) && index != NetPlay.hostPlayer)
-					{
-						if (!ingame.PendingDisconnect[index])
-						{
-							char msg[256] = {'\0'};
-
-							snprintf(msg, sizeof(msg), _("Kicking player %s, because they tried to bypass data integrity check!"), getPlayerName(index));
-							sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::DataIntegrityKicked, 0, index);
-							addConsoleMessage(msg, LEFT_JUSTIFY, NOTIFY_MESSAGE);
-							NETlogEntry(msg, SYNC_FLAG, index);
-						}
-
-#ifndef DEBUG
-						kickPlayer(index, _("Invalid data!"), ERROR_INVALID, false);
-#endif
-						debug(LOG_WARNING, "Kicking Player %s (%u), they tried to bypass data integrity check!", getPlayerName(index), index);
-					}
-				}
-				ingame.isAllPlayersDataOK = true;
 			}
 		}
 	}
@@ -757,243 +715,6 @@ void sendSyncRequest(int32_t req_id, int32_t x, int32_t y, const BASE_OBJECT *ps
 	NETend(w);
 }
 
-static inline std::chrono::seconds maxDataCheck2WaitSeconds()
-{
-	return std::chrono::seconds(std::max(war_getAutoLagKickSeconds() + 3, 60));
-}
-
-static constexpr uint32_t MaxDataCheck2Layers = 1024;
-
-static bool sendDataCheck2()
-{
-	if (NetPlay.isHost)
-	{
-		const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-		if (std::chrono::duration_cast<std::chrono::milliseconds>(now - ingame.lastPlayerDataCheck2) < std::chrono::milliseconds(DATACHECK2_INTERVAL_MS))
-		{
-			return true;
-		}
-		// Send a request to all active players
-		const auto maxWaitSeconds = maxDataCheck2WaitSeconds();
-		for (uint32_t player = 0; player < std::min<uint32_t>(game.maxPlayers, MAX_PLAYERS); ++player)
-		{
-			if (player == NetPlay.hostPlayer || !isHumanPlayer(player) || NetPlay.players[player].isSpectator || !NetPlay.players[player].heartbeat)
-			{
-				continue;
-			}
-
-			// Check when the last unanswered request was sent
-			if (ingame.lastSentPlayerDataCheck2[player].has_value()
-				&& (std::chrono::duration_cast<std::chrono::seconds>(now - ingame.lastSentPlayerDataCheck2[player].value()) >= maxWaitSeconds))
-			{
-				// If it's after the allowed time, kick the player
-				if (!ingame.PendingDisconnect[player])
-				{
-					std::string msg = astringf(_("%s (%u) has an incompatible mod, and has been kicked."), getPlayerName(player), player);
-					sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::IncompatibleModKicked, 0, player);
-					addConsoleMessage(msg.c_str(), LEFT_JUSTIFY, NOTIFY_MESSAGE);
-				}
-
-				kickPlayer(player, _("Your data doesn't match the host's!"), ERROR_WRONGDATA, false);
-				debug(LOG_INFO, "%s (%u) did not respond with a NET_DATA_CHECK2 within the required timeframe (%s seconds), and has been kicked", getPlayerName(player), player, std::to_string(maxWaitSeconds.count()).c_str());
-				ingame.lastSentPlayerDataCheck2[player].reset();
-				continue;
-			}
-
-			auto w = NETbeginEncode(NETnetQueue(player), NET_DATA_CHECK2);
-			NETuint32_t(w, NetPlay.hostPlayer);
-			NETend(w);
-			if (!ingame.lastSentPlayerDataCheck2[player].has_value())
-			{
-				ingame.lastSentPlayerDataCheck2[player] = now;
-			}
-		}
-		ingame.lastPlayerDataCheck2 = now;
-		return true;
-	}
-
-	// For a player, respond to the host
-	auto w = NETbeginEncode(NETnetQueue(NetPlay.hostPlayer), NET_DATA_CHECK2);		// only need to send to HOST
-	NETuint32_t(w, selectedPlayer);
-	NETuint32_t(w, realSelectedPlayer);
-	std::unordered_map<uint16_t, uint32_t> layers;
-	widgForEachOverlayScreen([&layers](const std::shared_ptr<W_SCREEN> &pScreen, uint16_t zOrder) -> bool {
-		layers[zOrder]++;
-		return true;
-	});
-	uint32_t layersSize = static_cast<uint32_t>(layers.size());
-	NETcount(w, layersSize, MaxDataCheck2Layers);
-	for (auto& layer : layers)
-	{
-		uint16_t zOrder = layer.first;
-		NETuint16_t(w, zOrder);
-		NETuint32_t(w, layer.second);
-	}
-	for (size_t i = 0; i < DATA_MAXDATA; i++)
-	{
-		NETuint32_t(w, DataHash[i]);
-	}
-	int8_t aiIndex = NetPlay.players[realSelectedPlayer].ai;
-	NETint8_t(w, aiIndex);
-	bool bValue = godMode;
-	NETbool(w, bValue);
-	NETend(w);
-	return true;
-}
-
-static bool kickPlayerWithWrongData(uint32_t player)
-{
-	ASSERT_HOST_ONLY(return false);
-	std::string msg = astringf(_("%s (%u) has an incompatible mod, and has been kicked."), getPlayerName(player), player);
-	sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::IncompatibleModKicked, 0, player);
-	addConsoleMessage(msg.c_str(), LEFT_JUSTIFY, NOTIFY_MESSAGE);
-
-	kickPlayer(player, _("Your data doesn't match the host's!"), ERROR_WRONGDATA, false);
-	return false;
-}
-
-static bool recvDataCheck2(NETQUEUE queue)
-{
-	uint32_t player = queue.index;
-	uint32_t recvSelectedPlayer = 0;
-	uint32_t recvRealSelectedPlayer = 0;
-	std::unordered_map<uint16_t, uint32_t> layers;
-	uint32_t tempBuffer[DATA_MAXDATA] = {0};
-	int8_t aiIndex = 0;
-	bool recvGM;
-
-	if (!NetPlay.isHost) // the host can send NET_DATA_CHECK2 messages to clients to request a check
-	{
-		ASSERT_OR_RETURN(false, NetPlay.hostPlayer == queue.index, "Non-host player (%u) is sending NET_DATA_CHECK2 to us??", queue.index);
-		auto r = NETbeginDecode(queue, NET_DATA_CHECK2);
-		NETuint32_t(r, recvSelectedPlayer);
-		NETend(r);
-		ASSERT_OR_RETURN(false, NetPlay.hostPlayer == recvSelectedPlayer, "Non-host player (selectedPlayer: %u) is sending NET_DATA_CHECK2 to us??", recvSelectedPlayer);
-		sendDataCheck2();
-		return true;
-	}
-
-	auto r = NETbeginDecode(queue, NET_DATA_CHECK2);
-	NETuint32_t(r, recvSelectedPlayer);
-	NETuint32_t(r, recvRealSelectedPlayer);
-	uint32_t layersSize = 0;
-	uint16_t zOrder = 0;
-	uint32_t layerCount = 0;
-	optional<uint32_t> invalidLayersSize;
-	NETcount(r, layersSize, MaxDataCheck2Layers, sizeof(uint16_t) + 1, [&invalidLayersSize](uint32_t badCount) {
-		invalidLayersSize = badCount;
-	});
-	for (uint32_t i = 0; i < layersSize; ++i)
-	{
-		NETuint16_t(r, zOrder);
-		NETuint32_t(r, layerCount);
-		layers[zOrder] = layerCount;
-	}
-	for (size_t i = 0; i < DATA_MAXDATA; ++i)
-	{
-		NETuint32_t(r, tempBuffer[i]);
-	}
-	NETint8_t(r, aiIndex);
-	NETbool(r, recvGM);
-	NETend(r);
-
-	if (player >= MAX_CONNECTED_PLAYERS) // invalid player number.
-	{
-		debug(LOG_ERROR, "invalid player number (%u) detected.", player);
-		return false;
-	}
-
-	if (whosResponsible(player) != queue.index)
-	{
-		HandleBadParam("NET_DATA_CHECK2 given incorrect params.", player, queue.index);
-		return false;
-	}
-
-	if (recvRealSelectedPlayer >= NetPlay.players.size())
-	{
-		HandleBadParam("NET_DATA_CHECK2 given invalid param.", recvRealSelectedPlayer, queue.index);
-		return false;
-	}
-
-	if (!isHumanPlayer(player) || !NetPlay.players[player].heartbeat)
-	{
-		// Ignoring
-		return false;
-	}
-
-	debug(LOG_NET, "** Received NET_DATA_CHECK2 from player %u", player);
-	ingame.lastSentPlayerDataCheck2[player].reset();
-
-	if (invalidLayersSize.has_value())
-	{
-		debug(LOG_INFO, "%s (%u) has a very high or invalid layersSize - something is probably wrong. (layersSize: %" PRIu32 ")", getPlayerName(player), player, invalidLayersSize.value());
-		return kickPlayerWithWrongData(player);
-	}
-
-	bool hasWrongData = false;
-
-	if (!NetPlay.players[player].isSpectator && (recvSelectedPlayer != player || recvRealSelectedPlayer != player))
-	{
-		debug(LOG_INFO, "%s (%u) has a corrupted player index. (selectedPlayer: %" PRIu32 ", realSelectedPlayer: %" PRIu32 ")", getPlayerName(player), player, recvSelectedPlayer, recvRealSelectedPlayer);
-		hasWrongData = true;
-	}
-
-	if (!NetPlay.players[player].isSpectator)
-	{
-		for (uint16_t zCheck = 65530; zCheck < std::numeric_limits<uint16_t>::max() - 2; ++zCheck)
-		{
-			auto it = layers.find(zCheck);
-			if (it != layers.end())
-			{
-				debug(LOG_INFO, "%s (%u) has an unexpected display layer. (layer: %" PRIu16 ", count: %" PRIu32 ")", getPlayerName(player), player, zCheck, it->second);
-			}
-		}
-		uint16_t zCheck = std::numeric_limits<uint16_t>::max() - 2;
-		if (layers.count(zCheck) > 0 && !gInputManager.debugManager().debugMappingsAllowed())
-		{
-			debug(LOG_INFO, "%s (%u) has an unexpected display layer (script debugger).", getPlayerName(player), player);
-			hasWrongData = true;
-		}
-		zCheck = std::numeric_limits<uint16_t>::max();
-		auto it = layers.find(zCheck);
-		if (it != layers.end() && it->second > 2)
-		{
-			debug(LOG_INFO, "%s (%u) has an unexpected number of notification layers. (count: %" PRIu32 ")", getPlayerName(player), player, it->second);
-		}
-	}
-
-	if (memcmp(DataHash, tempBuffer, sizeof(DataHash)))
-	{
-		int i = 0;
-		for (; DataHash[i] == tempBuffer[i]; ++i)
-		{
-		}
-
-		debug(LOG_INFO, "%s (%u) has an incompatible mod. ([%d] got %x, expected %x)", getPlayerName(player), player, i, tempBuffer[i], DataHash[i]);
-		hasWrongData = true;
-	}
-
-	if (aiIndex != NetPlay.players[player].ai)
-	{
-		debug(LOG_INFO, "%s (%u) has a corrupted player state value. (ai: %" PRIi8 "; should be: %" PRIi8 ")", getPlayerName(player), player, aiIndex, NetPlay.players[player].ai);
-		hasWrongData = true;
-	}
-
-	if (!NetPlay.players[player].isSpectator && recvGM)
-	{
-		debug(LOG_INFO, "%s (%u) has a corrupted global state value. (godMode: %s)", getPlayerName(player), player, (recvGM) ? "true" : "false");
-		hasWrongData = true;
-	}
-
-	if (hasWrongData)
-	{
-		return kickPlayerWithWrongData(player);
-	}
-
-	return true;
-}
-
-
 HandleMessageAction getMessageHandlingAction(NETQUEUE& queue, uint8_t type)
 {
 	if (type > GAME_MIN_TYPE && type < GAME_MAX_TYPE && queue.queueType != QUEUE_GAME)
@@ -1195,12 +916,6 @@ bool recvMessage()
 				break;
 			case NET_TEXTMSG:					// simple text message
 				receiveInGameTextMessage(queue);
-				break;
-			case NET_DATA_CHECK:
-				recvDataCheck(queue);
-				break;
-			case NET_DATA_CHECK2:
-				recvDataCheck2(queue);
 				break;
 			case NET_AITEXTMSG:					//multiplayer AI text message
 				recvTextMessageAI(queue);
