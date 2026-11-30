@@ -8,6 +8,9 @@
 // Zielpunkte, die kein Befehl mehr braucht, werden entfernt.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"
 #include <glm/fwd.hpp>
 
@@ -63,4 +66,7 @@ bool canStructureFireOnGround(const STRUCTURE *psStruct);
 void tick(GameWorld &world);
 /// bei neuem Spiel
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }
