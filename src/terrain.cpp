@@ -823,10 +823,14 @@ static void setTileDecalVertex_Subdivided(WorldMapState& mapState, int i, int j,
 			numTris++;
 		}
 	}
-	calcDecalTangents(vs, (N + 1) * (N + 1), tris, numTris);
 	if (info.classicNb)   // MOD (26.11.): Klassik braucht keine Decal-Tangente - dort traegt sie die diagonalen Nachbarn
 	{
+		// (30.11.) so the tangents are not computed first (MikkTSpace was 60 % of building the terrain, and all of it was overwritten here)
 		for (int k = 0; k < (N + 1) * (N + 1); k++) { vs[k].decalTangent = info.nbDiag; }
+	}
+	else
+	{
+		calcDecalTangents(vs, (N + 1) * (N + 1), tris, numTris);
 	}
 
 	for (int k = 0; k < (N + 1) * (N + 1); k++)
@@ -884,10 +888,13 @@ static void setSectorDecalVertex_SinglePass(WorldMapState& mapState, int x, int 
 
 			// vertices are shared between the tile's 4 triangles (fanned from the center vertex vs[4])
 			static const int tileTris[4][3] = {{4, 1, 0}, {4, 2, 1}, {4, 3, 2}, {4, 0, 3}};
-			calcDecalTangents(vs, 5, tileTris, 4);
-			if (info.classicNb)   // MOD (26.11.): Klassik - diagonale Nachbarn statt Decal-Tangente
+			if (info.classicNb)   // MOD (26.11.): Klassik - diagonale Nachbarn statt Decal-Tangente (30.11.: ohne sie vorher zu berechnen)
 			{
 				for (int k = 0; k < 5; k++) { vs[k].decalTangent = info.nbDiag; }
+			}
+			else
+			{
+				calcDecalTangents(vs, 5, tileTris, 4);
 			}
 
 			// emit the 5 unique vertices (4 corners + center). Triangles are formed by the index buffer.
