@@ -129,13 +129,8 @@ bool drawIntfacHd(unsigned intfacId, int x, int y, int w, int h, bool glow, unsi
 
 void drawIntfac(unsigned intfacId, int x, int y, int w, int h, bool glow, unsigned char alpha)
 {
-	const std::string &n = nameOf(intfacId);
-	if (!n.empty() && hd() != nullptr)
-	{
-		int hid = idOf(hd(), n + (glow ? "_hdglow.png" : "_hd.png"));
-		if (hid < 0 && glow) { hid = idOf(hd(), n + "_hd.png"); glow = false; }
-		if (hid >= 0) { drawHd(hid, x, y, w, h, glow, alpha); return; }
-	}
+	// (30.11.) the HD lookup is cached per image (it built two strings and searched the name table for every button, every frame)
+	if (drawIntfacHd(intfacId, x, y, w, h, glow, alpha)) { return; }
 	IMAGEFILE *f = intfac();
 	if (f == nullptr || intfacId >= f->imageDefs.size()) { return; }
 	iV_DrawImageFileAnisotropic(f, static_cast<UWORD>(intfacId), x, y, Vector2f(static_cast<float>(w), static_cast<float>(h)), defaultProjectionMatrix(), alpha);
@@ -144,9 +139,16 @@ void drawIntfac(unsigned intfacId, int x, int y, int w, int h, bool glow, unsign
 bool drawNamed(const char *base, int x, int y, int w, int h, bool glow, unsigned char alpha)
 {
 	if (hd() == nullptr || base == nullptr) { return false; }
-	const std::string n(base);
-	int hid = idOf(hd(), n + (glow ? "_hdglow.png" : "_hd.png"));
-	if (hid < 0 && glow) { hid = idOf(hd(), n + "_hd.png"); glow = false; }
+	// (30.11.) HD numbers per name cached (was two name-table searches per button and frame)
+	static std::unordered_map<std::string, std::pair<int, int>> s_named;   // name -> (HD, HD-glow)
+	auto it = s_named.find(base);
+	if (it == s_named.end())
+	{
+		const std::string n(base);
+		it = s_named.emplace(n, std::make_pair(idOf(hd(), n + "_hd.png"), idOf(hd(), n + "_hdglow.png"))).first;
+	}
+	int hid = glow ? it->second.second : it->second.first;
+	if (hid < 0 && glow) { hid = it->second.first; glow = false; }
 	if (hid < 0) { return false; }
 	drawHd(hid, x, y, w, h, glow, alpha);
 	return true;

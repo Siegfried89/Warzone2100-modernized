@@ -78,7 +78,8 @@ static void recordInGameUI(const gfx_api::RenderPassContext&)
 	pie_SetFogStatus(false);
 	pie_BeginInterface();
 
-	if (getWidgetsStatus())
+	// (30.11.) the very first frame (shader loading at startup) runs before the interface screen exists
+	if (getWidgetsStatus() && psWScreen)
 	{
 		intDisplayWidgets();
 	}
