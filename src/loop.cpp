@@ -43,6 +43,7 @@
 #include "lib/netplay/netplay.h"
 
 #include "loop.h"
+#include "modguard.h"
 #include "modmines.h"
 #include "modai.h"
 #include "modfactech.h"
@@ -601,8 +602,8 @@ static void gameStateUpdate()
 	// Actually send pending droid orders.
 	sendQueuedDroidInfo();
 
-	modlayermap::ensureWorlds();   // MOD: Ebenen - Untergrund-/Orbit-Karte aus der Kartenkennung erzeugen (einmal, auf jedem Rechner gleich)
-	modlayer::applyLoadedState();  // MOD (17.11.): Ebenen aus dem Spielstand (Felder nachbohren, Objekte in die Karte ihrer Ebene umtragen)
+	modguard::run("modlayermap", [&] { modlayermap::ensureWorlds(); });   // MOD: Ebenen - Untergrund-/Orbit-Karte aus der Kartenkennung erzeugen (einmal, auf jedem Rechner gleich)
+	modguard::run("modlayer", [&] { modlayer::applyLoadedState(); });  // MOD (17.11.): Ebenen aus dem Spielstand (Felder nachbohren, Objekte in die Karte ihrer Ebene umtragen)
 
 	// The pathfinding overlays are built at the end of every update (below). After a load, an in-process restore
 	// or at a level start there are none yet: build them here, from the world as loaded, which is the world the
@@ -624,51 +625,51 @@ static void gameStateUpdate()
 	visFlushCoverageChanges();
 
 	// MOD: Stromnetz neu berechnen (hoechstens einmal je Spielsekunde), bevor Sichtbarkeit und Strukturen es lesen
-	modlayer::gameTick();   // MOD: Ebenen (Schacht-Wechsel)
-	modcrates::tick();  // MOD: Munitionskisten per Lkw (vor dem Oel-Autopiloten)
-	modoil::tick();     // MOD: Oelkreislauf (Explosionen, Lkw-Autopilot, Pipeline, Kraftwerk-Laufzeit)
-	modwreck::tick(gameWorld);   // MOD: Wracks (Todesanimation, Qualm, Ablauf)
-	modammo::tick(gameWorld);    // MOD: Munition (Nachschub)
-	modauto::tick(gameWorld);    // MOD: "Fully autonomous" - Einheiten suchen sich selbst Gegner
-	modcover::tick();            // MOD (17.11.): Schussrichtung - Infanterie in Deckung blickt nach aussen / zum Gegner
-	modtankguns::tick();         // MOD (17.11.): Rumpf-MG der Panzer (Sudden Strike)
-	modfuel::tick(gameWorld);    // MOD: Treibstoff (Verbrauch, Tankstelle, Selbstversorgung)
-	modparts::tick(gameWorld);   // MOD: Teile-Schaden (Turm / Laufwerk)
-	modmorale::tick();
-	modincoming::tick();         // MOD: Granate im Anflug - Verteilen und Eingraben
-	modterrain::tick();          // MOD: Krater sinken unter der Staubwolke ein
-	modrecover::tick();          // MOD: Turm-Teile bergen, Werkstatt
-	modnestcrew::tick();         // MOD: leere MG-Stellungen neu besetzen
-	modfort::tick();             // MOD (17.11.): Stellungsnetz (offene Seiten, Oeffnungen nach innen)
-	modshield::tick();           // MOD (18.11.): Schildkuppeln aufladen / Ausfall
-	modmobilefactory::update();  // MOD (18.11.): fahrende Fabrik (Fatboy) - Fabrik-Kern anlegen / mitfuehren / entfernen
-	modairwar::tick();           // MOD (18.11. 17:52): Luftkampf zwischen allen Fliegern (Vorbeiflug-Feuer, untaetige Flieger greifen an)
-	modgdiart::tick();           // MOD (18.11. 19:09): GDI-Artillerie verankert sich zum Feuern (Juggernaut)
-	modferry::tick(gameWorld);   // MOD: Transport-Dauerschleife zwischen den Leuchtfeuern
-	modtunnel::tick(gameWorld);  // MOD (22.11.): Tunnel wie Nydus-Kanaele (Bohrer graebt, Einheiten reisen durch, Einsturz)
-	modbuild::tick(gameWorld);   // MOD: Befestigungsbau (Mulden zuschaufeln, Bauplan einreihen)
-	modpaint::simTick();         // MOD (30.11.): Schlachtplan-Auftraege (frueher im Bild-Takt der Oberflaeche)
-	modai::tick(gameWorld);      // MOD: Computer-Spieler benutzen die Mod-Systeme (Tankstelle, Befestigung, Aussenposten, Orbit)
-	modfactech::tick();          // MOD (30.11.): Fraktions-Ruempfe zur Startausruestung (Nexus/Kollektiv/NP)
-	modoutpost::tick(gameWorld); // MOD: Aussenposten-Teleport (MF)
-	modrocket::tick();           // MOD (17.11. 20:56): Raketensilo -> Pioniere in den Orbit
-	modbridge::tick();           // MOD (22.11.): Bruecken (befahrbare Wasserfelder) - vor den Zuegen
-	modruin::tick();   // MOD (22.11. 20:50): Ruinen zerstoerter Gebaeude, schwarzer Rauch
-	modroad::tick();   // MOD (22.11. 20:50): fertige Strassen werden zu Strassenkacheln
-	modrail::tick();             // MOD (21.11.): Zuege (Gleisnetz, Ankuppeln, Absitz-Knopf der Lok) - vor modapc
-	modfacing::tick();           // MOD (21.11. 20:22): Ausrichten (Ziehen/Taste L), Fahren in der Verfolgerkamera
-	modapc::tick();              // MOD (17.11. 21:01): Halbketten-Schuetzenpanzer (8 Mann)
-	modnuke::tick();             // MOD (17.11. 21:13): Atomkraftwerk + Uranbergwerk
-	modicbm::tick();             // MOD (18.11.): Atomraketen-Silo (erste Rakete, Einschlaege)
-	modsat::tick();              // MOD (17.11. 21:34): NASDA-Lasersatelliten (nach modrocket)
-	modinvade::tick(gameWorld);   // MOD: Invade (Bohrfahrzeug uebernimmt Gebaeude)
-	modlava::tick(gameWorld);   // MOD: Lavafelder, Solarpaneele, Energiebank
-	modgroundfire::tick(gameWorld);   // MOD: Bodenziel-Punkte, die kein Befehl mehr braucht, entfernen
-	modradio::tick(gameWorld);   // MOD: Funkgebrabbel am Kommandozentrum / ATC-Turm
-	modvoice::tick(gameWorld);   // MOD: Schlachtrufe im Gefecht
-	moddrama::tick();            // MOD: dramatische Rufe bei Gefechten
-	modsalvage::tick();   // MOD: Analyse erbeuteter Teile
-	modgrid::update();
+	modguard::run("modlayer", [&] { modlayer::gameTick(); });   // MOD: Ebenen (Schacht-Wechsel)
+	modguard::run("modcrates", [&] { modcrates::tick(); });  // MOD: Munitionskisten per Lkw (vor dem Oel-Autopiloten)
+	modguard::run("modoil", [&] { modoil::tick(); });     // MOD: Oelkreislauf (Explosionen, Lkw-Autopilot, Pipeline, Kraftwerk-Laufzeit)
+	modguard::run("modwreck", [&] { modwreck::tick(gameWorld); });   // MOD: Wracks (Todesanimation, Qualm, Ablauf)
+	modguard::run("modammo", [&] { modammo::tick(gameWorld); });    // MOD: Munition (Nachschub)
+	modguard::run("modauto", [&] { modauto::tick(gameWorld); });    // MOD: "Fully autonomous" - Einheiten suchen sich selbst Gegner
+	modguard::run("modcover", [&] { modcover::tick(); });            // MOD (17.11.): Schussrichtung - Infanterie in Deckung blickt nach aussen / zum Gegner
+	modguard::run("modtankguns", [&] { modtankguns::tick(); });         // MOD (17.11.): Rumpf-MG der Panzer (Sudden Strike)
+	modguard::run("modfuel", [&] { modfuel::tick(gameWorld); });    // MOD: Treibstoff (Verbrauch, Tankstelle, Selbstversorgung)
+	modguard::run("modparts", [&] { modparts::tick(gameWorld); });   // MOD: Teile-Schaden (Turm / Laufwerk)
+	modguard::run("modmorale", [&] { modmorale::tick(); });
+	modguard::run("modincoming", [&] { modincoming::tick(); });         // MOD: Granate im Anflug - Verteilen und Eingraben
+	modguard::run("modterrain", [&] { modterrain::tick(); });          // MOD: Krater sinken unter der Staubwolke ein
+	modguard::run("modrecover", [&] { modrecover::tick(); });          // MOD: Turm-Teile bergen, Werkstatt
+	modguard::run("modnestcrew", [&] { modnestcrew::tick(); });         // MOD: leere MG-Stellungen neu besetzen
+	modguard::run("modfort", [&] { modfort::tick(); });             // MOD (17.11.): Stellungsnetz (offene Seiten, Oeffnungen nach innen)
+	modguard::run("modshield", [&] { modshield::tick(); });           // MOD (18.11.): Schildkuppeln aufladen / Ausfall
+	modguard::run("modmobilefactory", [&] { modmobilefactory::update(); });  // MOD (18.11.): fahrende Fabrik (Fatboy) - Fabrik-Kern anlegen / mitfuehren / entfernen
+	modguard::run("modairwar", [&] { modairwar::tick(); });           // MOD (18.11. 17:52): Luftkampf zwischen allen Fliegern (Vorbeiflug-Feuer, untaetige Flieger greifen an)
+	modguard::run("modgdiart", [&] { modgdiart::tick(); });           // MOD (18.11. 19:09): GDI-Artillerie verankert sich zum Feuern (Juggernaut)
+	modguard::run("modferry", [&] { modferry::tick(gameWorld); });   // MOD: Transport-Dauerschleife zwischen den Leuchtfeuern
+	modguard::run("modtunnel", [&] { modtunnel::tick(gameWorld); });  // MOD (22.11.): Tunnel wie Nydus-Kanaele (Bohrer graebt, Einheiten reisen durch, Einsturz)
+	modguard::run("modbuild", [&] { modbuild::tick(gameWorld); });   // MOD: Befestigungsbau (Mulden zuschaufeln, Bauplan einreihen)
+	modguard::run("modpaint", [&] { modpaint::simTick(); });         // MOD (30.11.): Schlachtplan-Auftraege (frueher im Bild-Takt der Oberflaeche)
+	modguard::run("modai", [&] { modai::tick(gameWorld); });      // MOD: Computer-Spieler benutzen die Mod-Systeme (Tankstelle, Befestigung, Aussenposten, Orbit)
+	modguard::run("modfactech", [&] { modfactech::tick(); });          // MOD (30.11.): Fraktions-Ruempfe zur Startausruestung (Nexus/Kollektiv/NP)
+	modguard::run("modoutpost", [&] { modoutpost::tick(gameWorld); }); // MOD: Aussenposten-Teleport (MF)
+	modguard::run("modrocket", [&] { modrocket::tick(); });           // MOD (17.11. 20:56): Raketensilo -> Pioniere in den Orbit
+	modguard::run("modbridge", [&] { modbridge::tick(); });           // MOD (22.11.): Bruecken (befahrbare Wasserfelder) - vor den Zuegen
+	modguard::run("modruin", [&] { modruin::tick(); });   // MOD (22.11. 20:50): Ruinen zerstoerter Gebaeude, schwarzer Rauch
+	modguard::run("modroad", [&] { modroad::tick(); });   // MOD (22.11. 20:50): fertige Strassen werden zu Strassenkacheln
+	modguard::run("modrail", [&] { modrail::tick(); });             // MOD (21.11.): Zuege (Gleisnetz, Ankuppeln, Absitz-Knopf der Lok) - vor modapc
+	modguard::run("modfacing", [&] { modfacing::tick(); });           // MOD (21.11. 20:22): Ausrichten (Ziehen/Taste L), Fahren in der Verfolgerkamera
+	modguard::run("modapc", [&] { modapc::tick(); });              // MOD (17.11. 21:01): Halbketten-Schuetzenpanzer (8 Mann)
+	modguard::run("modnuke", [&] { modnuke::tick(); });             // MOD (17.11. 21:13): Atomkraftwerk + Uranbergwerk
+	modguard::run("modicbm", [&] { modicbm::tick(); });             // MOD (18.11.): Atomraketen-Silo (erste Rakete, Einschlaege)
+	modguard::run("modsat", [&] { modsat::tick(); });              // MOD (17.11. 21:34): NASDA-Lasersatelliten (nach modrocket)
+	modguard::run("modinvade", [&] { modinvade::tick(gameWorld); });   // MOD: Invade (Bohrfahrzeug uebernimmt Gebaeude)
+	modguard::run("modlava", [&] { modlava::tick(gameWorld); });   // MOD: Lavafelder, Solarpaneele, Energiebank
+	modguard::run("modgroundfire", [&] { modgroundfire::tick(gameWorld); });   // MOD: Bodenziel-Punkte, die kein Befehl mehr braucht, entfernen
+	modguard::run("modradio", [&] { modradio::tick(gameWorld); });   // MOD: Funkgebrabbel am Kommandozentrum / ATC-Turm
+	modguard::run("modvoice", [&] { modvoice::tick(gameWorld); });   // MOD: Schlachtrufe im Gefecht
+	modguard::run("moddrama", [&] { moddrama::tick(); });            // MOD: dramatische Rufe bei Gefechten
+	modguard::run("modsalvage", [&] { modsalvage::tick(); });   // MOD: Analyse erbeuteter Teile
+	modguard::run("modgrid", [&] { modgrid::update(); });
 
 	if (!paused && !scriptPaused())
 	{
@@ -683,7 +684,7 @@ static void gameStateUpdate()
 
 	// Check which objects are visible.
 	executeFnAndProcessScriptQueuedRemovals([]() { processVisibility(); });
-	modmines::tick();   // MOD (17.11.): Minen fuer Gegner verstecken, unter feindlichen Bodeneinheiten ausloesen
+	modguard::run("modmines", [&] { modmines::tick(); });   // MOD (17.11.): Minen fuer Gegner verstecken, unter feindlichen Bodeneinheiten ausloesen
 
 	// Update the map.
 	mapUpdate(gameWorld);
@@ -734,7 +735,7 @@ static void gameStateUpdate()
 			});
 		});
 	}
-	modfort::afterDroidUpdates();   // MOD (20.11. 15:57): an einer Sandsackwand festgehaltene Infanterie sucht sofort einen neuen Weg
+	modguard::run("modfort", [&] { modfort::afterDroidUpdates(); });   // MOD (20.11. 15:57): an einer Sandsackwand festgehaltene Infanterie sucht sofort einen neuen Weg
 
 	missionTimerUpdate();
 	missionReinforcementUpdate();
