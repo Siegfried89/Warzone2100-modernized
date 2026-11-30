@@ -3986,11 +3986,7 @@ JSValue constructUpgradesQuickJSValue(JSContext *ctx)
 {
 	const auto &upgradesObj = wzapi::getUpgradesObjectCached();
 
-	// No garbage collection while the properties (every player, stat and rule) are added,
-	// as each one would scan the growing object graph again.
-	// (The runtime is new, so the initial threshold is restored after.)
-	JSRuntime *rt = JS_GetRuntime(ctx);
-	JS_SetGCThreshold(rt, std::numeric_limits<size_t>::max());
+	// (No garbage collection meanwhile: registerFunctions holds it off for the whole setup of the instance.)
 	// Each property name's atom and name id, made once per name
 	std::unordered_map<std::string, std::pair<JSAtom, int32_t>> names;
 	const auto cleanUp = [&]() {
@@ -3998,7 +3994,6 @@ JSValue constructUpgradesQuickJSValue(JSContext *ctx)
 		{
 			JS_FreeAtom(ctx, name.second.first);
 		}
-		JS_SetGCThreshold(rt, 256 * 1024);
 	};
 
 	JSValue upgrades = JS_NewArray(ctx);
@@ -4085,6 +4080,16 @@ JSValue constructUpgradesQuickJSValue(JSContext *ctx)
 bool quickjs_scripting_instance::registerFunctions(const std::string& scriptName)
 {
 	debug(LOG_WZ, "Loading functions for context %p, script %s", static_cast<void *>(ctx), scriptName.c_str());
+
+	// (30.11.) No garbage collection while the instance is set up: thousands of objects are made (the Upgrades getters and
+	// setters of every player, stat and rule, then every API function) and nothing is garbage yet, but each collection scanned
+	// all of them again - a quarter of the time to start an AI. The runtime is new, so its initial threshold is restored after.
+	struct NoGcWhileSettingUp
+	{
+		JSRuntime *rt;
+		explicit NoGcWhileSettingUp(JSRuntime *r) : rt(r) { JS_SetGCThreshold(rt, std::numeric_limits<size_t>::max()); }
+		~NoGcWhileSettingUp() { JS_SetGCThreshold(rt, 256 * 1024); }
+	} noGcWhileSettingUp(JS_GetRuntime(ctx));
 
 	//== * ```Upgrades``` A special array containing per-player rules information for game entity types,
 	//== which can be written to in order to implement upgrades and other dynamic rules changes. Each item in the
