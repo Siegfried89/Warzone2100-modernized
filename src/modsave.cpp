@@ -4,6 +4,9 @@
 
 #include "modsave.h"
 #include "modlava.h"
+#include "modmorale.h"
+#include "modtankguns.h"
+#include "modammo.h"
 #include "modslots_json.h"
 #include "modshield.h"
 
@@ -142,6 +145,10 @@ void write(const std::string &folder)
 		std::vector<int64_t> lava;
 		modlava::saveFull(lava);   // (Runde 2) Takt, Verteilungen, Restmengen der Lavafelder, Harvester
 		j["lava"] = lava;
+		// (Runde 4) Zustand je Einheit: Munition, Rumpf-MGs, Moral (Rueckzug nach schwerem Treffer)
+		std::vector<int64_t> ammo, tankguns, morale;
+		modammo::saveFull(ammo); modtankguns::saveFull(tankguns); modmorale::saveFull(morale);
+		j["ammo"] = ammo; j["tankguns"] = tankguns; j["morale"] = morale;
 		// (17.11.) Wracks (Alter, Lage, Bauplan) und Abschlepp-Lkw mit Ladung - nach dem Laden bergbar
 		nlohmann::json wr = nlohmann::json::array();
 		for (const modwreck::SavedWreck &w : modwreck::saveState())
@@ -229,6 +236,9 @@ void applyPending()
 		std::vector<int64_t> lava;
 		readArray(*j, "lava", lava);
 		modlava::loadFull(lava);
+		std::vector<int64_t> ammo, tankguns, morale;
+		readArray(*j, "ammo", ammo); readArray(*j, "tankguns", tankguns); readArray(*j, "morale", morale);
+		modammo::loadFull(ammo); modtankguns::loadFull(tankguns); modmorale::loadFull(morale);
 		std::vector<int> shields;
 		readArray(*j, "shields", shields);
 		modshield::loadState(shields);

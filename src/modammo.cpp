@@ -279,4 +279,39 @@ void reset()
 	s_state.clear();
 	s_nextTick = 0;
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(1, 0, s_nextTick);
+	for (const auto &kv : s_state)
+	{
+		const State &st = kv.second;
+		const int64_t id = kv.first;
+		put(10, id, st.left); put(11, id, st.resupply ? 1 : 0); put(12, id, st.originX); put(13, id, st.originY);
+		put(14, id, st.goalX); put(15, id, st.goalY); put(16, id, st.since); put(17, id, st.nextAllowed);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		const int64_t v = in[i + 2];
+		switch (static_cast<int>(in[i]))
+		{
+		case 1: s_nextTick = static_cast<unsigned>(std::max<int64_t>(0, v)); break;
+		case 10: s_state[id].left = static_cast<int>(std::clamp<int64_t>(v, -1, 1000000)); break;
+		case 11: s_state[id].resupply = v != 0; break;
+		case 12: s_state[id].originX = static_cast<int>(v); break;
+		case 13: s_state[id].originY = static_cast<int>(v); break;
+		case 14: s_state[id].goalX = static_cast<int>(v); break;
+		case 15: s_state[id].goalY = static_cast<int>(v); break;
+		case 16: s_state[id].since = static_cast<unsigned>(std::max<int64_t>(0, v)); break;
+		case 17: s_state[id].nextAllowed = static_cast<unsigned>(std::max<int64_t>(0, v)); break;
+		default: break;
+		}
+	}
+}
 }

@@ -8,6 +8,9 @@
 // Energiewaffen brauchen keine Munition. Alles im Spielschritt, deterministisch.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 struct DROID;
 struct GameWorld;
 struct STRUCTURE;
@@ -28,4 +31,7 @@ bool isSource(const STRUCTURE *psStructure);
 /// Nachschub (alle 500 ms) und Aufraeumen
 void tick(GameWorld &world);
 void reset();
+/// (Runde 4) Spielstand: voller Zustand je Einheit (Tripel tag, id, wert) - geladene Spiele laufen genau gleich weiter
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }
