@@ -152,6 +152,8 @@ struct Palette
 	std::vector<uint8_t> floorRotates;   ///< je Bodenkachel aus den Mod-Daten: zufaellig gedreht/gespiegelt verlegen (gleichmaessige Koernung)
 	int gridN = 0;                       ///< > 0: Boden ist ein grosses Bild aus gridN x gridN Kacheln ab gridBase (verlegt nach Feldposition)
 	uint16_t gridBase = 0;
+	int rockGridN = 0;                   ///< dasselbe fuer die Felswaende (Mod-Daten "wand raster N K")
+	uint16_t rockGridBase = 0;
 };
 
 /// (Wunsch 30.11. "der Boden sollte ebener sein, wie in MF - versuch mal die Untergrund-Bodentextur von MF", 20:50 "es gibt verschiedene
@@ -160,20 +162,30 @@ struct Palette
 /// Endung "r" = die Kachel darf gedreht und gespiegelt werden (gerichtete Muster ohne "r"). "#" bis Zeilenende = Anmerkung.
 /// (Wunsch 30.11. 23:11 "in MF wiederholt sich das Muster ueberhaupt nicht"): "raster N K" = der Boden ist ein grosses kachelbares Bild,
 /// zerlegt in N x N Kacheln ab Nummer K (Zeile fuer Zeile); jedes Feld bekommt die Kachel seiner Position - so wiederholt sich das
-/// Muster erst nach N Feldern.
-static bool modUndergroundFloor(Palette &p)
+/// Muster erst nach N Feldern. (Wunsch 30.11. 23:41 "die Waende auch so wie in MF"): texpages/modundergroundwand.txt im selben
+/// Aufbau nennt die Felswaende (nur Zusatzkacheln, die texpages/modislandfels.txt als Fels nennt).
+struct UndergroundTiles
 {
-	if (!PHYSFS_exists("texpages/modunderground.txt")) { return false; }
+	std::vector<uint16_t> ids;
+	std::vector<uint8_t> rot;
+	int gridN = 0, gridBase = 0;
+};
+
+static bool readUndergroundTiles(const char *file, bool wall, UndergroundTiles &out)
+{
+	if (!PHYSFS_exists(file)) { return false; }
 	char *buf = nullptr;
 	UDWORD size = 0;
-	if (!loadFile("texpages/modunderground.txt", &buf, &size) || buf == nullptr) { return false; }
+	if (!loadFile(file, &buf, &size) || buf == nullptr) { return false; }
 	const std::string txt(buf, size);
 	free(buf);
 	const char *want = (currentMapTileset == MAP_TILESET::URBAN) ? "urban" : ((currentMapTileset == MAP_TILESET::ROCKIES) ? "rockies" : "arizona");
-	std::vector<uint16_t> ids;
-	std::vector<uint8_t> rot;
+	auto usable = [wall](int id) {
+		return id > static_cast<int>(MOD_TILE_VOID) && id < static_cast<int>(MOD_TILE_VOID) + modExtTileCount && id <= TILE_NUMMASK
+			&& (!wall || modExtCliff[id - MOD_TILE_VOID] != 0);
+	};
 	std::string section = "*";
-	int gridN = 0, gridBase = 0, gridWant = 0;   // gridWant: wie viele Zahlen nach "raster" noch erwartet werden
+	int gridWant = 0;   // wie viele Zahlen nach "raster" noch erwartet werden (negativ: "raster" eines anderen Kartensatzes)
 	size_t pos = 0;
 	while (pos < txt.size())
 	{
@@ -190,43 +202,67 @@ static bool modUndergroundFloor(Palette &p)
 		pos = end;
 		if (tok == "raster") { gridWant = (section == "*" || section == want) ? 2 : -2; continue; }
 		if (!isdigit(static_cast<unsigned char>(tok[0]))) { section = tok; gridWant = 0; continue; }
-		if (gridWant < 0) { ++gridWant; continue; }   // "raster" eines anderen Kartensatzes
+		if (gridWant < 0) { ++gridWant; continue; }
 		if (section != "*" && section != want) { continue; }
-		if (gridWant == 2) { gridN = atoi(tok.c_str()); gridWant = 1; continue; }
+		if (gridWant == 2) { out.gridN = atoi(tok.c_str()); gridWant = 1; continue; }
 		if (gridWant == 1)
 		{
-			gridBase = atoi(tok.c_str()); gridWant = 0;
-			const int last = gridBase + gridN * gridN - 1;
-			if (gridN < 1 || gridN > 16 || gridBase < static_cast<int>(MOD_TILE_VOID) + 1 || last >= static_cast<int>(MOD_TILE_VOID) + modExtTileCount || last > TILE_NUMMASK)
+			out.gridBase = atoi(tok.c_str()); gridWant = 0;
+			bool ok = out.gridN >= 1 && out.gridN <= 16;
+			for (int k = out.gridBase; ok && k < out.gridBase + out.gridN * out.gridN; ++k) { ok = usable(k); }
+			if (!ok)
 			{
-				debug(LOG_ERROR, "modlayermap: Untergrund-Raster %d ab %d passt nicht zu den Zusatzkacheln (%d)", gridN, gridBase, modExtTileCount);
-				gridN = 0;
+				debug(LOG_ERROR, "modlayermap: %s: Raster %d ab %d passt nicht zu den Zusatzkacheln (%d%s)", file, out.gridN, out.gridBase, modExtTileCount, wall ? ", als Fels markiert?" : "");
+				out.gridN = 0;
 			}
 			continue;
 		}
 		const int id = atoi(tok.c_str());
-		if (id >= static_cast<int>(MOD_TILE_VOID) + 1 && id < static_cast<int>(MOD_TILE_VOID) + modExtTileCount && id <= TILE_NUMMASK)
+		if (usable(id))
 		{
-			ids.push_back(static_cast<uint16_t>(id));
-			rot.push_back(tok.back() == 'r' ? 1 : 0);
+			out.ids.push_back(static_cast<uint16_t>(id));
+			out.rot.push_back(tok.back() == 'r' ? 1 : 0);
 		}
 		else
 		{
-			debug(LOG_ERROR, "modlayermap: Untergrund-Bodenkachel %d gibt es nicht (Zusatzkacheln %d)", id, modExtTileCount);
+			debug(LOG_ERROR, "modlayermap: %s: Kachel %d gibt es nicht%s (Zusatzkacheln %d)", file, id, wall ? " oder ist nicht als Fels markiert" : "", modExtTileCount);
 		}
 	}
-	if (gridN > 0)
+	return out.gridN > 0 || !out.ids.empty();
+}
+
+static bool modUndergroundFloor(Palette &p)
+{
+	UndergroundTiles wall;
+	if (readUndergroundTiles("texpages/modundergroundwand.txt", true, wall))
 	{
-		p.gridN = gridN;
-		p.gridBase = static_cast<uint16_t>(gridBase);
+		if (wall.gridN > 0) { p.rockGridN = wall.gridN; p.rockGridBase = static_cast<uint16_t>(wall.gridBase); p.rock.assign(1, p.rockGridBase); }
+		else { p.rock = wall.ids; }
+	}
+	UndergroundTiles floor;
+	if (!readUndergroundTiles("texpages/modunderground.txt", false, floor)) { return false; }
+	if (floor.gridN > 0)
+	{
+		p.gridN = floor.gridN;
+		p.gridBase = static_cast<uint16_t>(floor.gridBase);
 		p.floor.assign(1, p.gridBase);
 		p.floorRotates.assign(1, 0);
 		return true;
 	}
-	if (ids.empty()) { return false; }
-	p.floor = std::move(ids);
-	p.floorRotates = std::move(rot);
+	p.floor = std::move(floor.ids);
+	p.floorRotates = std::move(floor.rot);
 	return true;
+}
+
+/// Felswand-Kachel fuer ein Feld: Raster nach Position oder zufaellig aus der Liste
+static uint16_t rockTexture(const Palette &pal, int x, int y, uint32_t hv)
+{
+	if (pal.rockGridN > 0)
+	{
+		const int n = pal.rockGridN;
+		return static_cast<uint16_t>(pal.rockGridBase + (((y % n) + n) % n) * n + ((x % n) + n) % n);
+	}
+	return pal.rock[(hv >> 16) % pal.rock.size()];
 }
 
 /// Bodenkachel fuer ein Feld (x/y = Feld, hv = Feld-Zufallswert); Raster-Boden nach Position, Mod-Boden mit "r" zufaellig gedreht und gespiegelt
@@ -600,7 +636,7 @@ std::unique_ptr<MAPTILE[]> makeTiles(Layer layer, const Grid &g, const Palette &
 				(void)low;
 				t.height = 1040;
 			}
-			t.texture = isOpenTile ? floorTexture(pal, x, y, hv) : pal.rock[(hv >> 16) % pal.rock.size()];
+			t.texture = isOpenTile ? floorTexture(pal, x, y, hv) : rockTexture(pal, x, y, hv);
 			if (layer == modlayer::ORBIT && !g.tid.empty())
 			{
 				const int16_t v = g.tid[static_cast<size_t>(x) + static_cast<size_t>(y) * W];
