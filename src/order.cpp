@@ -914,7 +914,9 @@ bool orderUpdateDroid(DROID *psDroid)
 		{
 			// lost sight of the target while chasing it - change to a move action so
 			// that the unit will fire on other things while moving
-			actionDroid(psDroid, DACTION_MOVE, psDroid->order.psObj->pos.x, psDroid->order.psObj->pos.y);
+			Vector2i ap;   // MOD (30.11.): Bodenziel-Punkt - nur bis in Reichweite davor
+			if (modgroundfire::approachPoint(psDroid, psDroid->order.psObj, ap)) { actionDroid(psDroid, DACTION_MOVE, ap.x, ap.y); }
+			else { actionDroid(psDroid, DACTION_MOVE, psDroid->order.psObj->pos.x, psDroid->order.psObj->pos.y); }
 		}
 		else if (!psDroid->isVtol()
 		         && psDroid->order.psObj == psDroid->psActionTarget[0]
@@ -1715,7 +1717,10 @@ void orderDroidBase(DROID *psDroid, DROID_ORDER_DATA *psOrder)
 			}
 			else
 			{
-				actionDroid(psDroid, DACTION_MOVE, psOrder->psObj->pos.x, psOrder->psObj->pos.y);
+				// MOD (30.11.): Bodenziel-Punkt - bis in Reichweite davor fahren, nicht auf den Punkt
+				Vector2i ap;
+				if (modgroundfire::approachPoint(psDroid, psOrder->psObj, ap)) { actionDroid(psDroid, DACTION_MOVE, ap.x, ap.y); }
+				else { actionDroid(psDroid, DACTION_MOVE, psOrder->psObj->pos.x, psOrder->psObj->pos.y); }
 			}
 		}
 		break;

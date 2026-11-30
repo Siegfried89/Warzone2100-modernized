@@ -411,12 +411,6 @@ list (APPEND CPACK_SOURCE_IGNORE_FILES "/vcpkg/")
 list (APPEND CPACK_SOURCE_IGNORE_FILES "/3rdparty/basis_universal/test_files/")
 list (APPEND CPACK_SOURCE_IGNORE_FILES "/3rdparty/basis_universal/webgl/")
 
-# GameNetworkingSockets: Ignore large test vectors
-list (APPEND CPACK_SOURCE_IGNORE_FILES "/3rdparty/GameNetworkingSockets/tests/")
-
-# GameNetworkingSockets: Ignore folders only needed for old WebRTC module, which isn't used in our build
-list (APPEND CPACK_SOURCE_IGNORE_FILES "/3rdparty/GameNetworkingSockets/src/external/abseil/")
-list (APPEND CPACK_SOURCE_IGNORE_FILES "/3rdparty/GameNetworkingSockets/src/external/webrtc/")
 
 # SQLiteCpp: Ignore GTest submodule
 list (APPEND CPACK_SOURCE_IGNORE_FILES "/3rdparty/SQLiteCpp/googletest/")

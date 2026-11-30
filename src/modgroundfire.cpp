@@ -162,6 +162,20 @@ bool canFireOnGround(const DROID *psDroid)
 	return (ws->surfaceToAir & SHOOT_ON_GROUND) != 0;
 }
 
+bool approachPoint(const DROID *psDroid, const BASE_OBJECT *target, Vector2i &out)
+{
+	if (psDroid == nullptr || !isMarker(target) || psDroid->numWeaps == 0) { return false; }
+	const WEAPON_STATS *ws = psDroid->getWeaponStats(0);
+	if (ws == nullptr) { return false; }
+	const int range = proj_GetLongRange(*ws, psDroid->player);
+	const int64_t dx = psDroid->pos.x - target->pos.x, dy = psDroid->pos.y - target->pos.y;
+	const int dist = iHypot(static_cast<int>(dx), static_cast<int>(dy));
+	const int want = std::max(TILE_UNITS / 2, range * 8 / 10);
+	if (range <= 0 || dist <= want) { return false; }
+	out = Vector2i(target->pos.x + static_cast<int>(dx * want / std::max(1, dist)), target->pos.y + static_cast<int>(dy * want / std::max(1, dist)));
+	return worldOnMap(gameWorld.map, out.x, out.y);
+}
+
 int scatterRadius(const WEAPON_STATS &stats)
 {
 	return proj_Direct(&stats) ? DIRECT_RADIUS : INDIRECT_RADIUS;

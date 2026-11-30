@@ -35,6 +35,9 @@ FEATURE *markerAt(const Vector2i &pos, unsigned player, int layer = 1);
 
 /// kann die Einheit auf Boden feuern?
 bool canFireOnGround(const DROID *psDroid);
+/// (Wunsch 30.11. "manche versuchen auf diesen Punkt zu gehen, statt auf ihn zu schiessen"): Anfahrt zu einem Bodenziel-Punkt - nicht auf
+/// den Punkt selbst, sondern bis etwa 80 % der Reichweite davor (auf der Linie vom Punkt zur Einheit). false = kein Bodenziel / schon nah genug.
+bool approachPoint(const DROID *psDroid, const BASE_OBJECT *target, Vector2i &out);
 
 /// Streuradius (Weltmasseinheiten) einer Waffe auf Bodenziele
 int scatterRadius(const WEAPON_STATS &stats);

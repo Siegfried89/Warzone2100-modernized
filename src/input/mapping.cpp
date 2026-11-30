@@ -419,7 +419,10 @@ bool KeyMappings::load(const char* path, const KeyFunctionConfiguration& keyFunc
 		const bool qe = (it->keys.input.is(KEY_Q) || it->keys.input.is(KEY_E)) && !it->hasMeta();
 		// (Wunsch 18.11. 12:41 "Q und E fuer die Kamerasteuerung tauschen"): die Belegung von 01:08 (Q = rechts, E = links) faellt weg
 		const bool oldRot = (it->keys.input.is(KEY_Q) && it->info.name == "RotateRight") || (it->keys.input.is(KEY_E) && it->info.name == "RotateLeft");
-		if (qe && (oldRot || it->info.name == "SetDroidMovePatrol" || it->info.name == "SetDroidAttackReturn"))
+		// (Wunsch 30.11. 19:26 "alle Sensor-Einheiten waehlen - vergiss diese Belegung. Unsere Rome-Total-War-Kamera hat Vorrang"):
+		// Shift + Kamerataste = schneller scrollen; Shift+S waehlte dabei alle Sensor-Einheiten - die Belegung faellt weg
+		const bool sensorSel = it->info.name == "SelectAllSensorUnits" && it->keys.input.is(KEY_S);
+		if ((qe && (oldRot || it->info.name == "SetDroidMovePatrol" || it->info.name == "SetDroidAttackReturn")) || sensorSel)
 		{
 			it = keyMappings.erase(it);
 			bDirty = true;
