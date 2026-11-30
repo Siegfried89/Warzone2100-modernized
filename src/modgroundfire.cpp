@@ -217,7 +217,9 @@ BASE_OBJECT *structureGroundTarget(const STRUCTURE *psStruct)
 bool orderSelected(unsigned player, int worldX, int worldY)
 {
 	if (player >= MAX_PLAYERS || markerStats() == nullptr) { return false; }
-	const bool surfaceView = modlayermap::viewLayer() == modlayer::SURFACE;
+	// (Wunsch 30.11.: im Untergrund/Orbit wurde "Attack this area" zum blossen Fahrbefehl) Bodenziele in jeder Ebene: Einheiten und Tuerme
+	// in der angezeigten Ebene beschiessen den Punkt in dieser Ebene; Ebenen-Sonderwaffen wirken weiter nur in eine andere Ebene
+	const modlayer::Layer view = modlayermap::viewLayer();
 	if (!worldOnMap(gameWorld.map, worldX, worldY)) { return false; }
 	bool any = false;
 	for (DROID *d : gameWorld.objects.droids[player])
@@ -228,19 +230,18 @@ bool orderSelected(unsigned player, int worldX, int worldY)
 		const WEAPON_STATS *ws = d->getWeaponStats(0);
 		const bool special = ws != nullptr && ws->crossLayer >= 0;
 		if (special && static_cast<int>(modlayer::layerOf(d)) == ws->crossLayer) { continue; }
-		if (!surfaceView && !special) { continue; }
+		if (!special && modlayer::layerOf(d) != view) { continue; }
 		DroidOrder sOrder(DORDER_ATTACKGROUND, Vector2i(worldX, worldY));
 		sendDroidInfo(d, sOrder, false, currentOrderSource());
 		any = true;
 	}
-	// MOD: gewaehlte Tuerme/Stellungen feuern ebenfalls auf den Punkt (nur an der Oberflaeche)
-	if (surfaceView)
+	// MOD: gewaehlte Tuerme/Stellungen der angezeigten Ebene feuern ebenfalls auf den Punkt
 	{
 		bool tooFar = false;
 		int farTiles10 = 0, rangeTiles10 = 0;
 		for (STRUCTURE *s : gameWorld.objects.structures[player])
 		{
-			if (s == nullptr || !s->selected || !canStructureFireOnGround(s)) { continue; }
+			if (s == nullptr || !s->selected || !canStructureFireOnGround(s) || modlayer::layerOf(s) != view) { continue; }
 			// (18.11. 13:37 "MG-Posten dreht sich, schiesst aber nicht" - Strg + Rechtsklick auf den Boden): Tuerme koennen nicht
 			// naeher heranfahren. Liegt der Punkt hinter der Reichweite, dreht der Turm nur hin und schweigt. Jetzt: er beschiesst den
 			// Boden in dieser Richtung so weit er reicht, und eine Meldung sagt, dass das Ziel zu weit weg ist.
@@ -393,12 +394,13 @@ void crosshair(int wx, int wy, const glm::mat4 &m, bool bright)
 
 void drawOverlay(const glm::mat4 &m)
 {
-	if (selectedPlayer >= MAX_PLAYERS || markerStats() == nullptr || modlayermap::viewLayer() != modlayer::SURFACE) { return; }
+	if (selectedPlayer >= MAX_PLAYERS || markerStats() == nullptr) { return; }
+	const modlayer::Layer view = modlayermap::viewLayer();   // (30.11.) Fadenkreuze der angezeigten Ebene
 	// schon befohlene Bodenziele der gewaehlten Einheiten und Tuerme
 	std::vector<const BASE_OBJECT *> done;
 	auto mark = [&](const BASE_OBJECT *t)
 	{
-		if (t == nullptr || t->died || !isMarker(t)) { return; }
+		if (t == nullptr || t->died || !isMarker(t) || modlayer::layerOf(t) != view) { return; }
 		if (std::find(done.begin(), done.end(), t) != done.end()) { return; }
 		done.push_back(t);
 		crosshair(t->pos.x, t->pos.y, m, false);

@@ -56,6 +56,7 @@
 #include "mission.h"
 #include "modlayer.h"
 #include "modlayermap.h"
+#include "modgroundfire.h"   // (30.11.) Schusslinie auf Bodenziel-Punkte
 
 // rate to change visibility level
 static const int VIS_LEVEL_INC = 255 * 2;
@@ -1371,7 +1372,11 @@ static int checkFireLine(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTar
 	}
 	if (direct)
 	{
-		return establishTargetHeight(psTarget) - (pos.z + (angletan * iSqrt(distSq)) / 65536 - dest.z);
+		// MOD (Wunsch 30.11. "Attack this area scheint oft nur ein Bewegungsbefehl zu sein, obwohl Sicht und Reichweite da waeren"): ein
+		// Bodenziel-Punkt ist ein flaches unsichtbares Merkmal - jede kleine Bodenwelle vor ihm sperrte die Schusslinie, die Einheit fuhr
+		// immer weiter bis auf den Punkt. Jetzt gilt er wie ein kleines Ziel (halbe Kachelhoehe), wie man auf eine Stelle im Gelaende zielt.
+		const int targetHeight = modgroundfire::isMarker(psTarget) ? std::max(64, establishTargetHeight(psTarget)) : establishTargetHeight(psTarget);
+		return targetHeight - (pos.z + (angletan * iSqrt(distSq)) / 65536 - dest.z);
 	}
 	else
 	{
