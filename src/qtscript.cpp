@@ -746,8 +746,8 @@ wzapi::scripting_instance* scripting_engine::loadPlayerScript(const WzString& pa
 	// Register 'Stats' object. It is a read-only representation of basic game component states.
 	pNewInstance->setSpecifiedGlobalVariable("Stats", wzapi::constructStatsObject(), wzapi::GlobalVariableFlags::ReadOnly | wzapi::GlobalVariableFlags::DoNotSave);
 
-	// Register 'MapTiles' two-dimensional array. It is a read-only representation of static map tile states.
-	pNewInstance->setSpecifiedGlobalVariable("MapTiles", wzapi::constructMapTilesArray(), wzapi::GlobalVariableFlags::ReadOnly | wzapi::GlobalVariableFlags::DoNotSave);
+	// (30.11.) No 'MapTiles' any more: no script used it, and it was built for every script instance (one object per map tile,
+	// 65536 on a 256x256 map - about a quarter of the time to start an AI). terrainType(x, y) and friends give the same.
 
 	// Set some useful constants
 	pNewInstance->setSpecifiedGlobalVariables(wzapi::getUsefulConstants(), wzapi::GlobalVariableFlags::ReadOnly | wzapi::GlobalVariableFlags::DoNotSave);

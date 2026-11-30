@@ -5147,34 +5147,6 @@ nlohmann::json wzapi::constructStaticPlayerData()
 	return playerData;
 }
 
-nlohmann::json wzapi::constructMapTilesArray()
-{
-	// Static knowledge about map tiles
-	//== * ```MapTiles``` A two-dimensional array of static information about the map tiles in a game. Each item in MapTiles[y][x] is an object
-	//== containing the following variables:
-	//==   * ```terrainType``` (see ```terrainType(x, y)``` function)
-	//==   * ```height``` the height at the top left of the tile
-	//==   * ```hoverContinent``` (For hover type propulsions)
-	//==   * ```limitedContinent``` (For land or sea limited propulsion types)
-	nlohmann::json mapTileArray = nlohmann::json::array();
-	for (SDWORD y = 0; y < scrMapSize(gameWorld.map.height); y++)   // MOD: in Skript-Kacheln
-	{
-		nlohmann::json mapRow = nlohmann::json::array();
-		for (SDWORD x = 0; x < scrMapSize(gameWorld.map.width); x++)
-		{
-			MAPTILE *psTile = mapTile(gameWorld.map, scrGrid(x), scrGrid(y));
-			nlohmann::json mapTile = nlohmann::json::object();
-			mapTile["terrainType"] = ::terrainType(psTile);
-			mapTile["height"] = psTile->height;
-			mapTile["hoverContinent"] = psTile->hoverContinent;
-			mapTile["limitedContinent"] = psTile->limitedContinent;
-			mapRow.push_back(std::move(mapTile));
-		}
-		mapTileArray.push_back(std::move(mapRow));
-	}
-	return mapTileArray;
-}
-
 wzapi::QueuedObjectRemovalsVector& wzapi::scriptQueuedObjectRemovals()
 {
 	static QueuedObjectRemovalsVector instance = []()

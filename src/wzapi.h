@@ -1192,7 +1192,6 @@ namespace wzapi
 	std::vector<PerPlayerUpgrades> getUpgradesObject();
 	/// getUpgradesObject(), built once for the stats loaded (statsGeneration()), for every script instance to share
 	const std::vector<PerPlayerUpgrades>& getUpgradesObjectCached();
-	nlohmann::json constructMapTilesArray();
 
 	// `wzapi::removeObject` API call adds the game objects to this list.
 	// They will eventually be released during calls to `processScriptQueuedObjectRemovals()`
