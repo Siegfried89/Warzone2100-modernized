@@ -1555,6 +1555,14 @@ bool initTerrain(WorldMapState& mapState)
 	waterIndex = (GLuint *)malloc(sizeof(GLuint) * xSectors * ySectors * indexAllocPerSector);
 	waterSize = 0;
 	waterIndexSize = 0;
+	// (30.11.) Tempo: every sector emits the same number of ground and water vertices, so the sectors (smooth surface
+	// samples, outline offsets and normals) are computed on several threads straight into their fixed places
+	const int geometryPerSector = vertSize / (xSectors * ySectors);
+	wzparallel::forRange(0, static_cast<size_t>(xSectors) * ySectors, [&](size_t s) {
+		int g = static_cast<int>(s) * geometryPerSector, w = g;
+		setSectorGeometry(mapState, static_cast<int>(s / ySectors), static_cast<int>(s % ySectors), geometry, water, &g, &w);
+		ASSERT(g == static_cast<int>(s + 1) * geometryPerSector && w == g, "Sector %zu emitted %d ground / %d water vertices, not %d", s, g - static_cast<int>(s) * geometryPerSector, w - static_cast<int>(s) * geometryPerSector, geometryPerSector);
+	});
 	for (x = 0; x < xSectors; x++)
 	{
 		for (y = 0; y < ySectors; y++)
@@ -1565,7 +1573,8 @@ bool initTerrain(WorldMapState& mapState)
 			sectors[x * ySectors + y].waterOffset = waterSize;
 			sectors[x * ySectors + y].waterSize = 0;
 
-			setSectorGeometry(mapState, x, y, geometry, water, &geometrySize, &waterSize);
+			geometrySize += geometryPerSector;   // (filled above)
+			waterSize += geometryPerSector;
 
 			sectors[x * ySectors + y].geometrySize = geometrySize - sectors[x * ySectors + y].geometryOffset;
 			sectors[x * ySectors + y].waterSize = waterSize - sectors[x * ySectors + y].waterOffset;
