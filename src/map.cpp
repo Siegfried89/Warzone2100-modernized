@@ -215,6 +215,7 @@ static std::unique_ptr<bool[]> mapDecals;           // array that tells us what 
 
 /* Look up table that returns the terrain type of a given tile texture */
 UBYTE terrainTypes[MAX_TILE_TEXTURES];
+UBYTE modExtCliff[MOD_TILE_MAX - MOD_TILE_VOID] = {};
 
 #if 0
 void syncLogDumpAuxMaps(const WorldMapState& mapState)

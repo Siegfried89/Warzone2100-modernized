@@ -333,12 +333,15 @@ extern UBYTE terrainTypes[MAX_TILE_TEXTURES];
 #define MOD_TILE_VOID		256
 #define MOD_TILE_ISLAND0	258
 #define MOD_TILE_MAX		2048
+/// MOD (Wunsch 30.11. "die Waende auch so wie in MF"): Zusatzkacheln, die als Fels gelten (texpages/modislandfels.txt)
+extern UBYTE modExtCliff[MOD_TILE_MAX - MOD_TILE_VOID];
 
 static inline unsigned char terrainType(const MAPTILE *tile)
 {
 	const unsigned n = TileNumber_tile(tile->texture);
 	if (n < MAX_TILE_TEXTURES) { return terrainTypes[n]; }
-	return n == MOD_TILE_VOID ? TER_CLIFFFACE : TER_SANDYBRUSH;
+	if (n == MOD_TILE_VOID) { return TER_CLIFFFACE; }
+	return (n < MOD_TILE_MAX && modExtCliff[n - MOD_TILE_VOID]) ? TER_CLIFFFACE : TER_SANDYBRUSH;
 }
 
 

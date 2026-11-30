@@ -163,6 +163,7 @@ bool texLoad(const char *fileName)
 
 	// MOD: Zusatzkacheln (MF-Inseln) - Anzahl + Radarfarben aus texpages/modisland.txt
 	modExtTileCount = 0;
+	memset(modExtCliff, 0, sizeof(modExtCliff));
 	{
 		char *xbuf = nullptr;
 		UDWORD xsize = 0;
@@ -184,6 +185,33 @@ bool texLoad(const char *fileName)
 				debug(LOG_INFO, "MOD: Inselkacheln geladen: %d von %d", e, cnt0);
 			}
 			free(xbuf);
+		}
+	}
+	// MOD (Wunsch 30.11. "die Waende auch so wie in MF"): Zusatzkacheln, die Fels sind (blockieren wie eine Felswand) - Nummern oder
+	// Bereiche "a-b" in texpages/modislandfels.txt
+	if (modExtTileCount > 0 && PHYSFS_exists("texpages/modislandfels.txt"))
+	{
+		char *fbuf = nullptr;
+		UDWORD fsize = 0;
+		if (loadFile("texpages/modislandfels.txt", &fbuf, &fsize))
+		{
+			const std::string txt(fbuf, fsize);
+			free(fbuf);
+			size_t pos = 0;
+			while (pos < txt.size())
+			{
+				if (!isdigit(static_cast<unsigned char>(txt[pos]))) { ++pos; continue; }
+				size_t used = 0;
+				const int a0 = std::stoi(txt.substr(pos), &used);
+				pos += used;
+				int a1 = a0;
+				if (pos + 1 < txt.size() && txt[pos] == '-' && isdigit(static_cast<unsigned char>(txt[pos + 1])))
+				{
+					a1 = std::stoi(txt.substr(pos + 1), &used);
+					pos += used + 1;
+				}
+				for (int id = std::max(a0, MOD_TILE_VOID + 1); id <= a1 && id < MOD_TILE_VOID + modExtTileCount; ++id) { modExtCliff[id - MOD_TILE_VOID] = 1; }
+			}
 		}
 	}
 
