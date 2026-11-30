@@ -41,6 +41,7 @@
 #include "lib/framework/loading_task.h"
 #include "lib/framework/resource_loading_controller.h"
 #include "lib/framework/debug.h"
+#include "lib/framework/wzparallel.h"
 
 #include "mikktspace.h"
 #include "lib/ivis_opengl/piematrix.h"
@@ -58,6 +59,8 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <thread>
+#include <condition_variable>
 
 // MOD (Engine-Umbau Runde 3, Tempo): Zahlen der Modelldateien lesen wie sscanf("%f"/"%u"/"%x"), aber ohne dessen Aufwand je Aufruf
 // (Formatstring auswerten, Ersatz-Datei aufbauen): strtof/strtoul sind genau die Umwandlungen, die sscanf intern benutzt, und
@@ -164,6 +167,26 @@ static std::unordered_set<std::string> modelsBeingLoaded;
 static size_t currentTilesetIdx = 0;
 
 static size_t modelLoadingErrors = 0;
+static thread_local bool t_modelWorker = false;        // (30.11.) this thread reads models ahead (modModelPrefetch)
+static thread_local bool t_modelNeedsMain = false;     // ... and met something only the main thread may do (EVENT: another model)
+/// count a model loading error - not on the prefetch threads: a model that fails there is read again on the main thread,
+/// which reports and counts it
+static inline void modNoteModelLoadingError()
+{
+	if (!t_modelWorker) { ++modelLoadingErrors; }
+}
+/// (30.11.) GPU data of one model level read on a prefetch thread (uploaded on the main thread)
+struct ModLevelGpuData
+{
+	bool tangentsOk = false;
+	std::vector<gfx_api::gfxFloat> tangents, vertices, normals, texcoords;
+	std::vector<uint16_t> indices;
+};
+static thread_local std::vector<ModLevelGpuData> *t_modelPendingGpu = nullptr;   // set while a prefetch thread reads a model
+
+static void modUploadLevelBuffers(iIMDShape &s, const WzString &filename, const std::string &key, bool tangentsOk,
+	const std::vector<gfx_api::gfxFloat> &levelTangents, const std::vector<gfx_api::gfxFloat> &levelVertices, const std::vector<gfx_api::gfxFloat> &levelNormals,
+	const std::vector<uint16_t> &levelIndices, const std::vector<gfx_api::gfxFloat> &levelTexcoords);
 static size_t modelTextureLoadingFailures = 0;
 
 static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const char **ppFileData, const char *FileDataEnd, bool skipGPUData, bool skipDuplicateLoadChecks = false);
@@ -392,8 +415,16 @@ unsigned modelGeneration()
 	return s_modelGeneration;
 }
 
+namespace
+{
+void modModelPrefetchEnd();
+extern bool s_mmSession;
+}
+
 void modelShutdown()
 {
+	modModelPrefetchEnd();   // (30.11.) before the models go: nothing may still be read ahead
+	s_mmSession = false;
 	++s_modelGeneration;   // MOD (18.11.): gemerkte Modellzeiger sind ab jetzt ungueltig
 	models.clear();
 	modelsBeingLoaded.clear();
@@ -461,8 +492,254 @@ void enumerateLoadedModels(const std::function<void (const std::string& modelNam
 	}
 }
 
+// MARK: - (30.11.) Models read ahead on helper threads
+//
+// Loading a game reads ~2000 model files (~100 MB of text with the mod) one after the other on the main thread - about a third of
+// the load. The order is the same every time (the order of the stats), so it is written down at the end of a load
+// (cache/modmodels-*.txt) and the next load reads the files in that order on helper threads, a few dozen ahead: file and text
+// become the finished model with its GPU arrays. The main thread takes a model when it asks for it and makes its GPU buffers.
+// A model that cannot be read ahead (animation events load further models, a graphics override exists, an error) is read on the
+// main thread as before, and so is any model the list does not have.
+namespace
+{
+struct ModModelSlot
+{
+	std::string path, filename;    // as tryLoad passes them
+	bool started = false, done = false, ok = false, taken = false;
+	std::unique_ptr<iIMDShape> shape;
+	std::vector<ModLevelGpuData> gpu;
+};
+std::vector<ModModelSlot> s_mmSlots;
+std::unordered_map<std::string, size_t> s_mmIndex;    // path + filename -> slot
+std::mutex s_mmMx;
+std::condition_variable s_mmCv;
+size_t s_mmNext = 0, s_mmFront = 0;
+constexpr size_t MOD_MM_AHEAD = 64;
+bool s_mmStop = false;
+std::vector<std::thread> s_mmThreads;
+bool s_mmSession = false;                                         // since the first model after modelShutdown
+bool s_mmRecording = false;
+std::string s_mmListFile;
+std::vector<std::pair<std::string, std::string>> s_mmListRead;   // the list this session started with
+std::vector<std::pair<std::string, std::string>> s_mmRecord;     // models this session read from files, in order
+size_t s_mmUsed = 0;
+
+/// read the model of slot i (the slot is marked started; its path and name do not change meanwhile) and store the result
+void modModelReadSlot(size_t i)
+{
+	const bool wasWorker = t_modelWorker;
+	t_modelWorker = true;
+	const std::string path = s_mmSlots[i].path, filename = s_mmSlots[i].filename;
+	std::unique_ptr<iIMDShape> shape;
+	std::vector<ModLevelGpuData> gpu;
+	bool ok = false;
+	const WzString wzPath = WzString::fromUtf8(path), wzName = WzString::fromUtf8(filename);
+	if (!PHYSFS_exists(WzString(WZ_CURRENT_GRAPHICS_OVERRIDES_PREFIX "/") + wzPath + wzName) && PHYSFS_exists(wzPath + wzName))
+	{
+		char *pFileData = nullptr;
+		UDWORD size = 0;
+		if (loadFile((path + filename).c_str(), &pFileData, &size, false))
+		{
+			t_modelNeedsMain = false;
+			t_modelPendingGpu = &gpu;
+			const char *pData = pFileData;
+			shape = iV_ProcessIMD(wzName, &pData, pFileData + size, false, true);
+			t_modelPendingGpu = nullptr;
+			free(pFileData);
+			size_t levels = 0;
+			for (const iIMDShape *l = shape.get(); l != nullptr; l = l->next.get()) { ++levels; }
+			ok = shape != nullptr && !t_modelNeedsMain && levels == gpu.size();
+		}
+	}
+	t_modelWorker = wasWorker;
+	if (!ok) { shape.reset(); }
+	{
+		std::lock_guard<std::mutex> lk(s_mmMx);
+		ModModelSlot &slot = s_mmSlots[i];
+		slot.shape = std::move(shape);
+		slot.gpu = std::move(gpu);
+		slot.ok = ok;
+		slot.done = true;
+	}
+	s_mmCv.notify_all();
+}
+
+/// next slot nobody has begun (s_mmMx held); false if there is none within reach
+bool modModelClaimNext(size_t &i)
+{
+	while (s_mmNext < s_mmSlots.size() && s_mmNext < s_mmFront + MOD_MM_AHEAD)
+	{
+		i = s_mmNext++;
+		if (s_mmSlots[i].taken) { continue; }   // the main thread got there first
+		s_mmSlots[i].started = true;
+		return true;
+	}
+	return false;
+}
+
+void modModelWorker()
+{
+	t_modelWorker = true;
+	for (;;)
+	{
+		size_t i = 0;
+		{
+			std::unique_lock<std::mutex> lk(s_mmMx);
+			s_mmCv.wait(lk, [] { return s_mmStop || s_mmNext >= s_mmSlots.size() || s_mmNext < s_mmFront + MOD_MM_AHEAD; });
+			if (s_mmStop || s_mmNext >= s_mmSlots.size()) { return; }
+			if (!modModelClaimNext(i)) { continue; }
+		}
+		modModelReadSlot(i);
+	}
+}
+
+std::filesystem::path modModelListPath(const std::string &firstModel)
+{
+	const char *wd = PHYSFS_getWriteDir();
+	if (wd == nullptr || *wd == '\0') { return {}; }
+	uint64_t h = 1469598103934665603ull;
+	for (unsigned char c : firstModel) { h = (h ^ c) * 1099511628211ull; }
+	char name[64];
+	snprintf(name, sizeof(name), "/cache/modmodels-%016llx.txt", static_cast<unsigned long long>(h));
+	const std::string s = std::string(wd) + name;
+	return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t *>(s.data()), s.size()));
+}
+
+bool modModelFolderKnown(const std::string &folder);
+
+/// first model after modelShutdown: read the list of the last such load and start reading ahead
+void modModelSessionBegin(const std::string &firstModel)
+{
+	s_mmSession = true;
+	s_mmRecording = true;
+	s_mmRecord.clear();
+	s_mmListRead.clear();
+	s_mmUsed = 0;
+	const std::filesystem::path listPath = modModelListPath(firstModel);
+	s_mmListFile = listPath.empty() ? std::string() : listPath.string();
+	if (listPath.empty()) { return; }
+	{
+		std::ifstream in(listPath);
+		std::string line;
+		while (std::getline(in, line))
+		{
+			const size_t bar = line.find('|');
+			if (bar == std::string::npos) { continue; }
+			std::string folder = line.substr(0, bar), name = line.substr(bar + 1);
+			if (name.empty() || !modModelFolderKnown(folder)) { continue; }
+			s_mmListRead.emplace_back(std::move(folder), std::move(name));
+		}
+	}
+	const unsigned workers = wzparallel::workerCount() - 1;   // the main thread makes the GPU buffers
+	if (s_mmListRead.size() < 50 || workers == 0) { return; }
+	s_mmSlots.resize(s_mmListRead.size());
+	for (size_t i = 0; i < s_mmListRead.size(); ++i)
+	{
+		s_mmSlots[i].path = s_mmListRead[i].first;
+		s_mmSlots[i].filename = s_mmListRead[i].second;
+		s_mmIndex.emplace(s_mmSlots[i].path + s_mmSlots[i].filename, i);
+	}
+	s_mmNext = 0; s_mmFront = 0; s_mmStop = false;
+	for (unsigned t = 0; t < workers; ++t) { s_mmThreads.emplace_back(modModelWorker); }
+}
+
+/// end of reading ahead (bulk loading done, or the models are freed): stop the helpers, write the list for the next load
+void modModelPrefetchEnd()
+{
+	{
+		std::lock_guard<std::mutex> lk(s_mmMx);
+		s_mmStop = true;
+	}
+	s_mmCv.notify_all();
+	for (auto &th : s_mmThreads) { th.join(); }
+	const bool wasReading = !s_mmThreads.empty();
+	s_mmThreads.clear();
+	if (wasReading)
+	{
+		debug(LOG_INFO, "MOD-Ladezeit: %zu von %zu Modellen im Voraus gelesen", s_mmUsed, s_mmSlots.size());
+	}
+	s_mmSlots.clear();
+	s_mmIndex.clear();
+	s_mmNext = 0; s_mmFront = 0; s_mmStop = false;
+	if (s_mmRecording && s_mmRecord.size() >= 50 && !s_mmListFile.empty() && s_mmRecord != s_mmListRead)
+	{
+		const std::filesystem::path path = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t *>(s_mmListFile.data()), s_mmListFile.size()));
+		std::error_code ec;
+		std::filesystem::create_directories(path.parent_path(), ec);
+		std::filesystem::path tmp = path;
+		tmp += ".tmp";
+		bool written = false;
+		{
+			std::ofstream o(tmp, std::ios::trunc);
+			for (const auto &e : s_mmRecord) { o << e.first << '|' << e.second << '\n'; }
+			written = static_cast<bool>(o);
+		}
+		if (written) { std::filesystem::rename(tmp, path, ec); }
+		if (!written || ec) { std::filesystem::remove(tmp, ec); }
+	}
+	s_mmRecording = false;
+	s_mmRecord.clear();
+}
+
+/// the model read ahead for path + filename (with its GPU buffers made now), or nullptr: read it as usual
+std::unique_ptr<iIMDShape> modModelTake(const std::string &path, const std::string &filename, bool skipDuplicateLoadChecks)
+{
+	if (s_mmThreads.empty()) { return nullptr; }
+	std::unique_ptr<iIMDShape> shape;
+	std::vector<ModLevelGpuData> gpu;
+	{
+		std::unique_lock<std::mutex> lk(s_mmMx);
+		const auto it = s_mmIndex.find(path + filename);
+		if (it == s_mmIndex.end()) { return nullptr; }
+		ModModelSlot &slot = s_mmSlots[it->second];
+		if (slot.taken) { return nullptr; }
+		slot.taken = true;
+		s_mmFront = std::max(s_mmFront, it->second + 1);
+		s_mmCv.notify_all();
+		if (!slot.started) { return nullptr; }   // not begun yet: quicker to read it here
+		// while a helper reads it: read a later model meanwhile (on few cores the main thread would otherwise only wait)
+		while (!slot.done)
+		{
+			size_t k = 0;
+			if (!s_mmStop && modModelClaimNext(k))
+			{
+				lk.unlock();
+				modModelReadSlot(k);
+				lk.lock();
+				continue;
+			}
+			s_mmCv.wait(lk, [&slot] { return slot.done; });
+		}
+		if (!slot.ok) { return nullptr; }
+		shape = std::move(slot.shape);
+		gpu = std::move(slot.gpu);
+	}
+	// what _imd_load_level does on the main thread for each level: the duplicate check, then the GPU buffers
+	size_t n = 0;
+	for (iIMDShape *l = shape.get(); l != nullptr; l = l->next.get(), ++n)
+	{
+		const std::string key = l->modelName.toStdString();
+		if (!skipDuplicateLoadChecks)
+		{
+			ASSERT(models.count(key) == 0, "Duplicate model load for %s!", key.c_str());
+		}
+		const ModLevelGpuData &g = gpu[n];
+		modUploadLevelBuffers(*l, WzString::fromUtf8(filename), key, g.tangentsOk, g.tangents, g.vertices, g.normals, g.indices, g.texcoords);
+	}
+	++s_mmUsed;
+	return shape;
+}
+} // namespace
+
 static std::unique_ptr<iIMDShape> tryLoadDisplayModelInternal(const WzString &path, const WzString &filename, bool skipGPUupload, bool skipDuplicateLoadChecks)
 {
+	if (!skipGPUupload)
+	{
+		if (std::unique_ptr<iIMDShape> pre = modModelTake(path.toStdString(), filename.toStdString(), skipDuplicateLoadChecks))
+		{
+			return pre;
+		}
+	}
 	if (PHYSFS_exists(path + filename))
 	{
 		char *pFileData = nullptr, *fileEnd;
@@ -567,6 +844,15 @@ const WzString &modelName(const iIMDShape *model)
 static const char *const MODEL_FOLDERS[] = { "structs/", "misc/", "effects/", "components/prop/", "components/weapons/", "components/bodies/",
 	"features/", "misc/micnum/", "misc/minum/", "misc/mivnum/", "misc/researchimds/" };
 
+namespace
+{
+bool modModelFolderKnown(const std::string &folder)
+{
+	for (const char *f : MODEL_FOLDERS) { if (folder == f) { return true; } }
+	return false;
+}
+}
+
 static size_t modelFolderStart(const std::string &name)
 {
 	static std::unordered_map<std::string, size_t> s_index;
@@ -604,10 +890,14 @@ iIMDBaseShape *modelGet(const WzString &filename)
 	{
 		return it->second.get(); // cached
 	}
+	if (!s_mmSession)
+	{
+		modModelSessionBegin(name.toStdString());   // (30.11.) first model since the models were freed: read the rest ahead
+	}
 	if (!modelsBeingLoaded.insert(name.toStdString()).second)
 	{
 		debug(LOG_ERROR, "Recursive model reference: %s", name.toUtf8().c_str());
-		++modelLoadingErrors;
+		modNoteModelLoadingError();
 		return nullptr;
 	}
 	// MOD (29.11. Engine-Umbau): ein fehlendes/kaputtes Modell wird nur EINMAL gesucht und gemeldet (vorher in jedem Bild erneut: 4 Fehlerzeilen
@@ -627,6 +917,7 @@ iIMDBaseShape *modelGet(const WzString &filename)
 	for (size_t f = modelFolderStart(name.toStdString()); !loaded && f < sizeof(MODEL_FOLDERS) / sizeof(MODEL_FOLDERS[0]); ++f)
 	{
 		loaded = tryLoad(MODEL_FOLDERS[f], name);
+		if (loaded && s_mmRecording) { s_mmRecord.emplace_back(MODEL_FOLDERS[f], name.toStdString()); }   // order for the next load
 	}
 	modelsBeingLoaded.erase(name.toStdString());
 	if (loaded)
@@ -1613,6 +1904,7 @@ static bool imdTryAssignLoadedTexturesSync(const iIMDShape& s, size_t tilesetIdx
 
 LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller)
 {
+	modModelPrefetchEnd();   // (30.11.) the models of the level are loaded: stop reading ahead, note the order for the next load
 	debug(LOG_INFO, "MOD-Ladezeit Modelle einlesen (seit dem letzten Bericht): %llu Modelle, %llu ms", static_cast<unsigned long long>(s_modModelLoads), static_cast<unsigned long long>(s_modModelLoadUs / 1000));
 	s_modModelLoads = 0; s_modModelLoadUs = 0;
 	gfx_api::modTexLoadStatsReset();   // MOD (20.11.): Ladezeit je Texturart messen (Bericht unten)
@@ -1709,13 +2001,13 @@ LoadingTask<> preloadAllModelTexturesTask(ResourceLoadingController& controller)
 	co_return load_ok();
 }
 
-// performance hack
-static std::vector<gfx_api::gfxFloat> vertices;
-static std::vector<gfx_api::gfxFloat> normals;
-static std::vector<gfx_api::gfxFloat> texcoords; // texcoords + texAnim
-static std::vector<gfx_api::gfxFloat> tangents;
-static std::vector<uint16_t> indices; // size is npolys * 3 * numFrames
-static uint16_t vertexCount = 0;
+// performance hack (30.11.: one set per thread - models are also read on the prefetch threads, see modModelPrefetch)
+static thread_local std::vector<gfx_api::gfxFloat> vertices;
+static thread_local std::vector<gfx_api::gfxFloat> normals;
+static thread_local std::vector<gfx_api::gfxFloat> texcoords; // texcoords + texAnim
+static thread_local std::vector<gfx_api::gfxFloat> tangents;
+static thread_local std::vector<uint16_t> indices; // size is npolys * 3 * numFrames
+static thread_local uint16_t vertexCount = 0;
 
 // MOD (Engine-Umbau Runde 2, Tempo): Eckpunkte zusammenlegen ueber eine Hash-Tabelle statt jeden neuen Punkt mit allen bisherigen
 // zu vergleichen (das war quadratisch: ein Drittel der ganzen Ladezeit). Gleiches Ergebnis wie vorher: derselbe Punkt bekommt den
@@ -1736,7 +2028,7 @@ struct WeldKeyHash
 		return static_cast<size_t>(h ^ (h >> 29));
 	}
 };
-std::unordered_map<WeldKey, uint16_t, WeldKeyHash> s_weldIndex;
+thread_local std::unordered_map<WeldKey, uint16_t, WeldKeyHash> s_weldIndex;
 
 /// false, wenn ein Wert NaN ist (dann gibt es keinen gleichen Punkt)
 inline bool makeWeldKey(WeldKey &k, const float (&f)[10])
@@ -2028,7 +2320,7 @@ void modTanCacheWrite(uint64_t key, const std::vector<gfx_api::gfxFloat> &t)
 	std::error_code ec;
 	std::filesystem::create_directories(path.parent_path(), ec);
 	std::filesystem::path tmp = path;
-	tmp += ".tmp";
+	tmp += "." + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())) + ".tmp";   // (30.11.) several threads may write
 	{
 		std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
 		if (!o) { return; }
@@ -2098,6 +2390,51 @@ static bool generateTangents()
  * \pre ppFileData loaded
  * \post s allocated
  */
+/// the level's GPU buffers (what _imd_load_level always did at its end)
+static void modUploadLevelBuffers(iIMDShape &s, const WzString &filename, const std::string &key, bool tangentsOk,
+	const std::vector<gfx_api::gfxFloat> &levelTangents, const std::vector<gfx_api::gfxFloat> &levelVertices, const std::vector<gfx_api::gfxFloat> &levelNormals,
+	const std::vector<uint16_t> &levelIndices, const std::vector<gfx_api::gfxFloat> &levelTexcoords)
+{
+	if (tangentsOk)
+	{
+		if (!s.buffers[VBO_TANGENT])
+			s.buffers[VBO_TANGENT] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "tangent buffer");
+		s.buffers[VBO_TANGENT]->upload(levelTangents.size() * sizeof(gfx_api::gfxFloat), levelTangents.data());
+	}
+
+	if (!s.buffers[VBO_VERTEX])
+		s.buffers[VBO_VERTEX] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "vertex buffer");
+	if (levelVertices.empty())
+	{
+		debug(LOG_ERROR, "_imd_load_level: file corrupt? - no vertices?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
+	}
+	s.buffers[VBO_VERTEX]->upload(levelVertices.size() * sizeof(gfx_api::gfxFloat), levelVertices.data());
+
+	if (!s.buffers[VBO_NORMAL])
+		s.buffers[VBO_NORMAL] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "normals buffer");
+	if (levelNormals.empty())
+	{
+		debug(LOG_ERROR, "_imd_load_level: file corrupt? - no normals?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
+	}
+	s.buffers[VBO_NORMAL]->upload(levelNormals.size() * sizeof(gfx_api::gfxFloat), levelNormals.data());
+
+	if (!s.buffers[VBO_INDEX])
+		s.buffers[VBO_INDEX] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::index_buffer, gfx_api::context::buffer_storage_hint::static_draw, "index buffer");
+	if (levelIndices.empty())
+	{
+		debug(LOG_ERROR, "_imd_load_level: file corrupt? - no indices?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
+	}
+	s.buffers[VBO_INDEX]->upload(levelIndices.size() * sizeof(uint16_t), levelIndices.data());
+
+	if (!s.buffers[VBO_TEXCOORD])
+		s.buffers[VBO_TEXCOORD] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "tex coords buffer");
+	if (levelTexcoords.empty())
+	{
+		debug(LOG_ERROR, "_imd_load_level: file corrupt? - no texcoords?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
+	}
+	s.buffers[VBO_TEXCOORD]->upload(levelTexcoords.size() * sizeof(gfx_api::gfxFloat), levelTexcoords.data());
+}
+
 static_assert(PATH_MAX >= 255, "PATH_MAX is insufficient!");
 static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, const char **ppFileData, const char *FileDataEnd, int pieVersion, uint32_t level, const LevelSettings &globalLevelSettings, bool skipGPUData, bool skipDuplicateLoadChecks)
 {
@@ -2436,6 +2773,7 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 		}
 
 		s.vertexCount = vertexCount;
+		bool levelTangentsOk = false;
 
 		// Tangents are optional, only if normals were loaded and passed sanity check above (MOD: or the level has a normal map)
 		if (!pie_level_normals.empty() || modTangentsWithoutNormals)
@@ -2457,45 +2795,25 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 				if (haveTangents && modTanCacheable) { modTanCacheWrite(modTanKey, tangents); }
 			}
 
-			if (haveTangents && !tangents.empty())
-			{
-				if (!s.buffers[VBO_TANGENT])
-					s.buffers[VBO_TANGENT] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "tangent buffer");
-				s.buffers[VBO_TANGENT]->upload(tangents.size() * sizeof(gfx_api::gfxFloat), tangents.data());
-			}
+			levelTangentsOk = haveTangents && !tangents.empty();
 		}
 
-		if (!s.buffers[VBO_VERTEX])
-			s.buffers[VBO_VERTEX] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "vertex buffer");
-		if (vertices.empty())
+		if (t_modelPendingGpu != nullptr)
 		{
-			debug(LOG_ERROR, "_imd_load_level: file corrupt? - no vertices?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
+			// (30.11.) read on a prefetch thread: the buffers are made on the main thread (modUploadLevelBuffers)
+			ModLevelGpuData g;
+			g.tangentsOk = levelTangentsOk;
+			if (levelTangentsOk) { g.tangents = tangents; }
+			g.vertices = vertices;
+			g.normals = normals;
+			g.indices = indices;
+			g.texcoords = texcoords;
+			t_modelPendingGpu->push_back(std::move(g));
 		}
-		s.buffers[VBO_VERTEX]->upload(vertices.size() * sizeof(gfx_api::gfxFloat), vertices.data());
-
-		if (!s.buffers[VBO_NORMAL])
-			s.buffers[VBO_NORMAL] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "normals buffer");
-		if (normals.empty())
+		else
 		{
-			debug(LOG_ERROR, "_imd_load_level: file corrupt? - no normals?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
+			modUploadLevelBuffers(s, filename, key, levelTangentsOk, tangents, vertices, normals, indices, texcoords);
 		}
-		s.buffers[VBO_NORMAL]->upload(normals.size() * sizeof(gfx_api::gfxFloat), normals.data());
-
-		if (!s.buffers[VBO_INDEX])
-			s.buffers[VBO_INDEX] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::index_buffer, gfx_api::context::buffer_storage_hint::static_draw, "index buffer");
-		if (indices.empty())
-		{
-			debug(LOG_ERROR, "_imd_load_level: file corrupt? - no indices?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
-		}
-		s.buffers[VBO_INDEX]->upload(indices.size() * sizeof(uint16_t), indices.data());
-
-		if (!s.buffers[VBO_TEXCOORD])
-			s.buffers[VBO_TEXCOORD] = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::static_draw, "tex coords buffer");
-		if (texcoords.empty())
-		{
-			debug(LOG_ERROR, "_imd_load_level: file corrupt? - no texcoords?: %s (key: %s)", filename.toUtf8().c_str(), key.c_str());
-		}
-		s.buffers[VBO_TEXCOORD]->upload(texcoords.size() * sizeof(gfx_api::gfxFloat), texcoords.data());
 	}
 
 	indices.resize(0);
@@ -2539,7 +2857,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 	if (!_imd_get_next_line(pFileData, FileDataEnd, lineToProcess) || sscanf(lineToProcess.lineContents.c_str(), "%255s %d", buffer, &imd_version) != 2)
 	{
 		debug(LOG_ERROR, "%s: bad PIE version: (%s)", filename.toUtf8().c_str(), buffer);
-		++modelLoadingErrors;
+		modNoteModelLoadingError();
 		assert(false);
 		return nullptr;
 	}
@@ -2548,7 +2866,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 	if (strcmp(PIE_NAME, buffer) != 0)
 	{
 		debug(LOG_ERROR, "%s: Not an IMD file (%s %d)", filename.toUtf8().c_str(), buffer, imd_version);
-		++modelLoadingErrors;
+		modNoteModelLoadingError();
 		return nullptr;
 	}
 
@@ -2556,7 +2874,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 	if (imd_version < PIE_MIN_VER || imd_version > PIE_MAX_VER)
 	{
 		debug(LOG_ERROR, "%s: Version %d not supported", filename.toUtf8().c_str(), imd_version);
-		++modelLoadingErrors;
+		modNoteModelLoadingError();
 		return nullptr;
 	}
 
@@ -2564,7 +2882,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 	if (!_imd_load_level_settings(filename, &pFileData, FileDataEnd, imd_version, true, globalLevelSettings))
 	{
 		debug(LOG_ERROR, "%s: Failed to load level settings", filename.toUtf8().c_str());
-		++modelLoadingErrors;
+		modNoteModelLoadingError();
 		return nullptr;
 	}
 	// TYPE is required in the global scope
@@ -2591,7 +2909,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 	if (!getNextPossibleCommandLine())
 	{
 		debug(LOG_ERROR, "%s: Expecting EVENT or LEVELS: %s", filename.toUtf8().c_str(), buffer);
-		++modelLoadingErrors;
+		modNoteModelLoadingError();
 		return nullptr;
 	}
 
@@ -2606,24 +2924,29 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 		if (value >= ANIM_EVENT_COUNT)
 		{
 			debug(LOG_ERROR, "%s: Invalid event type %u", filename.toUtf8().c_str(), value);
-			++modelLoadingErrors;
+			modNoteModelLoadingError();
 			return nullptr;
 		}
 		const char* pRestOfLine = lineToProcess.lineContents.c_str() + cnt;
 		if (sscanf(pRestOfLine, "%255s%n", animpie, &cnt) != 1)
 		{
 			debug(LOG_ERROR, "%s animation model corrupt: %s", filename.toUtf8().c_str(), buffer);
-			++modelLoadingErrors;
+			modNoteModelLoadingError();
 			return nullptr;
 		}
 
+		if (t_modelWorker)
+		{
+			t_modelNeedsMain = true;   // (30.11.) the animation model is loaded through modelGet - main thread only
+			return nullptr;
+		}
 		objanimpie[value] = modelGet(animpie);
 
 		/* Try -yet again- to read in LEVELS directive */
 		if (!getNextPossibleCommandLine())
 		{
 			debug(LOG_ERROR, "%s: Bad levels info: %s", filename.toUtf8().c_str(), buffer);
-			++modelLoadingErrors;
+			modNoteModelLoadingError();
 			return nullptr;
 		}
 	}
@@ -2631,7 +2954,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 	if (strncmp(buffer, "LEVELS", 6) != 0)
 	{
 		debug(LOG_ERROR, "%s: Expecting 'LEVELS' directive (%s)", filename.toUtf8().c_str(), buffer);
-		++modelLoadingErrors;
+		modNoteModelLoadingError();
 		return nullptr;
 	}
 	nlevels = value;
@@ -2644,19 +2967,19 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 		if (!getNextPossibleCommandLine())
 		{
 			debug(LOG_ERROR, "(_load_level) file corrupt -J");
-			++modelLoadingErrors;
+			modNoteModelLoadingError();
 			return nullptr;
 		}
 		if (strncmp(buffer, "LEVEL", 5) != 0)
 		{
 			debug(LOG_ERROR, "%s: Expecting 'LEVEL' directive (%s)", filename.toUtf8().c_str(), buffer);
-			++modelLoadingErrors;
+			modNoteModelLoadingError();
 			return nullptr;
 		}
 		if (value != (level + 1))
 		{
 			debug(LOG_ERROR, "%s: LEVEL %" PRIu32 " is invalid - expecting LEVEL %" PRIu32 " (LEVELS must be sequential, starting at 1)", filename.toUtf8().c_str(), value, level);
-			++modelLoadingErrors;
+			modNoteModelLoadingError();
 			return nullptr;
 		}
 
@@ -2664,7 +2987,7 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 		if (shape == nullptr)
 		{
 			debug(LOG_ERROR, "%s: Unsuccessful loading level %" PRIu32, filename.toUtf8().c_str(), (level + 1));
-			++modelLoadingErrors;
+			modNoteModelLoadingError();
 			return nullptr;
 		}
 
