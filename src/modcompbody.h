@@ -100,6 +100,7 @@ struct Drive
 	float yaw = 0.f;                   ///< Drehung um die Hochachse in Grad (0 = vorn)
 	float scale = 1.f;                 ///< Groesse
 	std::string body;                  ///< Rumpf, dessen Laufwerk-Modelle (Groesse) es traegt; leer = Fahrgestell (Teil 0)
+	std::string prop;                  ///< (Wunsch 30.11.) fester Antrieb dieses Platzes (Antriebs-ID); leer = im Unit Designer waehlbar
 };
 
 /// Schwenkbereich der Waffen auf Verbundrumpfen: halber Winkel um die Blickrichtung des Platzes (Wunsch 23.11. 03:05: "maximal 180 Grad")
@@ -155,6 +156,9 @@ bool tiltedAim(size_t bodyIdx, int connector, uint16_t &dir, uint16_t &pitch);
 size_t driveCount(size_t bodyIdx);
 /// (27.11.) Antriebsplatz i: Lage (Modellkoordinaten des Rumpfes) und der Rumpf, dessen Laufwerk-Modelle er traegt (asBodyStats-Index)
 bool driveInfo(size_t bodyIdx, size_t i, glm::mat4 &m, size_t &sizeBodyIdx);
+/// (Wunsch 30.11. "die Art des Drives schon in der Hull Forge einstellen ... z.B. 3 Ketten, 2 Hover, 1 Raeder gleichzeitig"): in der Hull
+/// Forge festgelegter Antrieb des Antriebsplatzes i (Index in asPropulsionStats) oder -1 (frei: Unit Designer / Hauptantrieb)
+int driveFixedProp(size_t bodyIdx, size_t i);
 /// (27.11.) Lage eines Antriebsplatzes als Matrix
 glm::mat4 driveMatrix(const Drive &dr);
 /// Waffe weaponSlot eines Fahrzeugs auf einem Verbundrumpf (kein VTOL): Blickrichtung ihres Platzes als 16-Bit-Winkel (relativ zum Rumpf).
@@ -184,6 +188,17 @@ struct BodyInfo
 const std::vector<BodyInfo> &catalog();
 /// Rumpf zu einer ID (auch nicht gelistete Dubletten); nullptr = unbekannt
 const BodyInfo *bodyInfo(const std::string &id);
+
+/// (Wunsch 30.11.) Antriebe, die ein Antriebsplatz in der Hull Forge fest bekommen kann (baubare Antriebe; im Menue aus stats/propulsion.json)
+struct PropInfo
+{
+	std::string id, name;
+	const iIMDBaseShape *model = nullptr;   ///< allgemeines Modell des Antriebs
+};
+const std::vector<PropInfo> &propCatalog();
+/// Laufwerk-Modelle (links, rechts) des Antriebs propId in der Groesse des Rumpfes bodyId (nullptr = keins); propId leer = gelber
+/// WZ-Platzhalter (ZNULLPROP) - dann liefert placeholder true und die Modelle sind das Platzhalter-Laufwerk
+void driveModels(const std::string &bodyId, const std::string &propId, const iIMDBaseShape *&left, const iIMDBaseShape *&right);
 /// laufendes Spiel (Stats geladen) - sonst Hauptmenue
 bool inGame();
 /// Bauplaene neu von Platte lesen (im Hauptmenue vollstaendig; im Spiel nur neu hinzugekommene - Wunsch 17:55: "wenn ich eine Hull in

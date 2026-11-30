@@ -1319,7 +1319,9 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 			size_t sizeBody = 0;
 			if (!modcompbody::driveInfo(psDroid->asBits[COMP_BODY], di, dm, sizeBody) || sizeBody >= asBodyStats.size()) { continue; }
 			size_t prop = psDroid->asBits[COMP_PROPULSION];
-			if (di > 0 && di < dms.numDrive && dms.driveProp[di] > 0 && dms.driveProp[di] < asPropulsionStats.size()) { prop = dms.driveProp[di]; }
+			const int fixedProp = modcompbody::driveFixedProp(psDroid->asBits[COMP_BODY], di);   // (30.11.) in der Hull Forge festgelegt
+			if (fixedProp >= 0) { prop = static_cast<size_t>(fixedProp); }
+			else if (di > 0 && di < dms.numDrive && dms.driveProp[di] > 0 && dms.driveProp[di] < asPropulsionStats.size()) { prop = dms.driveProp[di]; }
 			if (prop >= asPropulsionStats.size()) { continue; }
 			const PROPULSION_STATS &dps = asPropulsionStats[prop];
 			const BODY_STATS &sb = asBodyStats[sizeBody];

@@ -299,6 +299,15 @@ void fitToBody(DROID_TEMPLATE &t, unsigned player)
 		{
 			if (i >= t.modSlots.numDrive || t.modSlots.driveProp[i] >= asPropulsionStats.size()) { t.modSlots.driveProp[i] = 0; }
 		}
+		// (Wunsch 30.11.) in der Hull Forge festgelegte Antriebe: Platz 1 bestimmt den Hauptantrieb (Fahrverhalten), die weiteren ihren Platz
+		for (size_t i = 0; i < nd; ++i)
+		{
+			const int fixed = modcompbody::driveFixedProp(t.asParts[COMP_BODY], i);
+			if (fixed < 0) { continue; }
+			if (i == 0) { t.asParts[COMP_PROPULSION] = static_cast<uint16_t>(fixed); continue; }
+			while (t.modSlots.numDrive <= i) { t.modSlots.driveProp[t.modSlots.numDrive] = 0; t.modSlots.numDrive = static_cast<uint8_t>(t.modSlots.numDrive + 1); }
+			t.modSlots.driveProp[i] = static_cast<uint16_t>(fixed);
+		}
 	}
 	if (!usable(t))
 	{
