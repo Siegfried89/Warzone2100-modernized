@@ -923,7 +923,7 @@ namespace wzapi
 	public:
 		using value_type = nlohmann::json;
 		value_type getPropertyValue(const wzapi::execution_context_base& context, const std::string& name) const;
-		value_type setPropertyValue(const wzapi::execution_context_base& context, const std::string& name, const value_type& newValue);
+		value_type setPropertyValue(const wzapi::execution_context_base& context, const std::string& name, const value_type& newValue) const;   // (writes the stats, not this object)
 	public:
 		inline NameToTypeMap::const_iterator begin() const
 		{

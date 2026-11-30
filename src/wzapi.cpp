@@ -4505,7 +4505,7 @@ wzapi::GameEntityRules::value_type wzapi::GameEntityRules::getPropertyValue(cons
 	return wzapi::getUpgradeStats(context, getPlayer(), name, type, getIndex());
 }
 
-wzapi::GameEntityRules::value_type wzapi::GameEntityRules::setPropertyValue(const wzapi::execution_context_base& context, const std::string& name, const value_type& newValue)
+wzapi::GameEntityRules::value_type wzapi::GameEntityRules::setPropertyValue(const wzapi::execution_context_base& context, const std::string& name, const value_type& newValue) const
 {
 	auto it = propertyNameToTypeMap.find(name);
 	if (it == propertyNameToTypeMap.end())

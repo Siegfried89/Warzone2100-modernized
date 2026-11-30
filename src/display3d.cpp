@@ -79,6 +79,7 @@
 #include "intdisplay.h"
 #include "radar.h"
 #include "display3d.h"
+#include "modguard.h"
 #include "modconcrete.h"
 #include "uiobjectrefs.h"
 #include "display3d_render_graph.h"
@@ -1495,7 +1496,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	/* This is done here as effects can light the terrain - pause mode problems though */
 	wzPerfBegin(PERF_EFFECTS, "3D scene - effects");
 	processEffects(perspectiveViewMatrix, lightData);
-	modweather::tick(); // MOD: Wetter (Gewitter, Sandsturm, Schneesturm, Nacht) - nur Anzeige
+	modguard::run("modweather", [&] { modweather::tick(); }); // MOD: Wetter (Gewitter, Sandsturm, Schneesturm, Nacht) - nur Anzeige
 	atmosUpdateSystem(gameWorld.map);
 	avUpdateTiles(gameWorld.map);
 	emitProjectileLights(lightData);
@@ -1568,16 +1569,16 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 		displayProximityMsgs(viewMatrix, perspectiveViewMatrix);
 	}
 	displayDelivPoints(viewMatrix, perspectiveViewMatrix);
-	modferry::draw3D(viewMatrix);   // MOD (17.11. 18:18): Landezonen-Lichter rot / blau / gruen
-	modnightlights::draw3D(viewMatrix);
-	modheadlights::draw3D(viewMatrix);   // MOD (18.11. 17:09): Scheinwerfer an allen Bodenfahrzeugen bei Nacht
-	modsat::draw3D(viewMatrix);      // MOD (17.11. 21:34): Satelliten-Start von der Orbit-Insel, Satelliten am Orbit-Himmel
-	modnuke::draw3D(viewMatrix);     // MOD (17.11. 21:13): Dampf ueber den Kuehltuermen laufender Atomkraftwerke
-	modicbm::draw3D(viewMatrix);     // MOD (18.11.): Atomrakete im Flug, Atompilz
-	modshield::draw3D(viewMatrix);   // MOD (18.11.): Schildkuppeln, Einschlag-Aufblitzen
-	modshockwave::draw3D(viewMatrix);   // MOD (22.11. 21:19): Druckwelle grosser Oel-/Munitionsexplosionen
-	modtracks::draw3D(viewMatrix);   // MOD (18.11.): Fahrspuren
-	modrocket::draw3D(viewMatrix);   // MOD (17.11. 20:56): Raketen im Silo, Countdown-Dampf, Start   // MOD (17.11. 20:44): warmweisse Nachtlichter an Masten, Kraenen, Tuermen, Gebaeuden
+	modguard::run("modferry", [&] { modferry::draw3D(viewMatrix); });   // MOD (17.11. 18:18): Landezonen-Lichter rot / blau / gruen
+	modguard::run("modnightlights", [&] { modnightlights::draw3D(viewMatrix); });
+	modguard::run("modheadlights", [&] { modheadlights::draw3D(viewMatrix); });   // MOD (18.11. 17:09): Scheinwerfer an allen Bodenfahrzeugen bei Nacht
+	modguard::run("modsat", [&] { modsat::draw3D(viewMatrix); });      // MOD (17.11. 21:34): Satelliten-Start von der Orbit-Insel, Satelliten am Orbit-Himmel
+	modguard::run("modnuke", [&] { modnuke::draw3D(viewMatrix); });     // MOD (17.11. 21:13): Dampf ueber den Kuehltuermen laufender Atomkraftwerke
+	modguard::run("modicbm", [&] { modicbm::draw3D(viewMatrix); });     // MOD (18.11.): Atomrakete im Flug, Atompilz
+	modguard::run("modshield", [&] { modshield::draw3D(viewMatrix); });   // MOD (18.11.): Schildkuppeln, Einschlag-Aufblitzen
+	modguard::run("modshockwave", [&] { modshockwave::draw3D(viewMatrix); });   // MOD (22.11. 21:19): Druckwelle grosser Oel-/Munitionsexplosionen
+	modguard::run("modtracks", [&] { modtracks::draw3D(viewMatrix); });   // MOD (18.11.): Fahrspuren
+	modguard::run("modrocket", [&] { modrocket::draw3D(viewMatrix); });   // MOD (17.11. 20:56): Raketen im Silo, Countdown-Dampf, Start   // MOD (17.11. 20:44): warmweisse Nachtlichter an Masten, Kraenen, Tuermen, Gebaeuden
 	display3DProjectiles(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	wzPerfEnd(PERF_MODEL_INIT);
 
@@ -4912,7 +4913,7 @@ static void	drawDroidSelections()
 
 static void drawDroidAndStructureSelections()
 {
-	modweather::drawOverlay(); // MOD: Vollbildfaerbung/Blitz des Wetters
+	modguard::run("modweather", [&] { modweather::drawOverlay(); }); // MOD: Vollbildfaerbung/Blitz des Wetters
 	drawDroidSelections();
 	drawStructureSelections();
 
@@ -6396,7 +6397,7 @@ void display3d_drawSelectionRings(const glm::mat4& viewMatrix)
 
 void display3d_drawShieldDomes(const glm::mat4& perspectiveMatrix, const glm::mat4& viewMatrix)
 {
-	modshield::drawDomes(perspectiveMatrix, viewMatrix);
+	modguard::run("modshield", [&] { modshield::drawDomes(perspectiveMatrix, viewMatrix); });
 }
 
 void display3d_locateMouse()
@@ -6483,24 +6484,24 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 	pie_BeginInterface();
 
 	drawDragBox();
-	modfacing::draw();   // MOD (21.11. 20:22): Richtungspfeile beim Ausrichten
+	modguard::run("modfacing", [&] { modfacing::draw(); });   // MOD (21.11. 20:22): Richtungspfeile beim Ausrichten
 
 	if (dragBox3D.status == DRAG_RELEASED)
 	{
 		dragBox3D.status = DRAG_INACTIVE;
 	}
 
-	modoil::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix);   // MOD: Faesser-Anzeige
-	modgrid::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix);   // MOD: Stromkabel / Stromnetz-Anzeige
-	modoilui::drawWorldIcons(pie_GetInGame3DFrameContext().perspectiveViewMatrix);   // MOD (20.11.): PowerDown- und Oel-Warnsymbole
-	modpaint::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix);  // MOD: Schlachtplan-Zeichnungen
-	modferry::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix);  // MOD: blinkende Transport-Leuchtfeuer
-	modtunnel::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); // MOD (22.11.): eigene Tunnel / Grabungen
-	modtactical::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix);   // MOD (17.11. 18:48): taktische Symbole statt Modelle
-	modmines::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix);  // MOD (17.11. 18:48): Shift = gelbe Minen-Zeichen
-	modgroundfire::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix);  // MOD (27.11. 22:05): rote Fadenkreuze "Boden beschiessen"
+	modguard::run("modoil", [&] { modoil::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Faesser-Anzeige
+	modguard::run("modgrid", [&] { modgrid::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Stromkabel / Stromnetz-Anzeige
+	modguard::run("modoilui", [&] { modoilui::drawWorldIcons(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (20.11.): PowerDown- und Oel-Warnsymbole
+	modguard::run("modpaint", [&] { modpaint::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: Schlachtplan-Zeichnungen
+	modguard::run("modferry", [&] { modferry::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: blinkende Transport-Leuchtfeuer
+	modguard::run("modtunnel", [&] { modtunnel::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); }); // MOD (22.11.): eigene Tunnel / Grabungen
+	modguard::run("modtactical", [&] { modtactical::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (17.11. 18:48): taktische Symbole statt Modelle
+	modguard::run("modmines", [&] { modmines::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (17.11. 18:48): Shift = gelbe Minen-Zeichen
+	modguard::run("modgroundfire", [&] { modgroundfire::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (27.11. 22:05): rote Fadenkreuze "Boden beschiessen"
 	drawDroidAndStructureSelections();
-	modbigmap::draw();   // MOD (17.11. 18:48): strategische Karte (ganzer Bildschirm oder linke Haelfte)
+	modguard::run("modbigmap", [&] { modbigmap::draw(); });   // MOD (17.11. 18:48): strategische Karte (ganzer Bildschirm oder linke Haelfte)
 
 	pie_SetFogStatus(false);
 	iV_SetTextColour(WZCOL_TEXT_BRIGHT);
