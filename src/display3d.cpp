@@ -3551,7 +3551,15 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 	bool bHitByElectronic = false;
 	bool defensive = false;
 	const FACTION *faction = getPlayerFaction(psStructure->player);
-	const iIMDShape *strImd = getFactionDisplayIMD(faction, psStructure->sDisplay.imd->displayModel());
+	iIMDBaseShape *modBaseImd = psStructure->sDisplay.imd;
+	// (Wunsch 30.11. 21:37 "der Schacht im Untergrund hat nicht mehr den langen Aufzug", "nur der Schacht auf der Oberflaeche ist nur die
+	// Box"): wie in MF steht unten der Aufzug mit dem langen Foerderturm - das zweite Modell der Schacht-Werte (structureModel[1])
+	if (modlayer::current() == modlayer::UNDERGROUND && modlayer::isShaftStats(psStructure->pStructureType)
+	    && psStructure->pStructureType->pIMD.size() > 1 && psStructure->pStructureType->pIMD[1] != nullptr)
+	{
+		modBaseImd = psStructure->pStructureType->pIMD[1];
+	}
+	const iIMDShape *strImd = getFactionDisplayIMD(faction, modBaseImd->displayModel());
 	MAPTILE *psTile = worldTile(gameWorld.map, psStructure->pos.x, psStructure->pos.y);
 
 	glm::mat4 modelMatrix = glm::translate(glm::vec3(dv)) * glm::rotate(UNDEG(-psStructure->rot.direction), glm::vec3(0.f, 1.f, 0.f));

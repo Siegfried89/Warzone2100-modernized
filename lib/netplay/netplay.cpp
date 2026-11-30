@@ -138,7 +138,6 @@ static bool bDefaultHostFreeChatEnabled = true;
 static int32_t          NetGameFlags[4] = { 0, 0, 0, 0 };
 
 unsigned NET_PlayerConnectionStatus[CONNECTIONSTATUS_NORMAL][MAX_CONNECTED_PLAYERS];
-std::vector<optional<uint32_t>>	NET_waitingForIndexChangeAckSince = std::vector<optional<uint32_t>>(MAX_CONNECTED_PLAYERS, nullopt);	///< If waiting for the client to acknowledge a player index change, this is the realTime we started waiting
 
 static PlayerManagementRecord playerManagementRecord;
 static std::array<bool, MAX_CONNECTED_PLAYERS> NET_playerKicked = {};
@@ -364,7 +363,6 @@ void NET_InitPlayers(bool initTeams, bool initSpectator)
 
 	NetPlay.hostPlayer = NET_HOST_ONLY;	// right now, host starts always at index zero
 	NetPlay.playercount = 0;
-	NET_waitingForIndexChangeAckSince = std::vector<optional<uint32_t>>(MAX_CONNECTED_PLAYERS, nullopt);
 	NET_playerKicked.fill(false);
 	debug(LOG_NET, "Players initialized");
 }
@@ -861,16 +859,6 @@ static bool swapPlayerIndexes(uint32_t playerIndexA, uint32_t playerIndexB)
 	multiClearHostRequestMoveToPlayer(playerIndexA);
 	multiClearHostRequestMoveToPlayer(playerIndexB);
 
-	// Ensure we filter messages appropriately waiting for the client ack *at each new index*
-	if (NetPlay.players[playerIndexA].allocated)
-	{
-		NET_waitingForIndexChangeAckSince.at(playerIndexA) = realTime;
-	}
-	if (NetPlay.players[playerIndexB].allocated)
-	{
-		NET_waitingForIndexChangeAckSince.at(playerIndexB) = realTime;
-	}
-
 	// Fix up any AI players - if they get moved to a spectator slot, get rid of the AI
 	for (auto playerIndex : playerIndexes)
 	{
@@ -1082,131 +1070,6 @@ SpectatorToPlayerMoveResult NETmoveSpectatorToPlayerSlot(uint32_t playerIdx, opt
 	handlePossiblePlayersShouldCheckReadyChange(previousPlayersShouldCheckReadyValue);
 
 	return SpectatorToPlayerMoveResult::SUCCESS;
-}
-
-static inline bool NETFilterMessageWhileSwappingPlayer(uint8_t sender, uint8_t type)
-{
-	if (!NetPlay.isHost)
-	{
-		return false; // only host filters these messages
-	}
-
-	if (sender == NetPlay.hostPlayer)
-	{
-		return false; // never filter host messages
-	}
-
-	if (static_cast<size_t>(sender) >= NET_waitingForIndexChangeAckSince.size() || !NET_waitingForIndexChangeAckSince.at(sender).has_value())
-	{
-		return false; // no filtering - not waiting for player to acknowledge index change
-	}
-
-	#define INDEX_CHANGE_ACK_TIMEOUT (5 * GAME_TICKS_PER_SEC)
-	if ((realTime - NET_waitingForIndexChangeAckSince.at(sender).value_or(realTime)) > INDEX_CHANGE_ACK_TIMEOUT)
-	{
-		// this client did not acknowledge the player index change before the timeout - kick them
-		if (NetPlay.players[sender].allocated)
-		{
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::IndexChangeNotAckedKicked, 0, sender);
-			debug(LOG_INFO, "Client (player: %u) failed to ack player index swap (ignoring message type: %" PRIu8 ")", sender, type);
-			kickPlayer(sender, _("Client failed to ack player index swap"), ERROR_INVALID, false);
-		}
-		return true; // filter original message, of course
-	}
-
-	// Filter certain net messages if player index swap is in progress (until player acknowledges swap)
-
-	switch (type)
-	{
-	case NET_TEXTMSG:
-	case NET_QUICK_CHAT_MSG:
-		// Just send a message to the player that this text message was undelivered and to try again - it's easier and this should be quite rare
-		{
-			WzQuickChatTargeting targeting;
-			targeting.specificPlayers.insert(sender);
-			sendQuickChat(WzQuickChatMessage::INTERNAL_MSG_DELIVERY_FAILURE_TRY_AGAIN, selectedPlayer, targeting);
-			return true; // filter / ignore
-		}
-	case NET_VOTE:
-		// POSSIBLE TODO: Send the player a new VOTE_REQUEST so they can send a new vote? (after they ack the swap)
-		return true; // filter / ignore
-	case NET_PLAYERNAME_CHANGEREQUEST:	///< non-host human player is changing their name.
-		// We can ignore if we force the player to re-send their name when they change slots
-		return true; // filter / ignore
-
-	// Client messages to ignore while waiting for a swap player ACK
-	// (because they may contain the old player index, and also the necessary messages will be resent after the ack)
-	case NET_PING:                       // For now, just drop it - until the player responds with the ack
-	case NET_PLAYER_STATS:
-	case NET_COLOURREQUEST:              ///< player requests a colour change.
-	case NET_FACTIONREQUEST:             ///< player requests a colour change.
-	case NET_TEAMREQUEST:                ///< request team membership
-	case NET_READY_REQUEST:              ///< player ready to start an mp game
-	case NET_POSITIONREQUEST:            ///< position in GUI player list
-	case NET_DATA_CHECK:                 ///< Data integrity check
-	case NET_DATA_CHECK2:
-		return true; // filter / ignore
-
-	// one slot / index change at a time...
-	case NET_PLAYER_SLOTTYPE_REQUEST:
-		return true; // filter / ignore
-
-	// client messages to be processed normally
-	case NET_FILE_REQUESTED:             ///< Player has requested a file (map/mod/?)
-	case NET_FILE_CANCELLED:             ///< Player cancelled a file request
-	case NET_PLAYER_LEAVING:             ///< A player is leaving, (nicely)
-		return false; // process normally (do *not* filter)
-
-	// host-only messages
-	case NET_OPTIONS:                    ///< welcome a player to a game.
-	case NET_KICK:                       ///< kick a player .
-	case NET_FIREUP:                     ///< campaign game has started, we can go too.. Shortcut message, not to be used in dmatch.
-	case NET_PLAYER_INFO:                ///< basic player info
-	case NET_PLAYER_JOINED:              ///< notice about player joining
-	case NET_PLAYER_DROPPED:             ///< notice about player dropped / disconnected
-	case NET_GAME_FLAGS:                 ///< game flags
-	case NET_HOST_DROPPED:               ///< Host has dropped
-	case NET_FILE_PAYLOAD:               ///< sending file to the player that needs it
-	case NET_VOTE_REQUEST:               ///< Setup a vote popup
-	case NET_PLAYER_SWAP_INDEX:
-	case NET_HOST_CONFIG:
-	// only possible with initial join
-	case NET_JOIN:                       ///< join a game
-	case NET_ACCEPTED:                   ///< accepted into game
-	case NET_REJECTED:                   ///< nope, you can't join
-		if (recordInvalidMessage(sender, type))
-		{
-			debug(LOG_INFO, "Ignoring %s from %" PRIu8 " while its player index changes - further invalid ones will not be logged", messageTypeToString(type), sender);
-		}
-		return true; // filter / ignore
-
-	// should only be possible once game has started
-	case NET_PLAYERRESPONDING:           ///< computer that sent this is now playing warzone!
-	case NET_AITEXTMSG:                  ///< chat between AIs
-	case NET_BEACONMSG:                  ///< place beacon
-	case NET_SHARE_GAME_QUEUE:           ///< Message contains a game message, which should be inserted into a queue.
-	case NET_DEBUG_SYNC:                 ///< Synch error messages, so people don't have to use pastebin.
-	case NET_SPECTEXTMSG:                ///< chat between spectators
-	case NET_TEAM_STRATEGY:              ///< Player is sending an updated strategy notice to team members
-		break;
-
-	// just process normally
-	case NET_SEND_TO_PLAYER:             ///< Non-host clients aren't directly connected to each other, so they talk via the host using these messages.
-		return false; // process normally (do *not* filter)
-
-	case NET_SECURED_NET_MESSAGE:        ///< This just wraps another message, so permit this wrapper message
-		return false; // process normally (do *not* filter)
-
-	case NET_PLAYER_SWAP_INDEX_ACK:
-		// **MUST** be permitted
-		return false; // process normally (do *not* filter)
-
-	default:
-		// just process normally
-		break;
-	}
-
-	return false;
 }
 
 /*

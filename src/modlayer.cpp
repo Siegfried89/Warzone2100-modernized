@@ -534,6 +534,11 @@ bool isPortalTile(int player, int tileX, int tileY)
 	return s->status == SS_BUILT && isShaft(s->pStructureType) && aiCheckAlliances(s->player, player);
 }
 
+bool isShaftStats(const STRUCTURE_STATS *st)
+{
+	return isShaft(st);
+}
+
 bool isUsableShaft(const BASE_OBJECT *obj, int player)
 {
 	if (obj == nullptr || obj->type != OBJ_STRUCTURE || obj->died != 0 || player < 0 || player >= MAX_PLAYERS) { return false; }

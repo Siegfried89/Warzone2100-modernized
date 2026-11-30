@@ -126,16 +126,7 @@ static bool sendDataCheck2();
 void startMultiplayerGame();
 
 // ////////////////////////////////////////////////////////////////////////////
-// Auto Bad Connection Kick Handling
-
-#define LAG_INITIAL_LOAD_GRACEPERIOD 60
-#define LAG_CHECK_INTERVAL 1000
-const std::chrono::milliseconds LagCheckInterval(LAG_CHECK_INTERVAL);
-
-#define DESYNC_CHECK_INTERVAL 1000
-const std::chrono::milliseconds DesyncCheckInterval(DESYNC_CHECK_INTERVAL);
-
-// ////////////////////////////////////////////////////////////////////////////
+// Ready status
 
 uint64_t calculateSecondsNotReadyForPlayer(size_t i, std::chrono::steady_clock::time_point now)
 {
@@ -149,9 +140,6 @@ uint64_t calculateSecondsNotReadyForPlayer(size_t i, std::chrono::steady_clock::
 	}
 	return totalSecondsNotReady;
 }
-
-#define NOTREADY_CHECK_INTERVAL 1000
-const std::chrono::milliseconds NotReadyCheckInterval(NOTREADY_CHECK_INTERVAL);
 
 // ////////////////////////////////////////////////////////////////////////////
 // temporarily disable multiplayer mode.
@@ -345,7 +333,6 @@ bool multiPlayerLoop()
 
 	if (NetPlay.isHost)
 	{
-		const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
 		processPendingKickVotes();
 	}
 
@@ -2167,10 +2154,6 @@ bool recvDestroyFeature(NETQUEUE queue)
 
 	return true;
 }
-
-// ////////////////////////////////////////////////////////////////////////////
-// Network File packet processor.
-static constexpr uint8_t MAX_FILE_UPLOADS_PER_PLAYER = 3;
 
 //prepare viewdata for help blip
 VIEWDATA *CreateBeaconViewData(SDWORD sender, UDWORD LocX, UDWORD LocY)
