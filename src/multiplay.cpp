@@ -132,204 +132,8 @@ void startMultiplayerGame();
 #define LAG_CHECK_INTERVAL 1000
 const std::chrono::milliseconds LagCheckInterval(LAG_CHECK_INTERVAL);
 
-void autoLagKickRoutine(std::chrono::steady_clock::time_point now)
-{
-	if (!bMultiPlayer || !NetPlay.bComms || !NetPlay.isHost)
-	{
-		return;
-	}
-
-	int LagAutoKickSeconds = war_getAutoLagKickSeconds();
-	if (LagAutoKickSeconds <= 0)
-	{
-		return;
-	}
-	int LagKickAggressiveness = std::max<int>(war_getAutoLagKickAggressiveness(), 1);
-
-	if (std::chrono::duration_cast<std::chrono::milliseconds>(now - ingame.lastLagCheck) < LagCheckInterval)
-	{
-		return;
-	}
-
-	const bool isLobby = ingame.localJoiningInProgress;
-	const bool isInitialLoad = !isLobby && !ingame.TimeEveryoneIsInGame.has_value();
-	uint32_t numPlayersLoaded = 0;
-	uint32_t totalNumPlayers = 0;
-
-	ingame.lastLagCheck = now;
-	uint32_t playerCheckLimit = (isLobby || isInitialLoad) ? MAX_CONNECTED_PLAYERS : MAX_PLAYERS;
-	for (uint32_t i = 0; i < playerCheckLimit; ++i)
-	{
-		if (!isHumanPlayer(i) || !NetPlay.players[i].heartbeat)
-		{
-			continue;
-		}
-		if (i == NetPlay.hostPlayer)
-		{
-			continue;
-		}
-		if (i > MAX_PLAYERS && !gtimeShouldWaitForPlayer(i))
-		{
-			continue;
-		}
-		if (i < MAX_PLAYERS)
-		{
-			++totalNumPlayers;
-			if (!ingame.JoiningInProgress[i])
-			{
-				++numPlayersLoaded;
-			}
-		}
-		bool isLagging = (ingame.PingTimes[i] >= PING_LIMIT);
-		bool isWaitingForInitialLoad = isInitialLoad && ingame.JoiningInProgress[i];
-		if (isWaitingForInitialLoad)
-		{
-			auto waitingForLoadTime = std::chrono::duration_cast<std::chrono::seconds>(now - ingame.startTime);
-			auto loadGracePeriod = std::chrono::seconds(LAG_INITIAL_LOAD_GRACEPERIOD);
-			if (i > MAX_PLAYERS)
-			{
-				// special handling for spectator slots:
-				// if all actual players are loaded
-				// - reduce the grace period for spectators to load
-				// - reduce the applicable auto lag kick time
-				if (totalNumPlayers > 0 && numPlayersLoaded == totalNumPlayers && i != NetPlay.hostPlayer)
-				{
-					loadGracePeriod = std::chrono::seconds(0);
-					LagAutoKickSeconds = std::min<int>(10, LagAutoKickSeconds); // (fine to set this here because any i after this will all be spectators)
-				}
-			}
-			if (waitingForLoadTime < loadGracePeriod)
-			{
-				// within grace period for initial load (some machines may take longer to load into the match)
-				isLagging = false;
-				isWaitingForInitialLoad = false;
-			}
-			else
-			{
-				// exceeded the grace period for initial load, and still waiting on this player to join
-				// treat them as lagging below
-			}
-		}
-		if (!isLagging && !isWaitingForInitialLoad)
-		{
-			if(ingame.LagCounter[i] > 0)
-			{
-				ingame.LagCounter[i]--;
-			}
-			continue;
-		}
-
-		if (ingame.PendingDisconnect[i])
-		{
-			// player already technically left, but we're still in the "pre-game" phase so the GAME_PLAYER_LEFT hasn't been processed yet
-			continue;
-		}
-
-		ingame.LagCounter[i] += LagKickAggressiveness;
-		int LagSecondsCount = ingame.LagCounter[i] / LagKickAggressiveness;
-
-		if (LagSecondsCount >= LagAutoKickSeconds) {
-			debug(LOG_INFO, "Auto-kicking player %" PRIu32 " (\"%s\") because of ping issues. (Timeout: %u seconds)", i, getPlayerName(i, true), LagAutoKickSeconds);
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::LagKicked, LagAutoKickSeconds, i);
-			if (wz_command_interface_enabled()) {
-				const auto& identity = getOutputPlayerIdentity(i);
-				std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-				wz_command_interface_output("WZEVENT: lag-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
-			}
-			kickPlayer(i, "Your connection was too laggy.", ERROR_CONNECTION, false);
-			ingame.LagCounter[i] = 0;
-		}
-		else if (LagSecondsCount == (LagAutoKickSeconds - 3)) {
-			debug(LOG_INFO, "Auto-kicking player %" PRIu32 " (\"%s\") in %u seconds. (lag)", i, getPlayerName(i, true), (LagAutoKickSeconds - LagSecondsCount));
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::LagKickWarning, LagAutoKickSeconds - LagSecondsCount, i);
-		}
-		else if (LagSecondsCount % 15 == 0) { // every 15 seconds
-			debug(LOG_INFO, "Auto-kicking player %" PRIu32 " (\"%s\") in %u seconds. (lag)", i, getPlayerName(i, true), (LagAutoKickSeconds - LagSecondsCount));
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::LagKickWarning, LagAutoKickSeconds - LagSecondsCount, i);
-		}
-	}
-}
-
 #define DESYNC_CHECK_INTERVAL 1000
 const std::chrono::milliseconds DesyncCheckInterval(DESYNC_CHECK_INTERVAL);
-
-void autoDesyncKickRoutine(std::chrono::steady_clock::time_point now)
-{
-	if (!bMultiPlayer || !NetPlay.bComms || !NetPlay.isHost)
-	{
-		return;
-	}
-
-	int DesyncAutoKickSeconds = war_getAutoDesyncKickSeconds();
-	if (DesyncAutoKickSeconds <= 0)
-	{
-		return;
-	}
-
-	if (std::chrono::duration_cast<std::chrono::milliseconds>(now - ingame.lastDesyncCheck) < DesyncCheckInterval)
-	{
-		return;
-	}
-
-	if (ingame.endTime.has_value())
-	{
-		// game ended - skip desync check / kick
-		return;
-	}
-
-	ingame.lastDesyncCheck = now;
-	uint32_t playerCheckLimit = MAX_PLAYERS;
-	for (uint32_t i = 0; i < playerCheckLimit; ++i)
-	{
-		if (!isHumanPlayer(i) || !NetPlay.players[i].heartbeat)
-		{
-			continue;
-		}
-		if (i == NetPlay.hostPlayer)
-		{
-			continue;
-		}
-		if (i > MAX_PLAYERS && !gtimeShouldWaitForPlayer(i))
-		{
-			continue;
-		}
-
-		bool isDesynced = NETcheckPlayerConnectionStatus(CONNECTIONSTATUS_DESYNC, i);
-
-		if (!isDesynced)
-		{
-			ingame.DesyncCounter[i] = 0;
-			continue;
-		}
-
-		if (ingame.PendingDisconnect[i])
-		{
-			// player already technically left, but we're still in the "pre-game" phase so the GAME_PLAYER_LEFT hasn't been processed yet
-			continue;
-		}
-
-		ingame.DesyncCounter[i]++;
-		if (ingame.DesyncCounter[i] >= DesyncAutoKickSeconds) {
-			debug(LOG_INFO, "Auto-kicking player %" PRIu32 " (\"%s\") because of desync. (Timeout: %u seconds)", i, getPlayerName(i, true), DesyncAutoKickSeconds);
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::DesyncKicked, DesyncAutoKickSeconds, i);
-			if (wz_command_interface_enabled()) {
-				const auto& identity = getOutputPlayerIdentity(i);
-				std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-				wz_command_interface_output("WZEVENT: desync-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
-			}
-			kickPlayer(i, "Your game simulation deviated too far from the host - desync.", ERROR_CONNECTION, false);
-			ingame.DesyncCounter[i] = 0;
-		}
-		else if (ingame.DesyncCounter[i] >= (DesyncAutoKickSeconds - 3)) {
-			debug(LOG_INFO, "Auto-kicking player %" PRIu32 " (\"%s\") in %u seconds. (desync)", i, getPlayerName(i, true), (DesyncAutoKickSeconds - ingame.DesyncCounter[i]));
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::DesyncKickWarning, DesyncAutoKickSeconds - ingame.DesyncCounter[i], i);
-		}
-		else if (ingame.DesyncCounter[i] % 2 == 0) { // every 2 seconds
-			debug(LOG_INFO, "Auto-kicking player %" PRIu32 " (\"%s\") in %u seconds. (desync)", i, getPlayerName(i, true), (DesyncAutoKickSeconds - ingame.DesyncCounter[i]));
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::DesyncKickWarning, DesyncAutoKickSeconds - ingame.DesyncCounter[i], i);
-		}
-	}
-}
 
 // ////////////////////////////////////////////////////////////////////////////
 
@@ -348,87 +152,6 @@ uint64_t calculateSecondsNotReadyForPlayer(size_t i, std::chrono::steady_clock::
 
 #define NOTREADY_CHECK_INTERVAL 1000
 const std::chrono::milliseconds NotReadyCheckInterval(NOTREADY_CHECK_INTERVAL);
-
-void autoLobbyNotReadyKickRoutine(std::chrono::steady_clock::time_point now)
-{
-	if (!bMultiPlayer || !NetPlay.bComms || !NetPlay.isHost)
-	{
-		return;
-	}
-
-	const bool isLobby = ingame.localJoiningInProgress;
-	if (!isLobby)
-	{
-		return;
-	}
-
-	if (!multiplayPlayersShouldCheckReady())
-	{
-		// If players can't check ready, skip
-		return;
-	}
-
-	const int NotReadyAutoKickSeconds = war_getAutoNotReadyKickSeconds();
-	if (NotReadyAutoKickSeconds <= 0)
-	{
-		return;
-	}
-
-	if (std::chrono::duration_cast<std::chrono::milliseconds>(now - ingame.lastNotReadyCheck) < NotReadyCheckInterval)
-	{
-		return;
-	}
-
-	ingame.lastNotReadyCheck = now;
-	std::array<bool, MAX_CONNECTED_PLAYERS> queuedToKickIdx {};
-
-	for (uint32_t i = 0; i < MAX_CONNECTED_PLAYERS; ++i)
-	{
-		if (!isHumanPlayer(i))
-		{
-			continue;
-		}
-		if (i == NetPlay.hostPlayer)
-		{
-			continue;
-		}
-		if (i > MAX_PLAYERS && !gtimeShouldWaitForPlayer(i))
-		{
-			continue;
-		}
-		if (ingame.PendingDisconnect[i])
-		{
-			// player already technically left, but we're still in the "pre-game" phase so the GAME_PLAYER_LEFT hasn't been processed yet
-			continue;
-		}
-
-		auto totalSecondsNotReady = calculateSecondsNotReadyForPlayer(i, now);
-		if (totalSecondsNotReady >= NotReadyAutoKickSeconds) {
-			// record that player should be kicked, but wait to kick until after processing all slots
-			queuedToKickIdx[i] = true;
-		}
-		else if (!NetPlay.players[i].ready && totalSecondsNotReady >= (NotReadyAutoKickSeconds - 8)) {
-			sendQuickChat(WzQuickChatMessage::INTERNAL_LOCALIZED_LOBBY_NOTICE, realSelectedPlayer, WzQuickChatTargeting::targetAll(), WzQuickChatDataContexts::INTERNAL_LOCALIZED_LOBBY_NOTICE::constructMessageData(WzQuickChatDataContexts::INTERNAL_LOCALIZED_LOBBY_NOTICE::Context::NotReadyKickWarning, i, static_cast<uint32_t>(NotReadyAutoKickSeconds - totalSecondsNotReady)));
-		}
-	}
-
-	// actually process pending kicks
-	for (uint32_t i = 0; i < queuedToKickIdx.size(); ++i)
-	{
-		if (queuedToKickIdx[i])
-		{
-			std::string msg = astringf("Auto-kicking player %" PRIu32 " (\"%s\") because they aren't ready. (Timeout: %u seconds)", i, getPlayerName(i), NotReadyAutoKickSeconds);
-			debug(LOG_INFO, "%s", msg.c_str());
-			sendQuickChat(WzQuickChatMessage::INTERNAL_LOCALIZED_LOBBY_NOTICE, realSelectedPlayer, WzQuickChatTargeting::targetAll(), WzQuickChatDataContexts::INTERNAL_LOCALIZED_LOBBY_NOTICE::constructMessageData(WzQuickChatDataContexts::INTERNAL_LOCALIZED_LOBBY_NOTICE::Context::NotReadyKicked, i, static_cast<uint32_t>(NotReadyAutoKickSeconds)));
-			if (wz_command_interface_enabled()) {
-				const auto& identity = getOutputPlayerIdentity(i);
-				std::string playerPublicKeyB64 = base64Encode(identity.toBytes(EcKey::Public));
-				wz_command_interface_output("WZEVENT: notready-kick: %u %s %s\n", i, NetPlay.players[i].IPtextAddress, playerPublicKeyB64.c_str());
-			}
-			kickPlayer(i, "You have been removed from the room.\nYou have spent too much time without checking Ready.\n\nIn the future, please check Ready and leave it checked, to avoid delaying games for other players.", ERROR_CONNECTION, false);
-		}
-	}
-}
 
 // ////////////////////////////////////////////////////////////////////////////
 // temporarily disable multiplayer mode.
@@ -584,10 +307,6 @@ bool multiPlayerLoop()
 				}
 			}
 		}
-		if (NetPlay.bComms)
-		{
-			sendPing();
-		}
 		if (NetPlay.isHost && NetPlay.bComms)
 		{
 			sendDataCheck2();
@@ -627,8 +346,6 @@ bool multiPlayerLoop()
 	if (NetPlay.isHost)
 	{
 		const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-		autoLagKickRoutine(now);
-		autoDesyncKickRoutine(now);
 		processPendingKickVotes();
 	}
 
@@ -1464,7 +1181,7 @@ bool recvMessage()
 	NETQUEUE queue;
 	uint8_t type;
 
-	while (NETrecvNet(&queue, &type) || NETrecvGame(&queue, &type))          // for all incoming messages.
+	while (NETrecvGame(&queue, &type))          // for all incoming messages.
 	{
 		bool processedMessage1 = false;
 		bool processedMessage2 = false;
@@ -1580,9 +1297,6 @@ bool recvMessage()
 		processedMessage2 = true;
 		switch (type)
 		{
-		case NET_PING:						// diagnostic ping msg.
-			recvPing(queue);
-			break;
 		case NET_PLAYER_DROPPED:				// remote player got disconnected
 			{
 				uint32_t player_id;
@@ -1679,53 +1393,6 @@ bool recvMessage()
 				recvVoteRequest(queue);
 			}
 			break;
-		case NET_KICK:	// in-game kick message
-			{
-				uint32_t player_id;
-				char reason[MAX_KICK_REASON];
-				LOBBY_ERROR_TYPES KICK_TYPE = ERROR_NOERROR;
-
-				auto r = NETbeginDecode(queue, NET_KICK);
-				NETuint32_t(r, player_id);
-				NETstring(r, reason, MAX_KICK_REASON);
-				NETenum(r, KICK_TYPE, ERROR_REDIRECT);
-				NETend(r);
-
-				if (player_id >= MAX_CONNECTED_PLAYERS)
-				{
-					if (recordInvalidMessage(queue.index, NET_KICK))
-					{
-						debug(LOG_INFO, "NET_KICK message with invalid player_id: %" PRIu32, player_id);
-					}
-					break;
-				}
-				if (player_id == NetPlay.hostPlayer)
-				{
-					char buf[250] = {'\0'};
-
-					ssprintf(buf, "Player %d (%s : %s) tried to kick %u", (int) queue.index, getPlayerName(queue.index, true), NetPlay.players[queue.index].IPtextAddress, player_id);
-					NETlogEntry(buf, SYNC_FLAG, 0);
-					debug(LOG_ERROR, "%s", buf);
-					if (NetPlay.isHost)
-					{
-						NETplayerKicked((unsigned int) queue.index);
-					}
-					break;
-				}
-				else if (selectedPlayer == player_id)  // we've been told to leave.
-				{
-					debug(LOG_INFO, "You were kicked because %s", reason);
-					displayKickReasonPopup(reason);
-					setPlayerHasLost(true);
-					ActivityManager::instance().wasKickedByPlayer(NetPlay.players[queue.index], KICK_TYPE, reason);
-				}
-				else if (!NetPlay.isHost)
-				{
-					debug(LOG_NET, "Player %d was kicked: %s", player_id, reason);
-					NETplayerKicked(player_id);
-				}
-				break;
-			}
 		case NET_HOST_CONFIG:
 		{
 			if (!recvHostConfig(queue))
@@ -1764,8 +1431,6 @@ bool recvMessage()
 
 		NETpop(queue);
 	}
-
-	multiSyncSendPendingPingReplies();
 
 	return true;
 }
@@ -1818,11 +1483,6 @@ void HandleBadParam(const char *msg, const int from, const int actual)
 	NETlogEntry(buf, SYNC_FLAG, actual);
 	if (NetPlay.isHost)
 	{
-		if (NETplayerHasConnection(actual))
-		{
-			ssprintf(buf, _("Auto kicking player %s, invalid command received."), getPlayerName(actual, true));
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::InvalidCommandKicked, 0, actual);
-		}
 		kickPlayer(actual, buf, KICK_TYPE, false);
 	}
 }
@@ -2512,215 +2172,6 @@ bool recvDestroyFeature(NETQUEUE queue)
 // Network File packet processor.
 static constexpr uint8_t MAX_FILE_UPLOADS_PER_PLAYER = 3;
 
-static void logIgnoredFileRequest(NETQUEUE queue, const Sha256& hash)
-{
-	if (recordInvalidMessage(queue.index, NET_FILE_REQUESTED))
-	{
-		debug(LOG_INFO, "Ignoring NET_FILE_REQUESTED from %d (hash: %s) - further ones will not be logged", (int)queue.index, hash.toString().c_str());
-	}
-}
-
-bool recvMapFileRequested(NETQUEUE queue)
-{
-	ASSERT_OR_RETURN(false, NetPlay.isHost, "Host only routine detected for client!");
-
-	uint32_t player = queue.index;
-
-	Sha256 hash;
-	hash.setZero();
-	auto r = NETbeginDecode(queue, NET_FILE_REQUESTED);
-	NETbin(r, hash.bytes, hash.Bytes);
-	if (!NETend(r))
-	{
-		return false;
-	}
-
-	auto files = NetPlay.players[player].wzFiles;
-	ASSERT_OR_RETURN(false, files != nullptr, "wzFiles is uninitialized?? (Player: %" PRIu32 ")", player);
-	if (std::any_of(files->begin(), files->end(), [&](WZFile const &file) { return file.hash == hash; }))
-	{
-		return true;  // Already sending this file, do nothing.
-	}
-	const auto &uploadCounts = NetPlay.players[player].wzFileUploadCounts;
-	const auto uploadCount = uploadCounts.find(hash);
-	if (uploadCount != uploadCounts.end() && uploadCount->second >= MAX_FILE_UPLOADS_PER_PLAYER)
-	{
-		logIgnoredFileRequest(queue, hash);
-		return false;
-	}
-
-	std::string filename;
-	if (hash == game.hash)
-	{
-		LEVEL_DATASET *mapData = levFindDataSet(game.map, &game.hash);
-		ASSERT_OR_RETURN(false, mapData, "levFindDataSet failed for game.map: %s", game.map);
-		if (mapData->realFileName == nullptr)
-		{
-			logIgnoredFileRequest(queue, hash);
-			return false;
-		}
-		filename = mapData->realFileName;
-		if (filename.empty())
-		{
-			debug(LOG_INFO, "Unknown map requested by %u.", player);
-			return false;
-		}
-		addConsoleMessage(_("Map was requested: SENDING MAP!"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
-		debug(LOG_INFO, "Map was requested. Looking for %s", filename.c_str());
-	}
-	else
-	{
-		if (std::find(game.modHashes.begin(), game.modHashes.end(), hash) == game.modHashes.end())
-		{
-			logIgnoredFileRequest(queue, hash);
-			return false;
-		}
-		filename = getModFilename(hash);
-		if (filename.empty())
-		{
-			debug(LOG_INFO, "Unknown file requested by %u. (Hash: %s, loadedMods: %zu)", player, hash.toString().c_str(), getLoadedMods().size());
-			return false;
-		}
-
-		addConsoleMessage(_("Mod was requested: SENDING MOD!"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
-	}
-
-	// Checking to see if file is available...
-	PHYSFS_file *pFileHandle = PHYSFS_openRead(filename.c_str());
-	if (pFileHandle == nullptr)
-	{
-		debug(LOG_ERROR, "Failed to open %s for reading: %s", filename.c_str(), WZ_PHYSFS_getLastError());
-		debug(LOG_FATAL, "You have a map (%s) that can't be located.\n\nMake sure it is in the correct directory and or format! (No map packs!)", filename.c_str());
-		// NOTE: if we get here, then the game is basically over, The host can't send the file for whatever reason...
-		// Which also means, that we can't continue.
-		debug(LOG_NET, "***Host has a file issue, and is being forced to quit!***");
-		auto w = NETbeginEncode(NETbroadcastQueue(), NET_HOST_DROPPED);
-		NETend(w);
-		abort();
-	}
-
-	PHYSFS_sint64 fileSize_64 = PHYSFS_fileLength(pFileHandle);
-	ASSERT_OR_RETURN(false, fileSize_64 <= 0xFFFFFFFF, "File is too big!");
-	ASSERT_OR_RETURN(false, fileSize_64 >= 0, "Filesize < 0; can't be determined");
-	uint32_t fileSize_u32 = (uint32_t)fileSize_64;
-	ASSERT_OR_RETURN(false, fileSize_u32 <= MAX_NET_TRANSFERRABLE_FILE_SIZE, "Filesize is too large; (size: %" PRIu32")", fileSize_u32);
-
-	// Schedule file to be sent.
-	debug(LOG_INFO, "File is valid, sending [directory: %s] %s to client %u", WZ_PHYSFS_getRealDir_String(filename.c_str()).c_str(), filename.c_str(), player);
-	files->emplace_back(pFileHandle, filename, hash, fileSize_u32);
-	++NetPlay.players[player].wzFileUploadCounts[hash];
-	netPlayersUpdated = true;  // Show download icon on player.
-
-	return true;
-}
-
-// Continue sending maps and mods.
-void sendMap()
-{
-	// maximum "budget" in time per call to sendMap
-	// (at 60fps, total frame budget is ~16ms - allocate 4ms max for each call to sendMap)
-	const uint64_t maxMicroSecondsPerSendMapCall = (4 * 1000);
-
-	// calculate the time budget per file
-	uint64_t totalFilesToSend = 0;
-	for (int i = 0; i < MAX_CONNECTED_PLAYERS; ++i)
-	{
-		totalFilesToSend += (NetPlay.players[i].wzFiles) ? NetPlay.players[i].wzFiles->size() : 0;
-	}
-	const uint64_t maxMicroSecondsPerFile = maxMicroSecondsPerSendMapCall / std::max((uint64_t)1, totalFilesToSend);
-
-	using microDuration = std::chrono::duration<uint64_t, std::micro>;
-	auto file_startTime = std::chrono::high_resolution_clock::now();
-	microDuration file_currentDuration;
-
-	for (int i = 0; i < MAX_CONNECTED_PLAYERS; ++i)
-	{
-		auto pFiles = NetPlay.players[i].wzFiles;
-		if (pFiles == nullptr)
-		{
-			continue;
-		}
-		auto &files = *pFiles;
-		for (auto &file : files)
-		{
-			int done = 0;
-			file_startTime = std::chrono::high_resolution_clock::now();
-			do
-			{
-				done = NETsendFile(file, i);
-				file_currentDuration = std::chrono::duration_cast<microDuration>(std::chrono::high_resolution_clock::now() - file_startTime);
-			}
-			while (done < 100 && (file_currentDuration.count() < maxMicroSecondsPerFile));
-			if (done == 100)
-			{
-				netPlayersUpdated = true;  // Remove download icon from player.
-				addConsoleMessage(_("FILE SENT!"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
-				debug(LOG_INFO, "=== File has been sent to player %d ===", i);
-			}
-		}
-		files.erase(std::remove_if(files.begin(), files.end(), [](WZFile const &file) { return file.handle() == nullptr; }), files.end());
-	}
-}
-
-// Another player is broadcasting a map, recv a chunk. Returns false if not yet done.
-bool recvMapFileData(NETQUEUE queue)
-{
-	static bool receivedFile = false;
-	if (NET_getDownloadingWzFiles().empty())
-	{
-		receivedFile = false;
-	}
-	receivedFile = NETrecvFile(queue) || receivedFile;
-	if (receivedFile && NET_getDownloadingWzFiles().empty())
-	{
-		receivedFile = false;
-		netPlayersUpdated = true;  // Remove download icon from ourselves.
-		addConsoleMessage(_("MAP DOWNLOADED!"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
-
-		WzQuickChatTargeting targeting;
-		targeting.all = true;
-		sendQuickChat(WzQuickChatMessage::INTERNAL_LOBBY_NOTICE_MAP_DOWNLOADED, selectedPlayer, targeting);
-
-		debug(LOG_INFO, "=== File has been received. ===");
-
-		// clear out the old level list.
-		levShutDown();
-		levInitialise();
-		rebuildSearchPath(mod_multiplay, true);	// MUST rebuild search path for the new maps we just got!
-		pal_Init(); //Update palettes.
-		if (!buildMapList())
-		{
-			return false;
-		}
-
-		LEVEL_DATASET *mapData = levFindDataSet(game.map, &game.hash);
-		if (mapData && CheckForMod(mapData->realFileName))
-		{
-			char buf[256];
-			if (game.isMapMod)
-			{
-				ssprintf(buf, "%s", _("Warning, this is a map-mod, it could alter normal gameplay."));
-			}
-			else
-			{
-				ssprintf(buf, "%s", _("Warning, HOST has altered the game code, and can't be trusted!"));
-			}
-			addConsoleMessage(buf,  DEFAULT_JUSTIFY, NOTIFY_MESSAGE);
-			game.isMapMod = true;
-		}
-		if (mapData && CheckForRandom(mapData->realFileName, mapData->apDataFiles[0].c_str()))
-		{
-			game.isRandom = true;
-		}
-
-		requestMapPreviewLoad(false);
-		return true;
-	}
-
-	return false;
-}
-
-
 //prepare viewdata for help blip
 VIEWDATA *CreateBeaconViewData(SDWORD sender, UDWORD LocX, UDWORD LocY)
 {
@@ -2969,8 +2420,7 @@ bool shouldSkipReadyResetOnPlayerJoinLeaveEvent()
 {
 	// If a player joins or leaves, do not reset existing player "ready" status if:
 	// 1. It's a blind simple lobby (i.e. waiting room)
-	// 2. min_autostart_player_count is set (ex. via the --startplayers= command line option) *and* locked.readybeforefull is false
-	return isBlindSimpleLobby(game.blindMode) || ((min_autostart_player_count() > 0) && !getLockedOptions().readybeforefull);
+	return isBlindSimpleLobby(game.blindMode);
 }
 
 /* Reset ready status for all players */
@@ -2990,12 +2440,6 @@ void resetReadyStatus(bool bSendOptions, bool ignoreReadyReset)
 
 		for (unsigned int i = 0; i < MAX_CONNECTED_PLAYERS; ++i)
 		{
-			//Ignore for autohost launch option.
-			if (selectedPlayer == i && getHostLaunch() == HostLaunch::Autohost)
-			{
-				continue;
-			}
-
 			if (isHumanPlayer(i) && ingame.JoiningInProgress[i])
 			{
 				changeReadyStatus(i, false);
@@ -3156,9 +2600,9 @@ void setUpLocalSpectatorInterface()
 	}
 
 	// add spectator mode message
-	bool lowUISpectatorMode = streamer_spectator_mode() || NETisReplay();
+	bool lowUISpectatorMode = NETisReplay();
 	addConsoleMessage(_("Spectator Mode"), CENTRE_JUSTIFY, SYSTEM_MESSAGE, false, (!lowUISpectatorMode) ? MAX_CONSOLE_MESSAGE_DURATION : 15);
 	addConsoleMessage(_("You are a spectator. Enjoy watching the game!"), CENTRE_JUSTIFY, SYSTEM_MESSAGE, false, (!lowUISpectatorMode) ? 30 : 15);
 
-	specLayerInit(!streamer_spectator_mode());
+	specLayerInit(true);
 }

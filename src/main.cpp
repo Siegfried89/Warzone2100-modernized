@@ -75,7 +75,6 @@
 #include "lib/netplay/netplay.h"
 #include "lib/netplay/netreplay.h"
 #include "lib/netplay/sync_debug.h"
-#include "lib/netplay/netlobby.h"
 #include "lib/sound/audio.h"
 #include "lib/sound/cdaudio.h"
 
@@ -134,7 +133,6 @@
 #include "buildprovenance/wzbuildinfo.h"
 #include "buildprovenance/wzmanifest.h"
 #include "buildprovenance/wzdatacheck.h"
-#include "buildprovenance/wzhashrequest.h"
 #include "3rdparty/gsl_finally.h"
 #include "wzapi.h"
 
@@ -839,13 +837,6 @@ namespace
 // loading screen, activity / CD-audio) before `levLoadData()`.
 void startGameBeforeLevelLoad()
 {
-	if (runningMultiplayer())
-	{
-		// Adjust connected timeouts for clients (which is typically larger than the value of timeout when
-		// waiting in a lobby room).
-		NETadjustConnectedTimeoutForClients();
-	}
-
 	SetGameMode(GS_NORMAL);
 	initLoadingScreen(true);
 
@@ -1954,7 +1945,6 @@ void mainShutdown()
 	camtrace::close();
 	setSyncCrcTraceFile("");
 	cleanupOldLogFiles();
-	hashRequestShutdown();
 	coreDataCheckShutdown();
 	selfExeDetailsShutdown();
 	// NOTE: urlRequestShutdown is called inside systemShutdown, as it must happen after certain other calls
@@ -2052,15 +2042,6 @@ int realmain(int argc, char *argv[])
 	});
 	// Warm the manifest self-check cache (logs its result)
 	getValidatedManifestBytes([](const optional<std::string>&) { });
-	netlobby::setBuildInfoProvider([](netlobby::BuildInfoCompletionFunc completion) {
-		hashRequestRateLimitStartEvent();
-		getBuildInfo([completion](const nlohmann::ordered_json& buildInfo) {
-			getValidatedManifestBytes([completion, buildInfo](const optional<std::string>& buildManifest) {
-				completion(buildInfo, buildManifest);
-			});
-		});
-	});
-	netlobby::setHashRequestHandler(answerHashRequest);
 
 	// find early boot info
 	ParseCLIEarlyResult earlyCommandLineParsingResult = ParseCommandLineEarly(utfargc, utfargv);

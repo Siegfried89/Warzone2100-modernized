@@ -101,10 +101,6 @@ static bool wz_autogame = false;
 static std::string wz_saveandquit;
 static std::string wz_test;
 static bool wz_cli_headless = false;
-static bool wz_streamer_spectator_mode = false;
-static bool wz_lobby_slashcommands = false;
-static bool wz_lobby_slashcommands_hostexit = false;
-static int wz_min_autostart_players = -1;
 static int wz_pathfinding_backend = -1;
 
 // Parse the --pathfindingbackend argument: a combined feature mask, or a
@@ -407,7 +403,6 @@ typedef enum
 	CLI_NOSHADOWS,
 	CLI_SOUND,
 	CLI_NOSOUND,
-	CLI_HOSTLAUNCH,
 	CLI_NOASSERT,
 	CLI_CRASH,
 	CLI_TEXTURECOMPRESSION,
@@ -421,7 +416,6 @@ typedef enum
 	CLI_SAVEANDQUIT,
 	CLI_SKIRMISH,
 	CLI_CONTINUE,
-	CLI_AUTOHOST,
 	CLI_AUTOHEADLESS,
 	CLI_MOVEMENTBENCH,
 	CLI_MOVEMENTSEED,
@@ -434,17 +428,9 @@ typedef enum
 #if defined(WZ_OS_WIN)
 	CLI_WIN_ENABLE_CONSOLE,
 #endif
-	CLI_GAMEPORT,
-	CLI_NET_PORTMAPPING,
 	CLI_WZ_CRASH_RPT,
 	CLI_WZ_DEBUG_CRASH_HANDLER,
-	CLI_STREAMER_SPECTATOR,
-	CLI_LOBBY_SLASHCOMMANDS,
-	CLI_LOBBY_SLASHCOMMANDS_HOSTEXIT,
-	CLI_ADD_LOBBY_ADMINHASH,
-	CLI_ADD_LOBBY_ADMINPUBLICKEY,
 	CLI_COMMAND_INTERFACE,
-	CLI_STARTPLAYERS,
 	CLI_GAMELOG_OUTPUTMODES,
 	CLI_GAMELOG_OUTPUTKEY,
 	CLI_GAMELOG_OUTPUTNAMING,
@@ -453,13 +439,9 @@ typedef enum
 	CLI_CONVERT_SPECULAR_MAP,
 	CLI_DEBUG_VERBOSE_SYNCLOG_OUTPUT,
 	CLI_ALLOW_VULKAN_IMPLICIT_LAYERS,
-	CLI_HOST_CHAT_CONFIG,
-	CLI_HOST_ASYNC_JOIN_APPROVAL,
-	CLI_AUTOHOST_START_NOT_READY,
 #if defined(__EMSCRIPTEN__)
 	CLI_VIDEOURL,
 #endif
-	CLI_HOST_CONNECTION_PROVIDER,
 } CLI_OPTIONS;
 
 // Separate table that avoids *any* translated strings, to avoid any risk of gettext / libintl function calls
@@ -530,7 +512,6 @@ static const struct poptOption *getOptionsTable()
 		{ "noshadows", POPT_ARG_NONE, CLI_NOSHADOWS,  N_("Disable shadows"),                   nullptr },
 		{ "sound", POPT_ARG_NONE, CLI_SOUND,      N_("Enable sound"),                      nullptr },
 		{ "nosound", POPT_ARG_NONE, CLI_NOSOUND,    N_("Disable sound"),                     nullptr },
-		{ "host", POPT_ARG_NONE, CLI_HOSTLAUNCH, N_("Go directly to host screen"),        nullptr },
 		{ "texturecompression", POPT_ARG_NONE, CLI_TEXTURECOMPRESSION, N_("Enable texture compression"), nullptr },
 		{ "notexturecompression", POPT_ARG_NONE, CLI_NOTEXTURECOMPRESSION, N_("Disable texture compression"), nullptr },
 		{ "gfxbackend", POPT_ARG_STRING, CLI_GFXBACKEND, N_("Set gfx backend"),
@@ -552,11 +533,10 @@ static const struct poptOption *getOptionsTable()
 					")"
 		},
 		{ "autogame", POPT_ARG_NONE, CLI_AUTOGAME,   N_("Run games automatically for testing"), nullptr },
-		{ "headless", POPT_ARG_NONE, CLI_AUTOHEADLESS,   N_("Headless mode (only supported when also specifying --autogame, --autohost, --skirmish)"), nullptr },
+		{ "headless", POPT_ARG_NONE, CLI_AUTOHEADLESS,   N_("Headless mode (only supported when also specifying --autogame or --skirmish)"), nullptr },
 		{ "saveandquit", POPT_ARG_STRING, CLI_SAVEANDQUIT, N_("Immediately save game and quit"), N_("save name") },
 		{ "skirmish", POPT_ARG_STRING, CLI_SKIRMISH,   N_("Start skirmish game with given settings file"), N_("test") },
 		{ "continue", POPT_ARG_NONE, CLI_CONTINUE,   N_("Continue the last saved game"), nullptr },
-		{ "autohost", POPT_ARG_STRING, CLI_AUTOHOST,   N_("Start host game with given settings file"), N_("autohost") },
 		{ "movementbench", POPT_ARG_STRING, CLI_MOVEMENTBENCH,   N_("Run the named deterministic movement benchmark scenario and quit"), N_("scenario") },
 		{ "movementbenchwatch", POPT_ARG_STRING, CLI_MOVEMENTWATCH,   N_("Run a movement benchmark scenario on screen at normal speed"), N_("scenario") },
 		{ "movementseed", POPT_ARG_STRING, CLI_MOVEMENTSEED,   N_("Override the benchmark scenario seed"), N_("seed") },
@@ -568,17 +548,9 @@ static const struct poptOption *getOptionsTable()
 #if defined(WZ_OS_WIN)
 		{ "enableconsole", POPT_ARG_NONE, CLI_WIN_ENABLE_CONSOLE,   N_("Attach or create a console window and display console output (Windows only)"), nullptr },
 #endif
-		{ "gameport", POPT_ARG_STRING, CLI_GAMEPORT,   N_("Set game server port"), N_("port") },
-		{ "portmapping", POPT_ARG_STRING, CLI_NET_PORTMAPPING,   N_("Enable / disable port mapping when hosting"), N_("[1, true, 0, false]") },
 		{ "wz-crash-rpt", POPT_ARG_NONE, CLI_WZ_CRASH_RPT, nullptr, nullptr },
 		{ "wz-debug-crash-handler", POPT_ARG_NONE, CLI_WZ_DEBUG_CRASH_HANDLER, nullptr, nullptr },
-		{ "spectator-min-ui", POPT_ARG_NONE, CLI_STREAMER_SPECTATOR, nullptr, nullptr},
-		{ "enablelobbyslashcmd", POPT_ARG_NONE, CLI_LOBBY_SLASHCOMMANDS, N_("Enable lobby slash commands (for connecting clients)"), nullptr},
-		{ "enablelobbyslashcmdhostexit", POPT_ARG_NONE, CLI_LOBBY_SLASHCOMMANDS_HOSTEXIT, N_("Enable lobby hostexit slash command (for connecting admins)"), nullptr},
-		{ "addlobbyadminhash", POPT_ARG_STRING, CLI_ADD_LOBBY_ADMINHASH, N_("Add a lobby admin identity hash (for slash commands)"), _("hash string")},
-		{ "addlobbyadminpublickey", POPT_ARG_STRING, CLI_ADD_LOBBY_ADMINPUBLICKEY, N_("Add a lobby admin public key (for slash commands)"), N_("b64-pub-key")},
 		{ "enablecmdinterface", POPT_ARG_STRING, CLI_COMMAND_INTERFACE, N_("Enable command interface"), N_("(stdin, unixsocket:path)")},
-		{ "startplayers", POPT_ARG_STRING, CLI_STARTPLAYERS, N_("Minimum required players to auto-start game"), N_("startplayers")},
 		{ "gamelog-output", POPT_ARG_STRING, CLI_GAMELOG_OUTPUTMODES, N_("Game history log output mode(s)"), "(log,cmdinterface)"},
 		{ "gamelog-outputkey", POPT_ARG_STRING, CLI_GAMELOG_OUTPUTKEY, N_("Game history log output key"), "[playerindex, playerposition]"},
 		{ "gamelog-outputnaming", POPT_ARG_STRING, CLI_GAMELOG_OUTPUTNAMING, N_("Game history log output naming"), "[default, autohosterclassic]"},
@@ -587,13 +559,9 @@ static const struct poptOption *getOptionsTable()
 		{ "convert-specular-map", POPT_ARG_STRING, CLI_CONVERT_SPECULAR_MAP, N_("Convert a specular-map .png to a luma, single-channel, grayscale .png (and exit)"), "inputpath/filename.png:outputpath/filename.png" },
 		{ "debug-verbose-sync-logs-until", POPT_ARG_STRING, CLI_DEBUG_VERBOSE_SYNCLOG_OUTPUT, nullptr, nullptr },
 		{ "allow-vulkan-implicit-layers", POPT_ARG_NONE, CLI_ALLOW_VULKAN_IMPLICIT_LAYERS, N_("Allow Vulkan implicit layers (that may be default-disabled due to potential crashes or bugs)"), nullptr },
-		{ "host-chat-config", POPT_ARG_STRING, CLI_HOST_CHAT_CONFIG, N_("Set the default hosting chat configuration / permissions"), "[allow,quickchat]" },
-		{ "async-join-approve", POPT_ARG_NONE, CLI_HOST_ASYNC_JOIN_APPROVAL, N_("Enable async join approval (for connecting clients)"), nullptr },
-		{ "autohost-not-ready", POPT_ARG_NONE, CLI_AUTOHOST_START_NOT_READY, N_("Starts the host (autohost) as not ready, even if it's a spectator host"), nullptr },
 #if defined(__EMSCRIPTEN__)
 		{ "videourl", POPT_ARG_STRING, CLI_VIDEOURL,   N_("Base URL for on-demand video downloads"), N_("Base video URL") },
 #endif
-		{ "host-connection-provider", POPT_ARG_STRING, CLI_HOST_CONNECTION_PROVIDER, N_("Specify connection provider type to use when hosting game sessions"), "[tcp]" },
 
 		// Terminating entry
 		{ nullptr, 0, 0,              nullptr,                                    nullptr },
@@ -865,24 +833,6 @@ ParseCLIEarlyResult ParseCommandLineEarly(int argc, const char * const *argv)
 	return ParseCLIEarlyResult::OK_CONTINUE;
 }
 
-optional<bool> cliOptValueToBool(const char *token)
-{
-	if (token == nullptr)
-	{
-		return nullopt;
-	}
-
-	if (strcmp(token, "1") == 0 || strcmp(token, "true") == 0)
-	{
-		return true;
-	}
-	if (strcmp(token, "0") == 0 || strcmp(token, "false") == 0)
-	{
-		return false;
-	}
-	return nullopt;
-}
-
 //! second half of parsing the commandline
 /**
  * Second half of command line parsing. See ParseCommandLineEarly() for
@@ -944,10 +894,6 @@ bool ParseCommandLine(int argc, const char * const *argv)
 
 		case CLI_FULLSCREEN:
 			war_setWindowMode(WINDOW_MODE::fullscreen);
-			break;
-		case CLI_HOSTLAUNCH:
-			// go directly to host screen, bypass all others.
-			setHostLaunch(HostLaunch::Host);
 			break;
 		case CLI_GAMESTATE_ROUNDTRIP:
 			token = poptGetOptArg(poptCon);
@@ -1454,16 +1400,6 @@ bool ParseCommandLine(int argc, const char * const *argv)
 			wz_test = token;
 			break;
 
-		case CLI_AUTOHOST:
-			setHostLaunch(HostLaunch::Autohost);
-			token = poptGetOptArg(poptCon);
-			if (token == nullptr)
-			{
-				qFatal("Bad test key");
-			}
-			wz_test = token;
-			break;
-
 		case CLI_AUTOHEADLESS:
 			wz_cli_headless = true;
 			setHeadlessGameMode(true);
@@ -1580,66 +1516,6 @@ bool ParseCommandLine(int argc, const char * const *argv)
 			setHeadlessGameMode(true);
 			break;
 
-		case CLI_GAMEPORT:
-			token = poptGetOptArg(poptCon);
-			if (token == nullptr)
-			{
-				qFatal("Bad game server port");
-			}
-			NETsetGameserverPort(atoi(token));
-			netGameserverPortOverride = true;
-			debug(LOG_INFO, "Games will be hosted on port [%d]", NETgetGameserverPort());
-			break;
-
-		case CLI_NET_PORTMAPPING:
-			{
-				token = poptGetOptArg(poptCon);
-				if (token == nullptr)
-				{
-					qFatal("No value for portmapping option");
-				}
-				auto optValue = cliOptValueToBool(token);
-				if (optValue.has_value())
-				{
-					NetPlay.isPortMappingEnabled = optValue.value();
-				}
-				else
-				{
-					qFatal("Invalid value for portmapping option");
-				}
-			}
-			break;
-
-		case CLI_STREAMER_SPECTATOR:
-			wz_streamer_spectator_mode = true;
-			break;
-
-		case CLI_LOBBY_SLASHCOMMANDS:
-			wz_lobby_slashcommands = true;
-			break;
-
-		case CLI_LOBBY_SLASHCOMMANDS_HOSTEXIT:
-			wz_lobby_slashcommands_hostexit = true;
-			break;
-
-		case CLI_ADD_LOBBY_ADMINHASH:
-			token = poptGetOptArg(poptCon);
-			if (token == nullptr || strlen(token) == 0)
-			{
-				qFatal("Bad admin hash");
-			}
-			addLobbyAdminIdentityHash(token);
-			break;
-
-		case CLI_ADD_LOBBY_ADMINPUBLICKEY:
-			token = poptGetOptArg(poptCon);
-			if (token == nullptr || strlen(token) == 0)
-			{
-				qFatal("Bad admin public key");
-			}
-			addLobbyAdminPublicKey(token);
-			break;
-
 		case CLI_COMMAND_INTERFACE:
 			{
 				token = poptGetOptArg(poptCon);
@@ -1679,21 +1555,6 @@ bool ParseCommandLine(int argc, const char * const *argv)
 				configSetCmdInterface(mode, value);
 			}
 			break;
-		case CLI_STARTPLAYERS:
-			token = poptGetOptArg(poptCon);
-			if (token == nullptr)
-			{
-				qFatal("Bad start players count");
-			}
-			wz_min_autostart_players = atoi(token);
-			if (wz_min_autostart_players < 0)
-			{
-				qFatal("Invalid start players count");
-			}
-			debug(LOG_INFO, "Games will automatically start with [%d] players (when ready)", wz_min_autostart_players);
-			break;
-
-
 		case CLI_GAMELOG_OUTPUTMODES:
 		{
 			token = poptGetOptArg(poptCon);
@@ -1814,34 +1675,6 @@ bool ParseCommandLine(int argc, const char * const *argv)
 			war_runtimeOnlySetAllowVulkanImplicitLayers(true);
 			break;
 
-		case CLI_HOST_CHAT_CONFIG:
-			token = poptGetOptArg(poptCon);
-			if (token == nullptr || strlen(token) == 0)
-			{
-				qFatal("Missing host-chat-config value");
-			}
-			if ((strcmp(token, "allow") == 0))
-			{
-				NETsetDefaultMPHostFreeChatPreference(true);
-			}
-			else if ((strcmp(token, "quickchat") == 0) || (strcmp(token, "qc") == 0))
-			{
-				NETsetDefaultMPHostFreeChatPreference(false);
-			}
-			else
-			{
-				qFatal("Unsupported / invalid host-chat-config value");
-			}
-			break;
-
-		case CLI_HOST_ASYNC_JOIN_APPROVAL:
-			NETsetAsyncJoinApprovalRequired(true);
-			break;
-
-		case CLI_AUTOHOST_START_NOT_READY:
-			setHostLaunchStartNotReady(true);
-			break;
-
 #if defined(__EMSCRIPTEN__)
 		case CLI_VIDEOURL:
 			token = poptGetOptArg(poptCon);
@@ -1853,20 +1686,6 @@ bool ParseCommandLine(int argc, const char * const *argv)
 			debug(LOG_INFO, "Using \"%s\" as base video URL.", token);
 			break;
 #endif
-
-		case CLI_HOST_CONNECTION_PROVIDER:
-			token = poptGetOptArg(poptCon);
-			if (token == nullptr || strlen(token) == 0)
-			{
-				qFatal("Missing value for the host connection provider argument");
-			}
-			ConnectionProviderType pt;
-			if (!net_backend_from_str(token, pt))
-			{
-				qFatal("Unsupported / invalid network backend");
-			}
-			war_setHostConnectionProvider(pt);
-			break;
 
 		} // switch (option)
 	} // while
@@ -1889,28 +1708,8 @@ const std::string &wz_skirmish_test()
 	return wz_test;
 }
 
-bool streamer_spectator_mode()
-{
-	return wz_streamer_spectator_mode;
-}
-
-bool lobby_slashcommands_enabled()
-{
-	return wz_lobby_slashcommands;
-}
-
-bool lobby_slashcommands_hostexit_enabled()
-{
-	return wz_lobby_slashcommands_hostexit;
-}
-
 int cli_pathfinding_backend()
 {
 	return wz_pathfinding_backend;
-}
-
-int min_autostart_player_count()
-{
-	return wz_min_autostart_players;
 }
 

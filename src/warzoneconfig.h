@@ -234,8 +234,6 @@ enum class MP_CHAT_MODE : uint8_t
 MP_CHAT_MODE war_getMPChatMode();
 void war_setMPChatMode(MP_CHAT_MODE mode);
 
-void war_setLastIpServerConnect(const std::string& serverName);
-const std::string& war_getLastIpServerConnect();
 
 int war_getFogEnd();
 int war_getFogStart();
@@ -343,19 +341,6 @@ bool war_getAllowVulkanImplicitLayers();
 
 bool war_getPlayAudioCue_GroupReporting();
 void war_setPlayAudioCue_GroupReporting(bool val);
-
-enum class ConnectionProviderType : uint8_t;
-
-void war_setHostConnectionProvider(ConnectionProviderType pt);
-ConnectionProviderType war_getHostConnectionProvider();
-
-bool war_getLobbyDisableIPv6();
-void war_setLobbyDisableIPv6(bool enabled);
-bool war_getLobbyFilterIPv6Only();
-void war_setLobbyFilterIPv6Only(bool enabled);
-
-bool net_backend_from_str(const char* str, ConnectionProviderType& pt);
-std::string to_string(ConnectionProviderType pt);
 
 /**
  * Enable or disable sound initialization

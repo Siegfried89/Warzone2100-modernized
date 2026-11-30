@@ -223,19 +223,8 @@ void displayPlayer(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 
 	const int nameX = 32;
 
-	unsigned downloadProgress = NETgetDownloadProgress(j);
-
 	drawBoxForPlayerInfoSegment(j, x, y, psWidget->width(), psWidget->height());
-	if (downloadProgress != 100)
-	{
-		char progressString[MAX_STR_LENGTH];
-		ssprintf(progressString, j != selectedPlayer ? _("Sending Map: %u%% ") : _("Map: %u%% downloaded"), downloadProgress);
-		cache.wzMainText.setText(progressString, font_regular);
-		cache.wzMainText.render(x + 5, y + 22, WZCOL_FORM_TEXT);
-		cache.fullMainText = progressString;
-		return;
-	}
-	else if (ingame.localOptionsReceived && NetPlay.players[j].allocated)					// only draw if real player!
+	if (ingame.localOptionsReceived && NetPlay.players[j].allocated)					// only draw if real player!
 	{
 		const PLAYERSTATS& stat = getMultiStats(j);
 
@@ -825,7 +814,7 @@ void WzPlayerRow::updateReadyButton()
 	deleteExistingDifficultyButton();
 
 	const bool isMe = playerIdx == selectedPlayer;
-	const int isReady = NETgetDownloadProgress(playerIdx) != 100 ? 2 : NetPlay.players[playerIdx].ready ? 1 : 0;
+	const int isReady = NetPlay.players[playerIdx].ready ? 1 : 0;
 	char const *const toolTips[2][3] = {{_("Waiting for player"), _("Player is ready"), _("Player is downloading")}, {_("Click when ready"), _("Waiting for other players"), _("Waiting for download")}};
 	unsigned images[2][3] = {{IMAGE_CHECK_OFF, IMAGE_CHECK_ON, IMAGE_CHECK_DOWNLOAD}, {IMAGE_CHECK_OFF_HI, IMAGE_CHECK_ON_HI, IMAGE_CHECK_DOWNLOAD_HI}};
 

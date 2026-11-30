@@ -40,9 +40,7 @@ enum TITLECODE
 enum class HostLaunch
 {
 	Normal,
-	Host,
 	Skirmish,
-	Autohost,
 	LoadReplay,
 };
 
@@ -53,8 +51,6 @@ void resetHostLaunch();
 void setHeadlessGameMode(bool enabled);
 bool headlessGameMode();
 
-void setHostLaunchStartNotReady(bool value);
-bool getHostLaunchStartNotReady();
 
 bool frontendInitVars();
 TITLECODE titleLoop();

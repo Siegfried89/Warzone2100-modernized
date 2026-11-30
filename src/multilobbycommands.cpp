@@ -265,7 +265,7 @@ bool processChatLobbySlashCommands(const NetworkTextMessage& message, HostLobbyO
 	else if (strcmp(&message.text[startingCommandPosition], "hostexit") == 0)
 	{
 		ADMIN_REQUIRED_FOR_COMMAND(Command::HostExit);
-		if (message.sender != NetPlay.hostPlayer && !lobby_slashcommands_hostexit_enabled())
+		if (message.sender != NetPlay.hostPlayer)
 		{
 			sendLobbyCommandResponse(static_cast<uint32_t>(message.sender), Context::HostOnly, Command::HostExit);
 			return false;

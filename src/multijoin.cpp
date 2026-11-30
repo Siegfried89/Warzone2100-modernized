@@ -599,12 +599,10 @@ bool MultiPlayerLeave(UDWORD playerIndex)
 		{
 			resetLobbyChangePlayerVote(playerIndex);
 		}
-		multiSyncResetPlayerChallenge(playerIndex);
 		resetMultiOptionPrefValues(playerIndex);
 	}
 
 	resetInvalidMessageLog(playerIndex);
-	multiSyncResetPlayerPingReplies(playerIndex);
 	lobbyRequestRateLimitsReset(playerIndex);
 
 	NETlogEntry("Player leaving game", SYNC_FLAG, playerIndex);
@@ -689,7 +687,6 @@ bool MultiPlayerJoin(UDWORD playerIndex, optional<EcKey::Key> verifiedJoinIdenti
 
 	playerSpamMuteReset(playerIndex);
 	resetInvalidMessageLog(playerIndex);
-	multiSyncResetPlayerPingReplies(playerIndex);
 	lobbyRequestRateLimitsReset(playerIndex);
 
 	if (NetPlay.isHost)		// host responsible for welcoming this player.
@@ -725,11 +722,6 @@ bool MultiPlayerJoin(UDWORD playerIndex, optional<EcKey::Key> verifiedJoinIdenti
 					sendMultiStats(i);
 				}
 			}
-		}
-		if (lobby_slashcommands_enabled())
-		{
-			// Inform the new player that this lobby has slash commands enabled.
-			sendHostNoticeToPlayer(playerIndex, WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::LobbySlashCommandsEnabled);
 		}
 	}
 	addConsolePlayerJoinMessage(playerIndex);
@@ -839,7 +831,6 @@ void setupNewPlayer(UDWORD player)
 	}
 	ingame.secondsNotReady[player] = 0;
 	ingame.playerLeftGameTime[player].reset();
-	multiSyncResetPlayerChallenge(player);
 
 	resetMultiVisibility(player);						// set visibility flags.
 

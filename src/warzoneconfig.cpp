@@ -28,7 +28,6 @@
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/sound/sounddefs.h"
-#include "lib/netplay/connection_provider_registry.h"
 #include "lib/sequence/video_decoder.h"
 #include "advvis.h"
 #include "faction.h"
@@ -106,7 +105,6 @@ struct WARZONE_GLOBALS
 	PLAYER_LEAVE_MODE MPplayerLeaveMode = PLAYER_LEAVE_MODE_DEFAULT;
 	uint16_t MPplayerReconnectWaitSeconds = PLAYER_RECONNECT_WAIT_SECONDS_DEFAULT;
 	MP_CHAT_MODE MPchatMode = MP_CHAT_MODE::ON;
-	std::string lastIPConnectServerName;
 	int fogStart = 4000;
 	int fogEnd = 8000;
 	int lodDistanceBiasPercentage = WZ_LODDISTANCEPERCENTAGE_HIGH; // default to "High" to best match prior version behavior
@@ -141,13 +139,6 @@ struct WARZONE_GLOBALS
 	// run-time only settings (not persisted to config!)
 	bool allowVulkanImplicitLayers = false;
 
-	// Connection provider used for hosting games
-	ConnectionProviderType hostProviderType = ConnectionProviderType::TCP_DIRECT;
-
-	// lobby
-	bool lobbyDisableIPv6 = false;
-	bool lobbyFilterIPv6Only = false;
-
 	// audio cues
 	bool playAudioCue_GroupReporting = true;
 };
@@ -181,7 +172,6 @@ std::string to_string(JS_BACKEND backend)
 {
 	return js_backend_names[(size_t)backend];
 }
-
 
 /***************************************************************************/
 
@@ -854,16 +844,6 @@ void war_setMPChatMode(MP_CHAT_MODE mode)
 	warGlobs.MPchatMode = mode;
 }
 
-void war_setLastIpServerConnect(const std::string& serverName)
-{
-	warGlobs.lastIPConnectServerName = serverName;
-}
-
-const std::string& war_getLastIpServerConnect()
-{
-	return warGlobs.lastIPConnectServerName;
-}
-
 int war_getFogEnd()
 {
 	return warGlobs.fogEnd;
@@ -1141,57 +1121,6 @@ void war_setOptionsButtonVisibility(uint8_t val)
 bool war_getAllowVulkanImplicitLayers()
 {
 	return warGlobs.allowVulkanImplicitLayers;
-}
-
-void war_setHostConnectionProvider(ConnectionProviderType pt)
-{
-	warGlobs.hostProviderType = pt;
-}
-
-ConnectionProviderType war_getHostConnectionProvider()
-{
-	return warGlobs.hostProviderType;
-}
-
-bool net_backend_from_str(const char* str, ConnectionProviderType& pt)
-{
-	if (strcasecmp(str, "tcp") == 0)
-	{
-		pt = ConnectionProviderType::TCP_DIRECT;
-		return true;
-	}
-	return false;
-}
-
-std::string to_string(ConnectionProviderType pt)
-{
-	switch (pt)
-	{
-	case ConnectionProviderType::TCP_DIRECT:
-		return "tcp";
-	}
-	ASSERT(false, "Invalid connection provider type enumeration value: %d", static_cast<int>(pt)); // silence GCC warning
-	return {};
-}
-
-bool war_getLobbyDisableIPv6()
-{
-	return warGlobs.lobbyDisableIPv6;
-}
-
-void war_setLobbyDisableIPv6(bool enabled)
-{
-	warGlobs.lobbyDisableIPv6 = enabled;
-}
-
-bool war_getLobbyFilterIPv6Only()
-{
-	return warGlobs.lobbyFilterIPv6Only;
-}
-
-void war_setLobbyFilterIPv6Only(bool enabled)
-{
-	warGlobs.lobbyFilterIPv6Only = enabled;
 }
 
 bool war_getPlayAudioCue_GroupReporting()

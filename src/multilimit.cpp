@@ -235,8 +235,6 @@ void WzMultiLimitTitleUI::start()
 
 TITLECODE WzMultiLimitTitleUI::run()
 {
-	parent->frontendMultiMessages(false);							// network stuff.
-
 	WidgetTriggers const &triggers = widgRunScreen(psWScreen);
 	unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
 
@@ -376,8 +374,6 @@ void createLimitSet()
 	{
 		updateStructureDisabledFlags();
 		sendOptions();
-
-		NETsetLobbyLimitFlags(ingame.flags);
 	}
 }
 

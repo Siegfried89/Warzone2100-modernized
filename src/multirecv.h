@@ -33,13 +33,11 @@ bool recvDestroyDroid(NETQUEUE queue);
 bool recvDestroyStructure(NETQUEUE queue);
 bool recvBuildFinished(NETQUEUE queue);
 bool recvDestroyFeature(NETQUEUE queue);
-bool recvPing(NETQUEUE queue);
 bool receiveInGameTextMessage(NETQUEUE queue);
 bool recvDroidDisEmbark(NETQUEUE queue);
 bool recvColourRequest(NETQUEUE queue);
 bool recvFactionRequest(NETQUEUE queue);
 bool recvPositionRequest(NETQUEUE queue);
-bool recvOptions(NETQUEUE queue);
 void sendOptions();
 
 void sendHostConfig();
@@ -48,8 +46,6 @@ bool recvHostConfig(NETQUEUE queue);
 bool recvResearchStatus(NETQUEUE queue);
 bool recvLasSat(NETQUEUE queue);
 void recvStructureInfo(NETQUEUE queue);
-bool recvMapFileData(NETQUEUE queue);
-bool recvMapFileRequested(NETQUEUE queue);
 
 bool recvTextMessageAI(NETQUEUE queue);         //AI multiplayer message
 bool recvTeamRequest(NETQUEUE queue);

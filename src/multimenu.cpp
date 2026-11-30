@@ -1200,32 +1200,6 @@ public:
 
 		iV_Lines(lines, WZCOL_BLACK);
 
-#ifdef DEBUG
-		char str[128];
-
-		for (unsigned q = 0; q < 2; ++q)
-		{
-			unsigned xPos = 0;
-			unsigned yPos = q * 12;
-			bool isTotal = q != 0;
-
-			char const *srText[2] = {_("Sent/Received per sec —"), _("Total Sent/Received —")};
-			ssprintf(str, "%s", srText[q]);
-			iV_DrawText(str, x0 + xPos, y0 + height() + yPos, font_small);
-			xPos += iV_GetTextWidth(str, font_small) + 20;
-
-			ssprintf(str, _("Traf: %lu/%lu"), NETgetStatistic(NetStatisticRawBytes, true, isTotal), NETgetStatistic(NetStatisticRawBytes, false, isTotal));
-			iV_DrawText(str, x0 + xPos, y0 + height() + yPos, font_small);
-			xPos += iV_GetTextWidth(str, font_small) + 20;
-
-			ssprintf(str, _("Uncompressed: %lu/%lu"), NETgetStatistic(NetStatisticUncompressedBytes, true, isTotal), NETgetStatistic(NetStatisticUncompressedBytes, false, isTotal));
-			iV_DrawText(str, x0 + xPos, y0 + height() + yPos, font_small);
-			xPos += iV_GetTextWidth(str, font_small) + 20;
-
-			ssprintf(str, _("Pack: %lu/%lu"), NETgetStatistic(NetStatisticPackets, true, isTotal), NETgetStatistic(NetStatisticPackets, false, isTotal));
-			iV_DrawText(str, x0 + xPos, y0 + height() + yPos, font_small);
-	}
-#endif
 	}
 
 	void run(W_CONTEXT *context) override

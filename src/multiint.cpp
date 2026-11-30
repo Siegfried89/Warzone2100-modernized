@@ -58,7 +58,6 @@
 #include "lib/gamelib/gtime.h"
 #include "lib/netplay/netplay.h"
 #include "lib/netplay/netpermissions.h"
-#include "lib/netplay/port_mapping_manager.h"
 #include "lib/widget/editbox.h"
 #include "lib/widget/button.h"
 #include "lib/widget/scrollablelist.h"
@@ -261,7 +260,6 @@ static void stopJoining(std::shared_ptr<WzTitleUI> parent, LOBBY_ERROR_TYPES err
 
 static void sendRoomChatMessage(char const *text, bool skipLocalDisplay = false);
 
-static bool multiplayLacksEnoughPlayersToAutostart();
 
 // ////////////////////////////////////////////////////////////////////////////
 // map previews..
@@ -567,17 +565,10 @@ void loadMultiScripts()
 		loadExtra = true;
 	}
 
-	if (getHostLaunch() == HostLaunch::Autohost)
-	{
-		ininame = "autohost/" + WzString::fromUtf8(wz_skirmish_test());
-		path = "autohost/";
-		loadExtra = true;
-	}
-
 	// A savegame of a game launched with such a settings file runs its scripts too
 	launchScriptsIni.clear();
 	launchScriptsPath.clear();
-	if (getHostLaunch() == HostLaunch::Skirmish || getHostLaunch() == HostLaunch::Autohost)
+	if (getHostLaunch() == HostLaunch::Skirmish)
 	{
 		launchScriptsIni = ininame;
 		launchScriptsPath = path;
@@ -817,7 +808,7 @@ static void loadMapPreview(bool hideInterface, std::string mapName, const Sha256
 	LEVEL_DATASET *psLevel = levFindDataSet(mapName.c_str(), &mapHash);
 	if (psLevel == nullptr)
 	{
-		debug(LOG_INFO, "Could not find level dataset \"%s\" %s. We %s waiting for a download.", mapName.c_str(), mapHash.toString().c_str(), !NET_getDownloadingWzFiles().empty() ? "are" : "aren't");
+		debug(LOG_INFO, "Could not find level dataset \"%s\" %s.", mapName.c_str(), mapHash.toString().c_str());
 		loadEmptyMapPreview();
 		return;
 	}
@@ -2346,8 +2337,6 @@ void WzMultiplayerOptionsTitleUI::openMapChooser()
 	if (NetPlay.isHost && NetPlay.bComms)
 	{
 		sendOptions();
-
-		NETsetLobbyOptField(game.map, NET_LOBBY_OPT_FIELD::MAPNAME);
 	}
 }
 
@@ -3123,433 +3112,12 @@ static bool SendPlayerSlotTypeRequest(uint32_t player, bool isSpectator)
 	return true;
 }
 
-static bool recvPlayerSlotTypeRequestAndPop(WzMultiplayerOptionsTitleUI& titleUI, NETQUEUE queue)
-{
-	// A player is requesting a slot type change
-	// ex. player -> spectator
-
-	uint32_t playerIndex;
-	bool desiredIsSpectator = false;
-	auto r = NETbeginDecode(queue, NET_PLAYER_SLOTTYPE_REQUEST);
-	NETuint32_t(r, playerIndex);
-	NETbool(r, desiredIsSpectator);
-	NETend(r);
-
-	NETpop(queue); // this function *must* handle popping the message itself since, if a player index switch occurs, the queue may be invalidated
-
-	// Basic parameter validation
-
-	if (!ingame.localJoiningInProgress)  // Only if game hasn't actually started yet.
-	{
-		debug(LOG_WARNING, "Player indexes cannot be swapped after game has started");
-		return false;
-	}
-
-	if (playerIndex >= MAX_CONNECTED_PLAYERS)
-	{
-		debug(LOG_ERROR, "Invalid NET_PLAYER_SLOTTYPE_REQUEST from player %" PRIu32 ": Tried to change player %" PRIu32 "",
-			  queue.index, playerIndex);
-		return false;
-	}
-
-	if (whosResponsible(playerIndex) != queue.index && !(queue.index == NetPlay.hostPlayer && whosResponsible(playerIndex) == selectedPlayer && selectedPlayer != NetPlay.hostPlayer))
-	{
-		HandleBadParam("NET_PLAYER_SLOTTYPE_REQUEST given incorrect params.", playerIndex, queue.index);
-		return false;
-	}
-
-	if (desiredIsSpectator == NetPlay.players[playerIndex].isSpectator)
-	{
-		// no-op change - this may be a response to a request
-		if (NetPlay.isHost)
-		{
-			if (!desiredIsSpectator || !bHostRequestedMoveToPlayers.at(playerIndex))
-			{
-				debug(LOG_NET, "Ignoring unrequested no-op NET_PLAYER_SLOTTYPE_REQUEST from %" PRIu8, queue.index);
-				return false;
-			}
-			bHostRequestedMoveToPlayers[playerIndex] = false;
-		}
-		std::string playerName = getPlayerName(playerIndex);
-		std::string text;
-		if (NetPlay.isHost)
-		{
-			// client sending response
-			if (desiredIsSpectator)
-			{
-				text = astringf(_("Spectator %s wants to remain a Spectator"), playerName.c_str());
-			}
-			else
-			{
-				text = astringf(_("Player %s wants to remain a Player"), playerName.c_str());
-			}
-		}
-		else
-		{
-			// host sending a denial
-			if (desiredIsSpectator)
-			{
-				text = _("Host has declined to switch you to a Player");
-			}
-			else
-			{
-				text = _("Unable to switch to Spectator");
-			}
-		}
-		displayRoomSystemMessage(text.c_str());
-		return false;
-	}
-
-	if (!NetPlay.isHost)
-	{
-		// Client-only message handling
-		// The host can ask a client (us) if we want to switch player slot type
-		if (queue.index != NetPlay.hostPlayer)
-		{
-			// Only the host can ask!
-			debug(LOG_ERROR, "Invalid NET_PLAYER_SLOTTYPE_REQUEST from player %" PRIu32 "", queue.index);
-			return false;
-		}
-
-		if (!hasNotificationsWithTag(SLOTTYPE_REQUEST_TAG))
-		{
-			WZ_Notification notification;
-			notification.duration = 0;
-			std::string contentTitle;
-			std::string contentText;
-			std::string proceedButtonText;
-			std::string notificationId;
-			if (desiredIsSpectator)
-			{
-				contentTitle = _("Do you want to spectate?");
-				contentText = _("The host of this game wants to know if you're willing to spectate?");
-				contentText += "\n";
-				contentText += _("You are currently a Player.");
-				proceedButtonText = _("Yes, I will spectate!");
-				notificationId = "spectate";
-			}
-			else
-			{
-				contentTitle = _("Do you want to play?");
-				contentText = _("The host of this game wants to know if you'd like to play?");
-				contentText += "\n";
-				contentText += _("You are currently a Spectator.");
-				proceedButtonText = _("Yes, I want to play!");
-				notificationId = "play";
-			}
-			notification.contentTitle = contentTitle;
-			notification.contentText = contentText;
-			notification.action = WZ_Notification_Action(proceedButtonText, [desiredIsSpectator](const WZ_Notification&) {
-				SendPlayerSlotTypeRequest(selectedPlayer, desiredIsSpectator);
-			});
-			notification.onDismissed = [](const WZ_Notification&, WZ_Notification_Dismissal_Reason reason) {
-				if (reason != WZ_Notification_Dismissal_Reason::USER_DISMISSED) { return; }
-				// Notify the host that the answer is "no" by sending a no-op PlayerSlotTypeRequest
-				SendPlayerSlotTypeRequest(selectedPlayer, NetPlay.players[selectedPlayer].isSpectator);
-			};
-			const std::string notificationIdentifierPrefix = SLOTTYPE_NOTIFICATION_ID_PREFIX;
-			const std::string notificationIdentifier = notificationIdentifierPrefix + notificationId;
-			notification.displayOptions = WZ_Notification_Display_Options::makeIgnorable(notificationIdentifier, 2);
-			notification.onIgnored = [](const WZ_Notification&) {
-				// Notify the host that the answer is "no" by sending a no-op PlayerSlotTypeRequest
-				SendPlayerSlotTypeRequest(selectedPlayer, NetPlay.players[selectedPlayer].isSpectator);
-			};
-			notification.tag = SLOTTYPE_REQUEST_TAG;
-
-			addNotification(notification, WZ_Notification_Trigger::Immediate());
-		}
-
-		return true;
-	}
-
-	// Host-only message handling
-
-	ASSERT_HOST_ONLY(return false);
-
-	if (locked.spectators)
-	{
-		return false;
-	}
-
-	const bool answersHostRequest = !desiredIsSpectator && bHostRequestedMoveToPlayers.at(playerIndex);
-	if (queue.index != NetPlay.hostPlayer && !answersHostRequest && !slotTypeRequestLimit.allow(queue.index))
-	{
-		debug(LOG_NET, "Ignoring NET_PLAYER_SLOTTYPE_REQUEST from %" PRIu8 ": too many requests", queue.index);
-		// Notify the player that the answer is "no" by sending a no-op PlayerSlotTypeRequest
-		SendPlayerSlotTypeRequest(playerIndex, NetPlay.players[playerIndex].isSpectator);
-		return false;
-	}
-
-	if (desiredIsSpectator)
-	{
-		auto newSpectatorIdx = NETmovePlayerToSpectatorOnlySlot(playerIndex, false);
-		if (!newSpectatorIdx.has_value())
-		{
-			// Notify the player that the answer is "no" / the move failed by sending a no-op PlayerSlotTypeRequest
-			SendPlayerSlotTypeRequest(playerIndex, NetPlay.players[playerIndex].isSpectator);
-			return false;
-		}
-
-		sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::PlayerMovedToSpectators, 0, newSpectatorIdx);
-		resetReadyStatus(true);		//reset and send notification to all clients
-	}
-	else
-	{
-		// Spectator wants to switch to a player slot
-
-		// Try a move to any open player slot
-		optional<uint32_t> newPlayerIdx;
-		auto result = NETmoveSpectatorToPlayerSlot(playerIndex, newPlayerIdx, bHostRequestedMoveToPlayers.at(playerIndex));
-		bHostRequestedMoveToPlayers[playerIndex] = false;
-		switch (result)
-		{
-			case SpectatorToPlayerMoveResult::SUCCESS:
-			{
-				// Was able to move spectator to an open player slot automatically
-				sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::SpectatorMovedToPlayers, 0, newPlayerIdx);
-				resetReadyStatus(true);		//reset and send notification to all clients
-				break;
-			}
-			case SpectatorToPlayerMoveResult::NEEDS_SLOT_SELECTION:
-			{
-				if (headlessGameMode())
-				{
-					// displaying a UI won't work
-					// so instead, send a room message about the failure
-					sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::MoveToPlayersFailedNoSlot, 0, playerIndex);
-					return true; // and immediately return
-				}
-
-				// Display a notification that a spectator would like to switch to a player
-				std::string notificationTag = SLOTTYPE_REQUEST_TAG;
-				notificationTag += "::" + std::to_string(playerIndex);
-				if (hasNotificationsWithTag(notificationTag))
-				{
-					// no nagging permitted - there's already a notification queued for this player index
-					break;
-				}
-				auto playerSlotSwapChooserUp = titleUI.playerSlotSwapChooserOpenForPlayer();
-				if (playerSlotSwapChooserUp.has_value() && playerSlotSwapChooserUp.value() == playerIndex)
-				{
-					// no nagging permitted - the host already has the player slot swap chooser up for this player!
-					break;
-				}
-				WZ_Notification notification;
-				notification.duration = 0;
-				std::string contentTitle = _("Spectator would like to become a Player");
-				std::string contentText = astringf(_("Spectator \"%s\" would like to become a player."), getPlayerName(playerIndex)); // NOTE: Do not pass true as second parameter, as this only gets shown on the host
-				contentText += "\n";
-				contentText += _("However, there are currently no open Player slots.");
-				contentText += "\n\n";
-				contentText += _("Would you like to swap this Spectator with a Player?");
-				std::string proceedButtonText = _("Yes, select Player slot");
-				notification.contentTitle = contentTitle;
-				notification.contentText = contentText;
-				std::weak_ptr<WzMultiplayerOptionsTitleUI> weakTitleUI(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(titleUI.shared_from_this()));
-				notification.action = WZ_Notification_Action(proceedButtonText, [playerIndex, weakTitleUI](const WZ_Notification&) {
-					auto strongTitleUI = weakTitleUI.lock();
-					ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Expected Title UI is gone");
-					widgScheduleTask([weakTitleUI, playerIndex] {
-						auto strongTitleUI = weakTitleUI.lock();
-						ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Expected Title UI is gone");
-						strongTitleUI->openPlayerSlotSwapChooser(playerIndex);
-					});
-				});
-				notification.onDismissed = [playerIndex](const WZ_Notification&, WZ_Notification_Dismissal_Reason reason) {
-					if (reason != WZ_Notification_Dismissal_Reason::USER_DISMISSED) { return; }
-					// Notify the player that the answer is "no" by sending a no-op PlayerSlotTypeRequest
-					SendPlayerSlotTypeRequest(playerIndex, NetPlay.players[playerIndex].isSpectator);
-				};
-				notification.tag = notificationTag;
-
-				addNotification(notification, WZ_Notification_Trigger::Immediate());
-				// "handled" - now up to the host to decide what happens, so return true below
-				break;
-			}
-			case SpectatorToPlayerMoveResult::FAILED:
-			{
-				// Notify the player that the answer is "no" by sending a no-op PlayerSlotTypeRequest
-				SendPlayerSlotTypeRequest(playerIndex, NetPlay.players[playerIndex].isSpectator);
-				return false;
-			}
-		}
-	}
-
-	return true;
-}
-
 enum class SwapPlayerIndexesResult
 {
 	SUCCESS,
 	FAILURE,
 	ERROR_HOST_MADE_US_PLAYER_WITHOUT_PERMISSION,
 };
-
-static SwapPlayerIndexesResult recvSwapPlayerIndexes(NETQUEUE queue, const std::shared_ptr<WzTitleUI>& parent)
-{
-	// A special message that can be triggered by the host to queue-up a player index swap (for example, converting a player to a spectator-only slot - really should only be used for converting between player and spectator slots in the lobby)
-	// For the player being moved, this simulates a lot of the effects of a join, followed by a (quiet / virtual) "leave" of the old slot
-	// For other players, this provides a message and a (quiet / virtual) "leave" of the old slot
-	// Everyone then waits for the host to provide updated NET_PLAYER_INFO
-
-	ASSERT_OR_RETURN(SwapPlayerIndexesResult::FAILURE, queue.index == NetPlay.hostPlayer, "Message received from non-host user");
-
-	uint32_t playerIndexA;
-	uint32_t playerIndexB;
-
-	auto r = NETbeginDecode(queue, NET_PLAYER_SWAP_INDEX);
-	NETuint32_t(r, playerIndexA);
-	NETuint32_t(r, playerIndexB);
-	NETend(r);
-
-	if (!ingame.localJoiningInProgress)  // Only if game hasn't actually started yet.
-	{
-		debug(LOG_ERROR, "Player indexes cannot be swapped after game has started");
-		return SwapPlayerIndexesResult::FAILURE;
-	}
-	if (NetPlay.isHost)
-	{
-		debug(LOG_ERROR, "Should never be called for the host");
-		return SwapPlayerIndexesResult::FAILURE;
-	}
-
-	if (playerIndexA >= MAX_CONNECTED_PLAYERS)
-	{
-		debug(LOG_ERROR, "Bad player number (%" PRIu32 ") received from host!", playerIndexA);
-		return SwapPlayerIndexesResult::FAILURE;
-	}
-
-	if (playerIndexB >= MAX_CONNECTED_PLAYERS)
-	{
-		debug(LOG_ERROR, "Bad player number (%" PRIu32 ") received from host!", playerIndexB);
-		return SwapPlayerIndexesResult::FAILURE;
-	}
-
-	// Make sure neither is the host index, as this is *not* supported for the host
-	if (playerIndexA == NetPlay.hostPlayer || playerIndexB == NetPlay.hostPlayer)
-	{
-		debug(LOG_ERROR, "Cannot swap host slot! (players: %" PRIu32 ", %" PRIu32 ")!", playerIndexA, playerIndexB);
-		return SwapPlayerIndexesResult::FAILURE;
-	}
-
-	// Backup some data
-	std::array<bool, 2> wasSpectator = {NetPlay.players[playerIndexA].isSpectator, NetPlay.players[playerIndexB].isSpectator};
-
-	// 1.) Simulate the old slots "leaving" (quietly)
-	// From handling of NET_PLAYER_DROPPED (to cleanup old player indexes - wait for new player info from host)
-	std::array<uint32_t, 2> playerIndexes = {playerIndexA, playerIndexB};
-	for (auto playerIndex : playerIndexes)
-	{
-		// From MultiPlayerLeave()
-		//  From clearPlayer() - this is needed to disconnect PlayerReferences so, for example, old chat messages are still associated with the proper player
-		NetPlay.playerReferences[playerIndex]->disconnect();
-		NetPlay.playerReferences[playerIndex] = std::make_shared<PlayerReference>(playerIndex);
-
-//		NetPlay.players[playerIndex].difficulty = AIDifficulty::DISABLED;
-		//
-		NET_InitPlayer(playerIndex, false);
-		NETsetPlayerConnectionStatus(CONNECTIONSTATUS_PLAYER_DROPPED, playerIndex); // needed??
-		if (playerIndex < MAX_PLAYERS)
-		{
-			resetLobbyChangePlayerVote(playerIndex);
-		}
-	}
-	std::swap(ingame.hostChatPermissions[playerIndexA], ingame.hostChatPermissions[playerIndexB]);
-	std::swap(ingame.muteChat[playerIndexA], ingame.muteChat[playerIndexB]);
-	std::swap(ingame.VerifiedIdentity[playerIndexA], ingame.VerifiedIdentity[playerIndexB]);
-	std::swap(ingame.PingTimes[playerIndexA], ingame.PingTimes[playerIndexB]);
-	playerSpamMuteNotifyIndexSwap(playerIndexA, playerIndexB);
-	invalidMessageLogNotifyIndexSwap(playerIndexA, playerIndexB);
-	lobbyRequestRateLimitsNotifyIndexSwap(playerIndexA, playerIndexB);
-	multiSyncPlayerSwap(playerIndexA, playerIndexB);
-	multiOptionPrefValuesSwap(playerIndexA, playerIndexB);
-
-	if (playerIndexA == selectedPlayer || playerIndexB == selectedPlayer)
-	{
-		uint32_t oldPlayerIndex = selectedPlayer;
-		uint32_t newPlayerIndex = (playerIndexA == selectedPlayer) ? playerIndexB : playerIndexA;
-		bool selectedPlayerWasSpectator = wasSpectator[(playerIndexA == selectedPlayer) ? 0 : 1];
-
-		// Send an acknowledgement that we received and are processing the player index swap for us
-		auto w = NETbeginEncode(NETnetQueue(NetPlay.hostPlayer), NET_PLAYER_SWAP_INDEX_ACK);
-		NETuint32_t(w, oldPlayerIndex);
-		NETuint32_t(w, newPlayerIndex);
-		NETend(w);
-
-		// 1.) Basically what happens in NETjoinGame after receiving NET_ACCEPTED
-
-		selectedPlayer = newPlayerIndex;
-		realSelectedPlayer = selectedPlayer;
-		debug(LOG_NET, "NET_PLAYER_SWAP_INDEX received for me. Switching from player %" PRIu32 " to player %" PRIu32 "", oldPlayerIndex,newPlayerIndex);
-
-		// Must be called *after* we swap the selectedPlayer / realSelectedPlayer
-		swapPlayerMultiStatsLocal(playerIndexA, playerIndexB);
-
-		NetPlay.players[selectedPlayer].allocated = true;
-		setPlayerName(selectedPlayer, sPlayer);
-		NetPlay.players[selectedPlayer].heartbeat = true;
-
-		// Ensure name is set properly (and re-send to host)
-		NETchangePlayerName(selectedPlayer, (char *)sPlayer);			// update since we're simulating re-joining
-
-		// 2.) Basically what happens in joinGameInternalConnect after successful NETjoinGame
-
-		// Move my stats to the new player slot, and then broadcast
-		PLAYERSTATS	playerStats;
-		loadMultiStats(sPlayer, &playerStats);
-		setMultiStats(selectedPlayer, playerStats, false);
-		setMultiStats(selectedPlayer, playerStats, true);
-
-		if (selectedPlayer < MAX_PLAYERS && war_GetSPcolor() >= 0)
-		{
-			SendColourRequest(selectedPlayer, static_cast<UBYTE>(war_GetSPcolor()));	// MOD (26.11.): die Farbe aus dem Hauptmenue
-		}
-		if (selectedPlayer < MAX_PLAYERS)
-		{
-			SendFactionRequest(selectedPlayer, static_cast<UBYTE>(war_getPlayerFaction()));	// MOD: the faction chosen in the main menu
-		}
-
-		if (selectedPlayerWasSpectator != NetPlay.players[selectedPlayer].isSpectator)
-		{
-			// Spectator status of player slot changed
-			debug(LOG_NET, "Spectator status changed! From %s to %s", (selectedPlayerWasSpectator) ? "true" : "false", (NetPlay.players[selectedPlayer].isSpectator) ? "true" : "false");
-			if (!NetPlay.players[selectedPlayer].isSpectator)
-			{
-				if (!bRequestedSelfMoveToPlayers)
-				{
-					// Host moved us from spectators to players, but we never asked for the move
-					debug(LOG_NET, "The host tried to move us to Players, but we never gave permission.");
-					return SwapPlayerIndexesResult::ERROR_HOST_MADE_US_PLAYER_WITHOUT_PERMISSION;
-				}
-				else
-				{
-					// We did indeed give permission for the move, so reset the flag
-					bRequestedSelfMoveToPlayers = false;
-				}
-			}
-		}
-
-		if ((game.blindMode != BLIND_MODE::NONE) && (selectedPlayer < MAX_PLAYERS))
-		{
-			std::string blindLobbyMessage = _("BLIND LOBBY NOTICE:");
-			blindLobbyMessage += "\n- ";
-			blindLobbyMessage += astringf(_("You have been assigned the codename: \"%s\""), getPlayerGenericName(selectedPlayer));
-			displayRoomNotifyMessage(blindLobbyMessage.c_str());
-		}
-	}
-	else
-	{
-		swapPlayerMultiStatsLocal(playerIndexA, playerIndexB);
-
-		// TODO: display a textual description of the move
-		// just wait for the new player info to be broadcast by the host
-	}
-
-	ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
-	netPlayersUpdated = true;	// update the player box.
-
-	return SwapPlayerIndexesResult::SUCCESS;
-}
 
 // ////////////////////////////////////////////////////////////////////////////
 
@@ -4830,7 +4398,6 @@ static void stopJoining(std::shared_ptr<WzTitleUI> parent, LOBBY_ERROR_TYPES err
 		sendLeavingMsg();								// say goodbye
 		NETclose();										// quit running game.
 
-		NET_clearDownloadingWZFiles();
 		ingame.localJoiningInProgress = false;			// reset local flags
 		ingame.localOptionsReceived = false;
 
@@ -4877,7 +4444,6 @@ static void stopJoining(std::shared_ptr<WzTitleUI> parent, LOBBY_ERROR_TYPES err
 	}
 	debug(LOG_NET, "We have stopped joining.");
 	ActivityManager::instance().joinedLobbyQuit(errorResult);
-	NETremRedirects();
 	changeTitleUI(parent);
 	selectedPlayer = 0;
 	realSelectedPlayer = 0;
@@ -4972,12 +4538,12 @@ static bool loadMapChallengeSettings(WzConfig& ini)
 		locked.bases = ini.value("bases", challengeActive).toBool();
 		locked.spectators = ini.value("spectators", challengeActive).toBool();
 		locked.name = ini.value("name", false).toBool();
-		locked.readybeforefull = ini.value("readybeforefull", (getHostLaunch() == HostLaunch::Autohost)).toBool();
+		locked.readybeforefull = ini.value("readybeforefull", false).toBool();
 		locked.cheats = ini.value("cheats", false).toBool();
 	}
 	ini.endGroup();
 
-	const bool bIsAutoHostOrAutoGame = getHostLaunch() == HostLaunch::Skirmish || getHostLaunch() == HostLaunch::Autohost;
+	const bool bIsAutoHostOrAutoGame = getHostLaunch() == HostLaunch::Skirmish;
 	if (challengeActive || bIsAutoHostOrAutoGame)
 	{
 		ini.beginGroup("challenge");
@@ -5011,18 +4577,7 @@ static bool loadMapChallengeSettings(WzConfig& ini)
 			game.maxPlayers = mapData->players;
 
 			uint8_t configuredMaxPlayers = ini.value("maxPlayers", game.maxPlayers).toUInt();
-			if (getHostLaunch() == HostLaunch::Autohost)
-			{
-				// always use the autohost config - if it specifies an invalid number of players, this is a bug in the config
-				// however, maxPlayers must still be limited to MAX_PLAYERS
-				ASSERT(configuredMaxPlayers < MAX_PLAYERS, "Configured maxPlayers (%" PRIu8 ") exceeds MAX_PLAYERS (%d)", configuredMaxPlayers, (int)MAX_PLAYERS);
-				configuredMaxPlayers = std::min<uint8_t>(configuredMaxPlayers, MAX_PLAYERS);
-				game.maxPlayers = std::max((uint8_t)1u, configuredMaxPlayers);
-			}
-			else
-			{
-				game.maxPlayers = std::min(std::max((uint8_t)1u, configuredMaxPlayers), game.maxPlayers);
-			}
+			game.maxPlayers = std::min(std::max((uint8_t)1u, configuredMaxPlayers), game.maxPlayers);
 			game.scavengers = ini.value("scavengers", game.scavengers).toInt();
 			game.alliance = ini.value("alliances", ALLIANCES_TEAMS).toInt();
 			game.power = ini.value("powerLevel", game.power).toInt();
@@ -5323,11 +4878,6 @@ static bool loadMapChallengeAndPlayerSettings(bool forceLoadPlayers = false)
 		ininame = "tests/" + WzString::fromUtf8(wz_skirmish_test());
 		warnIfMissing = true;
 	}
-	if (getHostLaunch() == HostLaunch::Autohost)
-	{
-		ininame = "autohost/" + WzString::fromUtf8(wz_skirmish_test());
-		warnIfMissing = true;
-	}
 
 	const bool bIsOnline = NetPlay.bComms && NetPlay.isHost;
 	if (!PHYSFS_exists(ininame.toUtf8().c_str()))
@@ -5466,35 +5016,6 @@ void multiLobbyRandomizeOptions()
 
 	refreshMultiplayerOptionsTitleUIIfActive();
 
-	NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
-}
-
-void displayLobbyDisabledNotification()
-{
-	if (!hasNotificationsWithTag(LOBBY_DISABLED_TAG))
-	{
-		WZ_Notification notification;
-		notification.duration = 0;
-		notification.contentTitle = _("Multiplayer Lobby Support Unavailable");
-
-		notification.contentText = _("Your client cannot connect to the mutiplayer lobby.");
-		notification.contentText += "\n\n";
-		notification.contentText += _("Please click the button below for more information on how to fix it.");
-
-		std::string infoLink = NET_getLobbyDisabledInfoLinkURL();
-		notification.action = WZ_Notification_Action(_("More Information"), [infoLink](const WZ_Notification&) {
-			// Open the infoLink url
-			wzAsyncExecOnMainThread([infoLink]{
-				if (!openURLInBrowser(infoLink.c_str()))
-				{
-					debug(LOG_ERROR, "Failed to open url in browser: \"%s\"", infoLink.c_str());
-				}
-			});
-		});
-		notification.tag = LOBBY_DISABLED_TAG;
-
-		addNotification(notification, WZ_Notification_Trigger::Immediate());
-	}
 }
 
 bool WzMultiplayerOptionsTitleUI::startHost()
@@ -5514,14 +5035,13 @@ bool WzMultiplayerOptionsTitleUI::startHost()
 		ingame.muteChat[i] = false;
 	}
 	resetAllMultiOptionPrefValues();
-	multiSyncResetAllChallenges();
 
 	if (game.blindMode != BLIND_MODE::NONE)
 	{
 		generateBlindIdentity();
 	}
 
-	const bool bIsAutoHostOrAutoGame = getHostLaunch() == HostLaunch::Skirmish || getHostLaunch() == HostLaunch::Autohost;
+	const bool bIsAutoHostOrAutoGame = getHostLaunch() == HostLaunch::Skirmish;
 	if (!hostCampaign((char*)game.name, (char*)sPlayer, spectatorHost, bIsAutoHostOrAutoGame, defaultOpenSpectatorSlots))
 	{
 		displayRoomSystemMessage(_("Sorry! Failed to host the game."));
@@ -5531,11 +5051,6 @@ bool WzMultiplayerOptionsTitleUI::startHost()
 			wzQuit(1);
 		}
 		return false;
-	}
-
-	if (NET_getLobbyDisabled())
-	{
-		displayLobbyDisabledNotification();
 	}
 
 	updateInActualHostedLobby(true);
@@ -5599,7 +5114,6 @@ void WzMultiplayerOptionsTitleUI::processMultiopWidgets(UDWORD id)
 			if (NetPlay.isHost && NetPlay.bComms)
 			{
 				sendOptions();
-				NETsetLobbyOptField(NetPlay.players[selectedPlayer].name, NET_LOBBY_OPT_FIELD::HOSTNAME);
 			}
 		}
 		else
@@ -5711,7 +5225,6 @@ void startMultiplayerGame()
 		modfactech::prepareStart();   // MOD (17.11. 15:46): KI-Gegner zufaellige Fraktion, Fraktionsfarben
 		debug(LOG_NET, "sending our options to all clients");
 		sendOptions();
-		NEThaltJoining(true);						// stop new players entering.
 		ingame.TimeEveryoneIsInGame = nullopt;
 		ingame.cheatsLocked = getLockedOptions().cheats;
 		ingame.endTime = nullopt;
@@ -5746,12 +5259,10 @@ void handleAutoReadyRequest()
 
 	bool desiredReadyState = NetPlay.players[selectedPlayer].ready;
 
-	// Spectators should automatically become ready as soon as necessary files are downloaded
-	// and not-ready when files remain to be downloaded
+	// Spectators are always ready (there is nothing to download)
 	if (NetPlay.players[selectedPlayer].isSpectator)
 	{
-		bool haveData = NET_getDownloadingWzFiles().empty();
-		desiredReadyState = haveData;
+		desiredReadyState = true;
 	}
 
 	if (desiredReadyState != NetPlay.players[selectedPlayer].ready)
@@ -5828,7 +5339,6 @@ public:
 		resetReadyStatus(false);
 		sendOptions();
 		refreshMultiplayerOptionsTitleUIIfActive(); //refresh to see the proper tech level in the map name
-		NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
 		return true;
 	}
 	virtual bool changeAlliances(uint8_t allianceValue) override
@@ -5845,7 +5355,6 @@ public:
 		netPlayersUpdated = true;
 		sendOptions();
 		refreshMultiplayerOptionsTitleUIIfActive(); //refresh to see the proper tech level in the map name
-		NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
 		return true;
 	}
 	virtual bool changeScavengers(uint8_t scavsValue) override
@@ -5983,527 +5492,12 @@ public:
 
 static WzHostLobbyOperationsInterface cmdInterface;
 
-static int getBoundedMinAutostartPlayerCount()
-{
-	int minAutoStartPlayerCount = min_autostart_player_count();
-	if (minAutoStartPlayerCount <= 0)
-	{
-		// there is no minimum configured
-		return -1;
-	}
-	int numAIPlayers = 0;
-	int maxPlayerSlots = 0;
-	for (int j = 0; j < MAX_PLAYERS; j++)
-	{
-		if ((NetPlay.players[j].allocated || NetPlay.players[j].ai == AI_OPEN) && NetPlay.players[j].position < game.maxPlayers)
-		{
-			maxPlayerSlots++;
-		}
-		else if (!NetPlay.players[j].allocated && NetPlay.players[j].ai >= 0)
-		{
-			numAIPlayers++;
-		}
-	}
-	if (minAutoStartPlayerCount > maxPlayerSlots)
-	{
-		debug(LOG_WARNING, "startplayers (%d) exceeds maxPlayerSlots (%d) - using the latter; (game.maxPlayers: %" PRIu8 ", # ai players: %d)", minAutoStartPlayerCount, maxPlayerSlots, game.maxPlayers, numAIPlayers);
-		minAutoStartPlayerCount = maxPlayerSlots;
-	}
-
-	return minAutoStartPlayerCount;
-}
-
-WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::frontendMultiMessages(bool running)
-{
-	NETQUEUE queue;
-	uint8_t type;
-	bool ignoredMessage = false;
-
-	while (NETrecvNet(&queue, &type))
-	{
-		if (!shouldProcessMessage(queue, type))
-		{
-			continue;
-		}
-
-		// Copy the message to the global one used by the new NET API
-		switch (type)
-		{
-		case NET_FILE_REQUESTED:
-			recvMapFileRequested(queue);
-			break;
-
-		case NET_FILE_PAYLOAD:
-			{
-				if (NetPlay.hostPlayer != queue.index)
-				{
-					HandleBadParam("NET_FILE_PAYLOAD given incorrect params.", 255, queue.index);
-					ignoredMessage = true;
-					break;
-				}
-
-				bool done = recvMapFileData(queue);
-				if (done)
-				{
-					refreshMultiplayerOptionsTitleUIIfActive(); //refresh to see the proper tech level in the map name
-				}
-				// spectators should automatically become ready as soon as necessary files are downloaded
-				// and not-ready when files remain to be downloaded
-				handleAutoReadyRequest();
-				break;
-			}
-
-		case NET_FILE_CANCELLED:
-			{
-				ASSERT_HOST_ONLY(break);
-
-				Sha256 hash;
-				hash.setZero();
-
-				auto r = NETbeginDecode(queue, NET_FILE_CANCELLED);
-				NETbin(r, hash.bytes, hash.Bytes);
-				NETend(r);
-
-				debug(LOG_WARNING, "Received file cancel request from player %u, they weren't expecting the file.", queue.index);
-				auto &pWzFiles = NetPlay.players[queue.index].wzFiles;
-				if (pWzFiles == nullptr)
-				{
-					ASSERT(false, "Null wzFiles (player: %" PRIu8 ")", queue.index);
-					break;
-				}
-				auto &wzFiles = *pWzFiles;
-				wzFiles.erase(std::remove_if(wzFiles.begin(), wzFiles.end(), [&](WZFile const &file) { return file.hash == hash; }), wzFiles.end());
-			}
-			break;
-
-		case NET_OPTIONS:					// incoming options file.
-		{
-			if (NetPlay.hostPlayer != queue.index)
-			{
-				HandleBadParam("NET_OPTIONS should be sent by host", 255, queue.index);
-				ignoredMessage = true;
-				break;
-			}
-			if (!recvOptions(queue))
-			{
-				// supplied NET_OPTIONS are not valid
-				stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Disconnected from host:")), WzString(_("Host supplied invalid options")), parent), ERROR_INVALID);
-				return MultiMessagesResult::StoppedJoining;
-			}
-			updateInActualHostedLobby(true);
-			ingame.localOptionsReceived = true;
-
-			handleAutoReadyRequest();
-
-			if (std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent))
-			{
-				addGameOptions();
-				addChatBox();
-			}
-			break;
-		}
-
-		case NET_HOST_CONFIG:
-		{
-			if (NetPlay.hostPlayer != queue.index)
-			{
-				HandleBadParam("NET_HOST_CONFIG should be sent by host", 255, queue.index);
-				ignoredMessage = true;
-				break;
-			}
-			if (!recvHostConfig(queue))
-			{
-				// supplied NET_HOST_CONFIG is not valid
-				stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Disconnected from host:")), WzString(_("Host supplied invalid host config")), parent), ERROR_INVALID);
-				break;
-			}
-			if (std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent))
-			{
-				addChatBox(); // refresh chat box options
-			}
-			break;
-		}
-
-		case NET_COLOURREQUEST:
-			if (multiplayIsStartingGame())
-			{
-				debug(LOG_NET, "Ignoring %s while the game is starting", messageTypeToString(type));
-				break;
-			}
-			recvColourRequest(queue);
-			break;
-
-		case NET_FACTIONREQUEST:
-			if (multiplayIsStartingGame())
-			{
-				debug(LOG_NET, "Ignoring %s while the game is starting", messageTypeToString(type));
-				break;
-			}
-			recvFactionRequest(queue);
-			break;
-
-		case NET_POSITIONREQUEST:
-			if (multiplayIsStartingGame())
-			{
-				debug(LOG_NET, "Ignoring %s while the game is starting", messageTypeToString(type));
-				break;
-			}
-			recvPositionRequest(queue);
-			break;
-
-		case NET_TEAMREQUEST:
-			if (multiplayIsStartingGame())
-			{
-				debug(LOG_NET, "Ignoring %s while the game is starting", messageTypeToString(type));
-				break;
-			}
-			recvTeamRequest(queue);
-			break;
-
-		case NET_READY_REQUEST:
-			{
-				if (multiplayIsStartingGame())
-				{
-					debug(LOG_NET, "Ignoring %s while the game is starting", messageTypeToString(type));
-					break;
-				}
-				const bool readyStatusChanged = recvReadyRequest(queue);
-
-				// If hosting and game not yet started, try to start the game if everyone is ready.
-				if (NetPlay.isHost && multiplayPlayersReady())
-				{
-					if (!multiplayLacksEnoughPlayersToAutostart())
-					{
-						startMultiplayerGame();
-
-						// Start the game before processing more messages.
-						// (startMultiplayerGame transitions to new TitleUI)
-						NETpop(queue);
-						return MultiMessagesResult::StoppedJoining;
-					}
-					else
-					{
-						int minAutoStartPlayerCount = getBoundedMinAutostartPlayerCount();
-						static optional<std::chrono::steady_clock::time_point> lastMinPlayersNotice;
-						const auto now = std::chrono::steady_clock::now();
-						if (minAutoStartPlayerCount > 0 && readyStatusChanged
-							&& (!lastMinPlayersNotice.has_value() || now - lastMinPlayersNotice.value() >= std::chrono::seconds(10)))
-						{
-							lastMinPlayersNotice = now;
-							sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::MinPlayersToStart, minAutoStartPlayerCount);
-						}
-					}
-				}
-				break;
-			}
-
-		case NET_PING:						// diagnostic ping msg.
-			recvPing(queue);
-			break;
-
-		case NET_PLAYER_DROPPED:		// remote player got disconnected
-			{
-				uint32_t player_id = MAX_CONNECTED_PLAYERS;
-
-				auto r = NETbeginDecode(queue, NET_PLAYER_DROPPED);
-				{
-					NETuint32_t(r, player_id);
-				}
-				NETend(r);
-
-				if (player_id >= MAX_CONNECTED_PLAYERS)
-				{
-					debug(LOG_INFO, "** player %u has dropped - huh?", player_id);
-					break;
-				}
-
-				if (queue.index != NetPlay.hostPlayer)
-				{
-					HandleBadParam("NET_PLAYER_DROPPED given incorrect params.", player_id, queue.index);
-					break;
-				}
-
-				resetReadyStatus(false, shouldSkipReadyResetOnPlayerJoinLeaveEvent());
-
-				debug(LOG_INFO, "** player %u has dropped!", player_id);
-
-				MultiPlayerLeave(player_id);		// get rid of their stuff
-				NET_InitPlayer(player_id, false);           // sets index player's array to false
-				NETsetPlayerConnectionStatus(CONNECTIONSTATUS_PLAYER_DROPPED, player_id);
-				if (player_id < MAX_PLAYERS)
-				{
-					resetLobbyChangePlayerVote(player_id);
-				}
-				resetMultiOptionPrefValues(player_id);
-				ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
-				if (player_id == NetPlay.hostPlayer || player_id == selectedPlayer)	// if host quits or we quit, abort out
-				{
-					stopJoining(parent, ERROR_NOERROR);
-				}
-				updateGameOptions();
-				break;
-			}
-		case NET_FIREUP:					// campaign game started.. can fire the whole shebang up...
-			cancelOrDismissVoteNotifications(); // don't need vote notifications anymore
-			cancelOrDismissNotificationsWithTag(LOBBY_DISABLED_TAG);
-			cancelOrDismissNotificationIfTag([](const std::string& tag) {
-				return (tag.rfind(SLOTTYPE_TAG_PREFIX, 0) == 0);
-			});
-			if (NetPlay.hostPlayer != queue.index)
-			{
-				HandleBadParam("NET_FIREUP given incorrect params.", 255, queue.index);
-				break;
-			}
-			debug(LOG_INFO, "NET_FIREUP was received ...");
-			if (ingame.localOptionsReceived)
-			{
-				uint32_t randomSeed = 0;
-				auto r = NETbeginDecode(queue, NET_FIREUP);
-				NETuint32_t(r, randomSeed);
-				NETend(r);
-
-				saveMultiOptionPrefValues(sPlayer, selectedPlayer); // persist any changes to multioption preferences
-
-				gameSRand(randomSeed);  // Set the seed for the synchronised random number generator, using the seed given by the host.
-
-				debug(LOG_NET, "& local Options Received (MP game)");
-				ingame.TimeEveryoneIsInGame = nullopt;			// reset time
-				ingame.cheatsLocked = getLockedOptions().cheats;
-				ingame.endTime = nullopt;
-				resetDataHash();
-				decideWRF();
-
-				bMultiPlayer = true;
-				bMultiMessages = true;
-				changeTitleMode(STARTGAME);
-
-				// Start the game before processing more messages.
-				NETpop(queue);
-				return MultiMessagesResult::StoppedJoining;
-			}
-			ASSERT(false, "NET_FIREUP was received, but !ingame.localOptionsReceived.");
-			break;
-
-		case NET_KICK:						// player is forcing someone to leave
-			{
-				uint32_t player_id = MAX_CONNECTED_PLAYERS;
-				char reason[MAX_KICK_REASON];
-				LOBBY_ERROR_TYPES KICK_TYPE = ERROR_NOERROR;
-
-				auto r = NETbeginDecode(queue, NET_KICK);
-				NETuint32_t(r, player_id);
-				NETstring(r, reason, MAX_KICK_REASON);
-				NETenum(r, KICK_TYPE, ERROR_REDIRECT);
-				NETend(r);
-
-				if (player_id >= MAX_CONNECTED_PLAYERS)
-				{
-					if (recordInvalidMessage(queue.index, NET_KICK))
-					{
-						debug(LOG_INFO, "NET_KICK message from %" PRIu8 " with invalid player_id: (%" PRIu32") - further ones will not be logged", queue.index, player_id);
-					}
-					break;
-				}
-
-				if (player_id < MAX_PLAYERS && queue.index == NetPlay.hostPlayer)
-				{
-					resetLobbyChangePlayerVote(player_id);
-				}
-
-				if (player_id == NetPlay.hostPlayer)
-				{
-					char buf[250] = {'\0'};
-
-					ssprintf(buf, "*Player %d (%s : %s) tried to kick %u", (int) queue.index, getPlayerName(queue.index, true), NetPlay.players[queue.index].IPtextAddress, player_id);
-					NETlogEntry(buf, SYNC_FLAG, 0);
-					debug(LOG_ERROR, "%s", buf);
-					if (NetPlay.isHost)
-					{
-						NETplayerKicked((unsigned int) queue.index);
-					}
-					break;
-				}
-
-				if (selectedPlayer == player_id)	// we've been told to leave.
-				{
-					std::string kickReasonStr = reason;
-					size_t maxLinePos = nthOccurrenceOfChar(kickReasonStr, '\n', 10);
-					if (maxLinePos != std::string::npos)
-					{
-						kickReasonStr = kickReasonStr.substr(0, maxLinePos);
-					}
-					stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("You have been kicked: ")), WzString::fromUtf8(kickReasonStr), parent), KICK_TYPE);
-					debug(LOG_INFO, "You have been kicked, because %s ", kickReasonStr.c_str());
-					displayKickReasonPopup(kickReasonStr.c_str());
-					ActivityManager::instance().wasKickedByPlayer(NetPlay.players[queue.index], KICK_TYPE, reason);
-				}
-				else if (!NetPlay.isHost)
-				{
-					NETplayerKicked(player_id, KICK_TYPE == ERROR_REDIRECT);
-				}
-				break;
-			}
-		case NET_HOST_DROPPED:
-		{
-			auto r = NETbeginDecode(queue, NET_HOST_DROPPED);
-			NETend(r);
-			if (queue.index != NetPlay.hostPlayer)
-			{
-				if (recordInvalidMessage(queue.index, NET_HOST_DROPPED))
-				{
-					debug(LOG_INFO, "Ignoring NET_HOST_DROPPED from %d - further ones will not be logged", (int)queue.index);
-				}
-				break;
-			}
-			stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Connection lost:")), WzString(_("No connection to host.")), parent), ERROR_HOSTDROPPED);
-			debug(LOG_NET, "The host has quit!");
-			break;
-		}
-		case NET_TEXTMSG:					// Chat message
-			if (ingame.localOptionsReceived)
-			{
-				NetworkTextMessage message;
-				if (message.receive(queue)) {
-
-					bool isHostFreeText = (message.sender < 0);
-					if (isHostFreeText)
-					{
-						message.sender = NetPlay.hostPlayer;
-					}
-
-					bool displayedMessage = false;
-					if (isHostFreeText ? !shouldHideHostFreeText() : (!shouldHideFreeChatFrom(message.sender) && !playerSpamMutedUntil(message.sender).has_value()))
-					{
-						displayRoomMessage(buildMessage(message.sender, message.text));
-						audio_PlayTrack(FE_AUDIO_MESSAGEEND);
-						displayedMessage = true;
-						if (!isHostFreeText)
-						{
-							recordPlayerMessageSent(message.sender);
-						}
-					}
-
-					bool isLobbySlashCommand = false;
-					const bool senderIsAdmin = isHostFreeText || lobbyCommandSenderHasAdminPrivs(static_cast<uint32_t>(message.sender));
-					if (lobby_slashcommands_enabled() && (senderIsAdmin || !playerSpamMutedUntil(message.sender).has_value()))
-					{
-						isLobbySlashCommand = processChatLobbySlashCommands(message, cmdInterface);
-						if (isLobbySlashCommand && !displayedMessage)
-						{
-							if (!senderIsAdmin)
-							{
-								recordPlayerMessageSent(message.sender);
-							}
-							// display it anyway, even though user is muted, because it was a processed slash command
-							displayRoomMessage(buildMessage(message.sender, message.text));
-							audio_PlayTrack(FE_AUDIO_MESSAGEEND);
-							displayedMessage = true;
-						}
-					}
-
-					if (!isLobbySlashCommand)
-					{
-						cmdInterfaceLogChatMsg(message, "WZCHATLOB");
-					}
-				}
-			}
-			break;
-
-		case NET_QUICK_CHAT_MSG:
-			if (ingame.localOptionsReceived)
-			{
-				recvQuickChat(queue);
-			}
-			break;
-
-		case NET_VOTE:
-			if (NetPlay.isHost && ingame.localOptionsReceived)
-			{
-				if (recvVote(queue, true))
-				{
-					refreshMultiplayerOptionsTitleUIIfActive();
-				}
-			}
-			break;
-
-		case NET_VOTE_REQUEST:
-			if (!NetPlay.isHost && !NetPlay.players[selectedPlayer].isSpectator)
-			{
-				recvVoteRequest(queue);
-			}
-			break;
-
-		case NET_PLAYER_SLOTTYPE_REQUEST:
-			{
-				// Note: Because this may trigger a player index + queue swap,
-				// it handles NETpop(queue) itself and we must immediately continue to the next loop iteration
-				// i.e. Don't use `queue` after recvPlayerSlotTypeRequestAndPop is called
-				recvPlayerSlotTypeRequestAndPop(*this, queue);
-				continue; // loop for next queue that has a message
-			}
-		case NET_PLAYER_SWAP_INDEX:
-			{
-				auto result = recvSwapPlayerIndexes(queue, parent);
-				if (result != SwapPlayerIndexesResult::SUCCESS)
-				{
-					ignoredMessage = true;
-					if (result == SwapPlayerIndexesResult::ERROR_HOST_MADE_US_PLAYER_WITHOUT_PERMISSION)
-					{
-						// Leave the badly behaved (likely modified) host!
-						sendRoomChatMessage(_("The host moved me to Players, but I never gave permission for this change. Bye!"));
-						debug(LOG_INFO, "Leaving game because host moved us to Players, but we never gave permission.");
-						stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Disconnected from host:")), WzString(_("The host tried to move us to Players, but we never gave permission.")), parent), ERROR_HOSTDROPPED);
-						return MultiMessagesResult::StoppedJoining;
-					}
-				}
-				break;
-			}
-
-		// Note: NET_PLAYER_SWAP_INDEX_ACK is handled in netplay
-
-		default:
-			ignoredMessage = true;
-			break;
-		}
-
-		if (ignoredMessage)
-		{
-			if (recordInvalidMessage(queue.index, type))
-			{
-				debug(LOG_INFO, "Didn't handle %s message from %d - further ones will not be logged", messageTypeToString(type), (int)queue.index);
-			}
-			ignoredMessage = false;
-		}
-
-		NETpop(queue);
-	}
-
-	multiSyncSendPendingPingReplies();
-
-	const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
-	autoLagKickRoutine(now);
-	autoLobbyNotReadyKickRoutine(now);
-
-	return MultiMessagesResult::Continue;
-}
-
 TITLECODE WzMultiplayerOptionsTitleUI::run()
 {
 	static UDWORD	lastrefresh = 0;
 	PLAYERSTATS		playerStats;
 
 	bool isHeadless = headlessGameMode();
-
-	if (frontendMultiMessages(true) == MultiMessagesResult::StoppedJoining)
-	{
-		// shortcut any further processing - stopped joining, this title UI is about to go away
-		return TITLECODE_CONTINUE;
-	}
-	if (NetPlay.isHost)
-	{
-		// send it for each player that needs it
-		sendMap();
-	}
 
 	// MOD (Wunsch 28.11. 17:34): Test-Knopf im Einheiten-Designer - das Testgelaende startet ohne Halt in den Spieleinstellungen
 	if (NetPlay.isHost && modunittest::consumeAutostart())
@@ -6531,13 +5525,6 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 		}
 	}
 
-
-	// update scores and pings if far enough into the game
-	if (ingame.localOptionsReceived && ingame.localJoiningInProgress)
-	{
-		sendScoreCheck();
-		sendPing();
-	}
 
 	// if we don't have the focus, then autoclick in the chatbox.
 	if (!isHeadless && psWScreen->psFocus.expired() && !isMouseOverScreenOverlayChild(mouseX(), mouseY()) && !mouseDown(MOUSE_LMB))
@@ -6596,7 +5583,6 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 					if (NetPlay.isHost && NetPlay.bComms)
 					{
 						sendOptions();
-						NETsetLobbyOptField(NetPlay.players[selectedPlayer].name, NET_LOBBY_OPT_FIELD::HOSTNAME);
 					}
 				}
 				else
@@ -6679,7 +5665,6 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 					if (NetPlay.isHost && NetPlay.bComms)
 					{
 						sendOptions();
-						NETsetLobbyOptField(game.map, NET_LOBBY_OPT_FIELD::MAPNAME);
 					}
 
 					wz_command_interface_output_room_status_json(true);
@@ -6788,31 +5773,6 @@ static void printHostHelpMessagesToConsole()
 		ssprintf(buf, "%s", _("Press the start hosting button to begin hosting a game."));
 		displayRoomNotifyMessage(buf);
 	}
-	if (NetPlay.bComms)
-	{
-		if (NetPlay.isPortMappingEnabled)
-		{
-			if (!ipv4MappingRequest)
-			{
-				return;
-			}
-			switch (PortMappingManager::instance().get_status(ipv4MappingRequest))
-			{
-			// rely on callbacks / output in NETaddRedirects() for everything except pending
-			case PortMappingDiscoveryStatus::IN_PROGRESS:
-				ssprintf(buf, "%s", _("Port mapping creation is in progress..."));
-				displayRoomNotifyMessage(buf);
-				break;
-			default:
-				break;
-			};
-		}
-		else
-		{
-			ssprintf(buf, _("Port mapping disabled by user. Autoconfig of port %d will not happen."), NETgetGameserverPort());
-			displayRoomNotifyMessage(buf);
-		}
-	}
 }
 
 void printBlindModeHelpMessagesToConsole()
@@ -6919,12 +5879,6 @@ void WzMultiplayerOptionsTitleUI::start()
 				changeTitleUI(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Failed to load challenge:")), WzString(_("Failed to load the challenge's map or config")), parent));
 				return;
 			}
-			if (getHostLaunch() == HostLaunch::Autohost)
-			{
-				changeTitleUI(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Failed to process autohost config:")), WzString::format(_("Failed to load the autohost map or config from: %s"), wz_skirmish_test().c_str()), parent));
-				resetHostLaunch(); // Don't load the autohost file on subsequent hosts
-				return;
-			}
 			// otherwise, treat as non-fatal...
 		}
 		game.isMapMod = false;
@@ -7019,16 +5973,13 @@ void WzMultiplayerOptionsTitleUI::start()
 		updateGameOptions();
 	}
 
-	if (autogame_enabled() || getHostLaunch() == HostLaunch::Autohost)
+	if (autogame_enabled())
 	{
 		if (!ingame.localJoiningInProgress)
 		{
 			startHost();
 		}
-		if (!getHostLaunchStartNotReady())
-		{
-			sendReadyRequest(selectedPlayer, true);
-		}
+		sendReadyRequest(selectedPlayer, true);
 		if (getHostLaunch() == HostLaunch::Skirmish)
 		{
 			startMultiplayerGame();
@@ -7448,35 +6399,6 @@ bool multiplayPlayersShouldCheckReady()
 	return isBlindSimpleLobby(game.blindMode) || !multiplayHasOpenPlayerSlot();
 }
 
-static bool multiplayLacksEnoughPlayersToAutostart()
-{
-	if (!NetPlay.isHost)
-	{
-		// host does not share min autostart player count with clients,
-		// so just assume it's disabled (and host will start/autostart when appropriate)
-		return false;
-	}
-	bool allowStart = true;
-	int minAutoStartPlayerCount = getBoundedMinAutostartPlayerCount();
-	if (minAutoStartPlayerCount > 0)
-	{
-		int playersPresent = 0;
-		for (int j = 0; j < MAX_PLAYERS; j++)
-		{
-			if (!NetPlay.players[j].allocated)
-			{
-				continue;
-			}
-			playersPresent++;
-		}
-		if (playersPresent < minAutoStartPlayerCount)
-		{
-			allowStart = false;
-		}
-	}
-	return !allowStart;
-}
-
 /* Returns true if the multiplayer game can start (i.e. all players are ready) */
 bool multiplayPlayersReady()
 {
@@ -7508,7 +6430,7 @@ bool multiplayPlayersReady()
 
 bool multiplayIsStartingGame()
 {
-	return bInActualHostedLobby && multiplayPlayersReady() && !multiplayLacksEnoughPlayersToAutostart();
+	return bInActualHostedLobby && multiplayPlayersReady();
 }
 
 void sendRoomSystemMessage(char const *text)

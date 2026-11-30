@@ -148,7 +148,48 @@ struct Palette
 {
 	std::vector<uint16_t> floor;
 	std::vector<uint16_t> rock;
+	bool floorRotates = false;   ///< Boden aus den Mod-Daten: zufaellig gedreht/gespiegelt verlegen (eine Kachel, kein Muster)
 };
+
+/// (Wunsch 30.11. "der Boden sollte ebener sein, wie in MF - versuch mal die Untergrund-Bodentextur von MF"): die Mod-Daten koennen
+/// in texpages/modunderground.txt die Bodenkacheln des Untergrunds nennen (Zusatzkacheln ab 256, durch Leerzeichen getrennt).
+static bool modUndergroundFloor(std::vector<uint16_t> &out)
+{
+	if (!PHYSFS_exists("texpages/modunderground.txt")) { return false; }
+	char *buf = nullptr;
+	UDWORD size = 0;
+	if (!loadFile("texpages/modunderground.txt", &buf, &size) || buf == nullptr) { return false; }
+	const std::string txt(buf, size);
+	free(buf);
+	std::vector<uint16_t> ids;
+	const char *c = txt.c_str();
+	int id = 0, n = 0;
+	while (sscanf(c, "%d%n", &id, &n) == 1)
+	{
+		c += n;
+		if (id >= static_cast<int>(MOD_TILE_VOID) + 1 && id < static_cast<int>(MOD_TILE_VOID) + modExtTileCount && id <= TILE_NUMMASK)
+		{
+			ids.push_back(static_cast<uint16_t>(id));
+		}
+		else
+		{
+			debug(LOG_ERROR, "modlayermap: Untergrund-Bodenkachel %d gibt es nicht (Zusatzkacheln %d)", id, modExtTileCount);
+		}
+	}
+	if (ids.empty()) { return false; }
+	out = std::move(ids);
+	return true;
+}
+
+/// Bodenkachel fuer ein Feld (hv = Feld-Zufallswert): bei Mod-Boden zufaellig gedreht und gespiegelt
+static uint16_t floorTexture(const Palette &pal, uint32_t hv)
+{
+	const uint16_t id = pal.floor[(hv >> 16) % pal.floor.size()];
+	if (!pal.floorRotates) { return id; }
+	const uint16_t rot = static_cast<uint16_t>(((hv >> 4) & 3u) << TILE_ROTSHIFT);
+	const uint16_t flip = (hv & 0x100u) ? TILE_XFLIP : 0;
+	return static_cast<uint16_t>(id | rot | flip);
+}
 
 bool pickPalette(Palette &p)
 {
@@ -156,6 +197,11 @@ bool pickPalette(Palette &p)
 	for (int id = 0; id < maxId; ++id)
 	{
 		if (terrainTypes[id] == TER_CLIFFFACE) { p.rock.push_back(static_cast<uint16_t>(id)); }
+	}
+	if (modUndergroundFloor(p.floor))
+	{
+		p.floorRotates = true;
+		return !p.rock.empty();
 	}
 	// (Wunsch 30.11. "im Untergrund gibt es anscheinend Strassen, Stromkabel und Beton - da sollte aber keine Zivilisation sein"): vorher
 	// kamen ueber die Bodenart "gebackene Erde" auch Strassen-, Beton- und Mod-Betonkacheln (ab 78) in die Hoehlen. Jetzt nur ausgesuchte
@@ -459,8 +505,7 @@ std::unique_ptr<MAPTILE[]> makeTiles(Layer layer, const Grid &g, const Palette &
 				(void)low;
 				t.height = 1040;
 			}
-			const std::vector<uint16_t> &src = isOpenTile ? pal.floor : pal.rock;
-			t.texture = src[(hv >> 16) % src.size()];
+			t.texture = isOpenTile ? floorTexture(pal, hv) : pal.rock[(hv >> 16) % pal.rock.size()];
 			if (layer == modlayer::ORBIT && !g.tid.empty())
 			{
 				const int16_t v = g.tid[static_cast<size_t>(x) + static_cast<size_t>(y) * W];
@@ -893,7 +938,7 @@ static bool drillOne(int tileX, int tileY, int player, int revealRad, bool refre
 	{
 		MAPTILE &t = m.tiles[static_cast<size_t>(tileX) + static_cast<size_t>(tileY) * W];
 		const uint32_t hv = hash2(tileX / TILE_SPLIT, tileY / TILE_SPLIT, salt);   // (Kachel-Viertelung: eine Textur je Original-Kachel)
-		t.texture = pal.floor[(hv >> 16) % pal.floor.size()];
+		t.texture = floorTexture(pal, hv);
 	}
 	// Eckpunkte: tief, wenn irgendeines der vier angrenzenden Felder offen ist (gleiche Regel wie makeTiles)
 	for (int cy = tileY; cy <= tileY + 1; ++cy)
@@ -917,7 +962,7 @@ static bool drillOne(int tileX, int tileY, int player, int revealRad, bool refre
 			if (cornerLow(nx, ny) && cornerLow(nx + 1, ny) && cornerLow(nx, ny + 1) && cornerLow(nx + 1, ny + 1))
 			{
 				MAPTILE &t = m.tiles[static_cast<size_t>(nx) + static_cast<size_t>(ny) * W];
-				t.texture = pal.floor[(hash2(nx, ny, salt) >> 16) % pal.floor.size()];
+				t.texture = floorTexture(pal, hash2(nx, ny, salt));
 			}
 		}
 	}

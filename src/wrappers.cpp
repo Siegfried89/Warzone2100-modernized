@@ -36,7 +36,6 @@
 #include "lib/ivis_opengl/gfx_api.h"
 #include "lib/ivis_opengl/screen.h"
 #include "lib/ivis_opengl/textdraw.h"
-#include "lib/netplay/connection_provider_registry.h"
 #include "lib/netplay/netplay.h"	// multiplayer
 #include "lib/sound/audio.h"
 #include "lib/framework/wzapp.h"
@@ -77,7 +76,6 @@ static UBYTE    scriptWinLoseVideo = PLAY_NONE;
 static HostLaunch hostlaunch = HostLaunch::Normal;  // used to detect if we are hosting a game via command line option.
 static bool bHeadlessAutoGameModeCLIOption = false;
 static bool bActualHeadlessAutoGameMode = false;
-static bool bHostLaunchStartNotReady = false;
 static bool loadingScreenSessionActive = false;
 
 struct LoadingBarLayout
@@ -211,7 +209,7 @@ static void renderLoadingScreenPass()
 
 bool recalculateEffectiveHeadlessValue()
 {
-	if (hostlaunch == HostLaunch::Skirmish || hostlaunch == HostLaunch::Autohost || hostlaunch == HostLaunch::LoadReplay || autogame_enabled())
+	if (hostlaunch == HostLaunch::Skirmish || hostlaunch == HostLaunch::LoadReplay || autogame_enabled())
 	{
 		// only support headless mode if hostlaunch is --skirmish or --autogame
 		return bHeadlessAutoGameModeCLIOption;
@@ -228,7 +226,6 @@ void setHostLaunch(HostLaunch value)
 void resetHostLaunch()
 {
 	setHostLaunch(HostLaunch::Normal);
-	setHostLaunchStartNotReady(false);
 }
 
 HostLaunch getHostLaunch()
@@ -245,21 +242,6 @@ void setHeadlessGameMode(bool enabled)
 bool headlessGameMode()
 {
 	return bActualHeadlessAutoGameMode;
-}
-
-void setHostLaunchStartNotReady(bool value)
-{
-	bHostLaunchStartNotReady = value;
-}
-
-bool getHostLaunchStartNotReady()
-{
-	if (bHostLaunchStartNotReady && headlessGameMode() && !wz_command_interface_enabled())
-	{
-		debug(LOG_ERROR, "--autohost-not-ready specified while in headless mode without --enablecmdinterface specified. No way to start the host. Ignoring.");
-		bHostLaunchStartNotReady = false;
-	}
-	return bHostLaunchStartNotReady;
 }
 
 
@@ -291,21 +273,10 @@ TITLECODE titleLoop()
 	{
 		bool replayLaunchedFromCommandLine = false;
 		firstcall = false;
-		// First check to see if --host was given as a command line option, if not,
-		// then check --join and if neither, run the normal game menu.
-		if (hostlaunch != HostLaunch::Normal)
+		// --skirmish: straight into the skirmish setup, otherwise the normal game menu
+		if (hostlaunch == HostLaunch::Skirmish)
 		{
-			if (hostlaunch == HostLaunch::Skirmish)
-			{
-				SPinit(LEVEL_TYPE::SKIRMISH);
-			}
-			else // single player
-			{
-				NetPlay.bComms = true; // use network = true
-				bMultiMessages = true;
-				NETinit(war_getHostConnectionProvider());
-				NETinitPortMapping();
-			}
+			SPinit(LEVEL_TYPE::SKIRMISH);
 			bMultiPlayer = true;
 			ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
 			game.type = LEVEL_TYPE::SKIRMISH;

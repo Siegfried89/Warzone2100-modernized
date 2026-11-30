@@ -771,16 +771,6 @@ void	kf_FrameRate()
 {
 	CONPRINTF("FPS %d; PIEs %zu; polys %zu",
 	                          frameRate(), loopPieCount, loopPolyCount);
-	if (runningMultiplayer())
-	{
-		CONPRINTF("NETWORK:  Bytes: s-%zu r-%zu  Uncompressed Bytes: s-%zu r-%zu  Packets: s-%zu r-%zu",
-		                          NETgetStatistic(NetStatisticRawBytes, true),
-		                          NETgetStatistic(NetStatisticRawBytes, false),
-		                          NETgetStatistic(NetStatisticUncompressedBytes, true),
-		                          NETgetStatistic(NetStatisticUncompressedBytes, false),
-		                          NETgetStatistic(NetStatisticPackets, true),
-		                          NETgetStatistic(NetStatisticPackets, false));
-	}
 	gameStats = !gameStats;
 	CONPRINTF("Built: %s %s", getCompileDate(), __TIME__);
 }

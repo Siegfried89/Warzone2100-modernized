@@ -38,11 +38,7 @@ bool ParseCommandLineDebugFlags(int argc, const char * const *argv);
 bool autogame_enabled();
 const std::string &saveandquit_enabled();
 const std::string &wz_skirmish_test();
-bool streamer_spectator_mode();
-bool lobby_slashcommands_enabled();
-bool lobby_slashcommands_hostexit_enabled();
 
-int min_autostart_player_count();
 
 /// The --pathfindingbackend override, or -1 if not set. Test/dev hook to force a
 /// backend for a run instead of taking it from the lobby or config.
