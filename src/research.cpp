@@ -1054,7 +1054,7 @@ static void eventResearchedHandleUpgrades(const RESEARCH *psResearch, const STRU
 		}
 		bool isBodyClass = ctype == "Body";
 		bool isWeaponClass = ctype == "Weapon";
-		for (auto cname : *pPlayerEntityClass) // iterate over all components of this type
+		for (const auto &cname : *pPlayerEntityClass) // iterate over all components of this type (30.11.: no copy of each one's property table)
 		{
 			const auto statsEntityClassObj = cachedStatsObject.find(ctype);
 			if (statsEntityClassObj == cachedStatsObject.end())
