@@ -129,10 +129,6 @@
 #include "campaigninfo.h"
 #include "wzcrashhandlingproviders.h"
 #include "wzpropertyproviders.h"
-#include "buildprovenance/wzbindetails.h"
-#include "buildprovenance/wzbuildinfo.h"
-#include "buildprovenance/wzmanifest.h"
-#include "buildprovenance/wzdatacheck.h"
 #include "3rdparty/gsl_finally.h"
 #include "wzapi.h"
 
@@ -1941,8 +1937,6 @@ void mainShutdown()
 	camtrace::close();
 	setSyncCrcTraceFile("");
 	cleanupOldLogFiles();
-	coreDataCheckShutdown();
-	selfExeDetailsShutdown();
 	// NOTE: urlRequestShutdown is called inside systemShutdown, as it must happen after certain other calls
 	modBreadcrumb("Beenden: Systeme herunterfahren");
 	systemShutdown();
@@ -2030,14 +2024,6 @@ int realmain(int argc, char *argv[])
 
 	/*** Initialize URL Request library ***/
 	urlRequestInit();
-
-	// Start hashing our own executable in the background
-	selfExeDetailsInit();
-	getBuildInfo([](const nlohmann::ordered_json& buildInfo) {
-		debug(LOG_WZ, "BuildInfo: %s", buildInfo.dump().c_str());
-	});
-	// Warm the manifest self-check cache (logs its result)
-	getValidatedManifestBytes([](const optional<std::string>&) { });
 
 	// find early boot info
 	ParseCLIEarlyResult earlyCommandLineParsingResult = ParseCommandLineEarly(utfargc, utfargv);

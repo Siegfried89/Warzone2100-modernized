@@ -91,9 +91,6 @@ struct WARZONE_GLOBALS
 	JS_BACKEND jsBackend = (JS_BACKEND)0;
 	bool autoAdjustDisplayScale = true;
 	bool artRevolution = false;   // MOD (18.11.): Grafik "Art Revolution" (Paket mods/grafik/ARGrafik.wz)
-	int autoLagKickSeconds = 60;
-	int autoLagKickAggressiveness = 3;
-	int autoDesyncKickSeconds = 10;
 	int autoNotReadyKickSeconds = 0;
 	bool disableReplayRecording = false;
 	bool devForceOldSavegameLoad = false;
@@ -671,48 +668,6 @@ bool war_getArtRevolution()
 void war_setArtRevolution(bool enabled)
 {
 	warGlobs.artRevolution = enabled;
-}
-
-int war_getAutoLagKickSeconds()
-{
-	return warGlobs.autoLagKickSeconds;
-}
-
-void war_setAutoLagKickSeconds(int seconds)
-{
-	seconds = std::max(seconds, 0);
-	if (seconds > 0)
-	{
-		seconds = std::max(seconds, 15);
-	}
-	warGlobs.autoLagKickSeconds = seconds;
-}
-
-int war_getAutoLagKickAggressiveness()
-{
-	return warGlobs.autoLagKickAggressiveness;
-}
-
-void war_setAutoLagKickAggressiveness(int aggressiveness)
-{
-	aggressiveness = std::max(aggressiveness, 1);
-	aggressiveness = std::min(aggressiveness, 10);
-	warGlobs.autoLagKickAggressiveness = aggressiveness;
-}
-
-int war_getAutoDesyncKickSeconds()
-{
-	return warGlobs.autoDesyncKickSeconds;
-}
-
-void war_setAutoDesyncKickSeconds(int seconds)
-{
-	seconds = std::max(seconds, 0);
-	if (seconds > 0)
-	{
-		seconds = std::max(seconds, 10);
-	}
-	warGlobs.autoDesyncKickSeconds = seconds;
 }
 
 int war_getAutoNotReadyKickSeconds()

@@ -30,7 +30,6 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/frameresource.h"
 #include "lib/framework/strres.h"
-#include "lib/framework/crc.h"
 #include "lib/ivis_opengl/bitimage.h"
 #include "lib/ivis_opengl/png_util.h"
 #include "lib/sound/audio.h"
@@ -51,73 +50,6 @@
 
 // whether a save game is currently being loaded
 static bool saveFlag = false;
-
-uint32_t	DataHash[DATA_MAXDATA] = {0};
-
-/**
-*	hashBuffer()
-*	\param pData pointer to our buffer (always a text file)
-*	\param size the size of the buffer
-*	\return hash calculated from the buffer.
-*
-*	Note, this is obviously not a very complex hash routine.  This most likely has many collisions possible.
-*	This is almost the same routine that Pumpkin had, minus the ugly bug :)
-*	And minus the old algorithm and debugging trace, replaced with a simple CRC...
-*/
-static void hashBuffer(const uint8_t *pData, uint32_t size, uint32_t &crc)
-{
-	char nl = '\n';
-	uint32_t i, j;
-	uint32_t lines = 0;
-	uint32_t bytes = 0;
-	for (i = 0; i < size; i = j + 1)
-	{
-		for (j = i; j < size && pData[j] != '\n' && pData[j] != '\r'; ++j)
-		{}
-
-		if (i != j)  // CRC non-empty lines only.
-		{
-			crc = wz::crc_update(crc, pData + i, j - i);  // CRC the line.
-			crc = wz::crc_update(crc, &nl, 1);            // CRC the line ending.
-
-			++lines;
-			bytes += j - i + 1;
-		}
-	}
-	debug(LOG_NET, "The size of the old buffer (%u bytes - %d stripped), New buffer size of %u bytes, %u non-empty lines.", size, size - bytes, bytes, lines);
-}
-
-// create the hash for that data block.
-// Data should be converted to Network byte order
-void calcDataHash(const uint8_t *pBuffer, uint32_t size, uint32_t index)
-{
-	if (!bMultiPlayer)
-	{
-		return;
-	}
-
-	hashBuffer(pBuffer, size, DataHash[index]);
-
-	debug(LOG_NET, "DataHash[%2u] = %08x", index, DataHash[index]);
-
-	return;
-}
-
-static void calcDataHash(const WzConfig &ini, uint32_t index)
-{
-	std::string jsonDump = ini.compactStringRepresentation();
-	calcDataHash(reinterpret_cast<const uint8_t *>(jsonDump.data()), jsonDump.size(), index);
-}
-
-void resetDataHash()
-{
-	UDWORD i;
-	for (i = 0; i < DATA_MAXDATA; i++)
-	{
-		DataHash[i] = wz::crc_init();
-	}
-	debug(LOG_NET, "== Hash is reset ==");
-}
 
 /**********************************************************/
 
@@ -156,7 +88,6 @@ static bool bufferSBODYLoad(const char *fileName, void **ppData)
 		return false;
 	}
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SBODY);
 
 	if (!loadBodyStats(ini) || !allocComponentList(COMP_BODY, asBodyStats.size()))
 	{
@@ -182,7 +113,6 @@ static bool bufferSWEAPONLoad(const char *fileName, void **ppData)
 		return false;
 	}
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SWEAPON);
 
 	if (!loadWeaponStats(ini)
 	    || !allocComponentList(COMP_WEAPON, asWeaponStats.size()))
@@ -206,7 +136,6 @@ static bool bufferSCONSTRLoad(const char *fileName, void **ppData)
 		return false;
 	}
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SCONSTR);
 
 	if (!loadConstructStats(ini)
 	    || !allocComponentList(COMP_CONSTRUCT, asConstructStats.size()))
@@ -227,7 +156,6 @@ static bool bufferSECMLoad(const char *fileName, void **ppData)
 		return false;
 	}
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SECM);
 
 	if (!loadECMStats(ini)
 	    || !allocComponentList(COMP_ECM, asECMStats.size()))
@@ -248,7 +176,6 @@ static bool bufferSPROPLoad(const char *fileName, void **ppData)
 		return false;
 	}
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SPROP);
 
 	if (!loadPropulsionStats(ini) || !allocComponentList(COMP_PROPULSION, asPropulsionStats.size()))
 	{
@@ -267,7 +194,6 @@ static bool bufferSSENSORLoad(const char *fileName, void **ppData)
 		return false;
 	}
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SSENSOR);
 
 	if (!loadSensorStats(ini)
 	    || !allocComponentList(COMP_SENSOR, asSensorStats.size()))
@@ -288,7 +214,6 @@ static bool bufferSREPAIRLoad(const char *fileName, void **ppData)
 		return false;
 	}
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SREPAIR);
 
 	if (!loadRepairStats(ini) || !allocComponentList(COMP_REPAIRUNIT, asRepairStats.size()))
 	{
@@ -308,7 +233,6 @@ static bool bufferSBRAINLoad(const char *fileName, void **ppData)
 		return false;
 	}
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SBRAIN);
 
 	if (!loadBrainStats(ini) || !allocComponentList(COMP_BRAIN, asBrainStats.size()))
 	{
@@ -323,7 +247,6 @@ static bool bufferSBRAINLoad(const char *fileName, void **ppData)
 static bool bufferSPROPTYPESLoad(const char *fileName, void **ppData)
 {
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SPROPTY);
 
 	if (!loadPropulsionTypes(ini))
 	{
@@ -370,7 +293,6 @@ static void dataReleaseEffectLights(WZ_DECL_UNUSED void *pData)
 static bool bufferSTERRTABLELoad(const char *fileName, void **ppData)
 {
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_STERRT);
 
 	if (!loadTerrainTable(ini))
 	{
@@ -394,7 +316,6 @@ static bool bufferSBPIMDLoad(const char *fileName, void **ppData)
 static bool bufferSWEAPMODLoad(const char *fileName, void **ppData)
 {
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SWEAPMOD);
 
 	if (!loadWeaponModifiers(ini))
 	{
@@ -435,7 +356,6 @@ static bool bufferSSTRUCTLoad(const char *fileName, void **ppData)
 		return false;
 	}
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SSTRUCT);
 
 	if (!loadStructureStats(ini))
 	{
@@ -463,7 +383,6 @@ static void dataSSTRUCTRelease(WZ_DECL_UNUSED void *pData)
 static bool bufferSSTRMODLoad(const char *fileName, void **ppData)
 {
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SSTRMOD);
 
 	if (!loadStructureStrengthModifiers(ini))
 	{
@@ -483,7 +402,6 @@ static bool bufferSFEATLoad(const char *fileName, void **ppData)
 		return false;
 	}
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_SFEAT);
 
 	if (!loadFeatureStats(ini))
 	{
@@ -518,7 +436,6 @@ static bool bufferRESCHLoad(const char *fileName, void **ppData)
 	}
 
 	WzConfig ini(fileName, WzConfig::ReadOnlyAndRequired);
-	calcDataHash(ini, DATA_RESCH);
 
 	if (!loadResearch(ini))
 	{
@@ -795,8 +712,6 @@ static const RES_TYPE_MIN_FILE FileResourceTypes[] =
 /* Pass all the data loading functions to the framework library */
 bool dataInitLoadFuncs()
 {
-	// init the data integrity hash;
-	resetDataHash();
 	// Using iterator style: begin iterator (ResourceTypes),
 	// end iterator (EndType), and current iterator (CurrentType)
 

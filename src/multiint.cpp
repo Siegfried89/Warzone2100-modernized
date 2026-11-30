@@ -110,7 +110,6 @@
 #include "multiplay.h"
 #include "multiint.h"
 #include "multijoin.h"
-#include "buildprovenance/wzdatacheck.h"
 #include "multistat.h"
 #include "multirecv.h"
 #include "multimenu.h"
@@ -5022,16 +5021,12 @@ bool WzMultiplayerOptionsTitleUI::startHost()
 {
 	debug(LOG_NET, "MULTIOP_HOST enabled");
 	resetLobbyChangeVoteData();
-	resetDataHash();
 	resetReadyStatus(false);
 	removeWildcards((char*)sPlayer);
 	for (size_t i = 0; i < MAX_CONNECTED_PLAYERS; i++)
 	{
 		ingame.PingTimes[i] = 0;
 		ingame.VerifiedIdentity[i] = false;
-		ingame.LagCounter[i] = 0;
-		ingame.DesyncCounter[i] = 0;
-		ingame.lastSentPlayerDataCheck2[i].reset();
 		ingame.muteChat[i] = false;
 	}
 	resetAllMultiOptionPrefValues();
@@ -5220,7 +5215,6 @@ void startMultiplayerGame()
 			debug(LOG_NET, "limiter was activated");
 		}
 
-		resetDataHash();	// need to reset it, since host's data has changed.
 		createLimitSet();
 		modfactech::prepareStart();   // MOD (17.11. 15:46): KI-Gegner zufaellige Fraktion, Fraktionsfarben
 		debug(LOG_NET, "sending our options to all clients");
@@ -5228,8 +5222,6 @@ void startMultiplayerGame()
 		ingame.TimeEveryoneIsInGame = nullopt;
 		ingame.cheatsLocked = getLockedOptions().cheats;
 		ingame.endTime = nullopt;
-		ingame.isAllPlayersDataOK = false;
-		memset(&ingame.DataIntegrity, 0x0, sizeof(ingame.DataIntegrity));	//clear all player's array
 		SendFireUp();								//bcast a fireup message
 	}
 
@@ -5897,31 +5889,6 @@ void WzMultiplayerOptionsTitleUI::start()
 		});
 
 		ingame.localOptionsReceived = false;
-
-		if (NetPlay.bComms && ingame.side == InGameSide::HOST_OR_SINGLEPLAYER)
-		{
-			getCoreDataModifiedCheck([](const CoreDataCheckResult& result) {
-				if (!result.checkPerformed || result.modifiedArchives.empty())
-				{
-					return;
-				}
-				std::string archiveNames;
-				for (const auto& name : result.modifiedArchives)
-				{
-					if (!archiveNames.empty())
-					{
-						archiveNames += ", ";
-					}
-					archiveNames += name;
-				}
-				std::string message = astringf(_("WARNING: Your core data files are modified (%s)."), archiveNames.c_str());
-				message += "\n";
-				message += _("These changes are not distributed to other players, and will likely cause desyncs.");
-				message += "\n";
-				message += _("Package changes as a mod instead.");
-				displayRoomSystemMessage(message.c_str());
-			});
-		}
 
 		PLAYERSTATS	playerStats;
 
@@ -6758,35 +6725,6 @@ inline void from_json(const nlohmann::json& j, PLAYER& p) {
 	}
 }
 
-static nlohmann::json DataHashToJSON()
-{
-	auto jsonArray = nlohmann::json::array();
-	for (size_t i = 0; i < DATA_MAXDATA; ++i)
-	{
-		jsonArray.push_back(DataHash[i]);
-	}
-	return jsonArray;
-}
-
-//static std::vector<uint32_t> DataHashFromJSON(const nlohmann::json& j)
-//{
-//	std::vector<uint32_t> result(DATA_MAXDATA, 0);
-//
-//	if (!j.is_array())
-//	{
-//		debug(LOG_ERROR, "Expecting an array");
-//		return result;
-//	}
-//
-//	size_t readSize = std::min<size_t>(j.size(), DATA_MAXDATA);
-//	for (size_t idx = 0; idx < readSize; ++idx)
-//	{
-//		result[idx] = j.at(idx).get<uint32_t>();
-//	}
-//
-//	return result;
-//}
-
 bool WZGameReplayOptionsHandler::saveOptions(nlohmann::json& object) const
 {
 	// random seed
@@ -6794,9 +6732,6 @@ bool WZGameReplayOptionsHandler::saveOptions(nlohmann::json& object) const
 
 	// Save versionString
 	object["versionString"] = version_getVersionString();
-
-	// Save DataHash here, so we can provide a warning on load (after all data / the game is loaded) in the future
-	object["dataHash"] = DataHashToJSON();
 
 	// Save `game`
 	object["game"] = game;
@@ -7149,7 +7084,6 @@ bool WZGameReplayOptionsHandler::restoreOptions(const nlohmann::json& object, Em
 	// Set various other initialization things (see NET_FIREUP)
 	ingame.TimeEveryoneIsInGame = nullopt;			// reset time
 	ingame.endTime = nullopt;
-	resetDataHash();
 	decideWRF();
 
 	// set selectedPlayer to a *new* spectator slot

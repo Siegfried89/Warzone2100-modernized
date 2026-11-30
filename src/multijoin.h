@@ -42,7 +42,5 @@ void clearPlayer(GameWorld& world, UDWORD player, bool quietly);     // wipe a p
 void handlePlayerLeftInGame(UDWORD player);		   // handle a player leaving in-game
 
 void ShowLobbyStatusMessage(const std::vector<std::string>& msgs);
-bool recvDataCheck(NETQUEUE queue);
-bool sendDataCheck();
 
 #endif // __INCLUDED_SRC_MULTIJOIN_H__
