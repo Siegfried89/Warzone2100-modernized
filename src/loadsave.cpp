@@ -188,9 +188,6 @@ static std::string getNewSaveGamePathFromMode(LOADSAVE_MODE savemode)
 	case LOADREPLAY_FRONTEND_SKIRMISH:
 		result = astringf("%s%s/", ReplayPath, "skirmish");
 		break;
-	case LOADREPLAY_FRONTEND_MULTI:
-		result = astringf("%s%s/", ReplayPath, "multiplay");
-		break;
 	default:
 		ASSERT("Invalid load/save mode!", "Invalid load/save mode!");
 		result = astringf("%s%s/", SaveGamePath, "campaign");
@@ -223,7 +220,6 @@ bool addLoadSave(LOADSAVE_MODE savemode, const char *title)
 		bLoad = false;
 		break;
 	case LOADREPLAY_FRONTEND_SKIRMISH:
-	case LOADREPLAY_FRONTEND_MULTI:
 		bReplay = true;
 		break;
 	default:

@@ -29,7 +29,7 @@ enum tMode
 {
 	TITLE,			// 0 intro mode
 	SINGLE,			// 1 single player menu
-	MULTI,			// 2 multiplayer menu
+	MULTI_UNUSED,	// 2 (30.11.) the multiplayer menu is gone (single player only)
 	TUTORIAL,		// 3  tutorial/fastplay
 	TITLE_UNUSED,	// 4
 	FORCESELECT,	// 5 MULTIPLAYER, Force design screen
@@ -50,17 +50,14 @@ extern bool	bLimiterLoaded;
 void changeTitleMode(tMode mode);
 bool runTitleMenu();
 bool runSinglePlayerMenu();
-bool runMultiPlayerMenu();
 bool runTutorialMenu();
 void displayTitleMenu();
 void displaySinglePlayerMenu();
-void displayMultiPlayerMenu();
 void displayTutorialMenu();
 void runContinue();
 void startTitleMenu();
 void startTutorialMenu();
 void startSinglePlayerMenu();
-void startMultiPlayerMenu();
 void frontendIsShuttingDown();
 
 void notifyAboutMissingVideos();
@@ -198,7 +195,6 @@ enum
 	FRONTEND_FACTION_4,
 	// begin menu
 	FRONTEND_SINGLEPLAYER	= 20100,	// title screen
-	FRONTEND_MULTIPLAYER,
 	FRONTEND_TUTORIAL,
 	FRONTEND_PLAYINTRO,
 	FRONTEND_OPTIONS,
@@ -213,9 +209,7 @@ enum
 	FRONTEND_REPLAY,
 	FRONTEND_SKIRMISH,
 	FRONTEND_CHALLENGES,
-	FRONTEND_HOST			= 20300,	//multiplayer menu options
-	FRONTEND_JOIN,
-	FE_P0,								// player 0 buton
+	FE_P0					= 20300,	// player 0 buton
 	FE_P1,								// player 1 buton
 	FE_P2,								// player 2 buton
 	FE_P3,								// player 3 buton
