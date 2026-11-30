@@ -2,6 +2,7 @@
 // MOD: Infanterie in Deckung bringen (siehe modcover.h)
 
 #include "modcover.h"
+#include "modclock.h"
 
 #include "lib/framework/frame.h"
 
@@ -284,9 +285,7 @@ int takeCover(unsigned player)
 }
 void tick()
 {
-	static unsigned s_next = 0;
-	if (gameTime < s_next && s_next - gameTime <= 1000) { return; }
-	s_next = gameTime + 1000;
+	if (!modclock::every(1000, 0)) { return; }   // einmal je Spielsekunde
 	constexpr int SEE = 9 * DIST_TILE;   // Weltmass (auch im feinen Raster gleich weit)
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 	{

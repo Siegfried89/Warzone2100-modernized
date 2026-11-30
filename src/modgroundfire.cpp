@@ -3,6 +3,7 @@
 
 #include "modicbm.h"
 #include "modgroundfire.h"
+#include "modclock.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
@@ -53,7 +54,6 @@ constexpr unsigned CLEAN_INTERVAL = 1000;
 FEATURE_STATS *s_stats = nullptr;
 size_t s_cachedNum = static_cast<size_t>(-1);
 const FEATURE_STATS *s_cachedData = nullptr;
-unsigned s_nextClean = 0;
 bool s_ringOn = false;
 bool s_preview = false;          // (Wunsch 27.11. 22:05) Fadenkreuz am Mauszeiger, solange "Boden beschiessen" bereit ist
 Vector2i s_previewPos(0, 0);
@@ -421,8 +421,7 @@ const char *activeLabel()
 
 void tick(GameWorld &world)
 {
-	if (gameTime < s_nextClean) { return; }
-	s_nextClean = gameTime + CLEAN_INTERVAL;
+	if (!modclock::every(CLEAN_INTERVAL, 700)) { return; }
 	FEATURE_STATS *st = markerStats();
 	if (st == nullptr) { return; }
 	s_structGround.erase(std::remove_if(s_structGround.begin(), s_structGround.end(), [](const StructGround &g) { return gameTime >= g.until || g.marker == nullptr || g.marker->died; }), s_structGround.end());
@@ -447,7 +446,6 @@ void reset()
 	s_stats = nullptr;
 	s_cachedNum = static_cast<size_t>(-1);
 	s_cachedData = nullptr;
-	s_nextClean = 0;
 	s_preview = false;
 	if (s_ringOn)
 	{

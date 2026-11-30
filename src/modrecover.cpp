@@ -4,6 +4,7 @@
 #include "modcontrol.h"
 #include "modcrates.h"
 #include "modrecover.h"
+#include "modclock.h"
 #include "modwreck.h"
 #include "modbuild.h"   // (27.11.) Bagger raeumen Wracks
 #include "modoil.h"     // (27.11.) Einnahmen-Buch "Bergung"
@@ -43,7 +44,7 @@ namespace
 constexpr unsigned SPARE_MS = 150000;        // Ersatzteil aus der Werkstatt nach 2,5 Minuten Warten
 constexpr int NEAR_FACILITY = 3 * DIST_TILE;
 constexpr int HELPER_RANGE = 16 * DIST_TILE;
-constexpr unsigned TICK_MS = 250;
+constexpr unsigned TICK_MS = 300;   // (30.11.) frueher 250 - lief wegen der 100-ms-Spielschritte ohnehin alle 300 ms
 
 struct Part
 {
@@ -81,7 +82,6 @@ struct Tow
 };
 std::map<uint32_t, Tow> s_tow;        // (17.11.) Abschlepp-Lkw-ID -> geladenes Wrack
 constexpr int TOW_REACH = DIST_TILE * 2;      // so nah muss der Lkw an das Wrack (das Wrack sperrt seine Kachel)
-unsigned s_nextTick = 0;
 FEATURE_STATS *s_partStats = nullptr;
 const FEATURE_STATS *s_statsBase = nullptr;
 
@@ -347,8 +347,7 @@ bool onPickup(FEATURE *f, DROID *d)
 
 void tick()
 {
-	if (gameTime < s_nextTick) { return; }
-	s_nextTick = gameTime + TICK_MS;
+	if (!modclock::every(TICK_MS, 200)) { return; }
 
 	// Traeger: an der Werkstatt angekommen -> Teil abgeliefert
 	for (auto it = s_carry.begin(); it != s_carry.end();)
@@ -491,7 +490,6 @@ void reset()
 	s_wait.clear();
 	s_carry.clear();
 	s_tow.clear();
-	s_nextTick = 0;
 	s_statsBase = nullptr;
 	s_partStats = nullptr;
 }

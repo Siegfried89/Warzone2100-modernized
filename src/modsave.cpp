@@ -188,6 +188,7 @@ static nlohmann::json buildJson()
 		std::vector<int64_t> inertia;
 		modinertia::saveFull(inertia);   // Anlass-Verzoegerung beim Losfahren
 		j["inertia"] = inertia;
+		{ std::vector<int64_t> st_modpaint; modpaint::saveFull(st_modpaint); j["paintorders"] = st_modpaint; }   // Schlachtplan-Befehle (Zeichnungen, Planauftraege, Minenraeumen, Bergetrupp)
 		{ std::vector<int64_t> st_modcontrol; modcontrol::saveFull(st_modcontrol); j["playerorders"] = st_modcontrol; }   // Vorrang der Spieler-Befehle: Zeit des letzten Befehls je Einheit
 		{ std::vector<int64_t> st_modhelp; modhelp::saveFull(st_modhelp); j["helpcalls"] = st_modhelp; }   // Hilferufe: Sperrzeit je getroffener Einheit
 		{ std::vector<int64_t> mv; modMoveSaveFull(mv); j["movement"] = mv; }   // Ausweich-Versuche, Anlauf der Laeufer
@@ -330,6 +331,7 @@ static void applyJson(const nlohmann::json *j)
 		std::vector<int64_t> inertia;
 		readArray(*j, "inertia", inertia);
 		modinertia::loadFull(inertia);
+		{ std::vector<int64_t> st_modpaint; readArray(*j, "paintorders", st_modpaint); modpaint::loadFull(st_modpaint); }
 		{ std::vector<int64_t> st_modcontrol; readArray(*j, "playerorders", st_modcontrol); modcontrol::loadFull(st_modcontrol); }
 		{ std::vector<int64_t> st_modhelp; readArray(*j, "helpcalls", st_modhelp); modhelp::loadFull(st_modhelp); }
 		{ std::vector<int64_t> mv; readArray(*j, "movement", mv); modMoveLoadFull(mv); }

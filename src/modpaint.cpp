@@ -2,6 +2,7 @@
 // MOD: "Frei malen" - Schlachtfeld-Planung durch Zeichnen auf der Karte (siehe modpaint.h)
 
 #include "modpaint.h"
+#include "modclock.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
@@ -1381,8 +1382,7 @@ int templateFor(const std::vector<Vector2i> &raw)
 // fahrzeuge fuer Teile und Artefakte, Scav-Lkw mit Ladeflaeche fuer Wracks, Kampfeinheiten als Eskorte). Der Trupp sammelt sich zuerst
 // vollstaendig am Bereitstellungspunkt (Rand der eigenen Basis in Richtung Ziel), faehrt dann gemeinsam los, birgt alles im Kreis und
 // kehrt zurueck. Wracks bringt der Lkw zur Reparaturstation, dort werden sie wieder zu Fahrzeugen (modrecover).
-// Die Verwaltung laeuft beim befehlenden Spieler und gibt gewoehnliche Befehle (wie Mausklicks) - also auch im Mehrspieler synchron.
-// Nicht im Spielstand (nach dem Laden ist der Trupp aufgeloest, die Einheiten behalten ihren letzten Befehl).
+// Die Verwaltung laeuft im Spielschritt beim befehlenden Spieler und gibt gewoehnliche Befehle. (30.11.) Der Trupp steht im Spielstand.
 struct SalvageOp
 {
 	bool active = false;
@@ -1410,7 +1410,6 @@ struct PlanTask
 	uint32_t stroke = 0;  // (27.11.) Zeichnung, aus der der Auftrag stammt
 };
 std::map<uint32_t, PlanTask> s_plan;
-unsigned s_nextPlanCheck = 0;
 
 void clearOrders()
 {
@@ -1612,11 +1611,9 @@ void rememberPlan(const DROID *d, const DroidOrder &o, const Vector2i &anchor, i
 // Wer seinen Platz auf der Verteidigungslinie erreicht hat (kein Befehl, steht still, kaempft nicht, hoechstens 2 Felder vom Platz),
 // dreht sich sichtbar (gut 100 Grad pro Sekunde) in die Richtung der Querstriche - also zur Feindseite. Einmal pro Ankunft:
 // verlaesst die Einheit ihren Platz (Kampf, Spielerbefehl) und kommt zurueck, dreht sie sich wieder ein.
-unsigned s_nextFace = 0;
 void faceTick()
 {
-	if (gameTime < s_nextFace || selectedPlayer >= MAX_PLAYERS) { return; }
-	s_nextFace = gameTime + 150;
+	if (!modclock::every(200, 0) || selectedPlayer >= MAX_PLAYERS) { return; }   // (30.11.) frueher "150 ms" - lief ohnehin alle 200 ms
 	const int64_t near2 = static_cast<int64_t>(2 * DIST_TILE) * (2 * DIST_TILE);
 	for (auto &kv : s_plan)
 	{
@@ -1641,8 +1638,7 @@ void faceTick()
 
 void planTick()
 {
-	if (gameTime < s_nextPlanCheck || selectedPlayer >= MAX_PLAYERS) { return; }
-	s_nextPlanCheck = gameTime + 2000;
+	if (!modclock::every(2000, 900) || selectedPlayer >= MAX_PLAYERS) { return; }
 	const int64_t far2 = static_cast<int64_t>(6 * DIST_TILE) * (6 * DIST_TILE);
 	for (auto it = s_plan.begin(); it != s_plan.end();)
 	{
@@ -1671,7 +1667,6 @@ struct SweepJob
 	bool flail = false;
 };
 std::map<uint32_t, SweepJob> s_sweep;
-unsigned s_nextSweep = 0;
 
 bool insidePoly(const std::vector<Vector2i> &poly, int64_t x, int64_t y);
 
@@ -1701,8 +1696,7 @@ const STRUCTURE *enemyMineNear(const DROID *d, int r, const std::map<uint32_t, S
 
 void sweepTick()
 {
-	if (s_sweep.empty() || gameTime < s_nextSweep || selectedPlayer >= MAX_PLAYERS) { return; }
-	s_nextSweep = gameTime + 400;
+	if (s_sweep.empty() || !modclock::every(400, 300) || selectedPlayer >= MAX_PLAYERS) { return; }
 	const int64_t reach2 = static_cast<int64_t>(DIST_TILE * 6 / 5) * (DIST_TILE * 6 / 5);
 	for (auto it = s_sweep.begin(); it != s_sweep.end();)
 	{
@@ -2395,7 +2389,6 @@ void applyStroke(Mode m, const std::vector<Vector2i> &raw)
 		};
 		if (!flails.empty()) { give(flails, sweepLanes(raw, DIST_TILE * 3 / 2, flails.size()), true); }
 		if (!crew.empty()) { give(crew, sweepLanes(raw, DIST_TILE * 4, std::min<size_t>(crew.size(), 12)), false); }
-		s_nextSweep = 0;
 		addConsoleMessage(_("Mine sweep: the area is combed lane by lane"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
 		break;
 	}
@@ -2852,7 +2845,6 @@ std::map<uint32_t, URec> s_units;
 std::map<uint32_t, TRec> s_trans;
 std::set<uint32_t> s_known;
 bool s_knownInit = false;
-unsigned s_nextStep = 0;
 unsigned s_clearArmed = 0;
 std::vector<Hit> s_hits;
 
@@ -3535,8 +3527,7 @@ void step()
 {
 	if (selectedPlayer >= MAX_PLAYERS) { return; }
 	if (s_elems.empty() && s_units.empty() && s_trans.empty()) { return; }
-	if (gameTime < s_nextStep) { return; }
-	s_nextStep = gameTime + STEP_MS;
+	if (!modclock::every(STEP_MS, 600)) { return; }
 	intake();
 	unitStep();
 	departStep();
@@ -3710,7 +3701,6 @@ void clearAll()
 	s_trans.clear();
 	s_known.clear();
 	s_knownInit = false;
-	s_nextStep = 0;
 	s_clearArmed = 0;
 	s_hits.clear();
 }
@@ -4050,7 +4040,7 @@ void tick()
 	// (17.11. 14:14) Mod-Rosette: der Schlachtplan-Knopf blendet die Leiste ein/aus; "Infantry: build" liegt jetzt in der Rosette
 	const bool want = !moddesigner::isOpen() && selectedPlayer < MAX_PLAYERS && modrosette::planOpen() && intMode != INT_DESIGN;
 	infButtonTick(false);
-	if (!want && !s_screen) { opTick(); planTick(); faceTick(); sweepTick(); plan::step(); return; }
+	if (!want && !s_screen) { return; }
 	ensureScreen();
 	if (!s_root) { return; }
 	s_root->show(want);
@@ -4058,7 +4048,11 @@ void tick()
 	if (!want) { s_mode = -1; s_drawing = false; s_cur.clear(); }
 	if (s_mode >= 0 && keyPressed(KEY_ESC)) { s_mode = -1; s_drawing = false; s_cur.clear(); }
 	if (s_tplForm) { s_tplForm->show(want && s_mode == M_BASE); }   // (26.11. 20:16) Vorlagen-Liste nur, solange "Templates" aktiv ist
-	opTick();   // Bergetrupp (laeuft auch, wenn die Knoepfe verborgen sind)
+}
+
+void simTick()
+{
+	opTick();   // Bergetrupp
 	planTick(); // Oberbefehle wieder aufnehmen
 	faceTick(); // Verteidigungslinie: am Platz zur Feindseite drehen
 	sweepTick(); // Minen raeumen im Gebiet
@@ -4302,7 +4296,7 @@ void shutdown()
 	s_op = SalvageOp();
 	s_plan.clear();
 	s_sweep.clear();
-	s_nextPlanCheck = 0;
+	s_strokeSeq = 0;
 	plan::clearAll();
 	s_planClearArmed = 0;
 }
@@ -4320,5 +4314,142 @@ void savePlan(std::vector<int64_t> &out)
 void loadPlan(const std::vector<int64_t> &in)
 {
 	plan::load(in);
+}
+
+// (30.11.) Spielstand der Befehle: Zeichnungen (bleiben dauerhaft stehen), Planauftraege der Einheiten (Rueckkehr, Blickrichtung der
+// Verteidigungslinie), Minenraeumen im Gebiet, Bergetrupp. Frueher fehlte das - nach dem Laden waren Zeichnungen und Auftraege weg.
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(1, 0, s_strokeSeq);
+	for (size_t k = 0; k < s_done.size(); ++k)
+	{
+		const Stroke &st = s_done[k];
+		const int64_t i = static_cast<int64_t>(k);
+		put(10, i, static_cast<int>(st.mode)); put(11, i, st.born); put(12, i, st.side); put(13, i, st.id); put(14, i, st.planned ? 1 : 0);
+		for (const Vector2i &q : st.pts) { put(15, i, q.x); put(16, i, q.y); }
+		for (const Vector2i &q : st.marks) { put(17, i, q.x); put(18, i, q.y); }
+	}
+	for (const auto &kv : s_plan)
+	{
+		const PlanTask &t = kv.second;
+		if (t.order.psObj != nullptr || t.order.psStats != nullptr) { continue; }   // Planauftraege sind reine Ortsbefehle
+		const int64_t i = kv.first;
+		put(30, i, t.order.type); put(31, i, t.order.pos.x); put(32, i, t.order.pos.y); put(33, i, t.order.pos2.x); put(34, i, t.order.pos2.y);
+		put(35, i, t.order.direction); put(36, i, t.anchor.x); put(37, i, t.anchor.y); put(38, i, t.born); put(39, i, t.face);
+		put(40, i, t.faced ? 1 : 0); put(41, i, t.sent); put(42, i, t.stroke);
+	}
+	for (const auto &kv : s_sweep)
+	{
+		const SweepJob &j = kv.second;
+		const int64_t i = kv.first;
+		for (const Vector2i &q : j.wp) { put(50, i, q.x); put(51, i, q.y); }
+		put(52, i, static_cast<int64_t>(j.idx)); put(53, i, j.mine); put(54, i, j.lastSend); put(55, i, j.resend ? 1 : 0); put(56, i, j.flail ? 1 : 0);
+	}
+	if (s_op.active)
+	{
+		put(70, 0, s_op.phase); put(71, 0, s_op.c.x); put(72, 0, s_op.c.y); put(73, 0, s_op.deploy.x); put(74, 0, s_op.deploy.y); put(75, 0, s_op.r);
+		put(76, 0, s_op.phaseStart); put(77, 0, s_op.nextStep); put(78, 0, s_op.nextEscort);
+		for (const uint32_t id : s_op.collectors) { put(80, 0, id); }
+		for (const uint32_t id : s_op.towers) { put(81, 0, id); }
+		for (const uint32_t id : s_op.escorts) { put(82, 0, id); }
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	s_done.clear();
+	s_plan.clear();
+	s_sweep.clear();
+	s_op = SalvageOp();
+	s_strokeSeq = 0;
+	std::map<int64_t, Stroke> strokes;
+	std::map<int64_t, int> pendX;
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id = in[i + 1], v = in[i + 2];
+		const int iv = static_cast<int>(v);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		const uint32_t did = static_cast<uint32_t>(id);
+		if (tag == 1) { s_strokeSeq = u; continue; }
+		if (tag >= 10 && tag <= 18)
+		{
+			Stroke &st = strokes.try_emplace(id, Stroke{M_MOVE, {}, 0, {}, 0, 0, false}).first->second;
+			switch (tag)
+			{
+			case 10: st.mode = static_cast<Mode>(std::clamp(iv, 0, static_cast<int>(M_COUNT) - 1)); break;
+			case 11: st.born = u; break;
+			case 12: st.side = iv; break;
+			case 13: st.id = u; break;
+			case 14: st.planned = v != 0; break;
+			case 15: case 17: pendX[id] = iv; break;
+			case 16: st.pts.emplace_back(pendX[id], iv); break;
+			case 18: st.marks.emplace_back(pendX[id], iv); break;
+			}
+			continue;
+		}
+		if (tag >= 30 && tag <= 42)
+		{
+			PlanTask &t = s_plan[did];
+			switch (tag)
+			{
+			case 30: t.order.type = (v >= 0 && v <= DORDER_MAX) ? static_cast<DroidOrderType>(v) : DORDER_NONE; break;
+			case 31: t.order.pos.x = iv; break;
+			case 32: t.order.pos.y = iv; break;
+			case 33: t.order.pos2.x = iv; break;
+			case 34: t.order.pos2.y = iv; break;
+			case 35: t.order.direction = static_cast<uint16_t>(v); break;
+			case 36: t.anchor.x = iv; break;
+			case 37: t.anchor.y = iv; break;
+			case 38: t.born = u; break;
+			case 39: t.face = iv; break;
+			case 40: t.faced = v != 0; break;
+			case 41: t.sent = u; break;
+			case 42: t.stroke = u; break;
+			}
+			continue;
+		}
+		if (tag >= 50 && tag <= 56)
+		{
+			SweepJob &j = s_sweep[did];
+			switch (tag)
+			{
+			case 50: pendX[-1 - id] = iv; break;
+			case 51: j.wp.emplace_back(pendX[-1 - id], iv); break;
+			case 52: j.idx = u; break;
+			case 53: j.mine = u; break;
+			case 54: j.lastSend = u; break;
+			case 55: j.resend = v != 0; break;
+			case 56: j.flail = v != 0; break;
+			}
+			continue;
+		}
+		if (tag >= 70 && tag <= 82)
+		{
+			s_op.active = true;
+			switch (tag)
+			{
+			case 70: s_op.phase = iv; break;
+			case 71: s_op.c.x = iv; break;
+			case 72: s_op.c.y = iv; break;
+			case 73: s_op.deploy.x = iv; break;
+			case 74: s_op.deploy.y = iv; break;
+			case 75: s_op.r = iv; break;
+			case 76: s_op.phaseStart = u; break;
+			case 77: s_op.nextStep = u; break;
+			case 78: s_op.nextEscort = u; break;
+			case 80: s_op.collectors.push_back(did); break;
+			case 81: s_op.towers.push_back(did); break;
+			case 82: s_op.escorts.push_back(did); break;
+			}
+		}
+	}
+	for (auto &kv : strokes) { s_done.push_back(std::move(kv.second)); }
+	for (auto it = s_sweep.begin(); it != s_sweep.end();)
+	{
+		if (it->second.wp.empty()) { it = s_sweep.erase(it); continue; }
+		it->second.idx = std::min(it->second.idx, it->second.wp.size() - 1);
+		++it;
+	}
 }
 }

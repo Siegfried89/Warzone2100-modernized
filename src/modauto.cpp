@@ -2,6 +2,7 @@
 // MOD: "Fully autonomous" (siehe modauto.h)
 
 #include "modauto.h"
+#include "modclock.h"
 
 #include "lib/framework/frame.h"
 #include "lib/gamelib/gtime.h"
@@ -24,8 +25,6 @@ namespace
 {
 constexpr unsigned STEP_MS = 2000;
 constexpr int HUNT_TILES = 26;
-unsigned s_next = 0;
-
 bool candidate(const DROID *d, const BASE_OBJECT *o, unsigned player, int64_t &bestD2)
 {
 	if (o == nullptr || o->died || o->visible[player] != UBYTE_MAX || !modlayer::canInteract(d, o))
@@ -55,11 +54,7 @@ bool isOn(const DROID *psDroid)
 
 void tick(GameWorld &world)
 {
-	if (gameTime < s_next)
-	{
-		return;
-	}
-	s_next = gameTime + STEP_MS;
+	if (!modclock::every(STEP_MS, 1300)) { return; }
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 	{
 		for (DROID *d : world.objects.droids[p])
@@ -103,6 +98,5 @@ void tick(GameWorld &world)
 
 void reset()
 {
-	s_next = 0;
 }
 }

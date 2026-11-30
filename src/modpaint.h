@@ -26,6 +26,8 @@ namespace modpaint
 {
 /// einmal pro Bild aus intRunWidgets() (legt das Feld an / zeigt / versteckt es)
 void tick();
+/// (30.11.) im Spielschritt: Bergetrupp, Planauftraege, Verteidigungslinie, Minenraeumen, Angriffsplaner (frueher im Bild-Takt)
+void simTick();
 /// aus processMouseClickInput(): true = die Maus gehoert gerade dem Zeichnen (normale Klickverarbeitung ueberspringen)
 bool processMouse(bool overUi, const Vector2i &worldPos);
 /// Zeichnungen im 3D-Bild einblenden
@@ -45,6 +47,9 @@ void shutdown();
 /// (22.11.) Angriffsplaner im Spielstand (Zonen, Leuchtfeuer, Brueckenkoepfe, Vektoren, Einheiten, Transporter)
 void savePlan(std::vector<int64_t> &out);
 void loadPlan(const std::vector<int64_t> &in);
+/// (30.11.) Spielstand der Befehle (Tripel tag, id, wert): Zeichnungen, Planauftraege, Minenraeumen, Bergetrupp
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 /// (22.11.) hat der Spieler einen Angriffsplan angelegt? (Tutorial)
 bool planHasElements();
 }
