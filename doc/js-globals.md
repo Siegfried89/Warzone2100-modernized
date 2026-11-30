@@ -78,9 +78,3 @@ containing the following variables:
   * ```name``` the name of the player (3.2+ only)
   * ```team``` the number of the team the player is part of
   * ```scriptName``` File name of the AI's JS file. (4.6.2+ only)
-* ```MapTiles``` A two-dimensional array of static information about the map tiles in a game. Each item in MapTiles[y][x] is an object
-containing the following variables:
-  * ```terrainType``` (see ```terrainType(x, y)``` function)
-  * ```height``` the height at the top left of the tile
-  * ```hoverContinent``` (For hover type propulsions)
-  * ```limitedContinent``` (For land or sea limited propulsion types)
