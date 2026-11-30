@@ -81,5 +81,6 @@ bool moveBlocked(DROID *psDroid);
 // MOD (Runde 4): Spielstand der Bewegungs-Zusaetze (Ausweich-Versuche, Anlauf der Laeufer)
 void modMoveSaveFull(std::vector<int64_t> &out);
 void modMoveLoadFull(const std::vector<int64_t> &in);
+void modMoveClearState();
 
 #endif // __INCLUDED_SRC_MOVE_H__

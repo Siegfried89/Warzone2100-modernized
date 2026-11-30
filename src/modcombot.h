@@ -178,6 +178,8 @@ int muzzleConnector(const DROID *d, int weaponSlot);
 bool draw(DROID *d, bool bButton, const glm::mat4 &model, const glm::mat4 &view, int colour, PIELIGHT brightness, int pieFlag, int pieFlagData);
 
 /// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+/// (30.11.) Spielzustand (Teile-Schaden, Waffenmodus, Leichen) leeren: zwischen Spielen / vor einem Schnappschuss
+void resetState();
 void saveFull(std::vector<int64_t> &out);
 void loadFull(const std::vector<int64_t> &in);
 }

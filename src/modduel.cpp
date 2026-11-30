@@ -623,4 +623,10 @@ void loadFull(const std::vector<int64_t> &in)
 		}
 	}
 }
+
+void reset()
+{
+	s_duels.clear();
+	s_wobble.clear();
+}
 } // namespace modduel

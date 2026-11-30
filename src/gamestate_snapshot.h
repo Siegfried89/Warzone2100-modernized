@@ -48,6 +48,7 @@ struct GameStateSnapshot
 	std::vector<uint32_t> replayReadPositions;
 	std::vector<std::vector<uint8_t>> queuedOrders;           ///< the local droid orders not sent yet
 	uint32_t gameTime = 0;                                    ///< the game time it was taken at
+	std::string modState;                                     ///< MOD (30.11.): the mod modules' state (modsave::captureState)
 
 	bool empty() const { return document.empty(); }
 };

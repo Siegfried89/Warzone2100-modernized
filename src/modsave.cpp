@@ -150,10 +150,9 @@ template<typename T> void readArray(const nlohmann::json &j, const char *key, st
 }
 }
 
-void write(const std::string &folder)
+/// (30.11.) der ganze Mod-Zustand als JSON (Spielstand und Schnappschuss im laufenden Spiel)
+static nlohmann::json buildJson()
 {
-	try
-	{
 		nlohmann::json j = nlohmann::json::object();
 		j["version"] = 1;
 		std::vector<int> terrain, fuel;
@@ -246,6 +245,14 @@ void write(const std::string &folder)
 		j["tunnels"] = tunnels;
 		modpaint::savePlan(plan);        // MOD (22.11.): Angriffsplaner (Zonen, Brueckenkoepfe, Vektoren, Einheiten)
 		j["planner"] = plan;
+		return j;
+}
+
+void write(const std::string &folder)
+{
+	try
+	{
+		const nlohmann::json j = buildJson();
 		const std::string path = folder + "/modstate.json";
 		const std::string text = j.dump();
 		if (!saveFile(path.c_str(), text.c_str(), text.size()))
@@ -272,6 +279,8 @@ void setPending(const std::string &folder)
 	s_pending = f;
 }
 
+static void applyJson(const nlohmann::json *j);
+
 void applyPending()
 {
 	if (s_pending.empty()) { return; }
@@ -284,6 +293,12 @@ void applyPending()
 	}
 	const auto j = parseJsonFile(path.c_str());
 	if (!j.has_value() || !j->is_object()) { return; }
+	applyJson(&*j);
+}
+
+/// (30.11.) Mod-Zustand aus JSON einsetzen (die Module sind leer: neues Spiel bzw. resetSimState)
+static void applyJson(const nlohmann::json *j)
+{
 	try
 	{
 		std::vector<int> terrain, fuel;
@@ -391,5 +406,39 @@ void applyPending()
 	{
 		debug(LOG_ERROR, "MOD: Mod-Zustand: %s", e.what());
 	}
+}
+
+/// (30.11.) Spielzustand aller Mod-Module leeren (wie zwischen zwei Spielen), vor dem Einsetzen eines Schnappschusses
+static void resetSimState()
+{
+	modoil::reset(); modwreck::reset(); modparts::reset(); modmorale::reset(); modincoming::reset(); modrecover::reset();
+	modnestcrew::reset(); modcrates::reset(); modcontrol::reset(); modferry::reset(); modtunnel::reset(); modterrain::reset();
+	modfort::reset(); modbuild::reset(); modhelp::reset(); modammo::reset(); modtankguns::reset(); modinertia::reset();
+	modmines::reset(); modfuel::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();
+	modgdiart::reset(); modarty::reset(); modapc::reset(); modrail::reset(); modroad::reset(); modnuke::reset(); modicbm::reset();
+	modsat::reset(); modinvade::reset(); modlava::reset(); modsalvage::reset(); modlayerdig::reset(); modduel::reset();
+	modcombot::resetState(); modMoveClearState();
+}
+
+std::string captureState()
+{
+	try
+	{
+		return buildJson().dump();
+	}
+	catch (const std::exception &e)
+	{
+		debug(LOG_ERROR, "MOD: Mod-Zustand fuer den Schnappschuss: %s", e.what());
+		return std::string();
+	}
+}
+
+void restoreState(const std::string &text)
+{
+	resetSimState();
+	if (text.empty()) { return; }
+	const nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
+	if (!j.is_object()) { debug(LOG_ERROR, "MOD: Mod-Zustand des Schnappschusses unlesbar"); return; }
+	applyJson(&j);
 }
 }

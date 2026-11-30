@@ -32,6 +32,7 @@
 #include "map.h"
 #include "multiplay.h"  // captureQueuedDroidInfo, restoreQueuedDroidInfo
 #include "uiobjectrefs.h"
+#include "modsave.h"
 
 GameStateSnapshotCapture captureGameStateSnapshot()
 {
@@ -53,6 +54,7 @@ GameStateSnapshotCapture captureGameStateSnapshot()
 	}
 	snapshot.queuedOrders = captureQueuedDroidInfo();
 	snapshot.gameTime = gameTime;
+	snapshot.modState = modsave::captureState();   // MOD (30.11.)
 	return capture;
 }
 
@@ -163,6 +165,7 @@ GameStateRestoreResult restoreGameStateSnapshot(const GameStateSnapshot &snapsho
 		NETgameQueueRestorePending(p, snapshot.gameQueue[p]);
 	}
 	restoreQueuedDroidInfo(snapshot.queuedOrders);
+	modsave::restoreState(snapshot.modState);   // MOD (30.11.): Mod-Module wie im Schnappschuss (vorher geleert)
 	// As the cold load does after its reconstruct: restart the skirmish danger worker
 	// (the restore stopped it, and mapInit keeps the restored danger maps),
 	// and restart the sync-debug accumulator from the snapshot's CRC

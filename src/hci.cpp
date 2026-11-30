@@ -57,6 +57,9 @@
 #include "game.h"
 #include "gamestate_capture.h"
 #include "hci.h"
+#include "modlayerdig.h"
+#include "modcombot.h"
+#include "modduel.h"
 #include "ordersource.h"
 #include "ingameop.h"
 #include "intdisplay.h"
@@ -839,6 +842,9 @@ void interfaceShutDown()
 	modvoice::reset();       // MOD
 	moddrama::reset();       // MOD
 	modsalvage::reset();     // MOD
+	modduel::reset();        // MOD (30.11.): Nahkampf-Duelle (wurden nie geleert - Kennungen des naechsten Spiels erbten sie)
+	modcombot::resetState(); // MOD (30.11.): Combot-Teile-Schaden ebenso
+	modlayerdig::reset();    // MOD (30.11.): Bohrer-Ziele
 	modgrid::reset();        // MOD
 	intRemoveIntelMapNoAnim(); // always call to ensure overlay screen is destroyed
 

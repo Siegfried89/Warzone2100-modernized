@@ -1971,4 +1971,10 @@ void loadFull(const std::vector<int64_t> &in)
 		else { s.mode = (v == MODE_MELEE || v == MODE_RANGED) ? static_cast<WeaponMode>(v) : MODE_ALL; }
 	}
 }
+
+void resetState()
+{
+	s_state.clear();
+	s_corpses.clear();
+}
 }

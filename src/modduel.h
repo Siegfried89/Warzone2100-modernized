@@ -29,6 +29,8 @@ unsigned parryAt(const DROID *psDroid, int &slot);
 /// Schritt gesetzt) - die Animation darf das nicht als neuen Schuss lesen (sonst schlaegt der Combot ununterbrochen in die Luft)
 bool meleeSuppressed(const DROID *psDroid, int slot);
 /// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+/// (30.11.) zwischen Spielen / vor einem Schnappschuss leeren
+void reset();
 void saveFull(std::vector<int64_t> &out);
 void loadFull(const std::vector<int64_t> &in);
 }

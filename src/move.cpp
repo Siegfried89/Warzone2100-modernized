@@ -2601,6 +2601,12 @@ void modMoveSaveFull(std::vector<int64_t> &out)
 	}
 }
 
+void modMoveClearState()
+{
+	s_modDetour.clear();
+	s_modGaitAccel.clear();
+}
+
 void modMoveLoadFull(const std::vector<int64_t> &in)
 {
 	for (size_t i = 0; i + 3 <= in.size(); i += 3)
