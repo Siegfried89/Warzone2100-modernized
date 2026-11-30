@@ -233,21 +233,6 @@ if("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU" OR "${CMAKE_CXX_COMPILER_ID}" STREQ
   endif()
 endif()
 
-add_subdirectory(integrations)
-
-if(ENABLE_DISCORD)
-	if (TARGET discord-rpc AND TARGET wz-discord-integration)
-		target_link_libraries(warzone2100 wz-discord-integration)
-	else()
-		if (NOT TARGET discord-rpc)
-			message(WARNING "Missing target: discord-rpc")
-		endif()
-		if (NOT TARGET wz-discord-integration)
-			message(WARNING "Missing target: wz-discord-integration")
-		endif()
-	endif()
-endif()
-
 # Dependencies
 add_dependencies(warzone2100 data)
 if(ENABLE_DOCS AND TARGET wz2100_doc)

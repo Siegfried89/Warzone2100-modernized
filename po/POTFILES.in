@@ -477,7 +477,6 @@ src/input/keyconfig.cpp
 src/input/manager.cpp
 src/input/mapping.cpp
 src/intdisplay.cpp
-src/integrations/wzdiscordrpc.cpp
 src/intelmap.cpp
 src/intimage.cpp
 src/intorder.cpp

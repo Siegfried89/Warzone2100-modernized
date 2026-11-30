@@ -129,9 +129,6 @@
 #include "stdinreader.h"
 #include "gamehistorylogger.h"
 #include "campaigninfo.h"
-#if defined(ENABLE_DISCORD)
-#include "integrations/wzdiscordrpc.h"
-#endif
 #include "wzcrashhandlingproviders.h"
 #include "wzpropertyproviders.h"
 #include "buildprovenance/wzbindetails.h"
@@ -1445,9 +1442,6 @@ void mainLoop()
 	gamepadLayoutMaybeAutoShow();
 	runNotifications();
 	wz_command_interface_process_queued_status_output();
-#if defined(ENABLE_DISCORD)
-	discordRPCPerFrame();
-#endif
 }
 
 void requestMapPreviewLoad(bool hideInterface)
@@ -1984,9 +1978,6 @@ void mainShutdown()
 	saveConfig();
 	writeFavoriteStructsFile(FavoriteStructuresPath);
 	modBreadcrumb("Beenden: Einstellungen gespeichert");
-#if defined(ENABLE_DISCORD)
-	discordRPCShutdown();
-#endif
 	wzCmdInterfaceShutdown();
 	perf::close();
 	camtrace::close();
@@ -2429,9 +2420,6 @@ int realmain(int argc, char *argv[])
 
 	asyncGetCompatCheckResults(mainProcessCompatCheckResults);
 	WzInfoManager::initialize();
-#if defined(ENABLE_DISCORD)
-	discordRPCInitialize();
-#endif
 
 #if defined(WZ_CC_MSVC) && defined(DEBUG)
 	debug_MEMSTATS();
