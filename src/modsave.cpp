@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp> // Must come before WZ includes
 
 #include "modsave.h"
+#include "modguard.h"
 #include "modlava.h"
 #include "modparts.h"
 #include "modinertia.h"
@@ -159,65 +160,65 @@ static nlohmann::json buildJson()
 		j["version"] = 1;
 		std::vector<int> terrain, fuel;
 		std::vector<int64_t> oil;
-		modterrain::saveState(terrain);
-		modfuel::saveState(fuel);
-		modoil::saveState(oil);
+		modguard::run("modterrain", [&] { modterrain::saveState(terrain); });
+		modguard::run("modfuel", [&] { modfuel::saveState(fuel); });
+		modguard::run("modoil", [&] { modoil::saveState(oil); });
 		std::vector<int> shields;
-		modshield::saveState(shields);   // MOD (18.11.): Schildkuppeln
+		modguard::run("modshield", [&] { modshield::saveState(shields); });   // MOD (18.11.): Schildkuppeln
 		j["shields"] = shields;
 		j["craters"] = terrain;
 		j["fuel"] = fuel;
 		j["oil"] = oil;
 		std::vector<int64_t> basket;
-		modlava::saveState(basket);   // MOD (29.11.): Uranfaesser im Harvester-Korb
+		modguard::run("modlava", [&] { modlava::saveState(basket); });   // MOD (29.11.): Uranfaesser im Harvester-Korb
 		j["uraniumBasket"] = basket;
 		std::vector<int64_t> lava;
-		modlava::saveFull(lava);   // (Runde 2) Takt, Verteilungen, Restmengen der Lavafelder, Harvester
+		modguard::run("modlava", [&] { modlava::saveFull(lava); });   // (Runde 2) Takt, Verteilungen, Restmengen der Lavafelder, Harvester
 		j["lava"] = lava;
 		// (Runde 4) Zustand je Einheit: Munition, Rumpf-MGs, Moral (Rueckzug nach schwerem Treffer)
 		std::vector<int64_t> ammo, tankguns, morale;
-		modammo::saveFull(ammo); modtankguns::saveFull(tankguns); modmorale::saveFull(morale);
+		modguard::run("modammo", [&] { modammo::saveFull(ammo); }); modguard::run("modtankguns", [&] { modtankguns::saveFull(tankguns); }); modguard::run("modmorale", [&] { modmorale::saveFull(morale); });
 		j["ammo"] = ammo; j["tankguns"] = tankguns; j["morale"] = morale;
 		std::vector<int64_t> arty, mines;
-		modarty::saveFull(arty); modmines::saveFull(mines);   // Steilfeuer-Austritt, laufende Entschaerfungen
+		modguard::run("modarty", [&] { modarty::saveFull(arty); }); modguard::run("modmines", [&] { modmines::saveFull(mines); });   // Steilfeuer-Austritt, laufende Entschaerfungen
 		j["arty"] = arty; j["mines"] = mines;
 		std::vector<int64_t> craterq;
-		modterrain::saveFull(craterq);   // noch einsinkende Krater, Entstehungszeiten
+		modguard::run("modterrain", [&] { modterrain::saveFull(craterq); });   // noch einsinkende Krater, Entstehungszeiten
 		j["craterq"] = craterq;
 		std::vector<int64_t> parts;
-		modparts::saveFull(parts);   // Turm/Laufwerk je Einheit (Lebenspunkte, abgeschossen, gemerkte Waffen)
+		modguard::run("modparts", [&] { modparts::saveFull(parts); });   // Turm/Laufwerk je Einheit (Lebenspunkte, abgeschossen, gemerkte Waffen)
 		j["partDamage"] = parts;
 		std::vector<int64_t> inertia;
-		modinertia::saveFull(inertia);   // Anlass-Verzoegerung beim Losfahren
+		modguard::run("modinertia", [&] { modinertia::saveFull(inertia); });   // Anlass-Verzoegerung beim Losfahren
 		j["inertia"] = inertia;
-		{ std::vector<int64_t> st_modgroundfire; modgroundfire::saveFull(st_modgroundfire); j["groundfire"] = st_modgroundfire; }   // Bauwerke schiessen auf Bodenpunkt (Ziel, Ende)
-		{ std::vector<int64_t> st_modruin; modruin::saveFull(st_modruin); j["ruins"] = st_modruin; }   // Ruinen (altes Bauwerk, Entstehungszeit, anstehende)
-		{ std::vector<int64_t> st_modrecover; modrecover::saveFull(st_modrecover); j["turretparts"] = st_modrecover; }   // abgeschossene Tuerme (Teile, wartende Fahrzeuge, Traeger)
-		{ std::vector<int64_t> st_modpaint; modpaint::saveFull(st_modpaint); j["paintorders"] = st_modpaint; }   // Schlachtplan-Befehle (Zeichnungen, Planauftraege, Minenraeumen, Bergetrupp)
-		{ std::vector<int64_t> st_modcontrol; modcontrol::saveFull(st_modcontrol); j["playerorders"] = st_modcontrol; }   // Vorrang der Spieler-Befehle: Zeit des letzten Befehls je Einheit
-		{ std::vector<int64_t> st_modhelp; modhelp::saveFull(st_modhelp); j["helpcalls"] = st_modhelp; }   // Hilferufe: Sperrzeit je getroffener Einheit
-		{ std::vector<int64_t> mv; modMoveSaveFull(mv); j["movement"] = mv; }   // Ausweich-Versuche, Anlauf der Laeufer
-		{ std::vector<int64_t> st_modroad; modroad::saveFull(st_modroad); j["roads"] = st_modroad; }   // modroad
-		{ std::vector<int64_t> st_modlayerdig; modlayerdig::saveFull(st_modlayerdig); j["drills"] = st_modlayerdig; }   // modlayerdig
-		{ std::vector<int64_t> st_modnestcrew; modnestcrew::saveFull(st_modnestcrew); j["nestcrew"] = st_modnestcrew; }   // modnestcrew
-		{ std::vector<int64_t> st_modgdiart; modgdiart::saveFull(st_modgdiart); j["gdiart"] = st_modgdiart; }   // modgdiart
-		{ std::vector<int64_t> st_modduel; modduel::saveFull(st_modduel); j["duels"] = st_modduel; }   // modduel
-		{ std::vector<int64_t> st_modairwar; modairwar::saveFull(st_modairwar); j["airwar"] = st_modairwar; }   // modairwar
-		{ std::vector<int64_t> st_modincoming; modincoming::saveFull(st_modincoming); j["incoming"] = st_modincoming; }   // modincoming
-		{ std::vector<int64_t> st_modfort; modfort::saveFull(st_modfort); j["fortstuck"] = st_modfort; }   // modfort
-		{ std::vector<int64_t> st_modbuild; modbuild::saveFull(st_modbuild); j["fortbuild"] = st_modbuild; }   // Befestigungsbau: Auftraege, Zuschuett-Plaene, Helfer
-		{ std::vector<int64_t> st_modsalvage; modsalvage::saveFull(st_modsalvage); j["salvage"] = st_modsalvage; }   // Beuteteile: Analysefortschritt
-		{ std::vector<int64_t> st_modinvade; modinvade::saveFull(st_modinvade); j["invade"] = st_modinvade; }   // Invade: laufende Uebernahmen, Verstaerker
-		{ std::vector<int64_t> st_modicbm; modicbm::saveFull(st_modicbm); j["icbm"] = st_modicbm; }   // modicbm
-		{ std::vector<int64_t> st_modsat; modsat::saveFull(st_modsat); j["satellites"] = st_modsat; }   // modsat
-		{ std::vector<int64_t> st_modnuke; modnuke::saveFull(st_modnuke); j["nuke"] = st_modnuke; }   // modnuke
-		{ std::vector<int64_t> st_modai; modai::saveFull(st_modai); j["aiplanner"] = st_modai; }   // Computer-Spieler (Mod-Systeme): Zeitgeber und Zug-Phasen je Spieler
-		{ std::vector<int64_t> st_modrail; modrail::saveFull(st_modrail); j["trains"] = st_modrail; }   // Zuege: Strecke, Lage, Tempo, gekuppelte Waggons
-		{ std::vector<int64_t> st_modmobilefactory; modmobilefactory::saveFull(st_modmobilefactory); j["mobilefactory"] = st_modmobilefactory; }   // fahrende Fabrik: mitgefuehrter Sammelpunkt
-		{ std::vector<int64_t> st_modferry; modferry::saveFull(st_modferry); j["ferry"] = st_modferry; }   // Transport-Dauerschleife: Phase je Transporter
-		{ std::vector<int64_t> st_modcombot; modcombot::saveFull(st_modcombot); j["combots"] = st_modcombot; }   // Combots: abgetrennte Teile, Teil-Trefferpunkte, Waffenmodus
-		{ std::vector<int64_t> st_modcrates; modcrates::saveFull(st_modcrates); j["crates"] = st_modcrates; }   // Munitionskisten: Lkw-Auftraege, Vorraete, Fabrik-Haufen
-		{ std::vector<int64_t> st_modapc; modapc::saveFull(st_modapc); j["apc"] = st_modapc; }   // Insassen der Schuetzenpanzer/Truppenwaggons
+		{ std::vector<int64_t> st_modgroundfire; modguard::run("modgroundfire", [&] { modgroundfire::saveFull(st_modgroundfire); }); j["groundfire"] = st_modgroundfire; }   // Bauwerke schiessen auf Bodenpunkt (Ziel, Ende)
+		{ std::vector<int64_t> st_modruin; modguard::run("modruin", [&] { modruin::saveFull(st_modruin); }); j["ruins"] = st_modruin; }   // Ruinen (altes Bauwerk, Entstehungszeit, anstehende)
+		{ std::vector<int64_t> st_modrecover; modguard::run("modrecover", [&] { modrecover::saveFull(st_modrecover); }); j["turretparts"] = st_modrecover; }   // abgeschossene Tuerme (Teile, wartende Fahrzeuge, Traeger)
+		{ std::vector<int64_t> st_modpaint; modguard::run("modpaint", [&] { modpaint::saveFull(st_modpaint); }); j["paintorders"] = st_modpaint; }   // Schlachtplan-Befehle (Zeichnungen, Planauftraege, Minenraeumen, Bergetrupp)
+		{ std::vector<int64_t> st_modcontrol; modguard::run("modcontrol", [&] { modcontrol::saveFull(st_modcontrol); }); j["playerorders"] = st_modcontrol; }   // Vorrang der Spieler-Befehle: Zeit des letzten Befehls je Einheit
+		{ std::vector<int64_t> st_modhelp; modguard::run("modhelp", [&] { modhelp::saveFull(st_modhelp); }); j["helpcalls"] = st_modhelp; }   // Hilferufe: Sperrzeit je getroffener Einheit
+		{ std::vector<int64_t> mv; modguard::run("modMove", [&] { modMoveSaveFull(mv); }); j["movement"] = mv; }   // Ausweich-Versuche, Anlauf der Laeufer
+		{ std::vector<int64_t> st_modroad; modguard::run("modroad", [&] { modroad::saveFull(st_modroad); }); j["roads"] = st_modroad; }   // modroad
+		{ std::vector<int64_t> st_modlayerdig; modguard::run("modlayerdig", [&] { modlayerdig::saveFull(st_modlayerdig); }); j["drills"] = st_modlayerdig; }   // modlayerdig
+		{ std::vector<int64_t> st_modnestcrew; modguard::run("modnestcrew", [&] { modnestcrew::saveFull(st_modnestcrew); }); j["nestcrew"] = st_modnestcrew; }   // modnestcrew
+		{ std::vector<int64_t> st_modgdiart; modguard::run("modgdiart", [&] { modgdiart::saveFull(st_modgdiart); }); j["gdiart"] = st_modgdiart; }   // modgdiart
+		{ std::vector<int64_t> st_modduel; modguard::run("modduel", [&] { modduel::saveFull(st_modduel); }); j["duels"] = st_modduel; }   // modduel
+		{ std::vector<int64_t> st_modairwar; modguard::run("modairwar", [&] { modairwar::saveFull(st_modairwar); }); j["airwar"] = st_modairwar; }   // modairwar
+		{ std::vector<int64_t> st_modincoming; modguard::run("modincoming", [&] { modincoming::saveFull(st_modincoming); }); j["incoming"] = st_modincoming; }   // modincoming
+		{ std::vector<int64_t> st_modfort; modguard::run("modfort", [&] { modfort::saveFull(st_modfort); }); j["fortstuck"] = st_modfort; }   // modfort
+		{ std::vector<int64_t> st_modbuild; modguard::run("modbuild", [&] { modbuild::saveFull(st_modbuild); }); j["fortbuild"] = st_modbuild; }   // Befestigungsbau: Auftraege, Zuschuett-Plaene, Helfer
+		{ std::vector<int64_t> st_modsalvage; modguard::run("modsalvage", [&] { modsalvage::saveFull(st_modsalvage); }); j["salvage"] = st_modsalvage; }   // Beuteteile: Analysefortschritt
+		{ std::vector<int64_t> st_modinvade; modguard::run("modinvade", [&] { modinvade::saveFull(st_modinvade); }); j["invade"] = st_modinvade; }   // Invade: laufende Uebernahmen, Verstaerker
+		{ std::vector<int64_t> st_modicbm; modguard::run("modicbm", [&] { modicbm::saveFull(st_modicbm); }); j["icbm"] = st_modicbm; }   // modicbm
+		{ std::vector<int64_t> st_modsat; modguard::run("modsat", [&] { modsat::saveFull(st_modsat); }); j["satellites"] = st_modsat; }   // modsat
+		{ std::vector<int64_t> st_modnuke; modguard::run("modnuke", [&] { modnuke::saveFull(st_modnuke); }); j["nuke"] = st_modnuke; }   // modnuke
+		{ std::vector<int64_t> st_modai; modguard::run("modai", [&] { modai::saveFull(st_modai); }); j["aiplanner"] = st_modai; }   // Computer-Spieler (Mod-Systeme): Zeitgeber und Zug-Phasen je Spieler
+		{ std::vector<int64_t> st_modrail; modguard::run("modrail", [&] { modrail::saveFull(st_modrail); }); j["trains"] = st_modrail; }   // Zuege: Strecke, Lage, Tempo, gekuppelte Waggons
+		{ std::vector<int64_t> st_modmobilefactory; modguard::run("modmobilefactory", [&] { modmobilefactory::saveFull(st_modmobilefactory); }); j["mobilefactory"] = st_modmobilefactory; }   // fahrende Fabrik: mitgefuehrter Sammelpunkt
+		{ std::vector<int64_t> st_modferry; modguard::run("modferry", [&] { modferry::saveFull(st_modferry); }); j["ferry"] = st_modferry; }   // Transport-Dauerschleife: Phase je Transporter
+		{ std::vector<int64_t> st_modcombot; modguard::run("modcombot", [&] { modcombot::saveFull(st_modcombot); }); j["combots"] = st_modcombot; }   // Combots: abgetrennte Teile, Teil-Trefferpunkte, Waffenmodus
+		{ std::vector<int64_t> st_modcrates; modguard::run("modcrates", [&] { modcrates::saveFull(st_modcrates); }); j["crates"] = st_modcrates; }   // Munitionskisten: Lkw-Auftraege, Vorraete, Fabrik-Haufen
+		{ std::vector<int64_t> st_modapc; modguard::run("modapc", [&] { modapc::saveFull(st_modapc); }); j["apc"] = st_modapc; }   // Insassen der Schuetzenpanzer/Truppenwaggons
 		// (17.11.) Wracks (Alter, Lage, Bauplan) und Abschlepp-Lkw mit Ladung - nach dem Laden bergbar
 		nlohmann::json wr = nlohmann::json::array();
 		for (const modwreck::SavedWreck &w : modwreck::saveState())
@@ -243,13 +244,13 @@ static nlohmann::json buildJson()
 		// (Wunsch 17.11.) Untergrund/Orbit: Ebene je Objekt + gebohrte Untergrund-Felder
 		std::vector<int64_t> lobjs;
 		std::vector<int> ldrills;
-		modlayer::saveState(lobjs, ldrills);
+		modguard::run("modlayer", [&] { modlayer::saveState(lobjs, ldrills); });
 		j["layerObjs"] = lobjs;
 		j["layerDrills"] = ldrills;
 		std::vector<int64_t> tunnels, plan;
-		modtunnel::saveState(tunnels);   // MOD (22.11.): Tunnel, Grabungen, Einheiten im Gang
+		modguard::run("modtunnel", [&] { modtunnel::saveState(tunnels); });   // MOD (22.11.): Tunnel, Grabungen, Einheiten im Gang
 		j["tunnels"] = tunnels;
-		modpaint::savePlan(plan);        // MOD (22.11.): Angriffsplaner (Zonen, Brueckenkoepfe, Vektoren, Einheiten)
+		modguard::run("modpaint", [&] { modpaint::savePlan(plan); });        // MOD (22.11.): Angriffsplaner (Zonen, Brueckenkoepfe, Vektoren, Einheiten)
 		j["planner"] = plan;
 		return j;
 }
@@ -312,61 +313,61 @@ static void applyJson(const nlohmann::json *j)
 		readArray(*j, "craters", terrain);
 		readArray(*j, "fuel", fuel);
 		readArray(*j, "oil", oil);
-		modterrain::loadState(terrain);
-		modfuel::loadState(fuel);
-		modoil::loadState(oil);
+		modguard::run("modterrain", [&] { modterrain::loadState(terrain); });
+		modguard::run("modfuel", [&] { modfuel::loadState(fuel); });
+		modguard::run("modoil", [&] { modoil::loadState(oil); });
 		std::vector<int64_t> basket;
 		readArray(*j, "uraniumBasket", basket);
-		modlava::loadState(basket);
+		modguard::run("modlava", [&] { modlava::loadState(basket); });
 		std::vector<int64_t> lava;
 		readArray(*j, "lava", lava);
-		modlava::loadFull(lava);
+		modguard::run("modlava", [&] { modlava::loadFull(lava); });
 		std::vector<int64_t> ammo, tankguns, morale;
 		readArray(*j, "ammo", ammo); readArray(*j, "tankguns", tankguns); readArray(*j, "morale", morale);
-		modammo::loadFull(ammo); modtankguns::loadFull(tankguns); modmorale::loadFull(morale);
+		modguard::run("modammo", [&] { modammo::loadFull(ammo); }); modguard::run("modtankguns", [&] { modtankguns::loadFull(tankguns); }); modguard::run("modmorale", [&] { modmorale::loadFull(morale); });
 		std::vector<int64_t> arty, mines;
 		readArray(*j, "arty", arty); readArray(*j, "mines", mines);
-		modarty::loadFull(arty); modmines::loadFull(mines);
+		modguard::run("modarty", [&] { modarty::loadFull(arty); }); modguard::run("modmines", [&] { modmines::loadFull(mines); });
 		std::vector<int64_t> craterq;
 		readArray(*j, "craterq", craterq);
-		modterrain::loadFull(craterq);   // nach loadState (die Krater-Zellen muessen schon da sein)
+		modguard::run("modterrain", [&] { modterrain::loadFull(craterq); });   // nach loadState (die Krater-Zellen muessen schon da sein)
 		std::vector<int64_t> parts;
 		readArray(*j, "partDamage", parts);
-		modparts::loadFull(parts);
+		modguard::run("modparts", [&] { modparts::loadFull(parts); });
 		std::vector<int64_t> inertia;
 		readArray(*j, "inertia", inertia);
-		modinertia::loadFull(inertia);
-		{ std::vector<int64_t> st_modgroundfire; readArray(*j, "groundfire", st_modgroundfire); modgroundfire::loadFull(st_modgroundfire); }
-		{ std::vector<int64_t> st_modruin; readArray(*j, "ruins", st_modruin); modruin::loadFull(st_modruin); }
-		{ std::vector<int64_t> st_modrecover; readArray(*j, "turretparts", st_modrecover); modrecover::loadFull(st_modrecover); }
-		{ std::vector<int64_t> st_modpaint; readArray(*j, "paintorders", st_modpaint); modpaint::loadFull(st_modpaint); }
-		{ std::vector<int64_t> st_modcontrol; readArray(*j, "playerorders", st_modcontrol); modcontrol::loadFull(st_modcontrol); }
-		{ std::vector<int64_t> st_modhelp; readArray(*j, "helpcalls", st_modhelp); modhelp::loadFull(st_modhelp); }
-		{ std::vector<int64_t> mv; readArray(*j, "movement", mv); modMoveLoadFull(mv); }
-		{ std::vector<int64_t> st_modroad; readArray(*j, "roads", st_modroad); modroad::loadFull(st_modroad); }
-		{ std::vector<int64_t> st_modlayerdig; readArray(*j, "drills", st_modlayerdig); modlayerdig::loadFull(st_modlayerdig); }
-		{ std::vector<int64_t> st_modnestcrew; readArray(*j, "nestcrew", st_modnestcrew); modnestcrew::loadFull(st_modnestcrew); }
-		{ std::vector<int64_t> st_modgdiart; readArray(*j, "gdiart", st_modgdiart); modgdiart::loadFull(st_modgdiart); }
-		{ std::vector<int64_t> st_modduel; readArray(*j, "duels", st_modduel); modduel::loadFull(st_modduel); }
-		{ std::vector<int64_t> st_modairwar; readArray(*j, "airwar", st_modairwar); modairwar::loadFull(st_modairwar); }
-		{ std::vector<int64_t> st_modincoming; readArray(*j, "incoming", st_modincoming); modincoming::loadFull(st_modincoming); }
-		{ std::vector<int64_t> st_modfort; readArray(*j, "fortstuck", st_modfort); modfort::loadFull(st_modfort); }
-		{ std::vector<int64_t> st_modbuild; readArray(*j, "fortbuild", st_modbuild); modbuild::loadFull(st_modbuild); }
-		{ std::vector<int64_t> st_modsalvage; readArray(*j, "salvage", st_modsalvage); modsalvage::loadFull(st_modsalvage); }
-		{ std::vector<int64_t> st_modinvade; readArray(*j, "invade", st_modinvade); modinvade::loadFull(st_modinvade); }
-		{ std::vector<int64_t> st_modicbm; readArray(*j, "icbm", st_modicbm); modicbm::loadFull(st_modicbm); }
-		{ std::vector<int64_t> st_modsat; readArray(*j, "satellites", st_modsat); modsat::loadFull(st_modsat); }
-		{ std::vector<int64_t> st_modnuke; readArray(*j, "nuke", st_modnuke); modnuke::loadFull(st_modnuke); }
-		{ std::vector<int64_t> st_modai; readArray(*j, "aiplanner", st_modai); modai::loadFull(st_modai); }
-		{ std::vector<int64_t> st_modrail; readArray(*j, "trains", st_modrail); modrail::loadFull(st_modrail); }
-		{ std::vector<int64_t> st_modmobilefactory; readArray(*j, "mobilefactory", st_modmobilefactory); modmobilefactory::loadFull(st_modmobilefactory); }
-		{ std::vector<int64_t> st_modferry; readArray(*j, "ferry", st_modferry); modferry::loadFull(st_modferry); }
-		{ std::vector<int64_t> st_modcombot; readArray(*j, "combots", st_modcombot); modcombot::loadFull(st_modcombot); }
-		{ std::vector<int64_t> st_modcrates; readArray(*j, "crates", st_modcrates); modcrates::loadFull(st_modcrates); }
-		{ std::vector<int64_t> st_modapc; readArray(*j, "apc", st_modapc); modapc::loadFull(st_modapc); }
+		modguard::run("modinertia", [&] { modinertia::loadFull(inertia); });
+		modguard::run("modgroundfire", [&] { std::vector<int64_t> st_modgroundfire; readArray(*j, "groundfire", st_modgroundfire); modgroundfire::loadFull(st_modgroundfire); });
+		modguard::run("modruin", [&] { std::vector<int64_t> st_modruin; readArray(*j, "ruins", st_modruin); modruin::loadFull(st_modruin); });
+		modguard::run("modrecover", [&] { std::vector<int64_t> st_modrecover; readArray(*j, "turretparts", st_modrecover); modrecover::loadFull(st_modrecover); });
+		modguard::run("modpaint", [&] { std::vector<int64_t> st_modpaint; readArray(*j, "paintorders", st_modpaint); modpaint::loadFull(st_modpaint); });
+		modguard::run("modcontrol", [&] { std::vector<int64_t> st_modcontrol; readArray(*j, "playerorders", st_modcontrol); modcontrol::loadFull(st_modcontrol); });
+		modguard::run("modhelp", [&] { std::vector<int64_t> st_modhelp; readArray(*j, "helpcalls", st_modhelp); modhelp::loadFull(st_modhelp); });
+		modguard::run("modMove", [&] { std::vector<int64_t> mv; readArray(*j, "movement", mv); modMoveLoadFull(mv); });
+		modguard::run("modroad", [&] { std::vector<int64_t> st_modroad; readArray(*j, "roads", st_modroad); modroad::loadFull(st_modroad); });
+		modguard::run("modlayerdig", [&] { std::vector<int64_t> st_modlayerdig; readArray(*j, "drills", st_modlayerdig); modlayerdig::loadFull(st_modlayerdig); });
+		modguard::run("modnestcrew", [&] { std::vector<int64_t> st_modnestcrew; readArray(*j, "nestcrew", st_modnestcrew); modnestcrew::loadFull(st_modnestcrew); });
+		modguard::run("modgdiart", [&] { std::vector<int64_t> st_modgdiart; readArray(*j, "gdiart", st_modgdiart); modgdiart::loadFull(st_modgdiart); });
+		modguard::run("modduel", [&] { std::vector<int64_t> st_modduel; readArray(*j, "duels", st_modduel); modduel::loadFull(st_modduel); });
+		modguard::run("modairwar", [&] { std::vector<int64_t> st_modairwar; readArray(*j, "airwar", st_modairwar); modairwar::loadFull(st_modairwar); });
+		modguard::run("modincoming", [&] { std::vector<int64_t> st_modincoming; readArray(*j, "incoming", st_modincoming); modincoming::loadFull(st_modincoming); });
+		modguard::run("modfort", [&] { std::vector<int64_t> st_modfort; readArray(*j, "fortstuck", st_modfort); modfort::loadFull(st_modfort); });
+		modguard::run("modbuild", [&] { std::vector<int64_t> st_modbuild; readArray(*j, "fortbuild", st_modbuild); modbuild::loadFull(st_modbuild); });
+		modguard::run("modsalvage", [&] { std::vector<int64_t> st_modsalvage; readArray(*j, "salvage", st_modsalvage); modsalvage::loadFull(st_modsalvage); });
+		modguard::run("modinvade", [&] { std::vector<int64_t> st_modinvade; readArray(*j, "invade", st_modinvade); modinvade::loadFull(st_modinvade); });
+		modguard::run("modicbm", [&] { std::vector<int64_t> st_modicbm; readArray(*j, "icbm", st_modicbm); modicbm::loadFull(st_modicbm); });
+		modguard::run("modsat", [&] { std::vector<int64_t> st_modsat; readArray(*j, "satellites", st_modsat); modsat::loadFull(st_modsat); });
+		modguard::run("modnuke", [&] { std::vector<int64_t> st_modnuke; readArray(*j, "nuke", st_modnuke); modnuke::loadFull(st_modnuke); });
+		modguard::run("modai", [&] { std::vector<int64_t> st_modai; readArray(*j, "aiplanner", st_modai); modai::loadFull(st_modai); });
+		modguard::run("modrail", [&] { std::vector<int64_t> st_modrail; readArray(*j, "trains", st_modrail); modrail::loadFull(st_modrail); });
+		modguard::run("modmobilefactory", [&] { std::vector<int64_t> st_modmobilefactory; readArray(*j, "mobilefactory", st_modmobilefactory); modmobilefactory::loadFull(st_modmobilefactory); });
+		modguard::run("modferry", [&] { std::vector<int64_t> st_modferry; readArray(*j, "ferry", st_modferry); modferry::loadFull(st_modferry); });
+		modguard::run("modcombot", [&] { std::vector<int64_t> st_modcombot; readArray(*j, "combots", st_modcombot); modcombot::loadFull(st_modcombot); });
+		modguard::run("modcrates", [&] { std::vector<int64_t> st_modcrates; readArray(*j, "crates", st_modcrates); modcrates::loadFull(st_modcrates); });
+		modguard::run("modapc", [&] { std::vector<int64_t> st_modapc; readArray(*j, "apc", st_modapc); modapc::loadFull(st_modapc); });
 		std::vector<int> shields;
 		readArray(*j, "shields", shields);
-		modshield::loadState(shields);
+		modguard::run("modshield", [&] { modshield::loadState(shields); });
 		std::vector<modwreck::SavedWreck> wrecks;
 		const auto wr = j->find("wrecks");
 		if (wr != j->end() && wr->is_array())
@@ -386,7 +387,7 @@ static void applyJson(const nlohmann::json *j)
 				wrecks.push_back(w);
 			}
 		}
-		modwreck::loadState(wrecks, gameWorld);
+		modguard::run("modwreck", [&] { modwreck::loadState(wrecks, gameWorld); });
 		std::vector<std::pair<uint32_t, modwreck::WreckInfo>> tows;
 		const auto tw = j->find("tows");
 		if (tw != j->end() && tw->is_array())
@@ -398,18 +399,18 @@ static void applyJson(const nlohmann::json *j)
 				if (e.is_object() && in != e.end() && infoFromJson(*in, info)) { tows.emplace_back(e.value("droid", 0u), info); }
 			}
 		}
-		modrecover::loadTows(tows);
+		modguard::run("modrecover", [&] { modrecover::loadTows(tows); });
 		std::vector<int64_t> lobjs;
 		std::vector<int> ldrills;
 		readArray(*j, "layerObjs", lobjs);
 		readArray(*j, "layerDrills", ldrills);
-		modlayer::loadState(lobjs, ldrills);   // eingesetzt im ersten Spielschritt (wenn die Zusatzkarten stehen)
+		modguard::run("modlayer", [&] { modlayer::loadState(lobjs, ldrills); });   // eingesetzt im ersten Spielschritt (wenn die Zusatzkarten stehen)
 		// (27.11.) "crew" aelterer Spielstaende (MF-Besatzung, entfernt) wird ignoriert
 		std::vector<int64_t> tunnels, plan;
 		readArray(*j, "tunnels", tunnels);
-		modtunnel::loadState(tunnels);
+		modguard::run("modtunnel", [&] { modtunnel::loadState(tunnels); });
 		readArray(*j, "planner", plan);
-		modpaint::loadPlan(plan);
+		modguard::run("modpaint", [&] { modpaint::loadPlan(plan); });
 		debug(LOG_INFO, "MOD: Mod-Zustand geladen (%zu Krater, %zu Tankfuellungen)", terrain.size() / 6, fuel.size() / 2);
 	}
 	catch (const std::exception &e)
