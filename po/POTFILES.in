@@ -500,7 +500,6 @@ src/multibot.cpp
 src/multigifts.cpp
 src/multiint.cpp
 src/multijoin.cpp
-src/multijoin_helpers.cpp
 src/multilimit.cpp
 src/multilobbycommands.cpp
 src/multimenu.cpp
@@ -537,7 +536,6 @@ src/screens/chatscreen.cpp
 src/screens/guidescreen.cpp
 src/screens/helpscreen.cpp
 src/screens/ingameopscreen.cpp
-src/screens/joiningscreen.cpp
 src/screens/netpregamescreen.cpp
 src/screens/researchtreescreen.cpp
 src/selection.cpp
@@ -565,7 +563,6 @@ src/titleui/options/windowoptions.cpp
 src/titleui/optionstitleui.cpp
 src/titleui/titleui.cpp
 src/titleui/widgets/advcheckbox.cpp
-src/titleui/widgets/blindwaitingroom.cpp
 src/titleui/widgets/frontendimagebutton.cpp
 src/titleui/widgets/infobutton.cpp
 src/titleui/widgets/lobbyplayerboxtabs.cpp

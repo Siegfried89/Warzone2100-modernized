@@ -53,7 +53,6 @@
 
 #include "lib/ivis_opengl/pieblitfunc.h"
 
-#include "src/screens/joiningscreen.h"
 
 
 #include <chrono>

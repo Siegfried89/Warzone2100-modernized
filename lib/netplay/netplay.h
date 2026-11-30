@@ -301,8 +301,6 @@ extern NETPLAY NetPlay;
 extern SYNC_COUNTER sync_counter;
 // update flags
 extern bool netPlayersUpdated;
-extern char iptoconnect[PATH_MAX]; // holds IP/hostname from command line
-extern bool cliConnectAsSpectator; // = false; (for cli option)
 extern bool netGameserverPortOverride; // = false; (for cli override)
 
 extern PortMappingAsyncRequestHandle ipv4MappingRequest;

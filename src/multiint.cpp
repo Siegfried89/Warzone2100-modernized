@@ -134,10 +134,8 @@
 #include "hci/chatoptions.h"
 #include "multivote.h"
 #include "campaigninfo.h"
-#include "screens/joiningscreen.h"
 #include "titleui/widgets/lobbyplayerrow.h"
 #include "titleui/widgets/lobbyplayerboxtabs.h"
-#include "titleui/widgets/blindwaitingroom.h"
 #include "titleui/widgets/multilobbyoptions.h"
 #include "titleui/widgets/starthostingbutton.h"
 #include "lib/widget/popovermenu.h"
@@ -1431,16 +1429,6 @@ int allPlayersOnSameTeam(int except)
 
 int WzMultiplayerOptionsTitleUI::playerRowY0(uint32_t row) const
 {
-	if (isBlindSimpleLobby(game.blindMode) && !NetPlay.isHost)
-	{
-		// Get Y position of virtual player row in WzPlayerBlindWaitingRoom widget
-		auto pBlindWaitingRoom = widgFormGetFromID(psWScreen->psForm, MULTIOP_BLIND_WAITING_ROOM);
-		if (!pBlindWaitingRoom)
-		{
-			return -1;
-		}
-		return getWzPlayerBlindWaitingRoomPlayerRowY0(pBlindWaitingRoom) + pBlindWaitingRoom->y();
-	}
 	if (row >= playerRows.size())
 	{
 		return -1;
@@ -3735,160 +3723,140 @@ void WzMultiplayerOptionsTitleUI::addPlayerBox(bool players)
 
 	auto titleUI = std::static_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this());
 
-	if (isBlindSimpleLobby(game.blindMode) && !NetPlay.isHost)
-	{
-		// Display custom "waiting room" that completely blinds the current player
+	// Normal case - display players / spectators lists
 
-		auto blindWaitingRoom = makeWzPlayerBlindWaitingRoom(titleUI);
-		blindWaitingRoom->id = MULTIOP_BLIND_WAITING_ROOM;
-		playersForm->attach(blindWaitingRoom);
-		blindWaitingRoom->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-			auto psParent = psWidget->parent();
-			ASSERT_OR_RETURN(, psParent != nullptr, "No parent?");
-			int x0 = PLAYERBOX_X0 - 1;
-			int y0 = 1;
-			int width = MULTIOP_PLAYERSW - (PLAYERBOX_X0 * 2);
-			int height = psParent->height() - y0 - 1;
-			psWidget->setGeometry(x0, y0, width, height);
+	// Add "players" / "spectators" tab buttons (if in multiplay mode)
+	bool isMultiplayMode = NetPlay.bComms && (NetPlay.isHost || ingame.side == InGameSide::MULTIPLAYER_CLIENT);
+	std::shared_ptr<WzPlayerBoxTabs> playersTabButtons = std::dynamic_pointer_cast<WzPlayerBoxTabs>(widgFormGetFromID(psWScreen->psForm, MULTIOP_PLAYERS_TABS));
+	if (isMultiplayMode && !playersTabButtons)
+	{
+		playersTabButtons = WzPlayerBoxTabs::make(NetPlay.isHost, titleUI);
+		playersTabButtons->id = MULTIOP_PLAYERS_TABS;
+		playersForm->attach(playersTabButtons);
+		playersTabButtons->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
+			psWidget->setGeometry(PLAYERBOX_X0 - 1, 0, MULTIOP_PLAYERSW - PLAYERBOX_X0, MULTIOP_PLAYERS_TABS_H);
 		}));
 	}
-	else
+	const auto playerDisplayView = (playersTabButtons) ? playersTabButtons->getDisplayView() : WzPlayerBoxTabs::PlayerDisplayView::Players;
+
+	ASSERT(static_cast<size_t>(MAX_CONNECTED_PLAYERS) <= NetPlay.players.size(), "Insufficient array size: %zu versus %zu", NetPlay.players.size(), (size_t)MAX_CONNECTED_PLAYERS);
+	uint32_t numSlotsDisplayed = 0;
+	if (playerRows.empty())
 	{
-		// Normal case - display players / spectators lists
-
-		// Add "players" / "spectators" tab buttons (if in multiplay mode)
-		bool isMultiplayMode = NetPlay.bComms && (NetPlay.isHost || ingame.side == InGameSide::MULTIPLAYER_CLIENT);
-		std::shared_ptr<WzPlayerBoxTabs> playersTabButtons = std::dynamic_pointer_cast<WzPlayerBoxTabs>(widgFormGetFromID(psWScreen->psForm, MULTIOP_PLAYERS_TABS));
-		if (isMultiplayMode && !playersTabButtons)
-		{
-			playersTabButtons = WzPlayerBoxTabs::make(NetPlay.isHost, titleUI);
-			playersTabButtons->id = MULTIOP_PLAYERS_TABS;
-			playersForm->attach(playersTabButtons);
-			playersTabButtons->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-				psWidget->setGeometry(PLAYERBOX_X0 - 1, 0, MULTIOP_PLAYERSW - PLAYERBOX_X0, MULTIOP_PLAYERS_TABS_H);
-			}));
-		}
-		const auto playerDisplayView = (playersTabButtons) ? playersTabButtons->getDisplayView() : WzPlayerBoxTabs::PlayerDisplayView::Players;
-
-		ASSERT(static_cast<size_t>(MAX_CONNECTED_PLAYERS) <= NetPlay.players.size(), "Insufficient array size: %zu versus %zu", NetPlay.players.size(), (size_t)MAX_CONNECTED_PLAYERS);
-		uint32_t numSlotsDisplayed = 0;
-		if (playerRows.empty())
-		{
-			for (uint32_t i = 0; i < MAX_CONNECTED_PLAYERS; i++)
-			{
-				if (!ingame.localOptionsReceived)
-				{
-					break;
-				}
-
-				// Create player row
-				auto playerRow = WzPlayerRow::make(i, titleUI);
-				playersForm->attach(playerRow);
-				playerRows.push_back(playerRow);
-			}
-		}
-
 		for (uint32_t i = 0; i < MAX_CONNECTED_PLAYERS; i++)
 		{
 			if (!ingame.localOptionsReceived)
 			{
 				break;
 			}
-			if (i >= playerRows.size())
-			{
-				ASSERT(i < playerRows.size(), "Row widget does not currently exist");
-				continue;
-			}
-			auto playerRow = std::dynamic_pointer_cast<WzPlayerRow>(playerRows[i]);
 
-			switch (playerDisplayView)
-			{
-				case WzPlayerBoxTabs::PlayerDisplayView::Players:
-					if (isSpectatorOnlySlot(i))
-					{
-						// should not be visible
-						playerRow->hide();
-						continue; // skip
-					}
-					break;
-				case WzPlayerBoxTabs::PlayerDisplayView::Spectators:
-					if (!isSpectatorOnlySlot(i))
-					{
-						// should not be visible
-						playerRow->hide();
-						continue; // skip
-					}
-					break;
-			}
+			// Create player row
+			auto playerRow = WzPlayerRow::make(i, titleUI);
+			playersForm->attach(playerRow);
+			playerRows.push_back(playerRow);
+		}
+	}
 
-			if (isSpectatorOnlySlot(i)
-				&& ((i >= NetPlay.players.size()) || !(NetPlay.players[i].isSpectator && NetPlay.players[i].ai == AI_OPEN)))
-			{
-				// the only slots displayable beyond game.maxPlayers are spectator slots
-				playerRow->hide();
-				continue;
-			}
+	for (uint32_t i = 0; i < MAX_CONNECTED_PLAYERS; i++)
+	{
+		if (!ingame.localOptionsReceived)
+		{
+			break;
+		}
+		if (i >= playerRows.size())
+		{
+			ASSERT(i < playerRows.size(), "Row widget does not currently exist");
+			continue;
+		}
+		auto playerRow = std::dynamic_pointer_cast<WzPlayerRow>(playerRows[i]);
 
-			uint32_t playerRowPosition = (playerDisplayView == WzPlayerBoxTabs::PlayerDisplayView::Players) ? NetPlay.players[i].position : numSlotsDisplayed;
-			playerRow->setGeometry(PLAYERBOX_X0, playerBoxHeight(playerRowPosition), MULTIOP_PLAYERWIDTH, MULTIOP_PLAYERHEIGHT);
-			playerRow->show();
-			playerRow->updateState();
-			// make sure it's attached to the current player form
-			if (playerRow->parent() == nullptr)
-			{
-				playersForm->attach(playerRow);
-			}
-
-			numSlotsDisplayed++;
+		switch (playerDisplayView)
+		{
+			case WzPlayerBoxTabs::PlayerDisplayView::Players:
+				if (isSpectatorOnlySlot(i))
+				{
+					// should not be visible
+					playerRow->hide();
+					continue; // skip
+				}
+				break;
+			case WzPlayerBoxTabs::PlayerDisplayView::Spectators:
+				if (!isSpectatorOnlySlot(i))
+				{
+					// should not be visible
+					playerRow->hide();
+					continue; // skip
+				}
+				break;
 		}
 
-		std::shared_ptr<W_BUTTON> spectatorAddButton = std::dynamic_pointer_cast<W_BUTTON>(widgFormGetFromID(psWScreen->psForm, MULTIOP_ADD_SPECTATOR_SLOTS));
-		if (!spectatorAddButton)
+		if (isSpectatorOnlySlot(i)
+			&& ((i >= NetPlay.players.size()) || !(NetPlay.players[i].isSpectator && NetPlay.players[i].ai == AI_OPEN)))
 		{
-			// Create a "+ Spectator Slots" button
-			const int imgheight = iV_GetImageHeight(FrontImages, IMAGE_SPECTATOR) + 2;
-			W_BUTINIT sAddSpecSlotInit;
-			sAddSpecSlotInit.formID = MULTIOP_PLAYERS;
-			sAddSpecSlotInit.id = MULTIOP_ADD_SPECTATOR_SLOTS;
-			sAddSpecSlotInit.x = 7;
-			sAddSpecSlotInit.y = MULTIOP_PLAYERSH - (imgheight + 4) - 4;
-			sAddSpecSlotInit.width = MULTIOP_TEAMSWIDTH;
-			sAddSpecSlotInit.height = imgheight;
-			sAddSpecSlotInit.pTip = _("Add spectator slot");
-			sAddSpecSlotInit.pDisplay = displaySpectatorAddButton;
-			sAddSpecSlotInit.UserData = 0;
-			W_BUTTON *pButton = widgAddButton(psWScreen, &sAddSpecSlotInit);
-			if (pButton)
-			{
-				auto psWeakTitleUI = std::weak_ptr<WzMultiplayerOptionsTitleUI>(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
-				auto onClickHandler = [psWeakTitleUI](W_BUTTON& clickedButton) {
+			// the only slots displayable beyond game.maxPlayers are spectator slots
+			playerRow->hide();
+			continue;
+		}
+
+		uint32_t playerRowPosition = (playerDisplayView == WzPlayerBoxTabs::PlayerDisplayView::Players) ? NetPlay.players[i].position : numSlotsDisplayed;
+		playerRow->setGeometry(PLAYERBOX_X0, playerBoxHeight(playerRowPosition), MULTIOP_PLAYERWIDTH, MULTIOP_PLAYERHEIGHT);
+		playerRow->show();
+		playerRow->updateState();
+		// make sure it's attached to the current player form
+		if (playerRow->parent() == nullptr)
+		{
+			playersForm->attach(playerRow);
+		}
+
+		numSlotsDisplayed++;
+	}
+
+	std::shared_ptr<W_BUTTON> spectatorAddButton = std::dynamic_pointer_cast<W_BUTTON>(widgFormGetFromID(psWScreen->psForm, MULTIOP_ADD_SPECTATOR_SLOTS));
+	if (!spectatorAddButton)
+	{
+		// Create a "+ Spectator Slots" button
+		const int imgheight = iV_GetImageHeight(FrontImages, IMAGE_SPECTATOR) + 2;
+		W_BUTINIT sAddSpecSlotInit;
+		sAddSpecSlotInit.formID = MULTIOP_PLAYERS;
+		sAddSpecSlotInit.id = MULTIOP_ADD_SPECTATOR_SLOTS;
+		sAddSpecSlotInit.x = 7;
+		sAddSpecSlotInit.y = MULTIOP_PLAYERSH - (imgheight + 4) - 4;
+		sAddSpecSlotInit.width = MULTIOP_TEAMSWIDTH;
+		sAddSpecSlotInit.height = imgheight;
+		sAddSpecSlotInit.pTip = _("Add spectator slot");
+		sAddSpecSlotInit.pDisplay = displaySpectatorAddButton;
+		sAddSpecSlotInit.UserData = 0;
+		W_BUTTON *pButton = widgAddButton(psWScreen, &sAddSpecSlotInit);
+		if (pButton)
+		{
+			auto psWeakTitleUI = std::weak_ptr<WzMultiplayerOptionsTitleUI>(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
+			auto onClickHandler = [psWeakTitleUI](W_BUTTON& clickedButton) {
+				auto pStrongPtr = psWeakTitleUI.lock();
+				ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
+				widgScheduleTask([psWeakTitleUI]{
 					auto pStrongPtr = psWeakTitleUI.lock();
 					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-					widgScheduleTask([psWeakTitleUI]{
-						auto pStrongPtr = psWeakTitleUI.lock();
-						ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-						if (NETopenNewSpectatorSlot())
-						{
-							pStrongPtr->addPlayerBox(true);
+					if (NETopenNewSpectatorSlot())
+					{
+						pStrongPtr->addPlayerBox(true);
 //							resetReadyStatus(false);
-						}
-					});
-				};
-				pButton->addOnClickHandler(onClickHandler);
-			}
-			spectatorAddButton = (pButton) ? std::dynamic_pointer_cast<W_BUTTON>(pButton->shared_from_this()) : nullptr;
+					}
+				});
+			};
+			pButton->addOnClickHandler(onClickHandler);
 		}
+		spectatorAddButton = (pButton) ? std::dynamic_pointer_cast<W_BUTTON>(pButton->shared_from_this()) : nullptr;
+	}
 
-		ASSERT_OR_RETURN(, spectatorAddButton != nullptr, "Unable to create or find button");
-		if ((playerDisplayView == WzPlayerBoxTabs::PlayerDisplayView::Spectators) && (numSlotsDisplayed < (MAX_PLAYERS_IN_GUI)) && spectatorSlotsSupported() && NetPlay.isHost)
-		{
-			// spectator add button should be visible
-			spectatorAddButton->show();
-		}
-		else
-		{
-			spectatorAddButton->hide();
-		}
+	ASSERT_OR_RETURN(, spectatorAddButton != nullptr, "Unable to create or find button");
+	if ((playerDisplayView == WzPlayerBoxTabs::PlayerDisplayView::Spectators) && (numSlotsDisplayed < (MAX_PLAYERS_IN_GUI)) && spectatorSlotsSupported() && NetPlay.isHost)
+	{
+		// spectator add button should be visible
+		spectatorAddButton->show();
+	}
+	else
+	{
+		spectatorAddButton->hide();
 	}
 }
 
@@ -6045,87 +6013,6 @@ static int getBoundedMinAutostartPlayerCount()
 	return minAutoStartPlayerCount;
 }
 
-optional<KickRedirectInfo> parseKickRedirectInfo(const std::string& redirectString, const std::string& currHostAddress)
-{
-	// Parse the redirect string (should be a valid json object containing an array of connection descriptions and other connection options)
-	KickRedirectInfo redirectInfo;
-	try {
-		auto obj = nlohmann::json::parse(redirectString);
-		redirectInfo = obj.get<KickRedirectInfo>();
-	}
-	catch (const std::exception&) {
-		debug(LOG_ERROR, "Invalid redirect string - could not be processed: %s", redirectString.c_str());
-		return nullopt;
-	}
-
-	// Process & verify the connection descriptions
-	for (auto& conn : redirectInfo.connList)
-	{
-		if (conn.host.empty() || conn.host == "=")
-		{
-			// replace with the same host's address
-			conn.host = currHostAddress;
-		}
-	}
-	redirectInfo.connList.erase(std::remove_if(redirectInfo.connList.begin(), redirectInfo.connList.end(), [&currHostAddress](const JoinConnectionDescription& desc) {
-		return desc.host != currHostAddress || desc.port <= 1024;
-	}), redirectInfo.connList.end());
-
-	return redirectInfo;
-}
-
-void WzMultiplayerOptionsTitleUI::handleKickRedirect(uint8_t kickerPlayerIdx, const std::string& redirectString)
-{
-	ASSERT_OR_RETURN(, !NetPlay.isHost, "Host shouldn't be processing kick redirect");
-	ASSERT_OR_RETURN(, (GetGameMode() != GS_NORMAL), "Game must not be started");
-
-	if (kickerPlayerIdx < NetPlay.players.size())
-	{
-		ActivityManager::instance().wasKickedByPlayer(NetPlay.players[kickerPlayerIdx], ERROR_REDIRECT, redirectString);
-	}
-
-	// Get the info for the host we're currently connected to
-	auto optCurrHostAddress = NET_getCurrentHostTextAddress();
-	EcKey::Key hostPublicKey = getVerifiedJoinIdentity(NetPlay.hostPlayer).toBytes(EcKey::Public);
-
-	if (!optCurrHostAddress.has_value())
-	{
-		debug(LOG_ERROR, "Unable to get current host's address?");
-		stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Disconnected from host:")), WzString(_("Unable to handle host redirect")), parent), ERROR_REDIRECT);
-		return;
-	}
-
-	// Parse the redirect string (should be a valid json object containing an array of connection descriptions and other connection options)
-	auto redirectInfo = parseKickRedirectInfo(redirectString, optCurrHostAddress.value());
-	if (!redirectInfo.has_value())
-	{
-		debug(LOG_ERROR, "Unable to parse kick redirect info");
-		stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Disconnected from host:")), WzString(_("Unable to process redirect")), parent), ERROR_REDIRECT);
-		return;
-	}
-	if (redirectInfo->connList.empty())
-	{
-		// No valid connection descriptions!
-		debug(LOG_ERROR, "No valid connection descriptions in redirect: %s", redirectString.c_str());
-		stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Disconnected from host:")), WzString(_("Unable to process redirect")), parent), ERROR_REDIRECT);
-		return;
-	}
-
-	// Stop current joining
-	stopJoining(parent, ERROR_REDIRECT);
-
-	// Attempt a redirect join
-	ExpectedHostProperties expectedHostProps;
-	expectedHostProps.hostPublicKey = hostPublicKey;
-	expectedHostProps.gamePassword = redirectInfo->gamePassword;
-	if (!startJoinRedirectAttempt(sPlayer, redirectInfo->connList, redirectInfo->asSpectator, expectedHostProps))
-	{
-		// Display a message box about being kicked, and unable to rejoin
-		debug(LOG_INFO, "startJoinRedirectAttempt failed");
-		changeTitleUI(std::make_shared<WzMsgBoxTitleUI>(WzString(_("Disconnected from host:")), WzString(_("Unable to process repeated or invalid redirects")), parent));
-	}
-}
-
 WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::frontendMultiMessages(bool running)
 {
 	NETQUEUE queue;
@@ -6440,27 +6327,15 @@ WzMultiplayerOptionsTitleUI::MultiMessagesResult WzMultiplayerOptionsTitleUI::fr
 				if (selectedPlayer == player_id)	// we've been told to leave.
 				{
 					std::string kickReasonStr = reason;
-					if (KICK_TYPE != ERROR_REDIRECT)
+					size_t maxLinePos = nthOccurrenceOfChar(kickReasonStr, '\n', 10);
+					if (maxLinePos != std::string::npos)
 					{
-						// normal kick
-						size_t maxLinePos = nthOccurrenceOfChar(kickReasonStr, '\n', 10);
-						if (maxLinePos != std::string::npos)
-						{
-							kickReasonStr = kickReasonStr.substr(0, maxLinePos);
-						}
-						stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("You have been kicked: ")), WzString::fromUtf8(kickReasonStr), parent), KICK_TYPE);
-						debug(LOG_INFO, "You have been kicked, because %s ", kickReasonStr.c_str());
-						displayKickReasonPopup(kickReasonStr.c_str());
-						ActivityManager::instance().wasKickedByPlayer(NetPlay.players[queue.index], KICK_TYPE, reason);
+						kickReasonStr = kickReasonStr.substr(0, maxLinePos);
 					}
-					else
-					{
-						// kick_redirect
-						// (the kickReasonStr is expected to be a formatted string)
-						NETpop(queue);
-						handleKickRedirect(queue.index, kickReasonStr);
-						return MultiMessagesResult::StoppedJoining;
-					}
+					stopJoining(std::make_shared<WzMsgBoxTitleUI>(WzString(_("You have been kicked: ")), WzString::fromUtf8(kickReasonStr), parent), KICK_TYPE);
+					debug(LOG_INFO, "You have been kicked, because %s ", kickReasonStr.c_str());
+					displayKickReasonPopup(kickReasonStr.c_str());
+					ActivityManager::instance().wasKickedByPlayer(NetPlay.players[queue.index], KICK_TYPE, reason);
 				}
 				else if (!NetPlay.isHost)
 				{

@@ -106,7 +106,6 @@ static bool wz_lobby_slashcommands = false;
 static bool wz_lobby_slashcommands_hostexit = false;
 static int wz_min_autostart_players = -1;
 static int wz_pathfinding_backend = -1;
-static std::string wz_lobby_game_to_connect_str;
 
 // Parse the --pathfindingbackend argument: a combined feature mask, or a
 // comma-separated list of feature values OR'd together, so a stack can be
@@ -408,10 +407,6 @@ typedef enum
 	CLI_NOSHADOWS,
 	CLI_SOUND,
 	CLI_NOSOUND,
-	CLI_CONNECTTOIP,
-	CLI_CONNECTTOIP_SPECTATE,
-	CLI_CONNECTTOLOBBYGAME,
-	CLI_CONNECTTOLOBBYGAME_SPECTATE,
 	CLI_HOSTLAUNCH,
 	CLI_NOASSERT,
 	CLI_CRASH,
@@ -535,10 +530,6 @@ static const struct poptOption *getOptionsTable()
 		{ "noshadows", POPT_ARG_NONE, CLI_NOSHADOWS,  N_("Disable shadows"),                   nullptr },
 		{ "sound", POPT_ARG_NONE, CLI_SOUND,      N_("Enable sound"),                      nullptr },
 		{ "nosound", POPT_ARG_NONE, CLI_NOSOUND,    N_("Disable sound"),                     nullptr },
-		{ "join", POPT_ARG_STRING, CLI_CONNECTTOIP, N_("Connect directly to IP/hostname"),  N_("host") },
-		{ "spectate", POPT_ARG_STRING, CLI_CONNECTTOIP_SPECTATE, N_("Connect directly to IP/hostname as a spectator"),  N_("host") },
-		{ "lobbyjoin", POPT_ARG_STRING, CLI_CONNECTTOLOBBYGAME, N_("Connect to lobby game"),  N_("lobbyGameId") },
-		{ "lobbyspectate", POPT_ARG_STRING, CLI_CONNECTTOLOBBYGAME_SPECTATE, N_("Connect to lobby game as a spectator"),  N_("lobbyGameId") },
 		{ "host", POPT_ARG_NONE, CLI_HOSTLAUNCH, N_("Go directly to host screen"),        nullptr },
 		{ "texturecompression", POPT_ARG_NONE, CLI_TEXTURECOMPRESSION, N_("Enable texture compression"), nullptr },
 		{ "notexturecompression", POPT_ARG_NONE, CLI_NOTEXTURECOMPRESSION, N_("Disable texture compression"), nullptr },
@@ -953,29 +944,6 @@ bool ParseCommandLine(int argc, const char * const *argv)
 
 		case CLI_FULLSCREEN:
 			war_setWindowMode(WINDOW_MODE::fullscreen);
-			break;
-		case CLI_CONNECTTOIP:
-		case CLI_CONNECTTOIP_SPECTATE:
-			//get the ip we want to connect with, and go directly to join screen.
-			token = poptGetOptArg(poptCon);
-			if (token == nullptr)
-			{
-				qFatal("No IP/hostname given");
-			}
-			sstrcpy(iptoconnect, token);
-			// also set spectate flag
-			cliConnectAsSpectator = (option == CLI_CONNECTTOIP_SPECTATE);
-			break;
-		case CLI_CONNECTTOLOBBYGAME:
-		case CLI_CONNECTTOLOBBYGAME_SPECTATE:
-			token = poptGetOptArg(poptCon);
-			if (token == nullptr)
-			{
-				qFatal("No lobbyGameId given");
-			}
-			wz_lobby_game_to_connect_str = token;
-			// also set spectate flag
-			cliConnectAsSpectator = (option == CLI_CONNECTTOLOBBYGAME_SPECTATE);
 			break;
 		case CLI_HOSTLAUNCH:
 			// go directly to host screen, bypass all others.
@@ -1946,7 +1914,3 @@ int min_autostart_player_count()
 	return wz_min_autostart_players;
 }
 
-const std::string& cli_lobby_game_to_connect_str()
-{
-	return wz_lobby_game_to_connect_str;
-}

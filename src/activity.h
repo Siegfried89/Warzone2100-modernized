@@ -224,12 +224,6 @@ public:
 	void hostGame(const char *SessionName, const char *PlayerName, const std::string& lobbyAddress, const ActivitySink::ListeningInterfaces& listeningInterfaces, std::string lobbyGameId = "");
 	void hostGameLobbyServerDisconnect();
 	void hostLobbyQuit(LOBBY_ERROR_TYPES errorResult);
-	// called when an attempt to join fails
-	void joinGameFailed();
-	// called when joining a multiplayer game (lobby)
-	void joinLobbyGameSucceeded(const std::string& lobbyAddress, const std::string& gameId, const char *host, uint32_t port);
-	// called when joining a multiplayer game (direct)
-	void joinGameSucceeded(const char *host, uint32_t port);
 	void joinedLobbyQuit(LOBBY_ERROR_TYPES errorResult);
 	// for skirmish / multiplayer, provide additional data / state
 	void updateMultiplayGameData(const MULTIPLAYERGAME& game, const MULTIPLAYERINGAME& ingame, optional<bool> privateGame);
