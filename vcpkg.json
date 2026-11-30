@@ -94,10 +94,6 @@
 		{
 			"name": "basisu",
 			"host": true
-		},
-		{
-			"name": "protobuf",
-			"platform": "!emscripten"
 		}
 	],
 	"overrides": [

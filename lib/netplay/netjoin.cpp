@@ -24,9 +24,6 @@ std::string JoinConnectionDescription::connectiontype_to_string(JoinConnectionDe
 	switch (type)
 	{
 	case JoinConnectionDescription::JoinConnectionType::TCP_DIRECT: return "tcp";
-#ifdef WZ_GNS_NETWORK_BACKEND_ENABLED
-	case JoinConnectionDescription::JoinConnectionType::GNS_DIRECT: return "gns";
-#endif
 	}
 	return {}; // silence compiler warning
 }
@@ -37,11 +34,5 @@ optional<JoinConnectionDescription::JoinConnectionType> JoinConnectionDescriptio
 	{
 		return JoinConnectionDescription::JoinConnectionType::TCP_DIRECT;
 	}
-#ifdef WZ_GNS_NETWORK_BACKEND_ENABLED
-	if (str == "gns")
-	{
-		return JoinConnectionDescription::JoinConnectionType::GNS_DIRECT;
-	}
-#endif
 	return nullopt;
 }

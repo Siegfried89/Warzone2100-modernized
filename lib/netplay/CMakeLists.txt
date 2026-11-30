@@ -66,16 +66,6 @@ set (SRC
 	"tcp/tcp_connection_provider.cpp"
 	"tcp/tcp_listen_socket.cpp")
 
-if (ENABLE_GNS_NETWORK_BACKEND)
-	list(APPEND SRC
-		"gns/gns_client_connection.cpp"
-		"gns/gns_connection_address.cpp"
-		"gns/gns_connection_poll_group.cpp"
-		"gns/gns_connection_provider.cpp"
-		"gns/gns_error_categories.cpp"
-		"gns/gns_listen_socket.cpp")
-endif()
-
 if(MSVC AND CMAKE_VERSION VERSION_GREATER 3.7)
 	# Automatic detection of source groups via `source_group(TREE <root>)` syntax
 	# has been introduced in CMake 3.8.
@@ -129,6 +119,3 @@ if(MSVC)
 	target_compile_options(netplay PRIVATE "/wd4267")
 endif()
 
-if(ENABLE_GNS_NETWORK_BACKEND)
-	target_link_libraries(netplay PUBLIC GameNetworkingSockets::static)
-endif()

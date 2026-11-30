@@ -3906,10 +3906,6 @@ static netlobby::ConnectionMethod lobbyConnectionMethodFrom(ConnectionProviderTy
 	{
 		case ConnectionProviderType::TCP_DIRECT:
 			return netlobby::ConnectionMethod::TCP_DIRECT;
-#ifdef WZ_GNS_NETWORK_BACKEND_ENABLED
-		case ConnectionProviderType::GNS_DIRECT:
-			return netlobby::ConnectionMethod::GNS_DIRECT;
-#endif
 	}
 	return netlobby::ConnectionMethod::TCP_DIRECT; // silence compiler warning
 }

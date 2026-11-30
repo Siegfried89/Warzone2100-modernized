@@ -25,7 +25,7 @@
 using nonstd::optional;
 using nonstd::nullopt;
 
-#include "lib/framework/wzglobal.h" // for WZ_GNS_NETWORK_BACKEND_ENABLED
+#include "lib/framework/wzglobal.h"
 
 #include <cstdint>
 
@@ -38,9 +38,6 @@ public:
 	enum class JoinConnectionType
 	{
 		TCP_DIRECT,
-#ifdef WZ_GNS_NETWORK_BACKEND_ENABLED
-		GNS_DIRECT,
-#endif
 	};
 public:
 	JoinConnectionDescription(const std::string& host, uint32_t port)

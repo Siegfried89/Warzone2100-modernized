@@ -312,12 +312,6 @@ lib/netplay/byteorder_funcs_wrapper.cpp
 lib/netplay/client_connection.cpp
 lib/netplay/connection_provider_registry.cpp
 lib/netplay/error_categories.cpp
-lib/netplay/gns/gns_client_connection.cpp
-lib/netplay/gns/gns_connection_address.cpp
-lib/netplay/gns/gns_connection_poll_group.cpp
-lib/netplay/gns/gns_connection_provider.cpp
-lib/netplay/gns/gns_error_categories.cpp
-lib/netplay/gns/gns_listen_socket.cpp
 lib/netplay/ip_helpers.cpp
 lib/netplay/listen_socket.cpp
 lib/netplay/netjoin.cpp
