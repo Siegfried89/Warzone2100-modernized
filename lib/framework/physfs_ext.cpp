@@ -551,8 +551,8 @@ int WZ_PHYSFS_mountBuffered(const char *realPath, const char *mountPoint, int ap
 	{
 		return 1;   // PhysFS owns io now (destroyed on unmount)
 	}
-	const PHYSFS_ErrorCode err = PHYSFS_getLastErrorCode();
 	io->destroy(io);
-	PHYSFS_setErrorCode(err);
-	return 0;
+	// Not through the buffer: let PhysFS open it itself (a damaged archive fails there too, with PhysFS's own error)
+	debug(LOG_WZ, "Buffered mount of %s failed (%s) - mounting it directly", realPath, PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode()));
+	return PHYSFS_mount(realPath, mountPoint, appendToPath);
 }
