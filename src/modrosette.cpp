@@ -29,6 +29,7 @@
 #include "modrail.h"
 #include "modbuild.h"
 #include "modcover.h"
+#include "modlayerdig.h"   // (30.11.) selbstaendig bohren
 #include "moddesigner.h"
 #include "modformation.h"
 #include "modincoming.h"
@@ -54,7 +55,7 @@ namespace
 {
 // Bilder in images/modrosette.img (Reihenfolge wie rosette.py): 7 Sechsecke (normal, gedrueckt), dann 14 Befehlsknoepfe (normal, gedrueckt)
 enum Hex { H_CENTER = 0, H_PLAN, H_FORMATION, H_FIRE, H_RINGS, H_INFANTRY, H_LAYERS, H_COUNT };
-enum Cmd { C_RING = 0, C_LINE, C_WEDGE, C_COLUMN, C_ARTYF, C_COVER, C_SPREAD, C_SALVAGE, C_RECOVER, C_SPADE, C_ARTY, C_ORBIT, C_SURFACE, C_UNDER, C_LEAVE, C_AUTO, C_MINES, C_UNLOAD, C_COUNT };
+enum Cmd { C_RING = 0, C_LINE, C_WEDGE, C_COLUMN, C_ARTYF, C_COVER, C_SPREAD, C_SALVAGE, C_RECOVER, C_SPADE, C_ARTY, C_ORBIT, C_SURFACE, C_UNDER, C_LEAVE, C_AUTO, C_MINES, C_UNLOAD, C_DRILL, C_COUNT };
 int hexImg(int h, bool down) { return h * 2 + (down ? 1 : 0); }
 int cmdImg(int c, bool down) { return H_COUNT * 2 + c * 2 + (down ? 1 : 0); }
 
@@ -82,7 +83,7 @@ bool hexHidden(int h) { return h == H_FIRE || h == H_INFANTRY; }
 constexpr int CMD_W = 36, CMD_H = 24, CMD_GAP = 4, BAR_PAD = 5, BAR_TITLE = 12;
 const char *const kCmdWz[C_COUNT] = { "wz_o_f_ring", "wz_o_f_line", "wz_o_f_wedge", "wz_o_f_column", "wz_o_f_arty", "wz_o_cover", "wz_o_spread",
                                       "wz_o_salvage", "wz_o_recover", "wz_o_spade", nullptr, "wz_o_l_orbit", "wz_o_l_surface", "wz_o_l_under",
-                                      "wz_o_leave", "wz_o_auto", "wz_o_mines", "wz_o_unload" };
+                                      "wz_o_leave", "wz_o_auto", "wz_o_mines", "wz_o_unload", "wz_o_drill" };
 
 IMAGEFILE *s_img = nullptr;
 bool s_tried = false;
@@ -240,6 +241,35 @@ std::vector<Item> itemsFor(int hex)
 		};
 		aut.isOn = []() { return allSelected(DSO_FULLAUTO, DSS_FULLAUTO_SET); };
 		if (s_img != nullptr && s_img->imageDefs.size() >= static_cast<size_t>(cmdImg(C_AUTO, true) + 1)) { v.push_back(aut); }   // aelteres Mod-Paket: ohne Bild kein Knopf
+		// (Wunsch 30.11. 18:31) Bohrfahrzeuge: selbstaendig bohren an/aus (Gaenge graben und verbinden, Lichtungen, immer weiter hinaus)
+		Item drill; drill.img = C_DRILL; drill.tip = _("Drill on its own: digs tunnels, links caves, opens clearings, then digs further out (on/off)");
+		drill.action = []() {
+			const std::vector<DROID *> sel = selection();
+			bool any = false, allOn = true;
+			for (DROID *d : sel)
+			{
+				if (!modlayerdig::isDrill(d)) { continue; }
+				any = true;
+				if (!modlayerdig::autoOn(d)) { allOn = false; }
+			}
+			if (!any) { addConsoleMessage(_("Drill on its own: select drill trucks"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE); return; }
+			for (DROID *d : sel)
+			{
+				if (modlayerdig::isDrill(d)) { secondarySetState(d, gameWorld.objects, DSO_FULLAUTO, allOn ? static_cast<SECONDARY_STATE>(0) : DSS_FULLAUTO_SET); }
+			}
+			addConsoleMessage(allOn ? _("Drill on its own: off") : _("Drill on its own: on (works in the underground)"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+		};
+		drill.isOn = []() {
+			bool any = false;
+			for (DROID *d : selection())
+			{
+				if (!modlayerdig::isDrill(d)) { continue; }
+				any = true;
+				if (!modlayerdig::autoOn(d)) { return false; }
+			}
+			return any;
+		};
+		if (s_img != nullptr && s_img->imageDefs.size() >= static_cast<size_t>(cmdImg(C_DRILL, true) + 1)) { v.push_back(drill); }
 		// (Wunsch 17.11. 20:06) Minen raeumen bei der Einheit: Minenraeumer-Walze an/aus (faehrt zu bekannten Minen), Infanterie entschaerft
 		Item mines; mines.img = C_MINES; mines.tip = _("Clear mines");
 		mines.action = []() { if (selectedPlayer < MAX_PLAYERS) { modmines::clearMines(selectedPlayer); } };
@@ -561,6 +591,7 @@ int addOrderButtons(const std::shared_ptr<WIDGET> &form, int x, int y, int width
 		case C_COVER: case C_LEAVE: fits = infantry; break;
 		case C_SPADE: fits = infantryBuilderSelected(); break;
 		case C_AUTO: fits = anyOf([](const DROID *d) { return modauto::supported(d); }); break;
+		case C_DRILL: fits = anyOf([](const DROID *d) { return modlayerdig::isDrill(d); }); break;   // (30.11.)
 		case C_MINES: fits = anyOf([](const DROID *d) { return modmines::isFlail(d) || d->droidType == DROID_PERSON || d->isCyborg(); }); break;
 		case C_UNLOAD: fits = anyOf([](const DROID *d) { return modapc::isApc(d) || modrail::isLoco(d) || modrail::isWagon(d); }); break;
 		default: break;   // Ausschwaermen, Bergen, Teile bergen: fuer jede Auswahl
