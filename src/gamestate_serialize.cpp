@@ -5179,7 +5179,16 @@ static void readCampaign(const nlohmann::ordered_json &j, uint32_t version)
 		{
 			opts.emplace(it.key(), it.value()); // ordered_json value -> nlohmann::json
 		}
-		setCamTweakOptions(std::move(opts));
+		// MOD (30.11.): a game without campaign tweaks (skirmish) saved an empty object. setCamTweakOptions() adds the mod's fixed
+		// campaign values, so the reloaded skirmish wrote them on the next save and a load + re-save no longer matched.
+		if (opts.empty())
+		{
+			clearCamTweakOptions();
+		}
+		else
+		{
+			setCamTweakOptions(std::move(opts));
+		}
 	}
 	// The damage modifiers depend on the tweaks (ps1Modifiers), and stage two computed them before the tweaks were
 	// back. In a skirmish or MP game this sets them to 100/100, as a game start does.
