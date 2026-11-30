@@ -1713,6 +1713,10 @@ static void proj_checkPeriodicalDamage(PROJECTILE *psProj)
 
 		if (psCurr->periodicalDamageStart != gameTime)
 		{
+			if (psCurr->periodicalDamageStart == 0)
+			{
+				featureNoteBurning(psCurr);   // (30.11.) featureUpdateAll visits only burning features
+			}
 			psCurr->periodicalDamageStart = gameTime;
 			psCurr->periodicalDamage = 0;  // Reset periodical damage done this tick.
 		}

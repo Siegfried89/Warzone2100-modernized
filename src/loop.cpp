@@ -741,10 +741,7 @@ static void gameStateUpdate()
 
 	executeFnAndProcessScriptQueuedRemovals([]() { proj_UpdateAll(); });
 
-	for (FEATURE *psCFeat : gameWorld.objects.features[0])
-	{
-		featureUpdate(psCFeat);
-	}
+	featureUpdateAll();   // (30.11.) only the burning features have anything to update
 
 	// Free dead droid memory.
 	executeFnAndProcessScriptQueuedRemovals([]() { objmemUpdate(); });

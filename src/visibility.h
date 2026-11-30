@@ -88,6 +88,12 @@ bool hasSharedVision(unsigned viewer, unsigned ally);
 
 void processVisibility();  ///< Calls processVisibilitySelf and processVisibilityVision on all objects.
 
+/// (30.11.) Features are only touched by the visibility passes when something saw them: these keep the lists.
+void visNoteFeatureSeen(BASE_OBJECT *psObj);      ///< its seenThisTick was raised outside setSeenBy (oil left by a derrick)
+void visNoteFeatureTargeted(BASE_OBJECT *psObj);  ///< OBJECT_FLAG_TARGETED was set on it (cleared at the next pass)
+void visClearFeaturesSeen();                      ///< gridReset: clear seenThisTick of the features seen since the pass
+void visForgetFeature(const FEATURE *psFeature);  ///< ~FEATURE
+
 // update the visibility reduction
 void visUpdateLevel();
 

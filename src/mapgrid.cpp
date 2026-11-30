@@ -29,6 +29,7 @@
 #include "map.h"
 
 #include "mapgrid.h"
+#include "visibility.h"   // visClearFeaturesSeen (30.11.)
 #include "pointtree.h"
 #include "game_world.h"
 #include "perfcounters.h"
@@ -112,12 +113,10 @@ void gridReset(GameWorld& world)
 		if (!psObj->died)
 		{
 			gridPointTree->insert(psObj, psObj->pos.x, psObj->pos.y);
-			for (unsigned char& viewer : psObj->seenThisTick)
-			{
-				viewer = 0;
-			}
 		}
 	}
+	// (30.11.) Only features something saw since the last visibility pass have a seenThisTick to clear
+	visClearFeaturesSeen();
 
 	gridPointTree->sort();
 
