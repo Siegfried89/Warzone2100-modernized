@@ -37,10 +37,28 @@ public:
 		Filter(PointTree const &pointTree) : data(pointTree.points.size() + 1) {}
 		void reset(PointTree const &pointTree)
 		{
-			data.assign(pointTree.points.size() + 1, 0);
+			// (30.11.) Only erased entries are non-zero (the query's path compression only rewrites those), so clear
+			// just them: the grid resets 3 filters per player every tick, a whole-array clear of each was 1 MB per tick.
+			const size_t size = pointTree.points.size() + 1;
+			if (data.size() == size)
+			{
+				for (const unsigned index : erased)
+				{
+					data[index] = 0;
+				}
+			}
+			else
+			{
+				data.assign(size, 0);
+			}
+			erased.clear();
 		}
 		void erase(unsigned index)
 		{
+			if (data[index] == 0)
+			{
+				erased.push_back(index);
+			}
 			data[index] = std::max(data[index], 1u);    ///< Erases the point from query results using the filter.
 		}
 
@@ -50,6 +68,7 @@ public:
 		typedef std::vector<unsigned> Data;
 
 		Data data;
+		std::vector<unsigned> erased;   ///< indices whose entry is non-zero
 	};
 
 	void insert(void *pointData, int32_t x, int32_t y);                       ///< Inserts a point into the point tree.
