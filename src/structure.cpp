@@ -4156,6 +4156,10 @@ static float CalcStructureSmokeInterval(float damage)
 
 void _syncDebugStructure(const char *function, STRUCTURE const *psStruct, char ch)
 {
+	if (!syncDebugActive())
+	{
+		return;   // (30.11.) kein Sync-Protokoll im Einzelspieler
+	}
 	if (psStruct->type != OBJ_STRUCTURE) {
 		ASSERT(false, "%c Broken psStruct->type %u!", ch, psStruct->type);
 		syncDebug("Broken psStruct->type %u!", psStruct->type);

@@ -30,6 +30,7 @@
 #include "lib/sound/audio_id.h"
 #include "lib/ivis_opengl/ivisdef.h"
 
+#include <array>
 #include <algorithm>
 #include <limits>
 
@@ -735,6 +736,11 @@ static void setSeenByInstantly(BASE_OBJECT *psObj, unsigned viewer, int val /*= 
 }
 
 // Calculate which objects we should know about based on alliances and satellite view.
+/// (30.11.) The players who see everything this tick (a satellite uplink, or god mode), worked out once per
+/// processVisibility instead of once per object and player (ten thousand features on a big map).
+static std::array<uint8_t, MAX_PLAYERS> s_seeAllViewers;
+static unsigned s_numSeeAllViewers = 0;
+
 static void processVisibilitySelf(BASE_OBJECT *psObj)
 {
 	if (psObj->type != OBJ_FEATURE && objSensorRange(psObj) > 0)
@@ -745,12 +751,9 @@ static void processVisibilitySelf(BASE_OBJECT *psObj)
 
 	// if a player has a SAT_UPLINK structure, or has godMode enabled (and is not a spectator!!),
 	// they can see everything!
-	for (unsigned viewer = 0; viewer < MAX_PLAYERS; viewer++)
+	for (unsigned k = 0; k < s_numSeeAllViewers; ++k)
 	{
-		if (getSatUplinkExists(viewer) || (viewer == selectedPlayer && godMode && !NetPlay.players[viewer].isSpectator))
-		{
-			setSeenBy(psObj, viewer, UBYTE_MAX);
-		}
+		setSeenBy(psObj, s_seeAllViewers[k], UBYTE_MAX);
 	}
 
 	psObj->flags.set(OBJECT_FLAG_TARGETED, false); // Remove any targetting locks from last update.
@@ -814,6 +817,21 @@ static void processVisibilityVision(BASE_OBJECT *psViewer)
 // Fade in/out of view. Must be called after calculation of which objects are seen.
 static void processVisibilityLevel(BASE_OBJECT *psObj, bool& addedMessage)
 {
+	// (30.11.) Structures and features only ever become more visible: one every player sees fully has nothing to update
+	// (most of the ten thousand features of a big map, once explored).
+	if (psObj->type != OBJ_DROID)
+	{
+		bool allFull = true;
+		for (unsigned player = 0; player < MAX_PLAYERS && allFull; player++)
+		{
+			allFull = psObj->visible[player] == UBYTE_MAX;
+		}
+		if (allFull)
+		{
+			return;
+		}
+	}
+
 	// update the visibility levels
 	for (unsigned player = 0; player < MAX_PLAYERS; player++)
 	{
@@ -894,6 +912,14 @@ void processVisibility()
 	WZ_PROFILE_SCOPE(processVisibility);
 	WZ_PERF_SCOPE(T_processVisibility);
 	updateSpotters();
+	s_numSeeAllViewers = 0;
+	for (unsigned viewer = 0; viewer < MAX_PLAYERS; viewer++)
+	{
+		if (getSatUplinkExists(viewer) || (viewer == selectedPlayer && godMode && !NetPlay.players[viewer].isSpectator))
+		{
+			s_seeAllViewers[s_numSeeAllViewers++] = static_cast<uint8_t>(viewer);
+		}
+	}
 	for (int player = 0; player < MAX_PLAYERS; ++player)
 	{
 		for (BASE_OBJECT* psObj : gameWorld.objects.droids[player])

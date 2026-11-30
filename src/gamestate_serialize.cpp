@@ -3179,7 +3179,7 @@ static nlohmann::ordered_json writeMapDynamic(const GameWorld &world)
 		{
 			const MAPTILE &t = world.map.tiles[i];
 			explored.push_back(t.tileExploredBits);
-			if (t.tileInfoBits & BITS_ON_FIRE)
+			if (TileIsBurning(&t))   // (30.11.) nur noch brennende (abgelaufene Merker raeumt mapUpdate spaeter)
 			{
 				nlohmann::ordered_json f = nlohmann::ordered_json::object();
 				f["i"] = static_cast<uint32_t>(i);

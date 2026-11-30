@@ -78,6 +78,7 @@ private:
 	ResultVector &queryMaybeFilter(Filter *filter, int32_t minXo, int32_t maxXo, int32_t minYo, int32_t maxYo);
 
 	Vector points;
+	Vector sortBuffer;   ///< (30.11.) scratch for sort(), kept so the per-tick sort allocates nothing
 };
 
 #endif //_point_tree_h

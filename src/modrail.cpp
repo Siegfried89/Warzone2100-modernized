@@ -65,6 +65,7 @@ struct Net
 	int w = 0, h = 0;
 	std::vector<uint8_t> rail;               // 0 = keins, 1 = fertiges Gleis, 2 = im Bau
 	std::vector<uint8_t> link;               // je Feld 8 Bits: Verbindung in Richtung k (nur fertige Gleise)
+	uint64_t sig = 0;                        // (30.11.) Pruefsumme der Gleis-Bauwerke, aus denen das Netz gebaut ist (0 = keins)
 };
 Net s_net;
 
@@ -115,6 +116,22 @@ inline int netH() { return gameWorld.map.height * TILE_UNITS / RT; }
 
 void buildNet()
 {
+	// (30.11.) Nur neu bauen, wenn sich ein Gleis-Bauwerk geaendert hat (frueher in jedem Spielschritt die ganze Karte):
+	// Pruefsumme ueber Kennung + Baustand aller Gleise und die Netzgroesse
+	uint64_t sig = 1469598103934665603ull;
+	auto mix = [&sig](uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
+	mix(static_cast<uint32_t>(netW())); mix(static_cast<uint32_t>(netH()));
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		for (const STRUCTURE *s : gameWorld.objects.structures[p])
+		{
+			if (s->died || !isRail(s)) { continue; }
+			mix(s->id); mix(s->status == SS_BUILT ? 1 : 2);
+		}
+	}
+	if (sig == 0) { sig = 1; }
+	if (sig == s_net.sig && s_net.w == netW() && s_net.h == netH()) { return; }
+	s_net.sig = sig;
 	s_net.w = netW(); s_net.h = netH();
 	const size_t n = static_cast<size_t>(std::max(0, s_net.w * s_net.h));
 	s_net.rail.assign(n, 0); s_net.link.assign(n, 0);
@@ -476,7 +493,22 @@ DROID *locoDroidOf(const DROID *d)
 } // namespace
 
 // ---------------------------------------------------------------- Abfragen
-bool isRailStats(const STRUCTURE_STATS *s) { return s != nullptr && s->id.startsWith("A0RailTrack"); }
+bool isRailStats(const STRUCTURE_STATS *s)
+{
+	if (s == nullptr) { return false; }
+	// (30.11.) je Bauwerk-Typ einmal nachsehen statt eines Textvergleichs je Bauwerk und Spielschritt
+	static std::vector<uint8_t> s_isRail;
+	static const STRUCTURE_STATS *s_base = nullptr;
+	if (s_base != asStructureStats || s_isRail.size() != numStructureStats)
+	{
+		s_base = asStructureStats;
+		s_isRail.assign(numStructureStats, 0);
+		for (size_t i = 0; i < numStructureStats; ++i) { s_isRail[i] = asStructureStats[i].id.startsWith("A0RailTrack") ? 1 : 0; }
+	}
+	const ptrdiff_t i = s - s_base;
+	if (i >= 0 && static_cast<size_t>(i) < s_isRail.size()) { return s_isRail[static_cast<size_t>(i)] != 0; }
+	return s->id.startsWith("A0RailTrack");
+}
 bool isRail(const STRUCTURE *s) { return s != nullptr && isRailStats(s->pStructureType); }
 bool isTrain(const DROID *d) { return bodyStarts(d, "Train"); }
 bool isLoco(const DROID *d) { return bodyStarts(d, "TrainLoco"); }

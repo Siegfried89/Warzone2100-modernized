@@ -50,6 +50,15 @@
 
 static uint32_t verboseDebugOutputAllSyncLogsUntilGameTime = 0;
 
+bool g_syncDebugActive = true;
+static bool g_syncDebugRequired = false;
+
+void syncDebugRequire()
+{
+	g_syncDebugRequired = true;
+	g_syncDebugActive = true;
+}
+
 struct SyncDebugEntry
 {
 	char const* function;
@@ -529,6 +538,10 @@ bool DesyncLogOutputter::PlayerDesyncLogOutput::LogOutputter::write(uint32_t tim
 
 void _syncDebug(const char* function, const char* str, ...)
 {
+	if (!g_syncDebugActive)
+	{
+		return;
+	}
 #ifdef WZ_CC_MSVC
 	char const* f = function; while (*f != '\0') if (*f++ == ':')
 	{
@@ -548,6 +561,10 @@ void _syncDebug(const char* function, const char* str, ...)
 
 void _syncDebugIntList(const char* function, const char* str, int* ints, size_t numInts)
 {
+	if (!g_syncDebugActive)
+	{
+		return;
+	}
 #ifdef WZ_CC_MSVC
 	char const* f = function; while (*f != '\0') if (*f++ == ':')
 	{
@@ -560,6 +577,10 @@ void _syncDebugIntList(const char* function, const char* str, int* ints, size_t 
 
 void _syncDebugBacktrace(const char* function)
 {
+	if (!g_syncDebugActive)
+	{
+		return;
+	}
 #ifdef WZ_CC_MSVC
 	char const* f = function; while (*f != '\0') if (*f++ == ':')
 	{
@@ -617,12 +638,15 @@ void applyResumeSyncDebugCrc()
 	g_resumeSyncDebugCrcPending = false;
 }
 
+static bool syncDebugNeeded();   // below, next to the trace settings it reads
+
 void resetSyncDebug()
 {
 	for (unsigned i = 0; i < MAX_SYNC_HISTORY; ++i)
 	{
 		syncDebugLog[i].clear();
 	}
+	g_syncDebugActive = syncDebugNeeded();
 
 	syncDebugExtraGameTime = 0;
 	syncDebugExtraCrc = 0xFFFFFFFF;
@@ -688,6 +712,12 @@ void setSyncCrcTraceFile(const std::string &filename)
 bool syncCrcTraceActive()
 {
 	return g_syncCrcTraceFile != nullptr;
+}
+
+static bool syncDebugNeeded()
+{
+	return g_syncDebugRequired || g_syncCrcTraceFile != nullptr || g_syncCrcDetailTick != 0 || g_syncCrcDetailOnSaveWindow != 0
+	       || NetPlay.bComms || enabled_debug[LOG_SYNC] || verboseDebugOutputAllSyncLogsUntilGameTime != 0;
 }
 
 void setSyncCrcDetailTick(uint32_t tick)
@@ -924,6 +954,7 @@ void NET_setDebuggingModeVerboseOutputAllSyncLogs(uint32_t untilGameTime)
 	verboseDebugOutputAllSyncLogsUntilGameTime = untilGameTime;
 	if (verboseDebugOutputAllSyncLogsUntilGameTime)
 	{
+		g_syncDebugActive = true;
 		debug(LOG_INFO, "WARNING: Verbose sync log output is enabled!");
 	}
 }
@@ -954,6 +985,10 @@ void debugVerboseLogSyncIfNeeded()
 
 bool checkDebugSync(uint32_t checkGameTime, GameCrcType checkCrc)
 {
+	if (!g_syncDebugActive)
+	{
+		return true;   // no sync log kept (single-player game): nothing to compare
+	}
 	if (checkGameTime == syncDebugLog[syncDebugNext].getGameTime())  // Can't happen - and syncDebugGameTime[] == 0, until just before sending the CRC, anyway.
 	{
 		debug(LOG_ERROR, "Huh? We aren't done yet...");

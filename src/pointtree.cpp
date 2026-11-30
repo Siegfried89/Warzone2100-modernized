@@ -94,7 +94,60 @@ static bool pointTreeSortFunction(std::pair<uint64_t, void *> const &a, std::pai
 
 void PointTree::sort()
 {
-	std::stable_sort(points.begin(), points.end(), pointTreeSortFunction);  // Stable sort to avoid unspecified behaviour when two objects are in exactly the same place.
+	// Stable, to avoid unspecified behaviour when two objects are in exactly the same place.
+	// (30.11.) Least-significant-digit radix sort over the Morton numbers, 11 bits per pass: the same order as a stable
+	// sort by position, in linear time and without allocating. The grid is rebuilt every tick from every droid,
+	// structure and feature (ten thousand features on a big map), and the comparison sort took a tenth of each tick.
+	const size_t n = points.size();
+	if (n < 256)
+	{
+		std::stable_sort(points.begin(), points.end(), pointTreeSortFunction);
+		return;
+	}
+	uint64_t differ = 0;
+	const uint64_t first = points[0].first;
+	for (const Point &p : points)
+	{
+		differ |= p.first ^ first;
+	}
+	if (differ == 0)
+	{
+		return;   // all in one place
+	}
+	constexpr unsigned DIGIT_BITS = 11;
+	constexpr size_t BUCKETS = size_t(1) << DIGIT_BITS;
+	sortBuffer.resize(n);
+	Point *src = points.data();
+	Point *dst = sortBuffer.data();
+	uint32_t count[BUCKETS];
+	for (unsigned shift = 0; shift < 64 && (differ >> shift) != 0; shift += DIGIT_BITS)
+	{
+		if (((differ >> shift) & (BUCKETS - 1)) == 0)
+		{
+			continue;   // every point has the same digit here
+		}
+		std::fill(count, count + BUCKETS, 0u);
+		for (size_t i = 0; i < n; ++i)
+		{
+			++count[(src[i].first >> shift) & (BUCKETS - 1)];
+		}
+		uint32_t sum = 0;
+		for (size_t b = 0; b < BUCKETS; ++b)
+		{
+			const uint32_t c = count[b];
+			count[b] = sum;
+			sum += c;
+		}
+		for (size_t i = 0; i < n; ++i)
+		{
+			dst[count[(src[i].first >> shift) & (BUCKETS - 1)]++] = src[i];
+		}
+		std::swap(src, dst);
+	}
+	if (src != points.data())
+	{
+		points.swap(sortBuffer);
+	}
 }
 
 //#define DUMP_IMAGE  // All x and y coordinates must be in range -500 to 499, if dumping an image.

@@ -65,6 +65,8 @@ struct DynamicCostOverlay
 	bool consumeFlow = false;      ///< the search prices opposing flow from this overlay
 	bool consumeMass = false;      ///< the search prices incoherent crowd mass from this overlay
 	uint32_t checksum = 0;         ///< fold of the flow field, emitted to syncDebug
+	/// (30.11.) the cells this overlay stamped, so a reused overlay clears only those (not part of what a search reads)
+	std::vector<uint32_t> touched;
 };
 
 /// Builds one overlay per player that has droids. Each holds that player's
