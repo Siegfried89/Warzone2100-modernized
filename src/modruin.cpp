@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: Ruinen zerstoerter Bauwerke (siehe modruin.h)
 #include "modruin.h"
+#include "modclock.h"
 
 #include <algorithm>
 #include <map>
@@ -42,6 +43,8 @@ struct Info
 	uint16_t dir = 0;
 	int player = -1;
 	unsigned born = 0;
+	Vector2i fpos{0, 0};   // (30.11.) nur Anzeige (Rauch): Lage und Breite der Ruine, beim Durchgang gesetzt - nicht im Spielstand
+	int spread = 0;
 };
 std::vector<Pending> s_pending;
 std::map<uint32_t, Info> s_info;                       // Merkmal-Kennung -> altes Bauwerk (sortiert: feste Reihenfolge)
@@ -88,7 +91,19 @@ const iIMDShape *blackSmoke()
 
 bool isRuinStats(const FEATURE_STATS *s)
 {
-	return s != nullptr && s->id.startsWith("ModRuin_");
+	if (s == nullptr) { return false; }
+	// (30.11.) je Merkmal-Typ einmal nachsehen (frueher ein Textvergleich je Merkmal und Spielschritt - zehntausend Merkmale)
+	static std::vector<uint8_t> s_isRuin;
+	static const FEATURE_STATS *s_base = nullptr;
+	if (s_base != asFeatureStats.data() || s_isRuin.size() != asFeatureStats.size())
+	{
+		s_base = asFeatureStats.data();
+		s_isRuin.assign(asFeatureStats.size(), 0);
+		for (size_t i = 0; i < asFeatureStats.size(); ++i) { s_isRuin[i] = asFeatureStats[i].id.startsWith("ModRuin_") ? 1 : 0; }
+	}
+	const ptrdiff_t i = s - s_base;
+	if (i >= 0 && static_cast<size_t>(i) < s_isRuin.size()) { return s_isRuin[static_cast<size_t>(i)] != 0; }
+	return s->id.startsWith("ModRuin_");
 }
 
 bool isRuinTile(const MAPTILE *t)
@@ -181,38 +196,50 @@ void tick()
 			if (ownRuin) { f->rot.direction = p.dir; }          // eigene Ruine liegt so wie das Bauwerk stand
 			Info in;
 			in.statsIdx = p.statsIdx; in.pos = p.pos; in.dir = p.dir; in.player = p.player; in.born = gameTime;
+			in.fpos = f->pos.xy(); in.spread = 40 + 30 * std::max(fs->baseWidth, fs->baseBreadth);
 			s_info[f->id] = in;
 		}
 	}
-	// Ablauf (15 Minuten) und Ruinen ohne Eintrag (aus Spielstaenden): Spielzustand, feste Reihenfolge
-	std::vector<FEATURE *> expired;
-	for (FEATURE *f : gameWorld.objects.features[0])
+	// Ablauf (15 Minuten) und Ruinen ohne Eintrag (aus Spielstaenden ohne Ruinen-Zustand): Spielzustand, feste Reihenfolge.
+	// (30.11.) Einmal je Spielsekunde an festen Spielzeiten (frueher in jedem Spielschritt ueber alle Merkmale - auf grossen Karten
+	// zehntausend); die 15 Minuten enden damit auf die Sekunde genau, eine geladene Partie prueft zu denselben Zeiten.
+	if (modclock::every(1000, 400))
 	{
-		if (f->died || !isRuinStats(f->psStats)) { continue; }
-		auto it = s_info.find(f->id);
-		if (it == s_info.end()) { Info in; in.born = gameTime; it = s_info.emplace(f->id, in).first; }
-		if (gameTime - it->second.born > LIFE_MS) { expired.push_back(f); }
+		std::vector<FEATURE *> expired;
+		// Rauch nur fuer Ruinen, die es noch gibt (die Eintraege bleiben - z. B. Ruinen der Heimatbasis waehrend eines Auswaertseinsatzes)
+		for (auto &kv : s_info) { kv.second.spread = 0; }
+		for (FEATURE *f : gameWorld.objects.features[0])
+		{
+			if (f->died || !isRuinStats(f->psStats)) { continue; }
+			auto it = s_info.find(f->id);
+			if (it == s_info.end()) { Info in; in.born = gameTime; it = s_info.emplace(f->id, in).first; }
+			it->second.fpos = f->pos.xy();
+			it->second.spread = 40 + 30 * std::max(f->psStats->baseWidth, f->psStats->baseBreadth);
+			if (gameTime - it->second.born > LIFE_MS) { expired.push_back(f); }
+		}
+		for (FEATURE *f : expired)
+		{
+			s_info.erase(f->id);
+			removeFeature(f, gameWorld);
+		}
 	}
-	for (FEATURE *f : expired)
-	{
-		s_info.erase(f->id);
-		removeFeature(f, gameWorld);
-	}
-	// schwarzer Rauch der frischen Ruinen (nur Anzeige)
+	// schwarzer Rauch der frischen Ruinen (nur Anzeige; Lage aus dem letzten Durchgang)
 	const iIMDShape *smoke = blackSmoke();
 	if (smoke == nullptr) { return; }
-	for (const FEATURE *f : gameWorld.objects.features[0])
+	for (auto it = s_info.begin(); it != s_info.end(); ++it)
 	{
-		if (f->died || !isRuinStats(f->psStats) || !f->visibleForLocalDisplay()) { continue; }
-		const auto it = s_info.find(f->id);
-		if (it == s_info.end()) { continue; }
+		if (it->second.spread <= 0) { continue; }
 		const unsigned age = gameTime - it->second.born;
 		if (age > SMOKE_MS) { continue; }
-		unsigned &next = s_nextSmoke[f->id];
+		MAPTILE *tile = mapTile(gameWorld.map, map_coord(it->second.fpos.x), map_coord(it->second.fpos.y));
+		if (tile == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(tile)) { continue; }
+		unsigned &next = s_nextSmoke[it->first];
 		if (realTime < next) { continue; }
 		next = realTime + 120 + age / 900;   // am Anfang dicht, dann seltener
-		const int spread = 40 + 30 * std::max(f->psStats->baseWidth, f->psStats->baseBreadth);
-		Vector3i pos(f->pos.x + (rand() % (2 * spread)) - spread, f->pos.z + 40 + rand() % 30, f->pos.y + (rand() % (2 * spread)) - spread);
+		const int spread = it->second.spread;
+		const Vector2i fp = it->second.fpos;
+		const int fz = map_Height(gameWorld.map, fp.x, fp.y);
+		Vector3i pos(fp.x + (rand() % (2 * spread)) - spread, fz + 40 + rand() % 30, fp.y + (rand() % (2 * spread)) - spread);
 		addEffect(&pos, EFFECT_SMOKE, SMOKE_TYPE_BILLOW, true, smoke, 0);
 	}
 	if (s_nextSmoke.size() > 1024) { s_nextSmoke.clear(); }
@@ -223,5 +250,64 @@ void reset()
 	s_pending.clear();
 	s_info.clear();
 	s_nextSmoke.clear();
+}
+
+// (30.11.) Spielstand: Ruinen (altes Bauwerk, Entstehungszeit - frueher begann nach dem Laden jede Ruine ihre 15 Minuten neu, und
+// "wieder aufbauen" kannte das alte Bauwerk nicht mehr) und noch anzulegende Ruinen.
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (const auto &kv : s_info)
+	{
+		const Info &in = kv.second;
+		const int64_t id = kv.first;
+		put(10, id, in.born); put(11, id, in.statsIdx); put(12, id, in.pos.x); put(13, id, in.pos.y); put(14, id, in.dir); put(15, id, in.player);
+	}
+	for (size_t k = 0; k < s_pending.size(); ++k)
+	{
+		const Pending &p = s_pending[k];
+		const int64_t i = static_cast<int64_t>(k);
+		put(20, i, p.pos.x); put(21, i, p.pos.y); put(22, i, p.size.x); put(23, i, p.size.y); put(24, i, p.statsIdx); put(25, i, p.dir); put(26, i, p.player);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	s_info.clear();
+	s_pending.clear();
+	std::map<int64_t, Pending> pend;
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id = in[i + 1], v = in[i + 2];
+		const int iv = static_cast<int>(v);
+		if (tag >= 10 && tag <= 15)
+		{
+			Info &info = s_info[static_cast<uint32_t>(id)];
+			switch (tag)
+			{
+			case 10: info.born = static_cast<unsigned>(std::max<int64_t>(0, v)); break;
+			case 11: info.statsIdx = (iv >= 0 && iv < static_cast<int>(numStructureStats)) ? iv : -1; break;
+			case 12: info.pos.x = iv; break;
+			case 13: info.pos.y = iv; break;
+			case 14: info.dir = static_cast<uint16_t>(v); break;
+			case 15: info.player = (iv >= 0 && iv < MAX_PLAYERS) ? iv : -1; break;
+			}
+		}
+		else if (tag >= 20 && tag <= 26)
+		{
+			Pending &p = pend.try_emplace(id, Pending{Vector2i(0, 0), Vector2i(1, 1), -1, 0, -1}).first->second;
+			switch (tag)
+			{
+			case 20: p.pos.x = iv; break;
+			case 21: p.pos.y = iv; break;
+			case 22: p.size.x = std::clamp(iv, 1, 3); break;
+			case 23: p.size.y = std::clamp(iv, 1, 3); break;
+			case 24: p.statsIdx = (iv >= 0 && iv < static_cast<int>(numStructureStats)) ? iv : -1; break;
+			case 25: p.dir = static_cast<uint16_t>(v); break;
+			case 26: p.player = (iv >= 0 && iv < MAX_PLAYERS) ? iv : -1; break;
+			}
+		}
+	}
+	for (auto &kv : pend) { s_pending.push_back(kv.second); }
 }
 }

@@ -25,6 +25,8 @@
 #include "congestion_overlay.h"
 
 #include "lib/framework/frame.h"
+#include <atomic>
+#include "lib/netplay/sync_debug.h"
 
 #include "objects.h"
 #include "ai.h"          // aiCheckAlliances, alliances
@@ -106,6 +108,49 @@ std::vector<std::shared_ptr<const DynamicCostOverlay>> buildCongestionOverlays(u
 
 	// One writable overlay per player that has droids. Players ascending, so the
 	// build order is fixed.
+	// (30.11.) The overlays are rebuilt every tick: reuse the ones no search holds any more (only this pool does)
+	// and clear just the cells they stamped, instead of allocating and zeroing three whole-map arrays per player
+	// per tick. Built from scratch either way, so the result is the same.
+	static std::vector<std::shared_ptr<DynamicCostOverlay>> s_pool;
+	auto take = [cells]() -> std::shared_ptr<DynamicCostOverlay> {
+		for (const std::shared_ptr<DynamicCostOverlay> &pooled : s_pool)
+		{
+			if (pooled.use_count() == 1)
+			{
+				// The last search to drop it released it; see its reads before writing into it.
+				std::atomic_thread_fence(std::memory_order_acquire);
+				std::shared_ptr<DynamicCostOverlay> overlay = pooled;
+				if (overlay->flowX.size() == cells && overlay->flowY.size() == cells && overlay->mass.size() == cells)
+				{
+					for (const uint32_t idx : overlay->touched)
+					{
+						overlay->flowX[idx] = 0;
+						overlay->flowY[idx] = 0;
+						overlay->mass[idx] = 0;
+					}
+				}
+				else
+				{
+					overlay->flowX.assign(cells, 0);
+					overlay->flowY.assign(cells, 0);
+					overlay->mass.assign(cells, 0);
+				}
+				overlay->touched.clear();
+				overlay->ownStamps.clear();
+				overlay->checksum = 0;
+				return overlay;
+			}
+		}
+		auto overlay = std::make_shared<DynamicCostOverlay>();
+		overlay->flowX.assign(cells, 0);
+		overlay->flowY.assign(cells, 0);
+		overlay->mass.assign(cells, 0);
+		if (s_pool.size() < 64)
+		{
+			s_pool.push_back(overlay);
+		}
+		return overlay;
+	};
 	std::vector<std::shared_ptr<DynamicCostOverlay>> building(MAX_PLAYERS);
 	for (int player = 0; player < MAX_PLAYERS; ++player)
 	{
@@ -113,16 +158,13 @@ std::vector<std::shared_ptr<const DynamicCostOverlay>> buildCongestionOverlays(u
 		{
 			continue;
 		}
-		auto overlay = std::make_shared<DynamicCostOverlay>();
+		auto overlay = take();
 		overlay->gameTime = buildTime;
 		overlay->cohortPlayer = player;
 		overlay->consumeFlow = consumeFlow;
 		overlay->consumeMass = consumeMass;
 		overlay->width = width;
 		overlay->height = height;
-		overlay->flowX.assign(cells, 0);
-		overlay->flowY.assign(cells, 0);
-		overlay->mass.assign(cells, 0);
 		building[player] = std::move(overlay);
 	}
 
@@ -188,6 +230,7 @@ std::vector<std::shared_ptr<const DynamicCostOverlay>> buildCongestionOverlays(u
 						const size_t idx = static_cast<size_t>(x) + static_cast<size_t>(y) * static_cast<size_t>(width);
 						if (flowDroid)
 						{
+							overlay->touched.push_back(static_cast<uint32_t>(idx));
 							overlay->flowX[idx] = static_cast<int16_t>(std::clamp<int32_t>(overlay->flowX[idx] + fx, INT16_MIN, INT16_MAX));
 							overlay->flowY[idx] = static_cast<int16_t>(std::clamp<int32_t>(overlay->flowY[idx] + fy, INT16_MIN, INT16_MAX));
 							const CorridorTileId interiorCorridor = interiorMask != nullptr ? interiorMask->interiorCorridor(x, y) : -1;
@@ -208,7 +251,8 @@ std::vector<std::shared_ptr<const DynamicCostOverlay>> buildCongestionOverlays(u
 	{
 		if (building[player])
 		{
-			building[player]->checksum = foldChecksum(*building[player]);
+			// (30.11.) only the sync log reads the checksum: a fold over every cell, so skip it when no sync log is kept
+			building[player]->checksum = syncDebugActive() ? foldChecksum(*building[player]) : 0;
 			result[player] = building[player];
 		}
 	}

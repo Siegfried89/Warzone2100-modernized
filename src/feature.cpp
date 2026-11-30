@@ -403,6 +403,10 @@ FEATURE::~FEATURE()
 
 void _syncDebugFeature(const char *function, FEATURE const *psFeature, char ch)
 {
+	if (!syncDebugActive())
+	{
+		return;   // (30.11.) kein Sync-Protokoll im Einzelspieler
+	}
 	if (psFeature->type != OBJ_FEATURE) {
 		ASSERT(false, "%c Broken psFeature->type %u!", ch, psFeature->type);
 		syncDebug("Broken psFeature->type %u!", psFeature->type);

@@ -2490,7 +2490,7 @@ void tileSetFire(WorldMapState& mapState, int32_t x, int32_t y, uint32_t duratio
 	{
 		return;  // Fire already ended.
 	}
-	if ((tile->tileInfoBits & BITS_ON_FIRE) != 0 && (uint16_t)(fireEndTime - currentTime) < (uint16_t)(tile->fireEndTime - currentTime))
+	if (TileIsBurning(tile) && (uint16_t)(fireEndTime - currentTime) < (uint16_t)(tile->fireEndTime - currentTime))
 	{
 		return;  // Tile already on fire, and that fire lasts longer.
 	}
@@ -2726,22 +2726,20 @@ void mapInit(GameWorld& world)
 
 void mapUpdate(GameWorld& world)
 {
-	const uint16_t currentTime = gameTime / GAME_TICKS_PER_UPDATE;
-	int posX, posY;
-
-	for (posY = 0; posY < world.map.height; ++posY)
-		for (posX = 0; posX < world.map.width; ++posX)
+	// (30.11.) Fires end by their end time (TileIsBurning). Clear the flags of ended fires once every 10 game seconds,
+	// at fixed game times (a loaded game clears at the same ticks), instead of reading every tile in every tick.
+	if (gameTime % 10000 < GAME_TICKS_PER_UPDATE && world.map.tiles)
+	{
+		const size_t n = static_cast<size_t>(world.map.width) * static_cast<size_t>(world.map.height);
+		for (size_t i = 0; i < n; ++i)
 		{
-			MAPTILE *const tile = mapTile(world.map, posX, posY);
-
-			if ((tile->tileInfoBits & BITS_ON_FIRE) != 0 && tile->fireEndTime == currentTime)
+			MAPTILE *const tile = &world.map.tiles[i];
+			if ((tile->tileInfoBits & BITS_ON_FIRE) != 0 && !TileIsBurning(tile))
 			{
-				// Extinguish, tile, extinguish!
 				tile->tileInfoBits &= ~BITS_ON_FIRE;
-
-				syncDebug("Extinguished tile{%d, %d}", posX, posY);
 			}
 		}
+	}
 
 	if (gameTime > lastDangerUpdate + GAME_TICKS_FOR_DANGER && game.type == LEVEL_TYPE::SKIRMISH)
 	{

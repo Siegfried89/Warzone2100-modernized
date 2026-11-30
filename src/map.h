@@ -28,6 +28,7 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/debug.h"
+#include "lib/gamelib/gtime.h"   // TileIsBurning (30.11.)
 #include "lib/framework/loading_task.h"
 #include <wzmaplib/map.h>
 #include <wzmaplib/terrain_type.h>
@@ -251,10 +252,18 @@ static inline bool TileHasWall_raycast(const MAPTILE *tile)
 	           || psStruct->pStructureType->type == REF_WALLCORNER);
 }
 
-/** Check if tile is burning. */
+/** Check if tile is burning.
+ * (30.11.) Burning until the tick its fire ends: decided from the end time, so no per-tick pass over the whole map has
+ * to clear the flag at exactly that tick (that pass read every tile of the map in every tick). mapUpdate clears
+ * expired flags now and then, long before the 16-bit end time could come round again. */
 static inline bool TileIsBurning(const MAPTILE *tile)
 {
-	return tile->tileInfoBits & BITS_ON_FIRE;
+	if ((tile->tileInfoBits & BITS_ON_FIRE) == 0)
+	{
+		return false;
+	}
+	const uint16_t left = static_cast<uint16_t>(tile->fireEndTime - static_cast<uint16_t>(gameTime / GAME_TICKS_PER_UPDATE));
+	return left != 0 && left < 0x8000;
 }
 
 /** Check if tile has been explored. */

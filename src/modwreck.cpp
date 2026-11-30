@@ -793,8 +793,6 @@ void pushTick(GameWorld &world)
 	{
 		if (!w.blockDone || gameTime - w.born < w.dur) { continue; }   // fliegt/rollt noch
 		if (w.pushT != 0 && gameTime - w.pushT < PUSH_PAUSE) { continue; }
-		FEATURE *f = static_cast<FEATURE *>(getBaseObjFromId(world.objects.features[0], w.id));
-		if (f == nullptr || f->died) { continue; }
 		const DROID *by = nullptr;
 		for (BASE_OBJECT *o : gridStartIterate(w.xe, w.ye, 200))
 		{
@@ -811,6 +809,9 @@ void pushTick(GameWorld &world)
 			break;
 		}
 		if (by == nullptr) { continue; }
+		// (30.11.) das Merkmal erst suchen, wenn jemand schiebt: die Suche geht die ganze Merkmal-Liste durch (frueher je Wrack und Spielschritt)
+		FEATURE *f = static_cast<FEATURE *>(getBaseObjFromId(world.objects.features[0], w.id));
+		if (f == nullptr || f->died) { continue; }
 		if (!pushWreck(world, w, f, by))
 		{
 			crush.push_back(w.id);   // kein Platz ringsum: plattgefahren

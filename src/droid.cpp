@@ -943,6 +943,10 @@ bool droidRemove(DROID *psDroid, PerPlayerDroidLists& pList)
 
 void _syncDebugDroid(const char *function, DROID const *psDroid, char ch)
 {
+	if (!syncDebugActive())
+	{
+		return;   // (30.11.) kein Sync-Protokoll im Einzelspieler
+	}
 	if (psDroid->type != OBJ_DROID) {
 		ASSERT(false, "%c Broken psDroid->type %u!", ch, psDroid->type);
 		syncDebug("Broken psDroid->type %u!", psDroid->type);

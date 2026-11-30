@@ -27,6 +27,14 @@
 #include <string>
 
 /// Sync debugging. Only prints anything, if different players would print different things.
+/// MOD (30.11.): the sync log and its CRC are only kept while something reads them - a CRC trace or detail dump
+/// (the GameState tests), a network game (desync check) or "--debug sync". In a single-player game nothing does, and
+/// formatting and hashing every log line cost a sixth of each tick. The arguments of syncDebug() are still evaluated
+/// (some advance the synced random number generator), only the line is not formatted, hashed or stored.
+extern bool g_syncDebugActive;
+inline bool syncDebugActive() { return g_syncDebugActive; }
+/// Keep the sync log for the rest of the session (decided again at every resetSyncDebug).
+void syncDebugRequire();
 #define syncDebug(...) do { _syncDebug(__FUNCTION__, __VA_ARGS__); } while(0)
 void _syncDebug(const char* function, const char* str, ...) WZ_DECL_FORMAT(WZ_PRINTF_FORMAT, 2, 3);
 

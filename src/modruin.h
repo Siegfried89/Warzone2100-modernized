@@ -13,6 +13,9 @@
 // Spielzustand: angelegt im naechsten Spielschritt (Warteschlange), feste Reihenfolge, keine Zufallszahlen - auf allen Rechnern gleich.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"
 #include "orderdef.h"
 
@@ -37,4 +40,7 @@ bool isRuinTile(const MAPTILE *t);
 bool rebuildOrder(const DROID *psDroid, const BASE_OBJECT *psObj, DroidOrder &out);
 /// droid.cpp droidStartBuild: Ruinen in der Grundflaeche wegraeumen
 void clearSite(STRUCTURE_STATS *psStats, Vector2i pos, uint16_t direction);
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }
