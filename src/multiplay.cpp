@@ -3134,12 +3134,15 @@ void setUpLocalSpectatorInterface()
 	intMode = savedIntMode; // restore intMode from before intResetScreen call (or it may not be possible to click "continue game" on the mission results screen)
 
 	// disable various reticule buttons
-	std::array<UDWORD, 5> reticuleButtonsToDisable{IDRET_MANUFACTURE, IDRET_RESEARCH, IDRET_BUILD, IDRET_DESIGN, IDRET_COMMAND};
-	for (UDWORD buttonID : reticuleButtonsToDisable)
+	// (30.11.) setReticuleStats takes the button's slot (RETBUT_*), not its widget id (IDRET_*): the widget ids cleared the wrong
+	// buttons and two of them (design, command) are past the last slot ("Invalid ButId" when a player became a spectator)
+	const std::array<std::pair<UDWORD, int>, 5> reticuleButtonsToDisable{{
+		{IDRET_MANUFACTURE, RETBUT_FACTORY}, {IDRET_RESEARCH, RETBUT_RESEARCH}, {IDRET_BUILD, RETBUT_BUILD}, {IDRET_DESIGN, RETBUT_DESIGN}, {IDRET_COMMAND, RETBUT_COMMAND}}};
+	for (const auto &button : reticuleButtonsToDisable)
 	{
-		if (intCheckReticuleButEnabled(buttonID))
+		if (intCheckReticuleButEnabled(button.first))
 		{
-			setReticuleStats(buttonID, "", "", "");
+			setReticuleStats(button.second, "", "", "");
 		}
 	}
 
