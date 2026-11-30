@@ -6,6 +6,7 @@
 #include "modlava.h"
 #include "modparts.h"
 #include "modinertia.h"
+#include "modgroundfire.h"
 #include "modruin.h"
 #include "modcontrol.h"
 #include "modhelp.h"
@@ -189,6 +190,7 @@ static nlohmann::json buildJson()
 		std::vector<int64_t> inertia;
 		modinertia::saveFull(inertia);   // Anlass-Verzoegerung beim Losfahren
 		j["inertia"] = inertia;
+		{ std::vector<int64_t> st_modgroundfire; modgroundfire::saveFull(st_modgroundfire); j["groundfire"] = st_modgroundfire; }   // Bauwerke schiessen auf Bodenpunkt (Ziel, Ende)
 		{ std::vector<int64_t> st_modruin; modruin::saveFull(st_modruin); j["ruins"] = st_modruin; }   // Ruinen (altes Bauwerk, Entstehungszeit, anstehende)
 		{ std::vector<int64_t> st_modrecover; modrecover::saveFull(st_modrecover); j["turretparts"] = st_modrecover; }   // abgeschossene Tuerme (Teile, wartende Fahrzeuge, Traeger)
 		{ std::vector<int64_t> st_modpaint; modpaint::saveFull(st_modpaint); j["paintorders"] = st_modpaint; }   // Schlachtplan-Befehle (Zeichnungen, Planauftraege, Minenraeumen, Bergetrupp)
@@ -334,6 +336,7 @@ static void applyJson(const nlohmann::json *j)
 		std::vector<int64_t> inertia;
 		readArray(*j, "inertia", inertia);
 		modinertia::loadFull(inertia);
+		{ std::vector<int64_t> st_modgroundfire; readArray(*j, "groundfire", st_modgroundfire); modgroundfire::loadFull(st_modgroundfire); }
 		{ std::vector<int64_t> st_modruin; readArray(*j, "ruins", st_modruin); modruin::loadFull(st_modruin); }
 		{ std::vector<int64_t> st_modrecover; readArray(*j, "turretparts", st_modrecover); modrecover::loadFull(st_modrecover); }
 		{ std::vector<int64_t> st_modpaint; readArray(*j, "paintorders", st_modpaint); modpaint::loadFull(st_modpaint); }

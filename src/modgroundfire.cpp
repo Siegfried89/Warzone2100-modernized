@@ -6,6 +6,8 @@
 #include "modclock.h"
 
 #include "lib/framework/frame.h"
+#include <map>
+#include <array>
 #include "lib/framework/input.h"
 #include "lib/framework/vector.h"
 #include "lib/framework/fixedpoint.h"
@@ -437,6 +439,41 @@ void tick(GameWorld &world)
 	{
 		modlayer::forget(f->id);   // Ebenen-Eintrag des Zielpunkts freigeben
 		removeFeature(f, world);
+	}
+}
+
+// (30.11.) Spielstand: Bauwerke, die auf einen Bodenpunkt schiessen (Bauwerk, Zielpunkt-Merkmal, Ende). Frueher fehlte das: nach dem
+// Laden raeumte die naechste Aufraeum-Runde den Zielpunkt weg und der Turm hoerte auf zu schiessen.
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (size_t k = 0; k < s_structGround.size(); ++k)
+	{
+		const StructGround &g = s_structGround[k];
+		if (g.marker == nullptr || g.marker->died) { continue; }
+		const int64_t i = static_cast<int64_t>(k);
+		put(10, i, g.structId); put(11, i, g.marker->id); put(12, i, g.until);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	s_structGround.clear();
+	std::map<int64_t, std::array<int64_t, 3>> rows;
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i];
+		if (tag >= 10 && tag <= 12) { rows[in[i + 1]][static_cast<size_t>(tag - 10)] = in[i + 2]; }
+	}
+	for (const auto &kv : rows)
+	{
+		FEATURE *marker = IdToFeature(gameWorld.objects, static_cast<uint32_t>(kv.second[1]), 0);
+		if (marker == nullptr || marker->died) { continue; }
+		StructGround g;
+		g.structId = static_cast<uint32_t>(kv.second[0]);
+		g.marker = marker;
+		g.until = static_cast<uint32_t>(std::max<int64_t>(0, kv.second[2]));
+		s_structGround.push_back(g);
 	}
 }
 

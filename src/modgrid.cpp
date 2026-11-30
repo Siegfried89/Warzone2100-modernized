@@ -2,6 +2,7 @@
 // MOD: Stromnetz, siehe modgrid.h
 
 #include "modgrid.h"
+#include "visibility.h"   // visNoteRangeChange (30.11.)
 #include "modoil.h"
 #include "modlayer.h"
 #include "modweather.h"
@@ -86,6 +87,7 @@ struct Marker
 };
 
 std::unordered_map<uint32_t, bool> s_powered;
+std::unordered_map<uint32_t, uint8_t> s_poweredOwner;   // (30.11.) Spieler je Eintrag in s_powered (Sicht neu berechnen, wenn er wegfaellt)
 std::unordered_map<uint32_t, unsigned> s_upAt;       // PowerDown: Zeitpunkt, ab dem ein wieder versorgtes Gebaeude hochgefahren ist
 std::unordered_map<uint32_t, bool> s_down;           // PowerDown: Gebaeude ist (laut Gate) abgeschaltet
 bool s_hasSub[MAX_PLAYERS] = {};                   // (20:35) Spieler hat ein Umspannwerk
@@ -145,6 +147,7 @@ void reset()
 	s_standby.clear();
 	for (int p = 0; p < MAX_PLAYERS; p++) { s_hasSub[p] = false; s_solarConnected[p] = 0; s_subCount[p] = 0; s_subFed[p] = 0; }
 	s_powered.clear();
+	s_poweredOwner.clear();
 	s_cables.clear();
 	s_markers.clear();
 	s_have = false;
@@ -159,7 +162,13 @@ void update()
 	s_have = true;
 	s_lastTime = gameTime;
 	s_lastSec = gameTime / 1000;
-	s_powered.clear();
+	// (30.11.) Strom an/aus aendert die Sensorreichweite (objSensorRange): die Sicht dieser Spieler neu berechnen lassen. Frueher blieb
+	// sie beim alten Stand - z. B. Fabriken, die beim Start (noch ohne Netz, Reichweite 0) in den Untergrund kamen, sahen nie etwas.
+	std::unordered_map<uint32_t, bool> wasPowered;
+	wasPowered.swap(s_powered);
+	std::unordered_map<uint32_t, uint8_t> wasOwner;
+	wasOwner.swap(s_poweredOwner);
+	unsigned rangeChanged = 0;
 	s_cables.clear();
 	s_markers.clear();
 	s_standby.clear();
@@ -493,8 +502,26 @@ void update()
 				s_upAt[c.id] = gameTime + RESTART_STAGGER_MS * (++restartIndex);
 			}
 			s_powered[c.id] = ok;
+			s_poweredOwner[c.id] = static_cast<uint8_t>(p);
+			{
+				const auto was = wasPowered.find(c.id);
+				if (was == wasPowered.end() ? ok : was->second != ok) { rangeChanged |= 1u << p; }
+			}
 			if (show) { s_markers.push_back({p, c.x, c.y, c.z, ok, false}); }
 		}
+	}
+	// versorgt gewesen und jetzt gar nicht mehr im Netz (z. B. Bauwerk umgebaut): gilt als nicht versorgt
+	for (const auto &kv : wasPowered)
+	{
+		if (kv.second && s_powered.find(kv.first) == s_powered.end())
+		{
+			const auto owner = wasOwner.find(kv.first);
+			if (owner != wasOwner.end() && owner->second < MAX_PLAYERS) { rangeChanged |= 1u << owner->second; }
+		}
+	}
+	for (int p = 0; p < MAX_PLAYERS; ++p)
+	{
+		if ((rangeChanged >> p) & 1u) { visNoteRangeChange(p); }
 	}
 }
 

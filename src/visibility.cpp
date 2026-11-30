@@ -443,8 +443,37 @@ static bool rayLOSCallback(WorldMapState& mapState, Vector2i pos, int32_t dist, 
 }
 
 
+static void visRemoveVisibilityInLayer(BASE_OBJECT *psObj, WorldMapState& mapState);
+static void visTilesUpdateInLayer(BASE_OBJECT *psObj, WorldMapState& mapState);
+
 /* Remove tile visibility from object */
+// (30.11.) With the mod's layers (underground, orbit) gameWorld.map holds whichever layer is resident at the moment -
+// outside the game loop the one on screen. An object's watched tiles belong to the map of its own layer, so add and
+// remove them there: the end-of-tick coverage refresh after craters/range upgrades used to update every object in
+// the resident layer's map, leaving the tile counts of both maps wrong ("No vision on watched tile").
 void visRemoveVisibility(BASE_OBJECT *psObj, WorldMapState& mapState)
+{
+	if (&mapState == &gameWorld.map)
+	{
+		modlayermap::Scope layerScope(modlayer::layerOf(psObj));
+		visRemoveVisibilityInLayer(psObj, gameWorld.map);
+		return;
+	}
+	visRemoveVisibilityInLayer(psObj, mapState);
+}
+
+void visTilesUpdate(BASE_OBJECT *psObj, WorldMapState& mapState)
+{
+	if (&mapState == &gameWorld.map)
+	{
+		modlayermap::Scope layerScope(modlayer::layerOf(psObj));
+		visTilesUpdateInLayer(psObj, gameWorld.map);
+		return;
+	}
+	visTilesUpdateInLayer(psObj, mapState);
+}
+
+static void visRemoveVisibilityInLayer(BASE_OBJECT *psObj, WorldMapState& mapState)
 {
 	if (mapState.width && mapState.height)
 	{
@@ -483,12 +512,12 @@ void visRemoveVisibilityOffWorld(BASE_OBJECT *psObj)
 }
 
 /* Check which tiles can be seen by an object */
-void visTilesUpdate(BASE_OBJECT *psObj, WorldMapState& mapState)
+static void visTilesUpdateInLayer(BASE_OBJECT *psObj, WorldMapState& mapState)
 {
 	ASSERT(psObj->type != OBJ_FEATURE, "visTilesUpdate: visibility updates are not for features!");
 
 	// Remove previous map visibility provided by object
-	visRemoveVisibility(psObj, mapState);
+	visRemoveVisibilityInLayer(psObj, mapState);
 
 	if (psObj->type == OBJ_DROID)
 	{
@@ -1484,6 +1513,10 @@ CoverageCheckResult visCheckCoverage(GameWorld& world)
 			}
 		};
 		auto addObject = [&](const BASE_OBJECT *psObj) {
+			if (&world == &gameWorld && modlayer::layerOf(psObj) != modlayermap::resident())
+			{
+				return;   // (30.11.) watches the map of another layer (mod: underground, orbit)
+			}
 			for (const TILEPOS &t : psObj->watchedTiles)
 			{
 				addTile(t, psObj->player, t.type != 0, psObj->flags.test(OBJECT_FLAG_JAMMED_TILES));
@@ -1554,12 +1587,15 @@ CoverageCheckResult visCheckCoverage(GameWorld& world)
 	};
 	for (unsigned player = 0; player < MAX_PLAYERS; ++player)
 	{
+		const bool layered = &world == &gameWorld;
 		for (const DROID *psDroid : world.objects.droids[player])
 		{
+			if (layered && modlayer::layerOf(psDroid) != modlayermap::resident()) { continue; }   // (30.11.) another layer's map
 			checkExplored(psDroid->watchedTiles.data(), psDroid->watchedTiles.size(), psDroid->player, "droid", psDroid->id);
 		}
 		for (const STRUCTURE *psStruct : world.objects.structures[player])
 		{
+			if (layered && modlayer::layerOf(psStruct) != modlayermap::resident()) { continue; }
 			checkExplored(psStruct->watchedTiles.data(), psStruct->watchedTiles.size(), psStruct->player, "structure", psStruct->id);
 		}
 	}
@@ -1580,7 +1616,11 @@ CoverageCheckResult visCheckCoverage(GameWorld& world)
 		int32_t visOriginBand;
 	};
 	std::vector<SavedObject> saved;
-	auto save = [&saved](BASE_OBJECT *psObj) {
+	auto save = [&saved, &world](BASE_OBJECT *psObj) {
+		if (&world == &gameWorld && modlayer::layerOf(psObj) != modlayermap::resident())
+		{
+			return;   // (30.11.) another layer's map - recomputing it here would change that map
+		}
 		if (!psObj->died)
 		{
 			const int32_t band = (psObj->type == OBJ_DROID) ? static_cast<DROID *>(psObj)->visOriginBand : 0;
