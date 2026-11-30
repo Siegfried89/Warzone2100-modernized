@@ -48,6 +48,9 @@ void gridReset(GameWorld& world);
 /// end of an update, which the grid may still point to, a world swapped in or out, or a level started).
 /// The next update then rebuilds the grid at its start, before anything reads it.
 void gridMarkDirty();
+/// (30.11.) A feature was added, removed or moved, or the world's feature list was replaced: gridReset re-sorts the features
+/// (otherwise it keeps them sorted from the last time - ten thousand on a big map, which do not move).
+void gridNoteFeaturesChanged();
 
 /// Rebuild the grid if gridMarkDirty() was called since the last gridReset(). Called at the start of an update.
 void gridResetIfDirty(GameWorld& world);

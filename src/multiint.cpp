@@ -4900,7 +4900,7 @@ static void stopJoining(std::shared_ptr<WzTitleUI> parent, LOBBY_ERROR_TYPES err
 		}
 		else
 		{
-			changeTitleMode(MULTI);
+			changeTitleMode(TITLE);   // (30.11.) no multiplayer menu any more
 		}
 
 		selectedPlayer = 0;

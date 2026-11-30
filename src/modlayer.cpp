@@ -131,7 +131,19 @@ constexpr UDWORD SHAFT_REQ_MS = 60000;    // so lange gilt ein Fahrbefehl zum Sc
 
 bool isShaft(const STRUCTURE_STATS *st)
 {
-	return st != nullptr && st->type == REF_GENERIC && st->id.startsWith("A0LayerShaft");
+	if (st == nullptr || st->type != REF_GENERIC) { return false; }
+	// (30.11.) je Bauwerk-Typ einmal nachsehen (gameTick fragt jedes Bauwerk in jedem Spielschritt)
+	static std::vector<uint8_t> s_isShaft;
+	static const STRUCTURE_STATS *s_base = nullptr;
+	if (s_base != asStructureStats || s_isShaft.size() != numStructureStats)
+	{
+		s_base = asStructureStats;
+		s_isShaft.assign(numStructureStats, 0);
+		for (size_t i = 0; i < numStructureStats; ++i) { s_isShaft[i] = asStructureStats[i].id.startsWith("A0LayerShaft") ? 1 : 0; }
+	}
+	const ptrdiff_t i = st - s_base;
+	if (i >= 0 && static_cast<size_t>(i) < s_isShaft.size()) { return s_isShaft[static_cast<size_t>(i)] != 0; }
+	return st->id.startsWith("A0LayerShaft");
 }
 
 Layer layerOfId(uint32_t id)

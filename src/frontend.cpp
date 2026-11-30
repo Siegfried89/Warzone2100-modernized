@@ -224,11 +224,6 @@ void notifyAboutMissingVideos()
 	}
 }
 
-static void closeMissingVideosNotification()
-{
-	cancelOrDismissNotificationsWithTag(VIDEO_TAG);
-}
-
 // ////////////////////////////////////////////////////////////////////////////
 // MOD: faction choice - ONE place (main menu), valid for every game mode (campaign, skirmish, multiplayer).
 // The four buttons sit under the game logo; the chosen one is lit and framed.
@@ -366,19 +361,19 @@ void startTitleMenu()
 	addTextButton(FRONTEND_FLEETS, FRONTEND_POS1X, FRONTEND_POS1Y, _("Fleets"), WBUT_TXTCENTRE);   // MOD (17.11.): Flotten-Menue
 	widgSetTip(psWScreen, FRONTEND_FLEETS, _("Save your unit designs as named fleets and take them into every game mode"));
 	addTextButton(FRONTEND_SINGLEPLAYER, FRONTEND_POS2X, FRONTEND_POS2Y, _("Single Player"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_MULTIPLAYER, FRONTEND_POS3X, FRONTEND_POS3Y, _("Multi Player"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_TUTORIAL, FRONTEND_POS4X, FRONTEND_POS4Y, _("Tutorial"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_OPTIONS, FRONTEND_POS5X, FRONTEND_POS5Y, _("Options"), WBUT_TXTCENTRE);
+	// (30.11.) no "Multi Player" any more: the game is single player only (skirmish and its replays are under "Single Player")
+	addTextButton(FRONTEND_TUTORIAL, FRONTEND_POS3X, FRONTEND_POS3Y, _("Tutorial"), WBUT_TXTCENTRE);
+	addTextButton(FRONTEND_OPTIONS, FRONTEND_POS4X, FRONTEND_POS4Y, _("Options"), WBUT_TXTCENTRE);
 	modNotifyPreviousStartCrash();   // MOD (27.11.)
 
 	// check whether video sequences are installed
 	if (seq_hasVideos())
 	{
-		addTextButton(FRONTEND_PLAYINTRO, FRONTEND_POS6X, FRONTEND_POS6Y, _("View Intro"), WBUT_TXTCENTRE);
+		addTextButton(FRONTEND_PLAYINTRO, FRONTEND_POS5X, FRONTEND_POS5Y, _("View Intro"), WBUT_TXTCENTRE);
 	}
 	else
 	{
-		addTextButton(FRONTEND_PLAYINTRO, FRONTEND_POS6X, FRONTEND_POS6Y, _("View Intro"), WBUT_TXTCENTRE | WBUT_DISABLE);
+		addTextButton(FRONTEND_PLAYINTRO, FRONTEND_POS5X, FRONTEND_POS5Y, _("View Intro"), WBUT_TXTCENTRE | WBUT_DISABLE);
 		widgSetTip(psWScreen, FRONTEND_PLAYINTRO, _("Videos are missing, download them from http://wz2100.net"));
 
 		notifyAboutMissingVideos();
@@ -386,14 +381,14 @@ void startTitleMenu()
 
 	if (findLastSave())
 	{
-		addTextButton(FRONTEND_CONTINUE, FRONTEND_POS7X, FRONTEND_POS7Y, _("Continue Last Save"), WBUT_TXTCENTRE);
+		addTextButton(FRONTEND_CONTINUE, FRONTEND_POS6X, FRONTEND_POS6Y, _("Continue Last Save"), WBUT_TXTCENTRE);
 	}
 	else
 	{
-		addTextButton(FRONTEND_CONTINUE, FRONTEND_POS7X, FRONTEND_POS7Y, _("Continue Last Save"), WBUT_TXTCENTRE | WBUT_DISABLE);
+		addTextButton(FRONTEND_CONTINUE, FRONTEND_POS6X, FRONTEND_POS6Y, _("Continue Last Save"), WBUT_TXTCENTRE | WBUT_DISABLE);
 		widgSetTip(psWScreen, FRONTEND_CONTINUE, _("No last save available"));
 	}
-	addTextButton(FRONTEND_QUIT, FRONTEND_POS8X, FRONTEND_POS8Y, _("Quit Game"), WBUT_TXTCENTRE);
+	addTextButton(FRONTEND_QUIT, FRONTEND_POS7X, FRONTEND_POS7Y, _("Quit Game"), WBUT_TXTCENTRE);
 	addSideText(FRONTEND_SIDETEXT, FRONTEND_SIDEX, FRONTEND_SIDEY, _("MAIN MENU"));
 
 	// MOD (Wunsch 18.11. 01:58): keine gelben Links/Schriftzuege mehr im Hauptmenue (Webseite, Spenden, Discord/IRC, Versionspruefung)
@@ -438,12 +433,6 @@ bool runTitleMenu()
 	{
 	case FRONTEND_QUIT:
 		changeTitleMode(QUIT);
-		break;
-	case FRONTEND_MULTIPLAYER:
-		changeTitleMode(MULTI);
-#if defined(__EMSCRIPTEN__)
-		wzDisplayDialog(Dialog_Information, "Multiplayer requires the native version.", "The web version of Warzone 2100 does not support online multiplayer. Please visit https://wz2100.net to download the native version for your platform.");
-#endif
 		break;
 	case FRONTEND_SINGLEPLAYER:
 		changeTitleMode(SINGLE);
@@ -719,97 +708,7 @@ void displaySinglePlayerMenu()
 }
 
 
-// ////////////////////////////////////////////////////////////////////////////
-// Multi Player Menu
-void startMultiPlayerMenu()
-{
-	closeMissingVideosNotification();
 
-	addBackdrop();
-	addTopForm(false);
-	addBottomForm();
-
-	addSideText(FRONTEND_SIDETEXT ,	FRONTEND_SIDEX, FRONTEND_SIDEY, _("MULTI PLAYER"));
-
-#if !defined(__EMSCRIPTEN__)
-	addTextButton(FRONTEND_HOST,     FRONTEND_POS2X, FRONTEND_POS2Y, _("Host Game"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_JOIN,     FRONTEND_POS3X, FRONTEND_POS3Y, _("Join Game"), WBUT_TXTCENTRE);
-#endif
-	addTextButton(FRONTEND_REPLAY,   FRONTEND_POS7X, FRONTEND_POS7Y, _("View Replay"), WBUT_TXTCENTRE);
-
-	addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_QUIT, 10, 10, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
-
-	// MOD (18.11.): kein gelber Hinweis-Schriftzug (TCP-Port) mehr
-}
-
-bool runMultiPlayerMenu()
-{
-	if (bLoadSaveUp)
-	{
-		if (runLoadSave(false)) // check for file name.
-		{
-			loadOK();
-		}
-	}
-	else
-	{
-		WidgetTriggers const &triggers = widgRunScreen(psWScreen);
-		unsigned id = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
-
-		switch (id)
-		{
-		case FRONTEND_HOST:
-			// First of all, make sure we've reset any prior networking state
-			NETshutdown();
-			// don't pretend we are running a network game. Really do it!
-			NetPlay.bComms = true; // use network = true
-			ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
-			bMultiPlayer = true;
-			bMultiMessages = true;
-			NETinit(war_getHostConnectionProvider());
-			NETinitPortMapping();
-			game.type = LEVEL_TYPE::SKIRMISH;		// needed?
-			changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
-			break;
-		case FRONTEND_JOIN:
-			// Don't call `NETinit()` just yet.
-			// It will be called automatically during join attempts.
-			changeTitleUI(std::make_shared<WzGameBrowserTitleUI>(wzTitleUICurrent));
-			break;
-		case FRONTEND_REPLAY:
-			SPinit(LEVEL_TYPE::SKIRMISH);
-			bMultiPlayer = true;
-			game.maxPlayers = DEFAULTSKIRMISHMAPMAXPLAYERS;
-			addLoadSave(LOADREPLAY_FRONTEND_MULTI, _("Load Multiplayer Replay"));  // change mode when loadsave returns
-			break;
-
-		case FRONTEND_QUIT:
-			changeTitleMode(TITLE);
-			break;
-		default:
-			break;
-		}
-
-		if (CancelPressed())
-		{
-			changeTitleMode(TITLE);
-		}
-	}
-
-	return true;
-}
-
-void displayMultiPlayerMenu()
-{
-	if (!bLoadSaveUp)
-	{
-		widgDisplayScreen(psWScreen);		// show the widgets currently running
-	}
-	else if (bLoadSaveUp)					// if save/load screen is up
-	{
-		displayLoadSave();
-	}
-}
 
 std::vector<unsigned int> availableDisplayScalesSorted()
 {

@@ -460,6 +460,7 @@ void initMission()
 		apsLimboDroids[inc].clear();
 	}
 	mission.gameWorld.objects.features[0].clear();
+	gridNoteFeaturesChanged();   // (30.11.)
 	mission.gameWorld.objects.sensors[0].clear();
 	mission.gameWorld.objects.oils[0].clear();
 	offWorldKeepLists = false;
@@ -522,6 +523,7 @@ bool missionShutDown()
 		fpathActiveBackend().waitForIdle();
 		modlayer::resetState();   // MOD: Ebenen - Zusatzkarten verwerfen, Oberflaechenkarte zurueckschalten, bevor die Welt getauscht wird
 		gameWorld = std::move(mission.gameWorld);
+		gridNoteFeaturesChanged();   // (30.11.)
 		mission.gameWorld = {};
 	}
 	keybindShutdown();
@@ -1019,6 +1021,7 @@ static void saveMissionData()
 	mission.gameWorld = std::move(gameWorld);
 	gameWorld = {};
 	gridMarkDirty();  // The grid holds the objects of the world that just left
+	gridNoteFeaturesChanged();
 
 	// save the selectedPlayer's LZ
 	mission.homeLZ_X = getLandingX(selectedPlayer);
@@ -1078,6 +1081,7 @@ void restoreMissionData()
 	fpathActiveBackend().waitForIdle();
 	modlayer::resetState();   // MOD: Ebenen - Zusatzkarten verwerfen, Oberflaechenkarte zurueckschalten, bevor die Welt getauscht wird
 	gameWorld = std::move(mission.gameWorld);
+	gridNoteFeaturesChanged();   // (30.11.) another world's features
 	mission.gameWorld = {};
 	gridMarkDirty();  // The grid holds the objects of the world that just left
 	for (inc = 0; inc < MAX_PLAYERS; inc++)

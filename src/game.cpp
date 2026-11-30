@@ -84,6 +84,7 @@
 #include "formation.h"
 #include "warzoneconfig.h"
 #include "feature.h"
+#include "mapgrid.h"
 #include "multiplay.h"
 #include "frontend.h"
 #include "levels.h"
@@ -2848,6 +2849,7 @@ LoadingTask<> loadGame(ResourceLoadingController& controller, const GameLoadDeta
 			gameWorld.objects.extractors[player].clear();
 		}
 		gameWorld.objects.features[0].clear();
+		gridNoteFeaturesChanged();   // (30.11.)
 		gameWorld.objects.oils[0].clear();
 		gameWorld.objects.sensors[0].clear();
 		initFactoryNumFlag();
@@ -2865,6 +2867,7 @@ LoadingTask<> loadGame(ResourceLoadingController& controller, const GameLoadDeta
 			mission.gameWorld.objects.extractors[player].clear();
 		}
 		mission.gameWorld.objects.features[0].clear();
+		gridNoteFeaturesChanged();   // (30.11.)
 		mission.gameWorld.objects.oils[0].clear();
 		mission.gameWorld.objects.sensors[0].clear();
 

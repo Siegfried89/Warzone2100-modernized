@@ -92,12 +92,11 @@ static bool pointTreeSortFunction(std::pair<uint64_t, void *> const &a, std::pai
 	return a.first < b.first;  // Sort only by position, not by pointer address, even if two units are in the same place.
 }
 
-void PointTree::sort()
+// (30.11.) Least-significant-digit radix sort over the Morton numbers, 11 bits per pass: the same order as a stable sort by
+// position, in linear time and without allocating. The grid is rebuilt every tick and the comparison sort took a tenth of it.
+static void radixSortPoints(std::vector<std::pair<uint64_t, void *>> &points, std::vector<std::pair<uint64_t, void *>> &sortBuffer)
 {
-	// Stable, to avoid unspecified behaviour when two objects are in exactly the same place.
-	// (30.11.) Least-significant-digit radix sort over the Morton numbers, 11 bits per pass: the same order as a stable
-	// sort by position, in linear time and without allocating. The grid is rebuilt every tick from every droid,
-	// structure and feature (ten thousand features on a big map), and the comparison sort took a tenth of each tick.
+	typedef std::pair<uint64_t, void *> Point;
 	const size_t n = points.size();
 	if (n < 256)
 	{
@@ -148,6 +147,35 @@ void PointTree::sort()
 	{
 		points.swap(sortBuffer);
 	}
+}
+
+void PointTree::sort()
+{
+	// Stable, to avoid unspecified behaviour when two objects are in exactly the same place.
+	radixSortPoints(points, sortBuffer);
+	if (!staticPoints.empty())
+	{
+		// The static points go after the others of the same position (std::merge takes from the first range on ties)
+		sortBuffer.resize(points.size() + staticPoints.size());
+		std::merge(points.begin(), points.end(), staticPoints.begin(), staticPoints.end(), sortBuffer.begin(), pointTreeSortFunction);
+		points.swap(sortBuffer);
+	}
+}
+
+void PointTree::clearStatic()
+{
+	staticPoints.clear();
+}
+
+void PointTree::insertStatic(void *pointData, int32_t x, int32_t y)
+{
+	staticPoints.push_back(Point(interleave(x, y), pointData));
+}
+
+void PointTree::sortStatic()
+{
+	Vector buffer;
+	radixSortPoints(staticPoints, buffer);
 }
 
 //#define DUMP_IMAGE  // All x and y coordinates must be in range -500 to 499, if dumping an image.

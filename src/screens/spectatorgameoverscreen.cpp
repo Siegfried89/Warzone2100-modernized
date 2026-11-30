@@ -62,7 +62,12 @@ static std::shared_ptr<WIDGET> spectatorGameOverBackForm;
 
 void showSpectatorGameOverScreen()
 {
-	ASSERT_OR_RETURN(, !MissionResUp && intMode != INT_MISSIONRES, "Mission results screen is already up");
+	if (MissionResUp || intMode == INT_MISSIONRES)
+	{
+		// (30.11.) The player lost, saw the mission results, and became a spectator; when the game then ends the results
+		// screen is still up - it already says the game is over (this used to assert at the end of every lost skirmish)
+		return;
+	}
 
 	if (spectatorGameOverScreen)
 	{

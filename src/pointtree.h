@@ -72,8 +72,13 @@ public:
 	};
 
 	void insert(void *pointData, int32_t x, int32_t y);                       ///< Inserts a point into the point tree.
-	void clear();                                                             ///< Clears the PointTree.
+	void clear();                                                             ///< Clears the PointTree (the points inserted with insert()).
 	void sort();                                                              ///< Must be done between inserting and querying, to get meaningful results.
+	/// (30.11.) Points that stay put (features): kept sorted between sort() calls and merged in by sort(), after the
+	/// other points of the same position - the order they would have if inserted last. Rebuilt only when they change.
+	void clearStatic();
+	void insertStatic(void *pointData, int32_t x, int32_t y);
+	void sortStatic();
 	/// Returns all points less than or equal to radius from (x, y), possibly plus some extra nearby points.
 	/// (More specifically, returns all objects in a square with edge length 2*radius.)
 	/// Note: Not thread safe, because it modifies lastQueryResults.
@@ -98,6 +103,7 @@ private:
 
 	Vector points;
 	Vector sortBuffer;   ///< (30.11.) scratch for sort(), kept so the per-tick sort allocates nothing
+	Vector staticPoints; ///< (30.11.) sorted, see insertStatic()
 };
 
 #endif //_point_tree_h
