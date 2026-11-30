@@ -227,7 +227,18 @@ LoadResult<T> ResourceLoadingController::runTaskToCompletion(LoadingTask<T> task
 	ASSERT(!task.empty(), "runTaskToCompletion given empty LoadingTask");
 	ASSERT(!isExecutingLoadingCoroutine(),
 	       "runTaskToCompletion called from inside a LoadingTask coroutine; use co_await instead");
-	ASSERT(!active(), "runTaskToCompletion requires idle controller");
+	// MOD (30.11., Sicherheit): laeuft noch ein anderer Ladeauftrag (z. B. das Titelbild laedt noch, wenn ein Gefecht sofort startet),
+	// erst ihn zu Ende laden, wie step() es taete. Vorher landete dieser Auftrag in der Warteschlange und die Schleife unten las das
+	// Ergebnis des ANDEREN Auftrags als eines vom Typ T (falscher Typ: undefiniertes Verhalten).
+	while (active())
+	{
+		const LoadStepStatus status = stepOneQuantum();
+		if (betweenQuantum)
+		{
+			betweenQuantum(policy);
+		}
+		completeActiveSubmission(status);
+	}
 
 	request(std::move(task), policy);
 
