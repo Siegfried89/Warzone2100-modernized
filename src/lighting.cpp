@@ -38,6 +38,7 @@
 
 #include "map.h"
 #include "lighting.h"
+#include "lib/framework/wzparallel.h"
 #include "display3d.h"
 #include "terrain.h"
 #include "warzoneconfig.h"
@@ -90,7 +91,9 @@ void initLighting(WorldMapState& mapState, UDWORD x1, UDWORD y1, UDWORD x2, UDWO
 		return;
 	}
 
-	for (unsigned j = y1; j < y2; j++)
+	// (30.11.) Tempo: each tile's light is computed from heights only and written to that tile alone, so the rows of a
+	// large area (map load: surface, underground and orbit - 64 height samples per tile) are done on several threads.
+	auto lightRow = [&](unsigned j)
 	{
 		for (unsigned i = x1; i < x2; i++)
 		{
@@ -115,6 +118,14 @@ void initLighting(WorldMapState& mapState, UDWORD x1, UDWORD y1, UDWORD x2, UDWO
 				psTile->ambientOcclusion /= 3;
 			}
 		}
+	};
+	if (static_cast<size_t>(x2 - std::min(x1, x2)) * (y2 - std::min(y1, y2)) >= 4096)
+	{
+		wzparallel::forRange(y1, y2, [&](size_t j) { lightRow(static_cast<unsigned>(j)); });
+	}
+	else
+	{
+		for (unsigned j = y1; j < y2; j++) { lightRow(j); }
 	}
 }
 

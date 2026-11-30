@@ -65,6 +65,7 @@
 #include "lib/framework/math_ext.h"
 
 #include "terrain.h"
+#include "lib/framework/wzparallel.h"
 #include "modterrain.h"
 #include "terrain_surface.h"
 #include "terrain_bake.h"
@@ -1724,18 +1725,36 @@ bool initTerrain(WorldMapState& mapState)
 	int terrainDecalIndexSize = 0;
 	int patchIndexSize = 0;
 
+	// (30.11.) Tempo: the decal vertices of every tile (surface samples + tangent space) were a fifth of loading a large map.
+	// Every tile on the map emits exactly decalVertsPerTile vertices, so each sector's place in the buffer is known up front
+	// and the sectors are filled on several threads (the surface caches are read-only here). The buffer is the same as before.
 	for (x = 0; x < xSectors; x++)
 	{
 		for (y = 0; y < ySectors; y++)
 		{
-				sectors[x * ySectors + y].terrainAndDecalOffset = terrainDecalSize;
-				sectors[x * ySectors + y].terrainAndDecalSize = 0;
-				setSectorDecalVertex_SinglePass(mapState, x, y, terrainDecalData, &terrainDecalSize);
-				sectors[x * ySectors + y].terrainAndDecalSize = terrainDecalSize - sectors[x * ySectors + y].terrainAndDecalOffset;
+			const int tilesX = std::max(0, std::min(mapState.width, (x + 1) * sectorSize) - x * sectorSize);
+			const int tilesY = std::max(0, std::min(mapState.height, (y + 1) * sectorSize) - y * sectorSize);
+			sectors[x * ySectors + y].terrainAndDecalOffset = terrainDecalSize;
+			sectors[x * ySectors + y].terrainAndDecalSize = tilesX * tilesY * decalVertsPerTile;
+			terrainDecalSize += sectors[x * ySectors + y].terrainAndDecalSize;
+		}
+	}
+	wzparallel::forRange(0, static_cast<size_t>(xSectors) * ySectors, [&](size_t s) {
+		const int sx = static_cast<int>(s / ySectors), sy = static_cast<int>(s % ySectors);
+		int size = sectors[s].terrainAndDecalOffset;
+		setSectorDecalVertex_SinglePass(mapState, sx, sy, terrainDecalData, &size);
+		ASSERT(size == sectors[s].terrainAndDecalOffset + sectors[s].terrainAndDecalSize, "Decal vertex count of sector %d,%d is %d, not %d", sx, sy, size - sectors[s].terrainAndDecalOffset, sectors[s].terrainAndDecalSize);
+	});
+
+	for (x = 0; x < xSectors; x++)
+	{
+		for (y = 0; y < ySectors; y++)
+		{
+				const int sectorDecalEnd = sectors[x * ySectors + y].terrainAndDecalOffset + sectors[x * ySectors + y].terrainAndDecalSize;
 
 				sectors[x * ySectors + y].terrainAndDecalIndexOffset = terrainDecalIndexSize;
 				sectors[x * ySectors + y].patchIndexOffset = patchIndexSize;
-				for (int base = sectors[x * ySectors + y].terrainAndDecalOffset; base < terrainDecalSize; base += decalVertsPerTile)
+				for (int base = sectors[x * ySectors + y].terrainAndDecalOffset; base < sectorDecalEnd; base += decalVertsPerTile)
 				{
 					if (buildPatches)
 					{
