@@ -6,6 +6,9 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
+
+#include <cstdint>
 
 struct DROID;
 
@@ -19,4 +22,7 @@ bool manual(const DROID *psDroid);
 /// (18.11.) Spielzeit seit dem letzten Spieler-Befehl an diese Einheit (sehr gross, wenn keiner gemerkt ist)
 unsigned sincePlayerOrder(const DROID *d);
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

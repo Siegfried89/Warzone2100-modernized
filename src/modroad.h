@@ -12,6 +12,9 @@
 // Spielzustand nur aus Spielzustand (feste Reihenfolge) - auf allen Rechnern gleich.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 struct STRUCTURE;
 
 namespace modroad
@@ -23,4 +26,7 @@ void reset();
 void onCrater(int tx, int ty);
 /// Strassen-Bauwerk? (display3d: fertig nicht zeichnen)
 bool isRoad(const STRUCTURE *s);
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

@@ -11,6 +11,9 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
+
+#include <cstdint>
 
 struct STRUCTURE;
 
@@ -23,4 +26,7 @@ bool unmanned(const STRUCTURE *psStructure);
 /// jeden Spielschritt
 void tick();
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

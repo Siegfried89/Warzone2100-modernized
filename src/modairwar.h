@@ -11,6 +11,9 @@
 // Bodenziele bleiben wie bisher. Alles im Spielschritt aus Spielzustand (Lage, Sicht, Befehle, Munition) -> netzwerkgleich.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 struct DROID;
 
 namespace modairwar
@@ -21,4 +24,7 @@ bool airborne(const DROID *psDroid);
 void tick();
 /// Spielende / Laden
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

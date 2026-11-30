@@ -677,4 +677,25 @@ bool fortTile(int tileX, int tileY)
 	if (t == nullptr || t->psObject == nullptr || t->psObject->type != OBJ_STRUCTURE) { return false; }
 	return isFort(static_cast<const STRUCTURE *>(t->psObject));
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (const auto &kv : s_stuck) { put(10, kv.first, kv.second.player); put(11, kv.first, kv.second.nextAllowed); put(12, kv.first, kv.second.pending ? 1 : 0); }
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id64 = in[i + 1], v = in[i + 2];
+		const uint32_t id = static_cast<uint32_t>(id64);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		const int iv = static_cast<int>(v);
+		(void)id; (void)u; (void)iv;
+		if (tag == 10) { s_stuck[id].player = std::clamp(iv, 0, MAX_PLAYERS - 1); }
+		else if (tag == 11) { s_stuck[id].nextAllowed = u; }
+		else if (tag == 12) { s_stuck[id].pending = v != 0; }
+	}
+}
 } // namespace modfort

@@ -3,6 +3,9 @@
 // Umkreis den Angreifer als Ziel. Laeuft im Spielschritt, deterministisch (Reihenfolge der Objektlisten), kein Zufall.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 struct DROID;
 struct PROJECTILE;
 
@@ -12,4 +15,7 @@ namespace modhelp
 void onDroidHit(DROID *psVictim, const PROJECTILE *psProj);
 /// bei neuem Spiel
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

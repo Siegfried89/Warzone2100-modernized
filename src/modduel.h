@@ -2,6 +2,9 @@
 // MOD: Metal-Fatigue-Duellsystem fuer Combots (Nahkampf mit Block, Ausweichen, Teile abschlagen)
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 struct DROID;
 
 namespace modduel
@@ -25,4 +28,7 @@ unsigned parryAt(const DROID *psDroid, int &slot);
 /// (21.11.) im Brawl auf Schlagweite: die Nahkampfwaffe dieses Platzes feuert nicht auf Warzone-Art (ihr "Schuss"-Zeitstempel wird jeden
 /// Schritt gesetzt) - die Animation darf das nicht als neuen Schuss lesen (sonst schlaegt der Combot ununterbrochen in die Luft)
 bool meleeSuppressed(const DROID *psDroid, int slot);
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

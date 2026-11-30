@@ -136,4 +136,31 @@ void reset()
 	s_empty.clear();
 	s_nextTick = 0;
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(1, 0, s_nextTick);
+	for (const auto &kv : s_empty)
+	{
+		put(10, kv.first, kv.second.player); put(11, kv.first, kv.second.since); put(12, kv.first, kv.second.runnerId); put(13, kv.first, kv.second.runnerSince);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id64 = in[i + 1], v = in[i + 2];
+		const uint32_t id = static_cast<uint32_t>(id64);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		const int iv = static_cast<int>(v);
+		(void)id; (void)u; (void)iv;
+		if (tag == 1) { s_nextTick = u; }
+		else if (tag == 10) { s_empty[id].player = static_cast<uint8_t>(std::clamp(iv, 0, MAX_PLAYERS - 1)); }
+		else if (tag == 11) { s_empty[id].since = u; }
+		else if (tag == 12) { s_empty[id].runnerId = u; }
+		else if (tag == 13) { s_empty[id].runnerSince = u; }
+	}
+}
 } // namespace modnestcrew

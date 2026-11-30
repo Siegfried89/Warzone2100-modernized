@@ -15,6 +15,7 @@
 #include "statsdef.h"
 #include "stats.h"
 
+#include <algorithm>
 #include <unordered_map>
 
 namespace modhelp
@@ -73,5 +74,18 @@ void onDroidHit(DROID *psVictim, const PROJECTILE *psProj)
 void reset()
 {
 	s_nextCall.clear();
+}
+void saveFull(std::vector<int64_t> &out)
+{
+	std::vector<std::pair<uint32_t, unsigned>> v(s_nextCall.begin(), s_nextCall.end());
+	std::sort(v.begin(), v.end());
+	for (const auto &kv : v) { out.push_back(10); out.push_back(kv.first); out.push_back(kv.second); }
+}
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		if (in[i] == 10) { s_nextCall[static_cast<uint32_t>(in[i + 1])] = static_cast<unsigned>(std::max<int64_t>(0, in[i + 2])); }
+	}
 }
 }

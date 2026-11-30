@@ -148,10 +148,12 @@ static steering::SteeringManager& moveSteeringManager()
 // MOD (21.11.): Ausweich-Versuche je Einheit (siehe modTryDetour)
 struct ModDetour { UDWORD last = 0; int count = 0; };
 static std::unordered_map<uint32_t, ModDetour> s_modDetour;
+static void modMoveClearGaitAccel();
 
 void moveInit()
 {
 	s_modDetour.clear();   // MOD (21.11.)
+	modMoveClearGaitAccel();   // MOD (30.11.): Anlauf der Laeufer nicht aus dem vorigen Spiel mitnehmen
 	// Initialize formation speed limiting to off for all players
 	playerFormationSpeedLimiting.resize(MAX_PLAYERS);
 	for (size_t i = 0; i < playerFormationSpeedLimiting.size(); ++i)
@@ -2575,6 +2577,45 @@ namespace
 {
 struct ModGaitAccel { int32_t cur16 = 0; uint32_t t = 0; };
 std::unordered_map<uint32_t, ModGaitAccel> s_modGaitAccel;
+}
+static void modMoveClearGaitAccel() { s_modGaitAccel.clear(); }
+
+// MOD (Runde 4): Spielstand - Ausweich-Versuche und Anlauf der Laeufer je Einheit (Tripel tag, id, wert)
+void modMoveSaveFull(std::vector<int64_t> &out)
+{
+	std::vector<uint32_t> ids;
+	for (const auto &kv : s_modDetour) { ids.push_back(kv.first); }
+	std::sort(ids.begin(), ids.end());
+	for (const uint32_t id : ids)
+	{
+		out.push_back(10); out.push_back(id); out.push_back(s_modDetour[id].last);
+		out.push_back(11); out.push_back(id); out.push_back(s_modDetour[id].count);
+	}
+	ids.clear();
+	for (const auto &kv : s_modGaitAccel) { ids.push_back(kv.first); }
+	std::sort(ids.begin(), ids.end());
+	for (const uint32_t id : ids)
+	{
+		out.push_back(20); out.push_back(id); out.push_back(s_modGaitAccel[id].cur16);
+		out.push_back(21); out.push_back(id); out.push_back(s_modGaitAccel[id].t);
+	}
+}
+
+void modMoveLoadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		const int64_t v = in[i + 2];
+		switch (in[i])
+		{
+		case 10: s_modDetour[id].last = static_cast<UDWORD>(std::max<int64_t>(0, v)); break;
+		case 11: s_modDetour[id].count = static_cast<int>(v); break;
+		case 20: s_modGaitAccel[id].cur16 = static_cast<int32_t>(v); break;
+		case 21: s_modGaitAccel[id].t = static_cast<uint32_t>(std::max<int64_t>(0, v)); break;
+		default: break;
+		}
+	}
 }
 static SDWORD modGaitAccel(const DROID *psDroid, SDWORD moveSpeed)
 {

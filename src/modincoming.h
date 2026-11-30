@@ -11,6 +11,7 @@
 // Ton und Rufe sind reine Anzeige.
 #pragma once
 
+#include <cstdint>
 #include <vector>
 
 struct DROID;
@@ -27,4 +28,7 @@ void reset();
 
 /// Spieler-Befehl "Spread out": verteilt die Einheiten um ihren gemeinsamen Mittelpunkt (Befehle ueber das Netz)
 void spreadUnits(const std::vector<DROID *> &units);
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

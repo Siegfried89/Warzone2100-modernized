@@ -391,4 +391,33 @@ void spreadUnits(const std::vector<DROID *> &unitsIn)
 	const DROID *caller = units.front();
 	modvoice::shout(caller, infantry(caller) ? "inf_spread" : "tnk_spread");
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (const auto &kv : s_units)
+	{
+		const Entry &e = kv.second;
+		put(10, kv.first, e.player); put(11, kv.first, static_cast<int>(e.phase)); put(12, kv.first, e.until); put(13, kv.first, e.tileX); put(14, kv.first, e.tileY);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id64 = in[i + 1], v = in[i + 2];
+		const uint32_t id = static_cast<uint32_t>(id64);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		const int iv = static_cast<int>(v);
+		(void)id; (void)u; (void)iv;
+		if (tag < 10 || tag > 14) { continue; }
+		Entry &e = s_units[id];
+		if (tag == 10) { e.player = static_cast<uint8_t>(std::clamp(iv, 0, MAX_PLAYERS - 1)); }
+		else if (tag == 11) { e.phase = (v == PH_DIG || v == PH_DONE) ? static_cast<Phase>(v) : PH_SPREAD; }
+		else if (tag == 12) { e.until = u; }
+		else if (tag == 13) { e.tileX = iv; }
+		else { e.tileY = iv; }
+	}
+}
 } // namespace modincoming
