@@ -6,6 +6,17 @@
 #include "modlava.h"
 #include "modparts.h"
 #include "modinertia.h"
+#include "modcontrol.h"
+#include "modhelp.h"
+#include "move.h"
+#include "modroad.h"
+#include "modlayerdig.h"
+#include "modnestcrew.h"
+#include "modgdiart.h"
+#include "modduel.h"
+#include "modairwar.h"
+#include "modincoming.h"
+#include "modfort.h"
 #include "modbuild.h"
 #include "modsalvage.h"
 #include "modinvade.h"
@@ -178,6 +189,17 @@ void write(const std::string &folder)
 		std::vector<int64_t> inertia;
 		modinertia::saveFull(inertia);   // Anlass-Verzoegerung beim Losfahren
 		j["inertia"] = inertia;
+		{ std::vector<int64_t> st_modcontrol; modcontrol::saveFull(st_modcontrol); j["playerorders"] = st_modcontrol; }   // Vorrang der Spieler-Befehle: Zeit des letzten Befehls je Einheit
+		{ std::vector<int64_t> st_modhelp; modhelp::saveFull(st_modhelp); j["helpcalls"] = st_modhelp; }   // Hilferufe: Sperrzeit je getroffener Einheit
+		{ std::vector<int64_t> mv; modMoveSaveFull(mv); j["movement"] = mv; }   // Ausweich-Versuche, Anlauf der Laeufer
+		{ std::vector<int64_t> st_modroad; modroad::saveFull(st_modroad); j["roads"] = st_modroad; }   // modroad
+		{ std::vector<int64_t> st_modlayerdig; modlayerdig::saveFull(st_modlayerdig); j["drills"] = st_modlayerdig; }   // modlayerdig
+		{ std::vector<int64_t> st_modnestcrew; modnestcrew::saveFull(st_modnestcrew); j["nestcrew"] = st_modnestcrew; }   // modnestcrew
+		{ std::vector<int64_t> st_modgdiart; modgdiart::saveFull(st_modgdiart); j["gdiart"] = st_modgdiart; }   // modgdiart
+		{ std::vector<int64_t> st_modduel; modduel::saveFull(st_modduel); j["duels"] = st_modduel; }   // modduel
+		{ std::vector<int64_t> st_modairwar; modairwar::saveFull(st_modairwar); j["airwar"] = st_modairwar; }   // modairwar
+		{ std::vector<int64_t> st_modincoming; modincoming::saveFull(st_modincoming); j["incoming"] = st_modincoming; }   // modincoming
+		{ std::vector<int64_t> st_modfort; modfort::saveFull(st_modfort); j["fortstuck"] = st_modfort; }   // modfort
 		{ std::vector<int64_t> st_modbuild; modbuild::saveFull(st_modbuild); j["fortbuild"] = st_modbuild; }   // Befestigungsbau: Auftraege, Zuschuett-Plaene, Helfer
 		{ std::vector<int64_t> st_modsalvage; modsalvage::saveFull(st_modsalvage); j["salvage"] = st_modsalvage; }   // Beuteteile: Analysefortschritt
 		{ std::vector<int64_t> st_modinvade; modinvade::saveFull(st_modinvade); j["invade"] = st_modinvade; }   // Invade: laufende Uebernahmen, Verstaerker
@@ -293,6 +315,17 @@ void applyPending()
 		std::vector<int64_t> inertia;
 		readArray(*j, "inertia", inertia);
 		modinertia::loadFull(inertia);
+		{ std::vector<int64_t> st_modcontrol; readArray(*j, "playerorders", st_modcontrol); modcontrol::loadFull(st_modcontrol); }
+		{ std::vector<int64_t> st_modhelp; readArray(*j, "helpcalls", st_modhelp); modhelp::loadFull(st_modhelp); }
+		{ std::vector<int64_t> mv; readArray(*j, "movement", mv); modMoveLoadFull(mv); }
+		{ std::vector<int64_t> st_modroad; readArray(*j, "roads", st_modroad); modroad::loadFull(st_modroad); }
+		{ std::vector<int64_t> st_modlayerdig; readArray(*j, "drills", st_modlayerdig); modlayerdig::loadFull(st_modlayerdig); }
+		{ std::vector<int64_t> st_modnestcrew; readArray(*j, "nestcrew", st_modnestcrew); modnestcrew::loadFull(st_modnestcrew); }
+		{ std::vector<int64_t> st_modgdiart; readArray(*j, "gdiart", st_modgdiart); modgdiart::loadFull(st_modgdiart); }
+		{ std::vector<int64_t> st_modduel; readArray(*j, "duels", st_modduel); modduel::loadFull(st_modduel); }
+		{ std::vector<int64_t> st_modairwar; readArray(*j, "airwar", st_modairwar); modairwar::loadFull(st_modairwar); }
+		{ std::vector<int64_t> st_modincoming; readArray(*j, "incoming", st_modincoming); modincoming::loadFull(st_modincoming); }
+		{ std::vector<int64_t> st_modfort; readArray(*j, "fortstuck", st_modfort); modfort::loadFull(st_modfort); }
 		{ std::vector<int64_t> st_modbuild; readArray(*j, "fortbuild", st_modbuild); modbuild::loadFull(st_modbuild); }
 		{ std::vector<int64_t> st_modsalvage; readArray(*j, "salvage", st_modsalvage); modsalvage::loadFull(st_modsalvage); }
 		{ std::vector<int64_t> st_modinvade; readArray(*j, "invade", st_modinvade); modinvade::loadFull(st_modinvade); }

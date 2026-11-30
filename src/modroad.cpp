@@ -176,4 +176,24 @@ void reset()
 {
 	s_roads.clear();
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	for (const auto &kv : s_roads)
+	{
+		out.push_back(10); out.push_back(kv.first); out.push_back(kv.second.texture);
+		out.push_back(11); out.push_back(kv.first); out.push_back(kv.second.decal ? 1 : 0);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t id = in[i + 1];
+		if (id < 0 || id > (1 << 26)) { continue; }
+		if (in[i] == 10) { s_roads[static_cast<int>(id)].texture = static_cast<uint16_t>(in[i + 2]); }
+		else if (in[i] == 11) { s_roads[static_cast<int>(id)].decal = in[i + 2] != 0; }
+	}
+}
 }

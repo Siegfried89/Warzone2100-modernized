@@ -309,6 +309,93 @@ struct CachedModHash
 	Sha256 hash;
 };
 std::unordered_map<std::string, CachedModHash> s_modHashCache;
+
+// (Runde 5, Tempo) ... und zwischen Programmlaeufen: Datei cache/modhash.txt im Benutzerordner ("Pfad|Groesse|Zeit|Probe|Pruefsumme").
+// Ohne sie las jeder Start (Gefecht: Spieloptionen) und das erste Speichern beide Mod-Pakete komplett (420 MB, ~1,7 s). Die Probe
+// (je 64 KB am Anfang und Ende) faengt ein ausgetauschtes Paket mit zufaellig gleicher Groesse und Zeit ab.
+constexpr const char *MOD_HASH_FILE = "cache/modhash.txt";
+bool s_modHashDiskLoaded = false;
+std::unordered_map<std::string, uint64_t> s_modHashProbe;   // Pfad -> Probe beim Speichern in der Datei
+
+uint64_t modHashProbe(const char *filename, PHYSFS_sint64 size)
+{
+	PHYSFS_file *f = PHYSFS_openRead(filename);
+	if (f == nullptr) { return 0; }
+	uint64_t h = 1469598103934665603ull ^ static_cast<uint64_t>(size);
+	std::vector<unsigned char> buf(65536);
+	auto eat = [&](PHYSFS_sint64 at) {
+		if (at < 0 || !PHYSFS_seek(f, static_cast<PHYSFS_uint64>(at))) { return; }
+		const PHYSFS_sint64 n = PHYSFS_readBytes(f, buf.data(), buf.size());
+		for (PHYSFS_sint64 i = 0; i < n; ++i) { h ^= buf[static_cast<size_t>(i)]; h *= 1099511628211ull; }
+	};
+	eat(0);
+	if (size > static_cast<PHYSFS_sint64>(buf.size())) { eat(size - static_cast<PHYSFS_sint64>(buf.size())); }
+	PHYSFS_close(f);
+	return h;
+}
+
+void modHashDiskLoad()
+{
+	if (s_modHashDiskLoaded) { return; }
+	s_modHashDiskLoaded = true;
+	if (!PHYSFS_exists(MOD_HASH_FILE)) { return; }
+	PHYSFS_file *f = PHYSFS_openRead(MOD_HASH_FILE);
+	if (f == nullptr) { return; }
+	const PHYSFS_sint64 len = PHYSFS_fileLength(f);
+	std::string text;
+	if (len > 0 && len < (1 << 20))
+	{
+		text.resize(static_cast<size_t>(len));
+		if (PHYSFS_readBytes(f, &text[0], len) != len) { text.clear(); }
+	}
+	PHYSFS_close(f);
+	size_t pos = 0;
+	while (pos < text.size())
+	{
+		size_t nl = text.find('\n', pos);
+		if (nl == std::string::npos) { nl = text.size(); }
+		const std::string line = text.substr(pos, nl - pos);
+		pos = nl + 1;
+		// von hinten zerlegen: der Pfad darf '|' enthalten
+		const size_t p4 = line.rfind('|');
+		if (p4 == std::string::npos) { continue; }
+		const size_t p3 = line.rfind('|', p4 - 1);
+		if (p3 == std::string::npos || p3 == 0) { continue; }
+		const size_t p2 = line.rfind('|', p3 - 1);
+		if (p2 == std::string::npos || p2 == 0) { continue; }
+		const size_t p1 = line.rfind('|', p2 - 1);
+		if (p1 == std::string::npos || p1 == 0) { continue; }
+		CachedModHash c;
+		try
+		{
+			c.size = static_cast<PHYSFS_sint64>(std::stoll(line.substr(p1 + 1, p2 - p1 - 1)));
+			c.mtime = static_cast<PHYSFS_sint64>(std::stoll(line.substr(p2 + 1, p3 - p2 - 1)));
+			const uint64_t probe = std::stoull(line.substr(p3 + 1, p4 - p3 - 1));
+			c.hash.fromString(line.substr(p4 + 1));
+			if (c.hash.isZero()) { continue; }
+			const std::string key = line.substr(0, p1);
+			s_modHashCache[key] = c;
+			s_modHashProbe[key] = probe;
+		}
+		catch (...) { continue; }   // kaputte Zeile: neu rechnen
+	}
+}
+
+void modHashDiskSave()
+{
+	std::string text;
+	for (const auto &kv : s_modHashCache)
+	{
+		const auto pr = s_modHashProbe.find(kv.first);
+		if (pr == s_modHashProbe.end() || kv.first.find('\n') != std::string::npos) { continue; }
+		text += kv.first + "|" + std::to_string(kv.second.size) + "|" + std::to_string(kv.second.mtime) + "|" + std::to_string(pr->second) + "|" + kv.second.hash.toString() + "\n";
+	}
+	PHYSFS_mkdir("cache");
+	PHYSFS_file *f = PHYSFS_openWrite(MOD_HASH_FILE);
+	if (f == nullptr) { return; }
+	PHYSFS_writeBytes(f, text.data(), text.size());
+	PHYSFS_close(f);
+}
 }
 
 Sha256& WzMods::LoadedMod::getHash()
@@ -319,6 +406,20 @@ Sha256& WzMods::LoadedMod::getHash()
 		const bool haveStat = PHYSFS_stat(filename.c_str(), &st) != 0;
 		const std::string key = fullRealPath.empty() ? filename : fullRealPath;
 		auto it = s_modHashCache.find(key);
+		if (it == s_modHashCache.end() && haveStat)
+		{
+			// (Runde 5) im gespeicherten Verzeichnis der letzten Laeufe nachsehen; nur mit passender Probe uebernehmen
+			modHashDiskLoad();
+			it = s_modHashCache.find(key);
+			const auto pr = s_modHashProbe.find(key);
+			if (it != s_modHashCache.end() && (pr == s_modHashProbe.end() || it->second.size != st.filesize || it->second.mtime != st.modtime
+			                                   || pr->second != modHashProbe(filename.c_str(), st.filesize)))
+			{
+				s_modHashCache.erase(it);
+				s_modHashProbe.erase(key);
+				it = s_modHashCache.end();
+			}
+		}
 		if (haveStat && it != s_modHashCache.end() && it->second.size == st.filesize && it->second.mtime == st.modtime && !it->second.hash.isZero())
 		{
 			fileHash = it->second.hash;
@@ -329,6 +430,8 @@ Sha256& WzMods::LoadedMod::getHash()
 			if (haveStat && !fileHash.isZero())
 			{
 				s_modHashCache[key] = CachedModHash{st.filesize, st.modtime, fileHash};
+				s_modHashProbe[key] = modHashProbe(filename.c_str(), st.filesize);
+				modHashDiskSave();
 			}
 		}
 	}

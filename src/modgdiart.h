@@ -8,6 +8,9 @@
 // Spielzustand (anhalten/feuern) im Spielschritt -> netzwerkgleich; Stuetzen, Anheben und Rohrwinkel sind reine Anzeige.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include "lib/framework/types.h"
 #include "lib/ivis_opengl/pietypes.h"
@@ -40,4 +43,7 @@ bool drawStruts(const DROID *psDroid, const glm::mat4 &bodyMatrix, const glm::ma
 bool drawHousing(const DROID *psDroid, const glm::mat4 &mountMatrix, const glm::mat4 &viewMatrix, int colour, PIELIGHT brightness, int pieFlag, int pieFlagData, float heightAboveMap);
 /// Spielende / Laden
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

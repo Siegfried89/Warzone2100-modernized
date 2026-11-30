@@ -2445,6 +2445,16 @@ static nlohmann::ordered_json writeDroid(const DROID *d, bool onMission)
 	nlohmann::ordered_json j = writeBaseObjectCommon(d);
 	j["name"] = d->aName;
 	j["originalBody"] = d->originalBody;
+	{
+		// MOD (30.11.): Gewicht und Grundtempo, wie sie gerade sind - ein Panzer, dem der Turm abgeschossen wurde (modparts), behaelt
+		// beides; aus den Teilen neu berechnet waere er nach dem Laden leichter und schneller. Dazu das Tempo, das die Teile ergeben:
+		// nur wenn es beim Laden gleich herauskommt (Werte/Aufwertungen unveraendert), werden die gespeicherten Werte uebernommen.
+		DROID_TEMPLATE t;
+		templateSetParts(d, &t);
+		j["modWeight"] = d->weight;
+		j["modBaseSpeed"] = d->baseSpeed;
+		j["modTplSpeed"] = calcDroidBaseSpeed(&t, calcDroidWeight(&t), static_cast<UBYTE>(d->player));
+	}
 	j["droidType"] = static_cast<int>(d->droidType);
 	j["numWeaps"] = d->numWeaps;
 
@@ -2569,6 +2579,7 @@ static nlohmann::ordered_json writeDroid(const DROID *d, bool onMission)
 	mv["shuffleStart"] = d->sMove.shuffleStart;
 	mv["lastBump"] = d->sMove.lastBump;
 	mv["pauseTime"] = d->sMove.pauseTime;
+	if (d->sMove.modReverse) { mv["modReverse"] = true; }   // MOD (30.11.): Rueckwaertsgang mit Nachlauf - sonst nach dem Laden neu (anders) entschieden
 	mv["bumpPos"] = writeVector2i(d->sMove.bumpPos.xy());
 	// Waypoint-give-up counter: accumulates over time to loosen the "reached waypoint" threshold so a
 	// lingering droid eventually advances (moveReachedWayPoint). If reset to 0 on restore, a droid mid-
@@ -2713,6 +2724,12 @@ static void readDroidPass1(GameWorld &world, const nlohmann::ordered_json &j, st
 		d->droidType = DROID_WEAPON;
 	}
 
+	if (j.contains("modTplSpeed") && j.contains("modWeight") && j.contains("modBaseSpeed")
+	    && j.at("modTplSpeed").get<uint32_t>() == d->baseSpeed)   // d->baseSpeed: eben aus den gespeicherten Teilen berechnet
+	{
+		d->weight = j.at("modWeight").get<uint32_t>();
+		d->baseSpeed = j.at("modBaseSpeed").get<uint32_t>();
+	}
 	d->originalBody = j.at("originalBody").get<uint32_t>(); // must precede body (CHECK_DROID)
 	if (d->originalBody == 0)
 	{
@@ -2861,6 +2878,7 @@ static void readDroidPass1(GameWorld &world, const nlohmann::ordered_json &j, st
 	d->sMove.shuffleStart = mv.at("shuffleStart").get<uint32_t>();
 	d->sMove.lastBump = mv.at("lastBump").get<uint32_t>();
 	d->sMove.pauseTime = mv.at("pauseTime").get<uint32_t>();
+	d->sMove.modReverse = mv.value("modReverse", false);
 	const Vector2i bp = readVector2i(mv.at("bumpPos"));
 	d->sMove.bumpPos = Vector3i(bp.x, bp.y, 0);
 	d->sMove.tolerance = mv.at("tolerance").get<uint32_t>();

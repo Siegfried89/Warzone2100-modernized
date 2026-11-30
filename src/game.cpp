@@ -6332,6 +6332,7 @@ static bool loadSaveDroid(const char *pFileName, GameWorld& world, PerPlayerDroi
 		psDroid->sMove.destination = ini.vector2i("moveDestination");
 		psDroid->sMove.src = ini.vector2i("moveSource");
 		psDroid->sMove.target = ini.vector2i("moveTarget");
+		psDroid->sMove.modReverse = ini.value("modReverse", false).toBool();
 		psDroid->sMove.speed = ini.value("moveSpeed").toInt();
 		psDroid->sMove.moveDir = ini.value("moveDirection").toInt();
 		psDroid->sMove.bumpDir = ini.value("bumpDir").toInt();
@@ -6558,6 +6559,7 @@ static nlohmann::json writeDroid(const DROID *psCurr, bool onMission, int &count
 	droidObj["moveDestination"] = psCurr->sMove.destination;
 	droidObj["moveSource"] = psCurr->sMove.src;
 	droidObj["moveTarget"] = psCurr->sMove.target;
+	if (psCurr->sMove.modReverse) { droidObj["modReverse"] = true; }   // MOD (30.11.): Rueckwaertsgang (mit Nachlauf)
 	droidObj["moveSpeed"] = psCurr->sMove.speed;
 	droidObj["moveDirection"] = psCurr->sMove.moveDir;
 	droidObj["bumpDir"] = psCurr->sMove.bumpDir;

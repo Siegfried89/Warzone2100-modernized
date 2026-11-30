@@ -3,6 +3,9 @@
 // bekommt einen normalen Bewegungsbefehl und bohrt sich geradeaus zum Ziel (je Feld eine Bohrzeit), die Gaenge sind ein Feld breit.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"
 
 struct DROID;
@@ -22,4 +25,7 @@ bool onQueue(DROID *psDroid, const DroidOrder *psOrder);
 void tick(GameWorld &world);
 /// neues Spiel
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

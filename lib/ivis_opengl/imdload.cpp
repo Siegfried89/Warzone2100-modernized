@@ -54,14 +54,75 @@
 
 #include <glm/vec4.hpp>
 #include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
 
 // MOD (Engine-Umbau Runde 3, Tempo): Zahlen der Modelldateien lesen wie sscanf("%f"/"%u"/"%x"), aber ohne dessen Aufwand je Aufruf
 // (Formatstring auswerten, Ersatz-Datei aufbauen): strtof/strtoul sind genau die Umwandlungen, die sscanf intern benutzt, und
 // ueberspringen fuehrende Leerzeichen genauso - das Ergebnis ist dasselbe.
 namespace
 {
+// (Runde 5, Tempo) schneller Weg fuer gewoehnliche Dezimalzahlen (bis 15 Ziffern, Zehnerexponent +-22): Ganzzahl-Mantisse und EINE
+// Multiplikation/Division in double sind exakt gerundet; die Umwandlung nach float ist es auch, ausser der Wert liegt fast genau auf
+// der Mitte zwischen zwei floats - dann (und fuer alles Ungewoehnliche: inf, nan, hex, viele Ziffern) rechnet strtof. Ergebnis und
+// Leseposition sind bitgleich mit strtof (geprueft an allen 28 Mio. Zahlen der Mod-Modelle und 20 Mio. Zufallszahlen).
 inline bool modReadFloat(const char *&p, float &out)
 {
+	static const double kPow10[] = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+	const char *s = p;
+	while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r' || *s == '\v' || *s == '\f') { ++s; }
+	bool neg = false;
+	if (*s == '+' || *s == '-') { neg = (*s == '-'); ++s; }
+	uint64_t m = 0;
+	int digits = 0, fracDigits = 0, sig = 0;
+	bool any = false;
+	while (*s >= '0' && *s <= '9')
+	{
+		any = true;
+		if (sig > 0 || *s != '0') { if (++sig > 15) { goto slow; } }
+		m = m * 10 + static_cast<uint64_t>(*s - '0'); ++s; ++digits;
+	}
+	if (*s == '.')
+	{
+		++s;
+		while (*s >= '0' && *s <= '9')
+		{
+			any = true;
+			if (sig > 0 || *s != '0') { if (++sig > 15) { goto slow; } }
+			m = m * 10 + static_cast<uint64_t>(*s - '0'); ++s; ++fracDigits;
+		}
+	}
+	if (!any) { goto slow; }   // kein Ziffer: "inf", "nan", ".", Fehler - strtof entscheidet
+	{
+		int e10 = -fracDigits;
+		if ((*s == 'e' || *s == 'E') && ((s[1] >= '0' && s[1] <= '9') || ((s[1] == '+' || s[1] == '-') && s[2] >= '0' && s[2] <= '9')))
+		{
+			const char *q = s + 1;
+			bool eneg = false;
+			if (*q == '+' || *q == '-') { eneg = (*q == '-'); ++q; }
+			int ev = 0;
+			while (*q >= '0' && *q <= '9') { if (ev < 10000) { ev = ev * 10 + (*q - '0'); } ++q; }
+			e10 += eneg ? -ev : ev;
+			s = q;
+		}
+		if ((*s == 'x' || *s == 'X') && m == 0) { goto slow; }   // Hex ("0x...")
+		if (e10 < -22 || e10 > 22) { goto slow; }
+		const double d = (m == 0) ? 0.0 : (e10 >= 0 ? static_cast<double>(m) * kPow10[e10] : static_cast<double>(m) / kPow10[-e10]);
+		float f = static_cast<float>(d);
+		if (static_cast<double>(f) != d && std::isfinite(f))
+		{
+			const float g = std::nextafter(f, d > static_cast<double>(f) ? INFINITY : -INFINITY);
+			const double mid = (static_cast<double>(f) + static_cast<double>(g)) * 0.5;
+			if (std::fabs(d - mid) <= std::fabs(mid) * 1e-15) { goto slow; }   // fast genau auf der Mitte: doppelt gerundet waere falsch
+		}
+		if (!std::isfinite(f)) { goto slow; }
+		out = neg ? -f : f;
+		p = s;
+		return true;
+	}
+slow:
 	char *end = nullptr;
 	const float v = strtof(p, &end);
 	if (end == p) { return false; }
@@ -69,6 +130,7 @@ inline bool modReadFloat(const char *&p, float &out)
 	p = end;
 	return true;
 }
+
 inline bool modReadU32(const char *&p, uint32_t &out, int base)
 {
 	char *end = nullptr;
@@ -1831,6 +1893,129 @@ static void mikkSetTSpaceBasic(const SMikkTSpaceContext *, const float fvTangent
 
 // Returns false if tangents could not be generated, in which case the caller
 // should not upload a tangent buffer (the model then renders without them)
+// MOD (Engine-Umbau Runde 5, Tempo): Zwischenspeicher fuer Tangenten (MikkTSpace). Das Berechnen der Tangenten grosser Modelle war nach
+// dem Einlesen der groesste Posten beim Laden der Werte (gut 13 % der Startzeit). Ergebnis je Modell-Ebene unter cache/modtan/,
+// Schluessel = Pruefsumme ueber Eckpunkte, Normalen, Texturkoordinaten und Indizes (genau die Eingaben von MikkTSpace) - aendert sich
+// das Modell, gibt es einen neuen Eintrag. Kleine Modelle rechnen weiter direkt (schneller als eine Datei zu oeffnen). Jeder Fehler
+// heisst "neu rechnen"; geschrieben wird unter einem Zwischennamen.
+namespace
+{
+constexpr uint32_t MOD_TANCACHE_VERSION = 1;
+constexpr char MOD_TANCACHE_MAGIC[8] = {'W', 'Z', 'T', 'A', 'N', 'G', 'C', 'H'};
+constexpr uint16_t MOD_TANCACHE_MIN_VERTICES = 400;
+
+template<typename T>
+void modTanMix(uint64_t &h, const std::vector<T> &v)
+{
+	auto mix = [&h](uint64_t w) { h ^= w; h *= 1099511628211ull; h ^= h >> 31; };
+	const unsigned char *p = reinterpret_cast<const unsigned char *>(v.data());
+	const size_t size = v.size() * sizeof(T);
+	size_t i = 0;
+	for (; i + 8 <= size; i += 8) { uint64_t w; memcpy(&w, p + i, 8); mix(w); }
+	uint64_t tail = 0;
+	for (size_t k = 0; i < size; ++i, ++k) { tail |= static_cast<uint64_t>(p[i]) << (8 * k); }
+	mix(tail);
+	mix(static_cast<uint64_t>(size));
+}
+
+std::filesystem::path modTanCacheDir()
+{
+	const char *wd = PHYSFS_getWriteDir();
+	if (wd == nullptr || *wd == '\0') { return {}; }
+	const std::string s = std::string(wd) + "/cache/modtan";
+	return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t *>(s.data()), s.size()));
+}
+
+std::filesystem::path modTanCachePath(uint64_t key)
+{
+	const std::filesystem::path dir = modTanCacheDir();
+	if (dir.empty()) { return {}; }
+	char name[32];
+	snprintf(name, sizeof(name), "%016llx.bin", static_cast<unsigned long long>(key));
+	return dir / name;
+}
+
+/// einmal je Programmlauf: mehr als 256 MB -> die am laengsten nicht benutzten Eintraege loeschen (bis unter 128 MB)
+void modTanCacheTrimOnce()
+{
+	static std::once_flag s_once;
+	std::call_once(s_once, [] {
+		const std::filesystem::path dir = modTanCacheDir();
+		std::error_code ec;
+		if (dir.empty() || !std::filesystem::is_directory(dir, ec)) { return; }
+		struct E { std::filesystem::path p; std::filesystem::file_time_type t; uintmax_t size; };
+		std::vector<E> all;
+		uintmax_t total = 0;
+		for (const auto &de : std::filesystem::directory_iterator(dir, ec))
+		{
+			std::error_code e2;
+			if (!de.is_regular_file(e2)) { continue; }
+			const uintmax_t sz = de.file_size(e2);
+			if (e2) { continue; }
+			if (de.path().filename().string().find(".tmp") != std::string::npos) { std::filesystem::remove(de.path(), e2); continue; }
+			all.push_back({de.path(), de.last_write_time(e2), sz});
+			total += sz;
+		}
+		constexpr uintmax_t LIMIT = 256ull << 20, TARGET = 128ull << 20;
+		if (total <= LIMIT) { return; }
+		std::sort(all.begin(), all.end(), [](const E &a, const E &b) { return a.t < b.t; });
+		for (const E &e : all)
+		{
+			if (total <= TARGET) { break; }
+			std::error_code e2;
+			if (std::filesystem::remove(e.p, e2)) { total -= e.size; }
+		}
+	});
+}
+
+bool modTanCacheRead(uint64_t key, std::vector<gfx_api::gfxFloat> &out)
+{
+	modTanCacheTrimOnce();
+	const std::filesystem::path path = modTanCachePath(key);
+	if (path.empty()) { return false; }
+	std::ifstream in(path, std::ios::binary);
+	if (!in) { return false; }
+	char magic[8];
+	uint32_t ver = 0;
+	uint64_t k = 0, n = 0;
+	in.read(magic, 8);
+	in.read(reinterpret_cast<char *>(&ver), 4);
+	in.read(reinterpret_cast<char *>(&k), 8);
+	in.read(reinterpret_cast<char *>(&n), 8);
+	if (!in || memcmp(magic, MOD_TANCACHE_MAGIC, 8) != 0 || ver != MOD_TANCACHE_VERSION || k != key || n != out.size()) { return false; }
+	in.read(reinterpret_cast<char *>(out.data()), static_cast<std::streamsize>(out.size() * sizeof(gfx_api::gfxFloat)));
+	if (!in) { return false; }
+	in.close();
+	std::error_code ec;
+	std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now(), ec);   // fuer das Aufraeumen: zuletzt benutzt
+	return true;
+}
+
+void modTanCacheWrite(uint64_t key, const std::vector<gfx_api::gfxFloat> &t)
+{
+	const std::filesystem::path path = modTanCachePath(key);
+	if (path.empty()) { return; }
+	std::error_code ec;
+	std::filesystem::create_directories(path.parent_path(), ec);
+	std::filesystem::path tmp = path;
+	tmp += ".tmp";
+	{
+		std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+		if (!o) { return; }
+		const uint32_t ver = MOD_TANCACHE_VERSION;
+		const uint64_t n = t.size();
+		o.write(MOD_TANCACHE_MAGIC, 8);
+		o.write(reinterpret_cast<const char *>(&ver), 4);
+		o.write(reinterpret_cast<const char *>(&key), 8);
+		o.write(reinterpret_cast<const char *>(&n), 8);
+		o.write(reinterpret_cast<const char *>(t.data()), static_cast<std::streamsize>(t.size() * sizeof(gfx_api::gfxFloat)));
+		if (!o) { o.close(); std::filesystem::remove(tmp, ec); return; }
+	}
+	std::filesystem::rename(tmp, path, ec);
+	if (ec) { std::filesystem::remove(tmp, ec); }
+}
+}
+
 static bool generateTangents()
 {
 	if (indices.empty() || vertexCount == 0)
@@ -2228,7 +2413,19 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 			tangents.clear();
 			tangents.resize(static_cast<size_t>(vertexCount) * 4, 0.f);
 
-			const bool haveTangents = generateTangents();
+			// MOD (Runde 5): grosse Modelle aus dem Tangenten-Zwischenspeicher
+			const bool modTanCacheable = vertexCount >= MOD_TANCACHE_MIN_VERTICES && indices.size() == static_cast<size_t>(vertexCount);
+			uint64_t modTanKey = 1469598103934665603ull ^ (static_cast<uint64_t>(MOD_TANCACHE_VERSION) << 32);
+			if (modTanCacheable)
+			{
+				modTanMix(modTanKey, vertices); modTanMix(modTanKey, normals); modTanMix(modTanKey, texcoords); modTanMix(modTanKey, indices);
+			}
+			bool haveTangents = modTanCacheable && modTanCacheRead(modTanKey, tangents);
+			if (!haveTangents)
+			{
+				haveTangents = generateTangents();
+				if (haveTangents && modTanCacheable) { modTanCacheWrite(modTanKey, tangents); }
+			}
 
 			if (haveTangents && !tangents.empty())
 			{

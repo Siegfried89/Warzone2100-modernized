@@ -72,4 +72,7 @@ bool clampInfantry(const DROID *psDroid, int oldX, int oldY, int &newX, int &new
 void noteClamped(const DROID *psDroid, int oldX, int oldY);
 /// (20.11.) nach der Bewegung aller Einheiten im Spielschritt (loop.cpp): festgehaltene Einheiten bekommen sofort einen neuen Weg
 void afterDroidUpdates();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

@@ -575,4 +575,52 @@ void updateLeggedAnimation(DROID *d, int moveSpeed)
 	}
 }
 
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	std::vector<uint32_t> ids;
+	for (const auto &kv : s_duels) { ids.push_back(kv.first); }
+	std::sort(ids.begin(), ids.end());
+	for (const uint32_t id : ids)
+	{
+		const Duel &d = s_duels.at(id);
+		put(10, id, d.opponent); put(11, id, d.paired ? 1 : 0); put(12, id, d.nextSwing); put(13, id, d.hitAt); put(14, id, d.slot);
+		put(15, id, d.swing); put(16, id, d.outcome); put(17, id, d.parryAt); put(18, id, d.parrySlot); put(19, id, d.inReach ? 1 : 0);
+		put(20, id, d.init ? 1 : 0);
+		for (int k = 0; k < NPARTS; ++k) { put(30 + k, id, d.partHp[k]); put(40 + k, id, d.severed[k] ? 1 : 0); }
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id64 = in[i + 1], v = in[i + 2];
+		const uint32_t id = static_cast<uint32_t>(id64);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		const int iv = static_cast<int>(v);
+		(void)id; (void)u; (void)iv;
+		if (tag < 10 || tag >= 40 + NPARTS) { continue; }
+		Duel &d = s_duels[id];
+		switch (tag)
+		{
+		case 10: d.opponent = u; break;
+		case 11: d.paired = v != 0; break;
+		case 12: d.nextSwing = u; break;
+		case 13: d.hitAt = u; break;
+		case 14: d.slot = iv; break;
+		case 15: d.swing = u; break;
+		case 16: d.outcome = (iv >= HIT && iv <= SHIELD) ? iv : HIT; break;
+		case 17: d.parryAt = u; break;
+		case 18: d.parrySlot = iv; break;
+		case 19: d.inReach = v != 0; break;
+		case 20: d.init = v != 0; break;
+		default:
+			if (tag >= 30 && tag < 30 + NPARTS) { d.partHp[tag - 30] = iv; }
+			else if (tag >= 40) { d.severed[tag - 40] = v != 0; }
+			break;
+		}
+	}
+}
 } // namespace modduel

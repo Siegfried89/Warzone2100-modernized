@@ -22,6 +22,7 @@
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
 #endif
+#include <map>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtx/transform.hpp>
@@ -49,7 +50,7 @@ constexpr float ANG_DEPLOYED = 0.6632f;// 38 Grad aus der Senkrechten nach hinte
 constexpr float STRUT_OUT = 0.1047f;   // 6 Grad nach aussen
 constexpr float CYL_LEN = 8.5f;        // Gelenk bis Kolbenende bei eingefahrenem Kolben (Modell-Einheiten vor STRUT_K)
 
-std::unordered_map<uint32_t, State> s_state;
+std::map<uint32_t, State> s_state;   // (30.11.) geordnet: nach dem Laden gleiche Reihenfolge
 int s_weapon[2] = { -2, -2 };
 
 bool isGdiStat(uint32_t stat)
@@ -248,5 +249,25 @@ void reset()
 {
 	s_state.clear();
 	s_weapon[0] = s_weapon[1] = -2;
+}
+
+void saveFull(std::vector<int64_t> &out)
+{
+	for (const auto &kv : s_state)
+	{
+		out.push_back(10); out.push_back(kv.first); out.push_back(static_cast<int>(kv.second.mode));
+		out.push_back(11); out.push_back(kv.first); out.push_back(kv.second.since);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		const int64_t v = in[i + 2];
+		if (in[i] == 10) { s_state[id].mode = (v >= MOBILE && v <= UNDEPLOYING) ? static_cast<Mode>(v) : MOBILE; }
+		else if (in[i] == 11) { s_state[id].since = static_cast<UDWORD>(std::max<int64_t>(0, v)); }
+	}
 }
 }

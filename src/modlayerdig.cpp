@@ -228,4 +228,52 @@ void reset()
 {
 	s_goals.clear();
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (const auto &kv : s_goals)
+	{
+		const Goal &g = kv.second;
+		put(10, kv.first, g.player); put(11, kv.first, g.tile.x); put(12, kv.first, g.tile.y); put(13, kv.first, g.digging ? 1 : 0);
+		put(14, kv.first, g.digTile.x); put(15, kv.first, g.digTile.y); put(16, kv.first, g.digUntil); put(17, kv.first, g.surface ? 1 : 0);
+		put(18, kv.first, g.depth); put(19, kv.first, g.lastTile.x); put(20, kv.first, g.lastTile.y); put(21, kv.first, g.stuck);
+		for (const Vector2i &t : g.route) { put(30, kv.first, t.x); put(31, kv.first, t.y); }   // in Reihenfolge
+		for (const Vector2i &t : g.bored) { put(32, kv.first, t.x); put(33, kv.first, t.y); }
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	std::map<uint32_t, int> px;
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id64 = in[i + 1], v = in[i + 2];
+		const uint32_t id = static_cast<uint32_t>(id64);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		const int iv = static_cast<int>(v);
+		(void)id; (void)u; (void)iv;
+		if (tag < 10) { continue; }
+		Goal &g = s_goals[id];
+		switch (tag)
+		{
+		case 10: g.player = std::min<unsigned>(u, MAX_PLAYERS - 1); break;
+		case 11: g.tile.x = iv; break;
+		case 12: g.tile.y = iv; break;
+		case 13: g.digging = v != 0; break;
+		case 14: g.digTile.x = iv; break;
+		case 15: g.digTile.y = iv; break;
+		case 16: g.digUntil = u; break;
+		case 17: g.surface = v != 0; break;
+		case 18: g.depth = iv; break;
+		case 19: g.lastTile.x = iv; break;
+		case 20: g.lastTile.y = iv; break;
+		case 21: g.stuck = iv; break;
+		case 30: case 32: px[id] = iv; break;
+		case 31: { const auto p = px.find(id); if (p != px.end()) { g.route.emplace_back(p->second, iv); px.erase(p); } break; }
+		case 33: { const auto p = px.find(id); if (p != px.end()) { g.bored.emplace_back(p->second, iv); px.erase(p); } break; }
+		default: break;
+		}
+	}
+}
 }
