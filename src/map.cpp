@@ -2321,6 +2321,7 @@ bool readVisibilityData(const char *fileName, WorldMapState& mapState)
 		// Failure to open the file is no failure to read it
 		return true;
 	}
+	WZ_PHYSFS_SETBUFFER(fileHandle, 65536)//;   // (30.11.) the tiles are read one byte each (65536 reads per player plane without a buffer)
 
 	// Read the header from the file
 	if (WZ_PHYSFS_readBytes(fileHandle, fileHeader.aFileType, sizeof(fileHeader.aFileType)) != sizeof(fileHeader.aFileType)

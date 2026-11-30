@@ -435,7 +435,7 @@ static void clearInMemoryMapFile(void *pData)
 static bool WZ_PHYSFS_MountSearchPathWrapper(const char *newDir, const char *mountPoint, int appendToPath)
 {
 	ASSERT_OR_RETURN(false, newDir != nullptr, "Null newDir");
-	if (PHYSFS_mount(newDir, mountPoint, appendToPath) != 0)
+	if (WZ_PHYSFS_mountBuffered(newDir, mountPoint, appendToPath) != 0)   // (30.11.) archives through a read buffer
 	{
 		return true;
 	}

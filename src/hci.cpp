@@ -57,6 +57,7 @@
 #include "game.h"
 #include "gamestate_capture.h"
 #include "hci.h"
+#include "modguard.h"
 #include "modlayerdig.h"
 #include "modcombot.h"
 #include "modduel.h"
@@ -1295,19 +1296,19 @@ INT_RETVAL intRunWidgets()
 
 	bool			quitting = false;
 
-	modpanel::tick();      // MOD: Combot-Auswahlfeld
-	modlayer::tick();      // MOD: Ebenen-Knoepfe
-	modpaint::tick();      // MOD: Schlachtplan (Frei malen)
-	modbigmap::tick();     // MOD (17.11.): strategische Karte, Knoepfe an der Minikarte
-	modrosette::tick();    // MOD (17.11.): Mod-Rosette im WZ-Stil
-	modunitstats::tick();  // MOD (17.11. 22:42): Werteleiste der gewaehlten Einheit
-	modoilui::tick();      // MOD (20.11.): Oel-Fenster (Oelkreislauf)
-	modpipelink::tick();   // MOD (23.11. 19:57): Knopf "Mit naechstem Kraftwerk verbinden" am gewaehlten Oelturm
-	modtutorial::tick();   // MOD (22.11.): Tutorial (nur Herausforderung auf Wuestenland)
-	modunittest::tick();   // MOD (28.11.): Testgelaende (Test-Knopf im Einheiten-Designer)
-	moddesigner::tick();   // MOD: Combot-Designer
-	modhullforge::tick();  // MOD (23.11.): Rumpf-Baukasten + Verfuegbarkeit der Verbundrumpfe
-	modfleetdesigner::tick();   // MOD (17.11. 21:48): Einheiteneditor aus dem Flotten-Menue
+	modguard::run("modpanel", [&] { modpanel::tick(); });      // MOD: Combot-Auswahlfeld
+	modguard::run("modlayer", [&] { modlayer::tick(); });      // MOD: Ebenen-Knoepfe
+	modguard::run("modpaint", [&] { modpaint::tick(); });      // MOD: Schlachtplan (Frei malen)
+	modguard::run("modbigmap", [&] { modbigmap::tick(); });     // MOD (17.11.): strategische Karte, Knoepfe an der Minikarte
+	modguard::run("modrosette", [&] { modrosette::tick(); });    // MOD (17.11.): Mod-Rosette im WZ-Stil
+	modguard::run("modunitstats", [&] { modunitstats::tick(); });  // MOD (17.11. 22:42): Werteleiste der gewaehlten Einheit
+	modguard::run("modoilui", [&] { modoilui::tick(); });      // MOD (20.11.): Oel-Fenster (Oelkreislauf)
+	modguard::run("modpipelink", [&] { modpipelink::tick(); });   // MOD (23.11. 19:57): Knopf "Mit naechstem Kraftwerk verbinden" am gewaehlten Oelturm
+	modguard::run("modtutorial", [&] { modtutorial::tick(); });   // MOD (22.11.): Tutorial (nur Herausforderung auf Wuestenland)
+	modguard::run("modunittest", [&] { modunittest::tick(); });   // MOD (28.11.): Testgelaende (Test-Knopf im Einheiten-Designer)
+	modguard::run("moddesigner", [&] { moddesigner::tick(); });   // MOD: Combot-Designer
+	modguard::run("modhullforge", [&] { modhullforge::tick(); });  // MOD (23.11.): Rumpf-Baukasten + Verfuegbarkeit der Verbundrumpfe
+	modguard::run("modfleetdesigner", [&] { modfleetdesigner::tick(); });   // MOD (17.11. 21:48): Einheiteneditor aus dem Flotten-Menue
 
 	if (quitToMainMenuRequested)
 	{

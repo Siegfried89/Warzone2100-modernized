@@ -57,7 +57,7 @@ bool mountNow()
 	{
 		return false;
 	}
-	if (PHYSFS_mount(real.c_str(), WZ_CURRENT_GRAPHICS_OVERRIDES_PREFIX, 1) == 0)
+	if (WZ_PHYSFS_mountBuffered(real.c_str(), WZ_CURRENT_GRAPHICS_OVERRIDES_PREFIX, 1) == 0)   // (30.11.) through a read buffer
 	{
 		debug(LOG_ERROR, "AR-Grafik: Paket konnte nicht eingehaengt werden (%s): %s", real.c_str(), PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode()));
 		return false;

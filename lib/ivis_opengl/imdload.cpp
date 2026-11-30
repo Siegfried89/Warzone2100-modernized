@@ -563,6 +563,39 @@ const WzString &modelName(const iIMDShape *model)
 	return error;
 }
 
+/// (30.11.) model folders in the order modelGet searches them; index file name -> first folder that has it
+static const char *const MODEL_FOLDERS[] = { "structs/", "misc/", "effects/", "components/prop/", "components/weapons/", "components/bodies/",
+	"features/", "misc/micnum/", "misc/minum/", "misc/mivnum/", "misc/researchimds/" };
+
+static size_t modelFolderStart(const std::string &name)
+{
+	static std::unordered_map<std::string, size_t> s_index;
+	static std::string s_indexKey;
+	// rebuilt when the search path changed (mods, overrides, data folders)
+	std::string key;
+	if (char **sp = PHYSFS_getSearchPath())
+	{
+		for (char **i = sp; *i != nullptr; ++i) { key += *i; key += '\n'; }
+		PHYSFS_freeList(sp);
+	}
+	if (key != s_indexKey)
+	{
+		s_index.clear();
+		s_indexKey = key;
+		for (size_t f = 0; f < sizeof(MODEL_FOLDERS) / sizeof(MODEL_FOLDERS[0]); ++f)
+		{
+			const std::string dir(MODEL_FOLDERS[f], strlen(MODEL_FOLDERS[f]) - 1);   // without the trailing slash
+			if (!PHYSFS_exists(dir.c_str())) { continue; }
+			WZ_PHYSFS_enumerateFiles(dir.c_str(), [f](const char *file) -> bool {
+				s_index.emplace(file, f);   // the first folder in search order keeps the name
+				return true;
+			});
+		}
+	}
+	const auto it = s_index.find(name);
+	return it == s_index.end() ? 0 : it->second;   // unknown: search all folders as before
+}
+
 iIMDBaseShape *modelGet(const WzString &filename)
 {
 	WzString name(filename.toLower());
@@ -585,10 +618,16 @@ iIMDBaseShape *modelGet(const WzString &filename)
 	if (s_modMissing.count(name.toStdString()) != 0) { modelsBeingLoaded.erase(name.toStdString()); return nullptr; }
 	const auto modT0 = std::chrono::steady_clock::now();   // MOD (29.11.): Ladezeit der Modelle messen (Bericht beim Textur-Vorladen)
 	struct ModModelTimer { std::chrono::steady_clock::time_point t0; ~ModModelTimer() { s_modModelLoadUs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count()); ++s_modModelLoads; } } modModelTimer{modT0};
-	const bool loaded = tryLoad("structs/", name) || tryLoad("misc/", name) || tryLoad("effects/", name)
-	         || tryLoad("components/prop/", name) || tryLoad("components/weapons/", name)
-	         || tryLoad("components/bodies/", name) || tryLoad("features/", name)
-	         || tryLoad("misc/micnum/", name) || tryLoad("misc/minum/", name) || tryLoad("misc/mivnum/", name) || tryLoad("misc/researchimds/", name);
+	// (30.11.) Tempo: which of the model folders holds a file is looked up in an index of the folders (built once per search path)
+	// instead of asking every folder in turn - each question went through every mounted directory on disk (about ten failing
+	// file system lookups per model, ~40000 for the mod's models; slow on Windows). Anything the index does not know still
+	// takes the old way, so the result is the same.
+	// The folders before the first one holding the file cannot load it, so the search starts there.
+	bool loaded = false;
+	for (size_t f = modelFolderStart(name.toStdString()); !loaded && f < sizeof(MODEL_FOLDERS) / sizeof(MODEL_FOLDERS[0]); ++f)
+	{
+		loaded = tryLoad(MODEL_FOLDERS[f], name);
+	}
 	modelsBeingLoaded.erase(name.toStdString());
 	if (loaded)
 	{
