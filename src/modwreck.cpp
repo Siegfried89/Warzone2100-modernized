@@ -769,6 +769,7 @@ bool pushWreck(GameWorld &world, Wreck &w, FEATURE *f, const DROID *d)
 		w.px0 = w.xe; w.py0 = w.ye; w.pz0 = f->pos.z;
 		w.xe += sx * TILE_UNITS; w.ye += sy * TILE_UNITS;   // eine Kachel weiter (Viertel-Raster: 64)
 		f->pos.x = w.xe; f->pos.y = w.ye;
+		gridNoteFeaturesChanged();   // (30.11.) the grid keeps the features sorted until one moves
 		const int lift = std::abs(iCosR(f->rot.roll, w.halfH)) + std::abs(iSinR(f->rot.roll, w.halfW)) + 1;
 		f->pos.z = map_Height(world.map, w.xe, w.ye) + (w.hull ? liftFor(w.halfH, w.halfW, f->rot.roll) : lift);
 		w.pushT = gameTime;

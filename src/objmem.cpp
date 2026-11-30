@@ -651,6 +651,7 @@ static void freeAllEntitiesImpl(PerPlayerObjectLists<Entity, PlayerCount>& entit
 	using Traits = GlobalEntityContainerTraits<Entity>;
 	auto& entityContainer = Traits::getContainer();
 	gridMarkDirty();  // The grid may still point to them
+	gridNoteFeaturesChanged();
 	for (auto& list : entityLists)
 	{
 		for (auto* ent : list)
@@ -832,6 +833,7 @@ void removeStructureFromList(STRUCTURE *psStructToRemove, WorldObjectState& objS
 /* add the feature to the Feature Lists */
 void addFeature(FEATURE *psFeatureToAdd, WorldObjectState& objState)
 {
+	gridNoteFeaturesChanged();   // (30.11.) the grid keeps the features sorted until they change
 	addObjectToList(objState.features, psFeatureToAdd, 0);
 	if (psFeatureToAdd->psStats->subType == FEAT_OIL_RESOURCE)
 	{
@@ -843,6 +845,7 @@ void addFeature(FEATURE *psFeatureToAdd, WorldObjectState& objState)
 void removeFeatureFromList(FEATURE *psFeatureToRemove, WorldObjectState& objState)
 {
 	ASSERT(psFeatureToRemove->type == OBJ_FEATURE, "removeFeatureFromList: pointer is not a feature");
+	gridNoteFeaturesChanged();
 	auto &list = objState.features[0];
 	auto it = std::find(list.begin(), list.end(), psFeatureToRemove);
 	ASSERT_OR_RETURN(, it != list.end(), "Feature %p not found in list", static_cast<void *>(psFeatureToRemove));
@@ -860,6 +863,7 @@ void killFeature(FEATURE *psDel, WorldObjectState& objState)
 {
 	ASSERT(psDel->type == OBJ_FEATURE,
 	       "killFeature: pointer is not a feature");
+	gridNoteFeaturesChanged();
 	psDel->player = 0;
 	destroyObject(objState, objState.features, psDel);
 

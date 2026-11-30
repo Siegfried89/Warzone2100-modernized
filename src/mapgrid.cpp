@@ -75,6 +75,16 @@ bool gridInitialise()
 	return true;  // Yay, nothing failed!
 }
 
+static uint32_t gridFeaturesGeneration = 1;          // (30.11.) bumped by gridNoteFeaturesChanged
+static uint32_t gridFeaturesSortedGeneration = 0;    // the generation the point tree's feature points are from
+static const void *gridFeaturesSortedList = nullptr; // and the list they were taken from
+static size_t gridFeaturesSortedCount = 0;
+
+void gridNoteFeaturesChanged()
+{
+	++gridFeaturesGeneration;
+}
+
 // reset the grid system
 void gridReset(GameWorld& world)
 {
@@ -108,12 +118,22 @@ void gridReset(GameWorld& world)
 			}
 		}
 	}
-	for (BASE_OBJECT* psObj : world.objects.features[0])
+	// Features stay put: sorted once, merged in after the other objects of the same position (as if inserted last)
+	if (gridFeaturesGeneration != gridFeaturesSortedGeneration || gridFeaturesSortedList != &world.objects.features[0]
+	    || gridFeaturesSortedCount != world.objects.features[0].size())
 	{
-		if (!psObj->died)
+		gridPointTree->clearStatic();
+		for (BASE_OBJECT* psObj : world.objects.features[0])
 		{
-			gridPointTree->insert(psObj, psObj->pos.x, psObj->pos.y);
+			if (!psObj->died)
+			{
+				gridPointTree->insertStatic(psObj, psObj->pos.x, psObj->pos.y);
+			}
 		}
+		gridPointTree->sortStatic();
+		gridFeaturesSortedGeneration = gridFeaturesGeneration;
+		gridFeaturesSortedList = &world.objects.features[0];
+		gridFeaturesSortedCount = world.objects.features[0].size();
 	}
 	// (30.11.) Only features something saw since the last visibility pass have a seenThisTick to clear
 	visClearFeaturesSeen();
