@@ -653,16 +653,18 @@ struct IMD_Line
 static bool _imd_get_next_line(const char *pFileData, const char *FileDataEnd, IMD_Line& output)
 {
 	if (pFileData == nullptr) { output.reset(); return false; }
-	const char *pCurrLineBegin = pFileData;
-	const char *pLineEnd = nullptr;
-	const char *pNextLineBegin = nullptr;
-	const char *pLineCommentStarted = nullptr;
-
-	bool getNextLine = false;
-	bool foundNonWhitespace = false; // found non whitespace, non-comment characters
-	do
+	// (30.11.) A line that is only a comment used to send this into an endless loop (it went on from the newline after the comment
+	// and never left its retry loop - a model file with a "# ..." line hung the game while loading), and the line returned after
+	// a comment line would have started at the comment. Lines without a leading comment are read exactly as before.
+	const char *pLineBegin = pFileData;
+	for (;;)
 	{
-		for (const char* pCurr = pCurrLineBegin; pCurr != FileDataEnd; ++pCurr)
+		const char *pLineEnd = nullptr;
+		const char *pNextLineBegin = nullptr;
+		const char *pLineCommentStarted = nullptr;
+		bool foundNonWhitespace = false; // found non whitespace, non-comment characters
+
+		for (const char* pCurr = pLineBegin; pCurr != FileDataEnd; ++pCurr)
 		{
 			if (*pCurr == '\n' || *pCurr == '\r')
 			{
@@ -678,15 +680,8 @@ static bool _imd_get_next_line(const char *pFileData, const char *FileDataEnd, I
 			{
 				if (!pLineCommentStarted)
 				{
-					if (foundNonWhitespace)
-					{
-						pLineCommentStarted = pCurr;
-					}
-					else
-					{
-						// ignore whitespace before a '#' that effectively starts a line
-						pLineCommentStarted = pCurrLineBegin;
-					}
+					// whitespace before a '#' that effectively starts a line is ignored
+					pLineCommentStarted = foundNonWhitespace ? pCurr : pLineBegin;
 				}
 			}
 			else if (*pCurr != ' ' && *pCurr != '\t')
@@ -704,7 +699,7 @@ static bool _imd_get_next_line(const char *pFileData, const char *FileDataEnd, I
 			pNextLineBegin = FileDataEnd;
 		}
 
-		if (pLineCommentStarted && pLineCommentStarted == pCurrLineBegin)
+		if (pLineCommentStarted && pLineCommentStarted == pLineBegin)
 		{
 			// skip lines that begin with a '#'
 			if (!pLineEnd)
@@ -713,37 +708,33 @@ static bool _imd_get_next_line(const char *pFileData, const char *FileDataEnd, I
 				output.reset();
 				return false;
 			}
-			pCurrLineBegin = pLineEnd;
-			pLineEnd = nullptr;
-			pNextLineBegin = nullptr;
-			pLineCommentStarted = nullptr;
-			getNextLine = true;
-			foundNonWhitespace = false;
+			pLineBegin = pNextLineBegin;
+			continue;
 		}
-	} while (getNextLine);
 
-	if (pLineCommentStarted)
-	{
-		pLineEnd = pLineCommentStarted;
-	}
+		if (pLineCommentStarted)
+		{
+			pLineEnd = pLineCommentStarted;
+		}
 
-	if (!pLineEnd)
-	{
-		if (foundNonWhitespace)
+		if (!pLineEnd)
 		{
-			// last line had actual data on it
-			pLineEnd = FileDataEnd;
-			pNextLineBegin = FileDataEnd;
+			if (foundNonWhitespace)
+			{
+				// last line had actual data on it
+				pLineEnd = FileDataEnd;
+				pNextLineBegin = FileDataEnd;
+			}
+			else
+			{
+				output.reset();
+				return false; // no more lines
+			}
 		}
-		else
-		{
-			output.reset();
-			return false; // no more lines
-		}
+		output.lineContents.assign(pLineBegin, (pLineEnd - pLineBegin));
+		output.pNextLineBegin = pNextLineBegin;
+		return true;
 	}
-	output.lineContents.assign(pFileData, (pLineEnd - pFileData));
-	output.pNextLineBegin = pNextLineBegin;
-	return true;
 }
 
 typedef std::unordered_map<std::string, std::string> LevelTextureFilesMapping;
