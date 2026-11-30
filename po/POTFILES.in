@@ -553,7 +553,6 @@ src/terrain.cpp
 src/text.cpp
 src/texture.cpp
 src/titleui/campaign.cpp
-src/titleui/gamebrowser.cpp
 src/titleui/msgbox.cpp
 src/titleui/musicmanagertitleui.cpp
 src/titleui/old.cpp
@@ -569,7 +568,6 @@ src/titleui/titleui.cpp
 src/titleui/widgets/advcheckbox.cpp
 src/titleui/widgets/blindwaitingroom.cpp
 src/titleui/widgets/frontendimagebutton.cpp
-src/titleui/widgets/gamebrowserform.cpp
 src/titleui/widgets/infobutton.cpp
 src/titleui/widgets/lobbyplayerboxtabs.cpp
 src/titleui/widgets/lobbyplayerrow.cpp

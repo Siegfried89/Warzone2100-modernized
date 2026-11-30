@@ -127,7 +127,6 @@
 #include "version.h"
 #include "hci/teamstrategy.h"
 #include "screens/guidescreen.h"
-#include "titleui/widgets/gamebrowserform.h"
 #include "wzapi.h"
 #include "urlrequest.h"
 

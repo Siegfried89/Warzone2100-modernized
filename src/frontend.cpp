@@ -86,7 +86,6 @@
 #include "titleui/titleui.h"
 #include "titleui/campaign.h"
 #include "titleui/optionstitleui.h"
-#include "titleui/gamebrowser.h"
 #include "urlhelpers.h"
 #include "game.h"
 #include "notifications.h"
