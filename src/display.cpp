@@ -1377,9 +1377,10 @@ void processMouseClickInput()
 			{
 				wzSetCursor(CURSOR_SELECT); // Special casing for LasSat
 			}
-			else if (psDominantSelected != nullptr && modoil::trenchForInfantry(ObjUnderMouse, psDominantSelected))
+			else if (psDominantSelected != nullptr && (modoil::trenchForInfantry(ObjUnderMouse, psDominantSelected)
+			                                           || modcover::isCoverWall(ObjUnderMouse, psDominantSelected)))
 			{
-				wzSetCursor(CURSOR_EMBARK);   // MOD: Graben/Grube "hier bemannen"
+				wzSetCursor(CURSOR_EMBARK);   // MOD: Graben/Grube "hier bemannen"; (30.11.) Sandsackmauer = dahinter Deckung nehmen
 			}
 			// MOD (Wunsch 26.11. 22:19 "es kommt nur das Schild (bewachen) Symbol"): eigener/verbuendeter fertiger Schacht = hineinfahren
 			else if (psDominantSelected != nullptr && modlayer::canUseShaft(psDominantSelected) && modlayer::isUsableShaft(ObjUnderMouse, psDominantSelected->player)
@@ -1606,6 +1607,12 @@ static void handleCameraScrolling()
 	double scroll_zoom_factor = 1.0 + 2.0 * ((getViewDistance() - MINDISTANCE) / ((float)(MAXDISTANCE - MINDISTANCE)));
 
 	double scaled_max_scroll_speed = scroll_zoom_factor * war_GetCameraSpeed();   // MOD: volle Geschwindigkeit ohne Traegheit
+	// MOD (Wunsch 30.11. "Kamera bewegen + Shift gibt einen Schnelligkeitsboost (wie in Rome Total War)"): mit gehaltener Umschalttaste
+	// faehrt die Kamera dreimal so schnell (Tasten und Bildschirmrand)
+	if (keyDown(KEY_LSHIFT) || keyDown(KEY_RSHIFT))
+	{
+		scaled_max_scroll_speed *= 3.0;
+	}
 	double scaled_accel = scaled_max_scroll_speed / 2.0;
 
 	if (InGameOpUp || bDisplayMultiJoiningStatus)		// cant scroll when menu up. or when over radar
@@ -2553,6 +2560,13 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 		psStructure->selected = true;
 		triggerEventSelected();
 		jsDebugSelected(psStructure);
+	}
+	// MOD (Wunsch 30.11.): Infanterie auf eine Sandsackmauer klicken = an der Langseite dahinter Deckung nehmen (statt Bewachen)
+	if (psDominantSelected != nullptr && modcover::isCoverWall(psStructure, psDominantSelected)
+	    && modcover::coverAtWall(selectedPlayer, psStructure, ctrlShiftDown()))
+	{
+		FeedbackOrderGiven();
+		return;
 	}
 	// MOD: Infanterie auf einen eigenen Graben/eine Grube klicken = dort einruecken (bemannen)
 	if (psDominantSelected != nullptr && modoil::trenchForInfantry(psStructure, psDominantSelected))

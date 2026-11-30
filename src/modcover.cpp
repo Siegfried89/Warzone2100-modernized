@@ -9,6 +9,7 @@
 #include "console.h"
 #include "droid.h"
 #include "feature.h"
+#include "fpath.h"
 #include "game_world.h"
 #include "map.h"
 #include "modfort.h"
@@ -16,6 +17,8 @@
 #include "modterrain.h"
 #include "objmem.h"
 #include "order.h"
+#include "ordersource.h"
+#include "multiplay.h"
 #include "structure.h"
 #include "ai.h"
 #include "lib/gamelib/gtime.h"
@@ -143,6 +146,159 @@ int assign(std::vector<DROID *> &droids, std::vector<Slot> &slots, int maxPerSlo
 	return sent;
 }
 } // namespace
+
+namespace
+{
+bool sandbagWall(const STRUCTURE *s, unsigned player)
+{
+	if (s == nullptr || s->died || s->pStructureType == nullptr || s->status != SS_BUILT || s->pStructureType->infantryPassable) { return false; }
+	if (s->player != player && !aiCheckAlliances(s->player, player)) { return false; }
+	const STRUCTURE_TYPE t = s->pStructureType->type;
+	if (t != REF_WALL && t != REF_WALLCORNER && t != REF_DEFENSE) { return false; }
+	return s->pStructureType->id.toUtf8().find("Sandbag") != std::string::npos;
+}
+
+/// Richtung zum Gegner von p aus: naechster sichtbarer Gegner (Einheit/Bauwerk) in 25 Feldern, sonst weg von der eigenen Basis
+bool enemyDirection(unsigned player, const Vector2i &p, double &ex, double &ey)
+{
+	constexpr int SEE = 25 * DIST_TILE;
+	int64_t best = static_cast<int64_t>(SEE) * SEE;
+	bool have = false;
+	for (unsigned q = 0; q < MAX_PLAYERS; ++q)
+	{
+		if (q == player || aiCheckAlliances(player, q)) { continue; }
+		auto look = [&](const BASE_OBJECT *o) {
+			if (o == nullptr || o->died || o->visible[player] < UBYTE_MAX) { return; }
+			const int64_t dx = o->pos.x - p.x, dy = o->pos.y - p.y, dd = dx * dx + dy * dy;
+			if (dd < best) { best = dd; ex = static_cast<double>(dx); ey = static_cast<double>(dy); have = true; }
+		};
+		for (const DROID *e : gameWorld.objects.droids[q]) { look(e); }
+		for (const STRUCTURE *e : gameWorld.objects.structures[q]) { look(e); }
+	}
+	if (have) { return true; }
+	int64_t hx = 0, hy = 0, n = 0;
+	for (const STRUCTURE *st : gameWorld.objects.structures[player])
+	{
+		if (st->died || st->pStructureType == nullptr || st->status != SS_BUILT) { continue; }
+		const STRUCTURE_TYPE t = st->pStructureType->type;
+		if (t == REF_HQ || t == REF_FACTORY || t == REF_CYBORG_FACTORY || t == REF_POWER_GEN || t == REF_RESEARCH) { hx += st->pos.x; hy += st->pos.y; ++n; }
+	}
+	if (n == 0) { return false; }
+	ex = static_cast<double>(p.x - hx / n);
+	ey = static_cast<double>(p.y - hy / n);
+	return ex != 0.0 || ey != 0.0;
+}
+} // namespace
+
+bool isCoverWall(const BASE_OBJECT *obj, const DROID *dominant)
+{
+	if (obj == nullptr || dominant == nullptr || obj->type != OBJ_STRUCTURE || !modoil::isInfantry(dominant)) { return false; }
+	return sandbagWall(static_cast<const STRUCTURE *>(obj), dominant->player);
+}
+
+bool coverAtWall(unsigned player, const STRUCTURE *wall, bool queued)
+{
+	if (player >= MAX_PLAYERS || !sandbagWall(wall, player)) { return false; }
+	std::vector<DROID *> droids;
+	for (DROID *d : gameWorld.objects.droids[player])
+	{
+		if (d->selected && !d->died && modoil::isInfantry(d)) { droids.push_back(d); }
+	}
+	if (droids.empty()) { return false; }
+	// zusammenhaengende Sandsack-Abschnitte (Mittelpunkte hoechstens gut ein Feld auseinander), hoechstens 40
+	std::vector<const STRUCTURE *> segs{wall};
+	for (size_t i = 0; i < segs.size() && segs.size() < 40; ++i)
+	{
+		for (const unsigned q : {player})
+		{
+			for (const STRUCTURE *s : gameWorld.objects.structures[q])
+			{
+				if (std::find(segs.begin(), segs.end(), s) != segs.end() || !sandbagWall(s, player)) { continue; }
+				if (dist2(s->pos.x, s->pos.y, segs[i]->pos.x, segs[i]->pos.y) <= static_cast<int64_t>(DIST_TILE * 3 / 2) * (DIST_TILE * 3 / 2)) { segs.push_back(s); }
+			}
+		}
+	}
+	// Laengsrichtung: aus den Nachbarabschnitten, sonst aus der Drehung der Mauer (0/180 Grad = entlang x)
+	double ax = 0.0, ay = 0.0;
+	for (const STRUCTURE *s : segs)
+	{
+		if (s == wall) { continue; }
+		double dx = s->pos.x - wall->pos.x, dy = s->pos.y - wall->pos.y;
+		if (std::abs(dx) >= std::abs(dy)) { if (dx < 0) { dx = -dx; dy = -dy; } } else { if (dy < 0) { dx = -dx; dy = -dy; } }
+		ax += dx; ay += dy;
+	}
+	if (std::abs(ax) < 1.0 && std::abs(ay) < 1.0)
+	{
+		const bool alongX = ((wall->rot.direction + 0x2000) & 0x4000) == 0;
+		ax = alongX ? 1.0 : 0.0; ay = alongX ? 0.0 : 1.0;
+	}
+	{
+		const double L = std::sqrt(ax * ax + ay * ay);
+		ax /= L; ay /= L;
+	}
+	// Seite: vom Gegner abgewandt; ohne Gegner und Basis die Seite, auf der die meisten Infanteristen schon stehen
+	double nx = -ay, ny = ax;
+	double ex = 0.0, ey = 0.0;
+	if (enemyDirection(player, wall->pos.xy(), ex, ey))
+	{
+		if (nx * ex + ny * ey > 0.0) { nx = -nx; ny = -ny; }
+	}
+	else
+	{
+		double side = 0.0;
+		for (const DROID *d : droids) { side += nx * (d->pos.x - wall->pos.x) + ny * (d->pos.y - wall->pos.y); }
+		if (side < 0.0) { nx = -nx; ny = -ny; }
+	}
+	// Plaetze: dicht hinter jedem Abschnitt, zwei nebeneinander (Ecken einer); nur freie, begehbare Felder
+	struct Place { Vector2i p; int64_t key; };
+	std::vector<Place> places;
+	const double back = DIST_TILE / 2.0 + 22.0;
+	for (const STRUCTURE *s : segs)
+	{
+		const bool corner = s->pStructureType->type == REF_WALLCORNER;
+		for (int k = corner ? 0 : -1; k <= (corner ? 0 : 1); k += 2)
+		{
+			const double along = corner ? 0.0 : k * (DIST_TILE / 4.0);
+			const Vector2i p(static_cast<int>(s->pos.x + nx * back + ax * along), static_cast<int>(s->pos.y + ny * back + ay * along));
+			if (!worldOnMap(gameWorld.map, p.x, p.y) || fpathBlockingTile(gameWorld.map, map_coord(p.x), map_coord(p.y), PROPULSION_TYPE_LEGGED)) { continue; }
+			places.push_back({p, dist2(p.x, p.y, wall->pos.x, wall->pos.y)});
+		}
+	}
+	if (places.empty()) { return false; }
+	std::sort(places.begin(), places.end(), [](const Place &a, const Place &b) { return a.key != b.key ? a.key < b.key : (a.p.x != b.p.x ? a.p.x < b.p.x : a.p.y < b.p.y); });
+	// die naechsten Plaetze an der angeklickten Stelle; jeder Infanterist (der naechste zuerst) nimmt den naechsten freien davon.
+	// Mehr Infanteristen als Plaetze: die uebrigen stellen sich in einer zweiten Reihe dahinter auf.
+	const size_t firstRow = std::min(places.size(), droids.size());
+	std::vector<Vector2i> targets;
+	for (size_t i = 0; i < firstRow; ++i) { targets.push_back(places[i].p); }
+	for (size_t i = firstRow; i < droids.size(); ++i)
+	{
+		const Vector2i &f = places[(i - firstRow) % places.size()].p;
+		const int row = static_cast<int>((i - firstRow) / places.size()) + 1;
+		targets.emplace_back(static_cast<int>(f.x + nx * 40.0 * row), static_cast<int>(f.y + ny * 40.0 * row));
+	}
+	std::sort(droids.begin(), droids.end(), [&](const DROID *a, const DROID *b) {
+		const int64_t da = dist2(a->pos.x, a->pos.y, wall->pos.x, wall->pos.y), db = dist2(b->pos.x, b->pos.y, wall->pos.x, wall->pos.y);
+		return da != db ? da < db : a->id < b->id;
+	});
+	std::vector<bool> used(targets.size(), false);
+	for (DROID *d : droids)
+	{
+		int best = -1;
+		int64_t bestD = 0;
+		for (size_t k = 0; k < targets.size(); ++k)
+		{
+			if (used[k]) { continue; }
+			const int64_t dd = dist2(d->pos.x, d->pos.y, targets[k].x, targets[k].y);
+			if (best < 0 || dd < bestD) { best = static_cast<int>(k); bestD = dd; }
+		}
+		if (best < 0) { break; }
+		used[static_cast<size_t>(best)] = true;
+		const DroidOrder o(DORDER_MOVE, targets[static_cast<size_t>(best)]);
+		sendDroidInfo(d, o, queued, currentOrderSource());   // wie ein Spielerbefehl (mit Shift angehaengt)
+	}
+	return true;
+}
 
 bool distributeOnNetwork(unsigned player, const STRUCTURE *start)
 {

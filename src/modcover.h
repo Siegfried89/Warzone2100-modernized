@@ -11,6 +11,7 @@
 
 #include <vector>
 
+struct BASE_OBJECT;
 struct DROID;
 struct STRUCTURE;
 
@@ -18,6 +19,12 @@ namespace modcover
 {
 /// Shift-Klick auf einen Graben: gewaehlte Infanterie aufs Grabennetz verteilen. false = nichts zu tun (normaler Befehl).
 bool distributeOnNetwork(unsigned player, const STRUCTURE *start);
+/// (Wunsch 30.11.) ist das eine eigene/verbuendete Sandsackmauer, hinter der die gewaehlte Infanterie Deckung nehmen kann? (Zeiger "Deckung")
+bool isCoverWall(const BASE_OBJECT *obj, const DROID *dominant);
+/// (Wunsch 30.11. "ein Bewegungsbefehl fuer Infanterie auf Sandsaecke ... wird zum Take-Cover-Befehl"): die gewaehlte Infanterie stellt
+/// sich so nah wie moeglich an die Langseite der Mauer (samt angrenzender Sandsack-Abschnitte), auf die vom Gegner abgewandte Seite.
+/// false = keine Infanterie gewaehlt / keine Mauer (normaler Befehl).
+bool coverAtWall(unsigned player, const STRUCTURE *wall, bool queued);
 /// Knopf "Take cover": Infanterie bemannt die naechsten Stellungen. Gibt die Zahl der losgeschickten Infanteristen zurueck.
 int takeCover(unsigned player);
 /// (17.11.) "Raus aus der Deckung": die gewaehlte Infanterie (sonst alle eigene Infanterie in Deckung) verlaesst Graeben, Gruben,
