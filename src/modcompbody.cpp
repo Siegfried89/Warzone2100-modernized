@@ -14,6 +14,7 @@
 
 #include "game.h"
 #include "stats.h"
+#include <unordered_map>
 #include "droid.h"
 #include "statsdef.h"
 #include "basedef.h"
@@ -59,6 +60,7 @@ struct Slot
 	std::vector<float> pitch, roll;                  // (27.11.) Neigung je Anschluss (Grad)
 	std::vector<glm::mat4> driveM;                   // (27.11.) Antriebsplaetze: Lage
 	std::vector<size_t> driveBody;                   // (27.11.) Antriebsplaetze: Rumpf (asBodyStats), dessen Laufwerk-Modelle sie tragen
+	std::vector<std::string> driveProp;              // (30.11.) Antriebsplaetze: fester Antrieb (Antriebs-ID) oder leer
 	bool anim = false;                               // (27.11.) Animation (Bewegungs-Bausteine/Posen)
 	Def animDef;                                     // Teile samt Animation (nur wenn anim)
 	std::vector<int> levelPart;                      // Teil je Modell-Ebene
@@ -167,6 +169,7 @@ nlohmann::json toJson(const Def &d)
 			if (std::fabs(dr.yaw) > 1e-3f) { e["yaw"] = dr.yaw; }
 			if (std::fabs(dr.scale - 1.f) > 1e-4f) { e["scale"] = dr.scale; }
 			if (!dr.body.empty()) { e["body"] = dr.body; }
+			if (!dr.prop.empty()) { e["prop"] = dr.prop; }   // (30.11.) fester Antrieb
 			drives.push_back(e);
 		}
 		j["drives"] = drives;
@@ -289,6 +292,7 @@ bool fromJson(const nlohmann::json &j, Def &d)
 			dr.yaw = std::remainder(e.value("yaw", 0.f), 360.f);
 			dr.scale = std::clamp(e.value("scale", 1.f), 0.25f, 4.f);
 			dr.body = e.value("body", std::string());
+			dr.prop = e.value("prop", std::string());
 			d.drives.push_back(dr);
 		}
 	}
@@ -1155,7 +1159,7 @@ void applyStats(BODY_STATS &out, const Def &d, size_t slotIdx)
 	sl.lift = d.drives.empty() ? liftOf(d) : 0.f;   // (27.11.) Antriebsplaetze stehen da, wo sie gesetzt sind
 	sl.legLift = legLiftOf(d);                      // (28.11.) "Own Legs"
 	sl.walks = hasWalkAnim(d);
-	sl.driveM.clear(); sl.driveBody.clear();
+	sl.driveM.clear(); sl.driveBody.clear(); sl.driveProp.clear();
 	for (const Drive &dr : d.drives)
 	{
 		if (sl.driveM.size() >= MAX_DRIVES) { break; }
@@ -1163,6 +1167,7 @@ void applyStats(BODY_STATS &out, const Def &d, size_t slotIdx)
 		if (db == nullptr) { db = chassis; }
 		sl.driveM.push_back(driveMatrix(dr));
 		sl.driveBody.push_back(db->index);
+		sl.driveProp.push_back(dr.prop);
 	}
 	sl.yaw.clear(); sl.pitch.clear(); sl.roll.clear();
 	{
@@ -1406,6 +1411,26 @@ bool driveInfo(size_t bodyIdx, size_t i, glm::mat4 &m, size_t &sizeBodyIdx)
 	return true;
 }
 
+int driveFixedProp(size_t bodyIdx, size_t i)
+{
+	if (!isComposite(bodyIdx)) { return -1; }
+	const Slot &sl = s_slots[bodyIdx - s_first];
+	if (i >= sl.driveProp.size() || sl.driveProp[i].empty()) { return -1; }
+	// Antriebs-IDs -> Index (die Antriebe werden u. U. erst nach den Rumpfen geladen; neu aufbauen, wenn sich die Liste aendert)
+	static std::unordered_map<std::string, int> s_propIdx;
+	static size_t s_propCount = static_cast<size_t>(-1);
+	static const void *s_propData = nullptr;
+	if (s_propCount != asPropulsionStats.size() || s_propData != static_cast<const void *>(asPropulsionStats.data()))
+	{
+		s_propIdx.clear();
+		for (size_t k = 0; k < asPropulsionStats.size(); ++k) { s_propIdx.emplace(asPropulsionStats[k].id.toUtf8(), static_cast<int>(k)); }
+		s_propCount = asPropulsionStats.size();
+		s_propData = asPropulsionStats.data();
+	}
+	const auto it = s_propIdx.find(sl.driveProp[i]);
+	return it == s_propIdx.end() ? -1 : it->second;
+}
+
 glm::mat4 driveMatrix(const Drive &dr)
 {
 	return glm::translate(glm::mat4(1.f), dr.pos) * glm::rotate(glm::mat4(1.f), glm::radians(-dr.yaw), glm::vec3(0.f, 1.f, 0.f))
@@ -1606,6 +1631,127 @@ const BodyInfo *bodyInfo(const std::string &id)
 }
 
 bool inGame() { return !asBodyStats.empty(); }
+
+namespace
+{
+struct PropCat
+{
+	std::vector<PropInfo> all;
+	std::unordered_map<std::string, std::pair<std::string, std::string>> menuModels;   // "Rumpf|Antrieb" -> Modelle links/rechts (Menue)
+	bool game = false;
+	size_t count = 0;
+	unsigned modelGen = 0;
+	bool built = false;
+};
+PropCat s_propCat;
+
+const PropCat &propCat()
+{
+	const bool game = !asPropulsionStats.empty();
+	unsigned mg = s_propCat.modelGen;
+	const bool modelsChanged = modelCacheStale(mg);
+	if (s_propCat.built && s_propCat.game == game && s_propCat.count == asPropulsionStats.size() && !modelsChanged) { return s_propCat; }
+	s_propCat = PropCat();
+	s_propCat.built = true;
+	s_propCat.game = game;
+	s_propCat.count = asPropulsionStats.size();
+	s_propCat.modelGen = mg;
+	if (game)
+	{
+		for (const PROPULSION_STATS &p : asPropulsionStats)
+		{
+			if (!p.designable || p.id == "ZNULLPROP" || (p.pIMD == nullptr && p.walkerIMD == nullptr)) { continue; }
+			PropInfo pi;
+			pi.id = p.id.toUtf8();
+			pi.name = getLocalizedStatsName(&p);
+			if (pi.name.empty()) { pi.name = pi.id; }
+			pi.model = p.pIMD != nullptr ? p.pIMD : p.walkerIMD;
+			s_propCat.all.push_back(pi);
+		}
+		return s_propCat;
+	}
+	// Menue: aus den Wertedateien
+	if (PHYSFS_exists("stats/propulsion.json"))
+	{
+		auto j = parseJsonFile("stats/propulsion.json");
+		if (j.has_value() && j->is_object())
+		{
+			for (auto it = j->begin(); it != j->end(); ++it)
+			{
+				const nlohmann::json &e = it.value();
+				if (!e.is_object() || it.key() == "ZNULLPROP") { continue; }
+				auto des = e.find("designable");
+				const bool designable = des != e.end() && ((des->is_number() && des->get<double>() != 0.0) || (des->is_boolean() && des->get<bool>()));
+				if (!designable) { continue; }
+				PropInfo pi;
+				pi.id = it.key();
+				pi.name = e.value("name", pi.id);
+				pi.name.erase(std::remove(pi.name.begin(), pi.name.end(), '*'), pi.name.end());
+				const std::string m = e.value("model", std::string());
+				pi.model = m.empty() ? nullptr : modelGet(WzString::fromUtf8(m));
+				s_propCat.all.push_back(pi);
+			}
+		}
+	}
+	if (PHYSFS_exists("stats/body.json"))
+	{
+		auto j = parseJsonFile("stats/body.json");
+		if (j.has_value() && j->is_object())
+		{
+			for (auto it = j->begin(); it != j->end(); ++it)
+			{
+				const nlohmann::json &e = it.value();
+				if (!e.is_object()) { continue; }
+				auto pem = e.find("propulsionExtraModels");
+				if (pem == e.end() || !pem->is_object()) { continue; }
+				for (auto pt = pem->begin(); pt != pem->end(); ++pt)
+				{
+					if (!pt.value().is_object()) { continue; }
+					s_propCat.menuModels[it.key() + "|" + pt.key()] = { pt.value().value("left", std::string()), pt.value().value("right", std::string()) };
+				}
+			}
+		}
+	}
+	return s_propCat;
+}
+} // namespace
+
+const std::vector<PropInfo> &propCatalog() { return propCat().all; }
+
+void driveModels(const std::string &bodyId, const std::string &propId, const iIMDBaseShape *&left, const iIMDBaseShape *&right)
+{
+	left = right = nullptr;
+	const PropCat &pc = propCat();
+	const std::string pid = propId.empty() ? std::string("ZNULLPROP") : propId;
+	if (pc.game)
+	{
+		const BODY_STATS *b = bodyByIdMutable(bodyId);
+		const int pi = findCompFromID(COMP_PROPULSION, WzString::fromUtf8(pid));
+		if (pi < 0) { return; }
+		if (b != nullptr)
+		{
+			const size_t k = static_cast<size_t>(pi) * NUM_PROP_SIDES;
+			if (k + RIGHT_PROP < b->ppIMDList.size()) { left = b->ppIMDList[k + LEFT_PROP]; right = b->ppIMDList[k + RIGHT_PROP]; }
+		}
+		if (left == nullptr && right == nullptr)
+		{
+			const PROPULSION_STATS &ps = asPropulsionStats[static_cast<size_t>(pi)];
+			left = ps.walkerIMD != nullptr ? ps.walkerIMD : ps.pIMD;
+		}
+		return;
+	}
+	const auto it = pc.menuModels.find(bodyId + "|" + pid);
+	if (it != pc.menuModels.end())
+	{
+		if (!it->second.first.empty()) { left = modelGet(WzString::fromUtf8(it->second.first)); }
+		if (!it->second.second.empty()) { right = modelGet(WzString::fromUtf8(it->second.second)); }
+	}
+	if (left == nullptr && right == nullptr)
+	{
+		if (propId.empty()) { left = modelGet(WzString::fromUtf8("znulltracks.pie")); return; }
+		for (const PropInfo &p : pc.all) { if (p.id == pid) { left = p.model; break; } }
+	}
+}
 
 void refreshDefs()
 {

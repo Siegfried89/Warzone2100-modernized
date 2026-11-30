@@ -926,6 +926,28 @@ bool modTileTextureIsDecal(int tileNo)
 	return tileNo >= 0 && tileNo < MAX_TERRAIN_TILES && mapDecals != nullptr && mapDecals[tileNo];
 }
 
+// MOD (30.11.): Ersatzauswahl fuer Untergrund-Boden bei unbekannten Kartensaetzen (modlayermap::pickPalette): natuerlicher Boden an allen
+// vier Ecken (kein Beton/Pflaster, Wasser, Fels, Gras, Schnee, verbrannter Boden). 2 = Erde/Schlamm/Geroell, 1 = Sand, 0 = ungeeignet.
+// (Die Abziehbild-Liste taugt dafuer nicht: in der Grafikstufe "Klassisch" gilt jede Kachel als Abziehbild.)
+int modTileUndergroundRank(int tileNo)
+{
+	if (tileNo < 0 || tileNo >= numTile_types || map == nullptr) { return 0; }
+	int worst = 2;
+	for (int k = 0; k < 4; ++k)
+	{
+		const int g = map[tileNo * 2 * 2 + k];
+		if (g < 0 || g >= static_cast<int>(groundTypes.size())) { return 0; }
+		const std::string &n = groundTypes[g].textureName;
+		auto has = [&n](const char *w) { return n.find(w) != std::string::npos; };
+		int r = 0;
+		if (has("tiles") || has("burned") || has("snow") || has("grass") || has("green") || has("bottom") || has("cliff")) { r = 0; }
+		else if (has("mud") || has("earth") || has("brown") || has("rubble")) { r = 2; }
+		else if (has("sand")) { r = 1; }
+		worst = std::min(worst, r);
+	}
+	return worst;
+}
+
 static bool hasDecals(WorldMapState& mapState, int i, int j)
 {
 	int index = 0;

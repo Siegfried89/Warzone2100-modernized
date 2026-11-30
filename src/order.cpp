@@ -3700,8 +3700,8 @@ bool secondarySupported(const DROID *psDroid, SECONDARY_ORDER sec)
 		supported = modarty::supported(psDroid);
 		break;
 
-	case DSO_FULLAUTO:   // MOD: bewaffnete Einheiten (keine Transporter)
-		supported = modauto::supported(psDroid);
+	case DSO_FULLAUTO:   // MOD: bewaffnete Einheiten (keine Transporter); (30.11.) Bohrfahrzeuge: selbstaendig bohren
+		supported = modauto::supported(psDroid) || modlayerdig::isDrill(psDroid);
 		break;
 
 	case DSO_MINECLEAR:   // MOD: Minenraeumer (Walze), Schuetzenpanzer und Zuege (Absitzen)

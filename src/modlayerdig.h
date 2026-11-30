@@ -16,6 +16,8 @@ namespace modlayerdig
 {
 /// ist es ein Bohrfahrzeug?
 bool isDrill(const DROID *psDroid);
+/// (Wunsch 30.11.) bohrt es selbstaendig? (Bohrfahrzeug mit Zweitbefehl DSO_FULLAUTO)
+bool autoOn(const DROID *psDroid);
 /// aus orderDroidBase: true, wenn der Befehl hier uebernommen wurde (Bohrfahrzeug im Untergrund mit Bewegungsbefehl); sonst wird
 /// ein altes Bohrziel der Einheit verworfen und false geliefert
 bool onOrder(DROID *psDroid, const DroidOrder *psOrder);

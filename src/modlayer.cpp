@@ -22,6 +22,7 @@
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/screen.h"
+#include "lib/ivis_opengl/piestate.h"   // (30.11.) Nebel im Untergrund aus
 
 #include "lib/netplay/sync_debug.h"
 
@@ -278,6 +279,7 @@ void update()
 	if (p >= 0.5f && s_current != s_target)
 	{
 		s_current = s_target;
+		pie_SetFogSuppressed(s_current == UNDERGROUND);   // (Wunsch 30.11.) im Untergrund grundsaetzlich kein Nebel
 		modlayermap::setView(s_current);   // eigene Karte der Ebene anzeigen (Gelaende, Beleuchtung neu aufbauen)
 		initEffectsSystem();               // (18.11. 12:51) Rauch/Feuer/Funken der alten Ebene nicht in der neuen zeigen
 		deselectOtherLayers(s_current);
@@ -493,7 +495,11 @@ bool hiddenInView(const BASE_OBJECT *obj)
 	if (obj->type == OBJ_DROID && modrocket::aboard(static_cast<const DROID *>(obj))) { return true; }   // (17.11. 20:56) sitzt in der Rakete
 	// Oberflaechen-Ansicht und nichts ausserhalb der Oberflaeche: nichts zu verbergen
 	if (s_current == SURFACE && s_layerOf.empty()) { return false; }
-	if (obj->type == OBJ_STRUCTURE && isShaft(static_cast<const STRUCTURE *>(obj)->pStructureType)) { return false; }   // Schaechte in jeder Ebene sichtbar
+	// (Wunsch 30.11. "man kann im Untergrund zwar bauen, aber man sieht beim Platzieren keine gruene Vorschau"): Bauvorschauen sind
+	// Schein-Bauwerke ohne eigene Ebene - sie gehoeren immer zur angezeigten Ebene (die Plaene anderer Baufahrzeuge filtert display3d)
+	if (obj->type == OBJ_STRUCTURE && static_cast<const STRUCTURE *>(obj)->status >= SS_BLUEPRINT_VALID) { return false; }
+	// Schaechte verbinden Oberflaeche und Untergrund: in beiden sichtbar, im Orbit nicht (30.11.: vorher auch dort)
+	if (obj->type == OBJ_STRUCTURE && isShaft(static_cast<const STRUCTURE *>(obj)->pStructureType)) { return s_current == ORBIT; }
 	return layerOf(obj) != s_current;
 }
 
@@ -846,6 +852,7 @@ void resetState()
 	modlayermap::reset();
 	s_current = s_target = SURFACE;
 	s_busy = false;
+	pie_SetFogSuppressed(false);
 }
 
 void shutdown()

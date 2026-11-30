@@ -5,9 +5,14 @@
 
 #include "lib/framework/frame.h"
 #include "lib/gamelib/gtime.h"
+#include "lib/ivis_opengl/imd.h"
+#include "lib/ivis_opengl/ivisdef.h"
+#include "lib/sound/audio.h"
 
 #include "action.h"
 #include "droid.h"
+#include "display3d.h"
+#include "effects.h"
 #include "fpath.h"
 #include "lighting.h"
 #include "terrain.h"
@@ -15,6 +20,8 @@
 #include "map.h"
 #include "modlayer.h"
 #include "modlayermap.h"
+#include "modclock.h"
+#include "modcontrol.h"
 #include "multiplay.h"
 #include "order.h"
 #include "orderdef.h"
@@ -26,6 +33,7 @@
 #include <string>
 #include <vector>
 #include <algorithm>
+#include <cmath>
 
 namespace modlayerdig
 {
@@ -51,6 +59,69 @@ struct Goal
 };
 
 std::map<uint32_t, Goal> s_goals;
+
+// (Wunsch 30.11. 18:31 "Button fuer selbstaendiges Bohren. Der Bohrer graebt nun selbst Wege und verbindet sie, macht daraus groessere
+// Lichtungen, graebt dann tiefere Wege"): Zweitbefehl DSO_FULLAUTO an einem Bohrfahrzeug = selbstaendig bohren. Hat es nichts zu tun, plant
+// es im Untergrund selbst den naechsten Abschnitt: 1. andere Hoehlen in der Naehe anbinden, 2. abwechselnd weiter hinaus graben (die Gaenge
+// werden mit jeder Runde laenger, weg vom Startpunkt) und an ihrem Ende eine Lichtung (3x3, jede zweite 5x5) freilegen.
+// Nur aus Spielzustand, feste Reihenfolge (auf allen Rechnern gleich); Stand im Spielstand (saveFull 40-42).
+struct AutoState
+{
+	int step = 0;
+	Vector2i anchor{-1, -1};   // Startfeld des selbstaendigen Bohrens (weiter hinaus = weg von hier)
+};
+std::map<uint32_t, AutoState> s_auto;
+
+/// (Wunsch 30.11. "waehrend des Bohrens sollte man Broeckel wegspringen sehen ... Bohrgeraeusch lauter, wie crumbling rock, mitteltief
+/// und wohlklingend"): nur Anzeige/Klang (lokal, kein Spielzustand) - Erdbrocken und etwas Staub an der Bohrstelle, etwa jede Sekunde
+/// ein Broeckel-Klang (audio/mf/crumble_0..3.ogg). Nur, wenn das Fahrzeug in der angezeigten Ebene ist.
+void digEffects(const DROID *d, const Vector2i &tile)
+{
+	if (d == nullptr || modlayer::layerOf(d) != modlayer::current() || d->visibleForLocalDisplay() == 0) { return; }
+	const int cx = world_coord(tile.x) + TILE_UNITS / 2, cy = world_coord(tile.y) + TILE_UNITS / 2;
+	// Bohrstelle: zwischen Fahrzeug und Feldmitte, an der Felswand
+	const int fx = d->pos.x + (cx - d->pos.x) * 6 / 10, fy = d->pos.y + (cy - d->pos.y) * 6 / 10;
+	static std::map<uint32_t, unsigned> s_lastSound;
+	unsigned &last = s_lastSound[d->id];
+	if (realTime - last > 1100u || last == 0)
+	{
+		last = std::max(1u, realTime);
+		static int s_tracks[4] = { -2, -2, -2, -2 };
+		const int k = rand() % 4;
+		if (s_tracks[k] == -2)
+		{
+			char name[32];
+			snprintf(name, sizeof(name), "crumble_%d.ogg", k);
+			s_tracks[k] = audio_GetTrackID(name);
+		}
+		if (s_tracks[k] >= 0) { audio_PlayStaticTrack(fx, fy, s_tracks[k]); }
+	}
+	if (!clipXY(fx, fy)) { return; }
+	static iIMDBaseShape *s_clod = nullptr;
+	static unsigned s_clodTried = 0;
+	if (modelCacheStale(s_clodTried)) { s_clod = modelGet("moddirtclod.pie"); }
+	// Richtung von der Wand zurueck zum Fahrzeug (die Brocken springen aus der Wand heraus)
+	float bx = static_cast<float>(d->pos.x - cx), by = static_cast<float>(d->pos.y - cy);
+	const float bl = std::sqrt(bx * bx + by * by);
+	if (bl > 1.f) { bx /= bl; by /= bl; } else { bx = 0.f; by = 1.f; }
+	if (s_clod != nullptr && s_clod->displayModel() != nullptr)
+	{
+		const int clods = 2 + rand() % 3;
+		for (int i = 0; i < clods; ++i)
+		{
+			Vector3i p(fx + rand() % 25 - 12, d->pos.z + 18 + rand() % 22, fy + rand() % 25 - 12);
+			const float side = static_cast<float>(rand() % 200 - 100);
+			const float out = 90.f + static_cast<float>(rand() % 140);
+			Vector3f vel(bx * out - by * side, static_cast<float>(180 + rand() % 220), by * out + bx * side);
+			addEffect(&p, EFFECT_GRAVITON, GRAVITON_TYPE_DIRT, true, s_clod->displayModel(), 0, graphicsTime, nullptr, &vel);
+		}
+	}
+	if (rand() % 3 == 0)
+	{
+		Vector3i p(fx + rand() % 31 - 15, d->pos.z + 14, fy + rand() % 31 - 15);
+		addEffect(&p, EFFECT_SMOKE, SMOKE_TYPE_DRIFTING, false, nullptr, 0, gameTime);
+	}
+}
 
 /// Oberflaeche: ein Klippenfeld wird zum Durchgang (Boden wie die Nachbarn, Ecken auf die Hoehe des Einstiegs, Blockierung weg)
 void boreSurfaceTile(int x, int y, int groundHeight, int fallbackX, int fallbackY)
@@ -145,8 +216,157 @@ bool onQueue(DROID *psDroid, const DroidOrder *psOrder)
 	return true;
 }
 
+bool autoOn(const DROID *d)
+{
+	return d != nullptr && (d->secondaryOrder & DSS_FULLAUTO_MASK) != 0 && isDrill(d);
+}
+
+namespace
+{
+constexpr int AUTO_MARGIN = 4;
+
+/// naechsten Abschnitt fuer ein selbstaendig bohrendes Fahrzeug planen (im Untergrund); true = Ziel gesetzt
+bool planAuto(DROID *d, AutoState &st)
+{
+	modlayermap::Scope sc(modlayer::UNDERGROUND);
+	const WorldMapState &m = gameWorld.map;
+	const int W = m.width, H = m.height;
+	auto inside = [&](int x, int y) { return x >= AUTO_MARGIN && y >= AUTO_MARGIN && x < W - AUTO_MARGIN && y < H - AUTO_MARGIN; };
+	auto open = [&](int x, int y) { return tileOnMap(m, x, y) && terrainType(mapTile(m, x, y)) != TER_CLIFFFACE; };
+	const Vector2i cur(map_coord(d->pos.x), map_coord(d->pos.y));
+	if (!tileOnMap(m, cur.x, cur.y)) { return false; }
+	if (st.anchor.x < 0) { st.anchor = cur; }
+	// eigene Hoehle (Felder, die das Fahrzeug ohne Bohren erreicht)
+	std::vector<char> region(static_cast<size_t>(W) * static_cast<size_t>(H), 0);
+	{
+		std::deque<Vector2i> q{cur};
+		region[static_cast<size_t>(cur.x) + static_cast<size_t>(cur.y) * W] = 1;
+		size_t n = 0;
+		while (!q.empty() && n < 6000)
+		{
+			const Vector2i c = q.front(); q.pop_front(); ++n;
+			const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
+			for (int k = 0; k < 4; ++k)
+			{
+				const int x = c.x + dx[k], y = c.y + dy[k];
+				if (!tileOnMap(m, x, y) || !open(x, y)) { continue; }
+				char &r = region[static_cast<size_t>(x) + static_cast<size_t>(y) * W];
+				if (r) { continue; }
+				r = 1;
+				q.emplace_back(x, y);
+			}
+		}
+	}
+	auto inRegion = [&](int x, int y) { return tileOnMap(m, x, y) && region[static_cast<size_t>(x) + static_cast<size_t>(y) * W] != 0; };
+	Goal g;
+	g.player = d->player;
+	// 1. Anbinden: naechste fremde offene Stelle (andere Hoehle, Schacht-Kammer, Gang eines anderen Bohrers) in 22 Feldern
+	{
+		int best = -1, bx = 0, by = 0;
+		for (int r = 2; r <= 22 && best < 0; ++r)
+		{
+			for (int y = cur.y - r; y <= cur.y + r; ++y)
+			{
+				for (int x = cur.x - r; x <= cur.x + r; ++x)
+				{
+					if (std::max(std::abs(x - cur.x), std::abs(y - cur.y)) != r || !inside(x, y) || !open(x, y) || inRegion(x, y)) { continue; }
+					const int dist = std::abs(x - cur.x) + std::abs(y - cur.y);
+					if (best < 0 || dist < best) { best = dist; bx = x; by = y; }
+				}
+			}
+		}
+		if (best >= 0)
+		{
+			g.tile = Vector2i(bx, by);
+			s_goals[d->id] = g;
+			++st.step;
+			return true;
+		}
+	}
+	// 2. Lichtung (ungerade Schritte) am aktuellen Ort: alle Felsfelder im Quadrat, von innen nach aussen
+	if ((st.step & 1) != 0)
+	{
+		const int R = ((st.step / 2) % 2 == 0) ? 1 : 2;
+		std::vector<Vector2i> rock;
+		for (int ring = 1; ring <= R; ++ring)
+		{
+			for (int y = cur.y - ring; y <= cur.y + ring; ++y)
+			{
+				for (int x = cur.x - ring; x <= cur.x + ring; ++x)
+				{
+					if (std::max(std::abs(x - cur.x), std::abs(y - cur.y)) != ring || !inside(x, y) || open(x, y)) { continue; }
+					rock.emplace_back(x, y);
+				}
+			}
+		}
+		++st.step;
+		if (!rock.empty())
+		{
+			g.tile = rock.front();
+			for (size_t i = 1; i < rock.size(); ++i) { g.route.push_back(rock[i]); }
+			g.route.push_back(cur);   // zurueck in die Mitte
+			s_goals[d->id] = g;
+			return true;
+		}
+	}
+	// 3. weiter hinaus: von acht Richtungen die mit dem meisten unberuehrten Fels, bevorzugt weg vom Startpunkt; jede Runde laenger
+	{
+		const int len = 8 + 3 * ((st.step / 2) % 4);   // 8, 11, 14, 17 Felder
+		static const int dirs[8][2] = { {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1} };
+		int bestScore = -1000000, bestK = -1;
+		Vector2i bestT;
+		const int rot = static_cast<int>((d->id + static_cast<uint32_t>(st.step)) % 8u);
+		for (int kk = 0; kk < 8; ++kk)
+		{
+			const int k = (kk + rot) % 8;
+			Vector2i t(cur.x + dirs[k][0] * len, cur.y + dirs[k][1] * len);
+			t.x = std::clamp(t.x, AUTO_MARGIN, W - AUTO_MARGIN - 1);
+			t.y = std::clamp(t.y, AUTO_MARGIN, H - AUTO_MARGIN - 1);
+			if (t == cur) { continue; }
+			int rockCount = 0, steps = 0;
+			for (int i = 1; i <= len; ++i)
+			{
+				const int x = cur.x + dirs[k][0] * i, y = cur.y + dirs[k][1] * i;
+				if (!inside(x, y)) { break; }
+				++steps;
+				if (!open(x, y)) { ++rockCount; }
+			}
+			if (steps < 3) { continue; }
+			const int away = dirs[k][0] * (cur.x - st.anchor.x) + dirs[k][1] * (cur.y - st.anchor.y);
+			const int score = rockCount * 4 + std::clamp(away, -20, 20) * 2 + steps;
+			if (score > bestScore) { bestScore = score; bestK = k; bestT = t; }
+		}
+		++st.step;
+		if (bestK >= 0)
+		{
+			g.tile = bestT;
+			s_goals[d->id] = g;
+			return true;
+		}
+	}
+	return false;
+}
+
+/// selbstaendig bohrende Fahrzeuge ohne Auftrag bekommen den naechsten Abschnitt (einmal je Sekunde)
+void autoTick(GameWorld &world)
+{
+	if (!modclock::every(1000, 350)) { return; }
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		for (DROID *d : world.objects.droids[p])
+		{
+			if (d == nullptr || d->died || !autoOn(d)) { if (d != nullptr) { s_auto.erase(d->id); } continue; }
+			if (modlayer::layerOf(d) != modlayer::UNDERGROUND || modcontrol::manual(d)) { continue; }
+			if (s_goals.count(d->id) != 0 || d->order.type != DORDER_NONE || d->action != DACTION_NONE) { continue; }
+			planAuto(d, s_auto[d->id]);
+		}
+	}
+}
+} // namespace
+
 void tick(GameWorld &world)
 {
+	autoTick(world);
 	if (s_goals.empty()) { return; }
 	for (auto it = s_goals.begin(); it != s_goals.end();)
 	{
@@ -159,7 +379,7 @@ void tick(GameWorld &world)
 		}
 		if (g.digging)
 		{
-			if (gameTime < g.digUntil) { ++it; continue; }
+			if (gameTime < g.digUntil) { digEffects(d, g.digTile); ++it; continue; }
 			g.digging = false;
 			if (g.surface)
 			{
@@ -227,6 +447,7 @@ void tick(GameWorld &world)
 void reset()
 {
 	s_goals.clear();
+	s_auto.clear();
 }
 
 void saveFull(std::vector<int64_t> &out)
@@ -241,6 +462,10 @@ void saveFull(std::vector<int64_t> &out)
 		for (const Vector2i &t : g.route) { put(30, kv.first, t.x); put(31, kv.first, t.y); }   // in Reihenfolge
 		for (const Vector2i &t : g.bored) { put(32, kv.first, t.x); put(33, kv.first, t.y); }
 	}
+	for (const auto &kv : s_auto)   // (30.11.) selbstaendiges Bohren
+	{
+		put(40, kv.first, kv.second.step); put(41, kv.first, kv.second.anchor.x); put(42, kv.first, kv.second.anchor.y);
+	}
 }
 
 void loadFull(const std::vector<int64_t> &in)
@@ -254,6 +479,12 @@ void loadFull(const std::vector<int64_t> &in)
 		const int iv = static_cast<int>(v);
 		(void)id; (void)u; (void)iv;
 		if (tag < 10) { continue; }
+		if (tag >= 40 && tag <= 42)
+		{
+			AutoState &a = s_auto[id];
+			if (tag == 40) { a.step = iv; } else if (tag == 41) { a.anchor.x = iv; } else { a.anchor.y = iv; }
+			continue;
+		}
 		Goal &g = s_goals[id];
 		switch (tag)
 		{

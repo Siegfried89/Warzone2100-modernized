@@ -73,6 +73,10 @@ bool pie_GetFogEnabled();
 //fog currently on
 void pie_SetFogStatus(bool val);
 bool pie_GetFogStatus();
+/// MOD (Wunsch 30.11. "Nebel ist im Untergrund grundsaetzlich ausgeschaltet"): Nebel voruebergehend unterdruecken (Untergrund-Ansicht),
+/// ohne die Einstellung des Spielers zu aendern
+void pie_SetFogSuppressed(bool suppressed);
+bool pie_GetFogSuppressed();
 void pie_SetFogColour(PIELIGHT colour);
 PIELIGHT pie_GetFogColour() WZ_DECL_PURE;
 void pie_UpdateFogDistance(float begin, float end);

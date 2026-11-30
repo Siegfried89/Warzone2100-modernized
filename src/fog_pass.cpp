@@ -58,6 +58,12 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 	display3d_fillPassReadUvScaleClamp(passCtx, 1, constants.uvScaleClamp);
 	constants.fogBegin = renderState.fogBegin;
 	constants.fogEnd = renderState.fogEnd;
+	if (pie_GetFogSuppressed())
+	{
+		// MOD (30.11.): kein Nebel im Untergrund - der Durchgang bleibt (Schaerfentiefe), der Nebel beginnt erst weit hinter allem
+		constants.fogBegin = 1.0e9f;
+		constants.fogEnd = 2.0e9f;
+	}
 	constants.linearLighting = gfx_api::context::get().linearLightingEnabled() ? 1.f : 0.f;
 
 	// MOD: Schaerfentiefe (reine Bildschirmdarstellung, hat mit dem Spielablauf nichts zu tun):

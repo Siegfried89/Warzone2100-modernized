@@ -286,7 +286,7 @@ std::vector<size_t> s_alBtns, s_alHullBtns, s_alLibBtns;
 bool s_alHasUndo = false;       // eine Stufe zurueck (letzte Aenderung aus der Liste)
 modcompbody::Def s_alUndo;
 std::vector<modcompbody::AnimSetInfo> s_alSets;   // eigene Saetze (beim Oeffnen und nach Aenderungen gelesen)
-constexpr float PM_X = 262, PM_Y = 178, PM_W = 206, PM_H = 156;   // Parts-Fenster (unten rechts in der Ansicht; (27.11.) hoeher: Antriebsplaetze)
+constexpr float PM_X = 262, PM_Y = 158, PM_W = 206, PM_H = 176;   // Parts-Fenster (unten rechts in der Ansicht; (27.11.) hoeher: Antriebsplaetze)
 const float SHAPE_STEPS[3] = { 0.05f, 0.10f, 0.25f };
 int s_step = 1, s_angle = 1;
 float s_yaw = 215.f, s_pitch = 24.f, s_zoom = 1.f;
@@ -976,6 +976,63 @@ const iIMDShape *driveShape(const modcompbody::Drive &dr)
 	return b->driveModel->displayModel();
 }
 
+/// (Wunsch 30.11.) Name des festen Antriebs eines Platzes ("free" = im Unit Designer waehlbar)
+std::string drivePropName(const modcompbody::Drive &dr)
+{
+	if (dr.prop.empty()) { return "free"; }
+	for (const modcompbody::PropInfo &p : modcompbody::propCatalog()) { if (p.id == dr.prop) { return p.name; } }
+	return dr.prop;
+}
+
+/// (Wunsch 30.11. "die Art des Drives schon in der Hull Forge einstellen ... 3 Ketten, 2 Hover, 1 Raeder gleichzeitig"): Antrieb des
+/// gewaehlten Platzes weiterschalten (frei -> alle baubaren Antriebe -> frei)
+void cycleDriveProp(int dir)
+{
+	if (!driveSelected()) { setStatus("Select a drive first (SLOTS list or click it).", true); return; }
+	const std::vector<modcompbody::PropInfo> &props = modcompbody::propCatalog();
+	if (props.empty()) { setStatus("No propulsion types found.", true); return; }
+	modcompbody::Drive &dr = s_def.drives[static_cast<size_t>(s_selDrive)];
+	int cur = -1;
+	for (size_t i = 0; i < props.size(); ++i) { if (props[i].id == dr.prop) { cur = static_cast<int>(i); break; } }
+	const int n = static_cast<int>(props.size()) + 1;   // + "frei"
+	int k = ((cur + 1 + dir) % n + n) % n;
+	dr.prop = k == 0 ? std::string() : props[static_cast<size_t>(k - 1)].id;
+	s_dirty = true;
+	setStatus("Drive " + std::to_string(s_selDrive + 1) + ": " + (dr.prop.empty() ? std::string("free - chosen in the Unit Designer") : drivePropName(dr) + " (fixed)"));
+}
+
+/// Antriebsplatz zeichnen: fester Antrieb in der Groesse seines Rumpfes, sonst der gelbe WZ-Platzhalter (wie im Unit Designer),
+/// auf die Groesse des Laufwerks dieses Rumpfes gebracht
+void drawDrive(const modcompbody::Drive &dr, const glm::mat4 &dm, int team, const glm::mat4 &view)
+{
+	const iIMDBaseShape *ms[2] = { nullptr, nullptr };
+	modcompbody::driveModels(driveBodyId(dr), dr.prop, ms[0], ms[1]);
+	const iIMDShape *ref = driveShape(dr);   // Laufwerk des Rumpfes (Groesse)
+	bool placeholder = dr.prop.empty();
+	if (!placeholder && ms[0] == nullptr && ms[1] == nullptr)
+	{
+		placeholder = true;
+		modcompbody::driveModels(driveBodyId(dr), std::string(), ms[0], ms[1]);
+	}
+	for (const iIMDBaseShape *m : ms)
+	{
+		const iIMDShape *sh = m != nullptr ? m->displayModel() : nullptr;
+		if (sh == nullptr) { continue; }
+		glm::mat4 mm = dm;
+		if (placeholder && ref != nullptr && ref != sh)
+		{
+			// Platzhalter auf die Masse des echten Laufwerks strecken
+			const glm::vec3 rmin(ref->min.x, ref->min.y, ref->min.z), rmax(ref->max.x, ref->max.y, ref->max.z);
+			const glm::vec3 pmin(sh->min.x, sh->min.y, sh->min.z), pmax(sh->max.x, sh->max.y, sh->max.z);
+			const glm::vec3 pe = glm::max(pmax - pmin, glm::vec3(1.f));
+			const glm::vec3 sc = (rmax - rmin) / pe;
+			mm = dm * glm::translate(glm::mat4(1.f), (rmin + rmax) * 0.5f) * glm::scale(glm::mat4(1.f), glm::max(sc, glm::vec3(0.05f)))
+			     * glm::translate(glm::mat4(1.f), -(pmin + pmax) * 0.5f);
+		}
+		pie_Draw3DShape(sh, 0, team, WZCOL_WHITE, pie_BUTTON, 0, mm, view);
+	}
+}
+
 void addDrive()
 {
 	if (s_def.parts.empty()) { setStatus("Add a hull first.", true); return; }
@@ -1000,7 +1057,7 @@ void addDrive()
 	selectDrive(static_cast<int>(s_def.drives.size()) - 1);
 	s_dirty = true;
 	play("mfui_clank.ogg");
-	setStatus("Drive " + std::to_string(s_def.drives.size()) + " added - move it with MOVE, turn it with Turn; each drive gets its own propulsion in the Unit Designer.");
+	setStatus("Drive " + std::to_string(s_def.drives.size()) + " added - move it with MOVE, turn it with Turn; set its propulsion with Type (free = chosen in the Unit Designer).");
 }
 
 void removeDrive(int k)
@@ -2023,7 +2080,7 @@ void drawBay(const Ctx &c)
 		const modcompbody::Drive &dr = s_def.drives[i];
 		const glm::mat4 dm = base * modcompbody::driveMatrix(dr);
 		const iIMDShape *sh = driveShape(dr);
-		if (sh != nullptr) { pie_Draw3DShape(sh, 0, team, WZCOL_WHITE, pie_BUTTON, 0, dm, view); }
+		drawDrive(dr, dm, team, view);   // (30.11.) fester Antrieb oder gelber Platzhalter
 		const bool dsel = static_cast<int>(i) == s_selDrive;
 		Vector2i sp;
 		if (sh != nullptr && dsel)
@@ -2248,7 +2305,7 @@ void drawScreen(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 			const bool dsel = di == s_selDrive;
 			if (dsel) { pie_UniTransBoxFill(c.X(481), ry, c.X(633), ry + c.L(LIST_ROW_H) - 1, pal_RGBA(30, 140, 90, 170)); }
 			const modcompbody::Drive &dr = s_def.drives[static_cast<size_t>(di)];
-			std::string t = "Drive " + std::to_string(di + 1) + "  " + bodyName(driveBodyId(dr)) + " size";
+			std::string t = "Drive " + std::to_string(di + 1) + "  " + drivePropName(dr) + ", " + bodyName(driveBodyId(dr)) + " size";
 			if (std::fabs(dr.scale - 1.f) > 1e-3f) { t += " " + std::to_string(static_cast<int>(std::lround(dr.scale * 100.f))) + "%"; }
 			wzText(fitW(t, c.L(146), TK_ROW, S), c.X(484), ry + c.L(1), dsel ? pal_RGBA(255, 255, 255, 255) : pal_RGBA(140, 240, 180, 255), TK_ROW, S);
 			continue;
@@ -2340,10 +2397,14 @@ void drawScreen(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 		if (s_texPick) { wzText("click a hull on the left", c.X(PM_X + 6), c.Y(PM_Y + 72), pal_RGBA(120, 255, 170, 255), TK_ROW, S); }
 		// (27.11.) Antriebsplaetze
 		std::string dl = "Drives " + std::to_string(s_def.drives.size()) + "/" + std::to_string(modcompbody::MAX_DRIVES);
-		if (driveSelected()) { dl += "   drive " + std::to_string(s_selDrive + 1) + ": " + bodyName(driveBodyId(s_def.drives[static_cast<size_t>(s_selDrive)])) + " size"; }
+		if (driveSelected())
+		{
+			const modcompbody::Drive &sd = s_def.drives[static_cast<size_t>(s_selDrive)];
+			dl += "   drive " + std::to_string(s_selDrive + 1) + ": " + drivePropName(sd) + ", " + bodyName(driveBodyId(sd)) + " size";
+		}
 		else if (s_def.drives.empty()) { dl += "   (none: one drive under the chassis)"; }
 		wzText(fitW(dl, c.L(PM_W - 12), TK_ROW, S), c.X(PM_X + 6), c.Y(PM_Y + 92), WZCOL_TEXT_BRIGHT, TK_ROW, S);
-		if (s_drivePick) { wzText("click a hull on the left: its drive size", c.X(PM_X + 6), c.Y(PM_Y + 124), pal_RGBA(120, 255, 170, 255), TK_ROW, S); }
+		if (s_drivePick) { wzText("click a hull on the left: its drive size", c.X(PM_X + 6), c.Y(PM_Y + 144), pal_RGBA(120, 255, 170, 255), TK_ROW, S); }
 	}
 
 	// ---- (27.11. 23:19) Animations-Liste (Knoepfe und Zeilen-Rahmen zeichnen sich selbst darueber)
@@ -2756,10 +2817,19 @@ void buildScreen()
 		}, []() { return s_drivePick; });
 		addBtn0(parent, PM_X + 146, PM_Y + 106, 27, 16, -1, "-", "Selected drive smaller", []() { scaleDrive(1.f / 1.1f); });
 		addBtn0(parent, PM_X + 175, PM_Y + 106, 27, 16, -1, "+", "Selected drive bigger", []() { scaleDrive(1.1f); });
-		addBtn0(parent, PM_X + 4, PM_Y + 137, 70, 16, -1, "Edit parts", "Back to moving and turning the parts (instead of a weapon slot or drive)", []() {
+		// (Wunsch 30.11.) Antriebsart je Platz: frei (Unit Designer) oder fest - Ketten, Hover, Raeder ... beliebig gemischt
+		addBtn0(parent, PM_X + 4, PM_Y + 125, 66, 16, -1, "< Type", "Previous propulsion type for the selected drive (free = chosen in the Unit Designer)", []() { cycleDriveProp(-1); });
+		addBtn0(parent, PM_X + 72, PM_Y + 125, 66, 16, -1, "Type >", "Next propulsion type for the selected drive (tracks, hover, wheels ... any mix)", []() { cycleDriveProp(1); });
+		addBtn0(parent, PM_X + 140, PM_Y + 125, 62, 16, -1, "Free", "The selected drive gets its propulsion in the Unit Designer again", []() {
+			if (!driveSelected()) { setStatus("Select a drive first (SLOTS list or click it).", true); return; }
+			s_def.drives[static_cast<size_t>(s_selDrive)].prop.clear();
+			s_dirty = true;
+			setStatus("Drive " + std::to_string(s_selDrive + 1) + ": free - chosen in the Unit Designer");
+		});
+		addBtn0(parent, PM_X + 4, PM_Y + 157, 70, 16, -1, "Edit parts", "Back to moving and turning the parts (instead of a weapon slot or drive)", []() {
 			s_selMount = -1; s_selDrive = -1; if (s_sel < 0 && !s_def.parts.empty()) { s_sel = 0; }
 		});
-		addBtn0(parent, PM_X + PM_W - 64, PM_Y + 137, 60, 16, -1, "Done", "Close the parts window", []() { partsShow(false); });
+		addBtn0(parent, PM_X + PM_W - 64, PM_Y + 157, 60, 16, -1, "Done", "Close the parts window", []() { partsShow(false); });
 		s_partsBtns.clear();
 		for (size_t k = first; k < s_btns.size(); ++k) { s_partsBtns.push_back(k); }
 	}

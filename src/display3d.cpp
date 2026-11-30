@@ -2459,7 +2459,8 @@ void displayBlueprints(const glm::mat4 &viewMatrix, const glm::mat4 &perspective
 		STRUCT_STATES state = player == selectedPlayer ? SS_BLUEPRINT_PLANNED : SS_BLUEPRINT_PLANNED_BY_ALLY;
 		for (const DROID *psDroid : gameWorld.objects.droids[player])
 		{
-			if (psDroid->droidType == DROID_CONSTRUCT || psDroid->droidType == DROID_CYBORG_CONSTRUCT)
+			// MOD (30.11.): geplante Bauten nur in der Ebene des Baufahrzeugs
+			if ((psDroid->droidType == DROID_CONSTRUCT || psDroid->droidType == DROID_CYBORG_CONSTRUCT) && !modlayer::hiddenInView(psDroid))
 			{
 				renderBuildOrder(psDroid->player, psDroid->order, state);
 				//now look thru' the list of orders to see if more building sites
@@ -2541,6 +2542,12 @@ static void displayDelivPoints(const glm::mat4& viewMatrix, const glm::mat4 &per
 	{
 		if (clipXY(psDelivPoint->coords.x, psDelivPoint->coords.y))
 		{
+			// MOD (30.11.): Sammelpunkte nur in der Ebene ihrer Fabrik (vorher auch im Untergrund und im Orbit)
+			if (modlayer::current() != modlayer::SURFACE || modlayer::active())
+			{
+				const STRUCTURE *fac = findDeliveryFactory(psDelivPoint);
+				if (fac != nullptr && modlayer::hiddenInView(fac)) { continue; }
+			}
 			renderDeliveryPoint(psDelivPoint, false, viewMatrix, perspectiveViewMatrix);
 		}
 	}
@@ -6062,7 +6069,8 @@ static void doConstructionLines(const glm::mat4 &viewMatrix)
 		{
 			if (clipXY(psDroid->pos.x, psDroid->pos.y)
 			    && psDroid->visibleForLocalDisplay() == UBYTE_MAX
-			    && psDroid->sMove.Status != MOVESHUFFLE)
+			    && psDroid->sMove.Status != MOVESHUFFLE
+			    && !modlayer::hiddenInView(psDroid))   // MOD (30.11.): Baustrahlen nur in der Ebene des Baufahrzeugs
 			{
 				if (psDroid->action == DACTION_BUILD)
 				{

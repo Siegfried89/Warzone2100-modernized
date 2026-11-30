@@ -221,9 +221,22 @@ void pie_UpdateFogDistance(float begin, float end)
 	rendStates.fogEnd = end;
 }
 
+static bool fogSuppressed = false;
+
+void pie_SetFogSuppressed(bool suppressed)
+{
+	fogSuppressed = suppressed;
+	if (suppressed) { rendStates.fog = false; }
+}
+
+bool pie_GetFogSuppressed()
+{
+	return fogSuppressed;
+}
+
 void pie_SetFogStatus(bool val)
 {
-	if (rendStates.fogEnabled)
+	if (rendStates.fogEnabled && !fogSuppressed)
 	{
 		//fog enabled so toggle if required
 		rendStates.fog = val;

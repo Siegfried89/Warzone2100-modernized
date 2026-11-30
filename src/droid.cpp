@@ -1787,7 +1787,9 @@ static void modForEachExtraDrive(const uint16_t (&asParts)[DROID_MAXCOMP], const
 	for (size_t i = 1; i < n; ++i)
 	{
 		size_t p = asParts[COMP_PROPULSION];
-		if (i < modSlots.numDrive && modSlots.driveProp[i] > 0 && modSlots.driveProp[i] < asPropulsionStats.size()) { p = modSlots.driveProp[i]; }
+		const int fixedProp = modcompbody::driveFixedProp(asParts[COMP_BODY], i);   // (30.11.) in der Hull Forge festgelegt
+		if (fixedProp >= 0) { p = static_cast<size_t>(fixedProp); }
+		else if (i < modSlots.numDrive && modSlots.driveProp[i] > 0 && modSlots.driveProp[i] < asPropulsionStats.size()) { p = modSlots.driveProp[i]; }
 		if (p < asPropulsionStats.size()) { fn(p); }
 	}
 }
