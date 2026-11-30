@@ -299,10 +299,18 @@ namespace
 constexpr size_t WZ_BUFIO_SIZE = 32 * 1024;
 constexpr PHYSFS_uint64 WZ_BUFIO_NOWHERE = ~static_cast<PHYSFS_uint64>(0);
 
+#if defined(WZ_OS_WIN)
+typedef HANDLE WzRawFile;   // Win32 handle: no C runtime stream (its table is limited to 512 open streams)
+static const WzRawFile WZ_NO_FILE = INVALID_HANDLE_VALUE;
+#else
+typedef FILE *WzRawFile;
+static const WzRawFile WZ_NO_FILE = nullptr;
+#endif
+
 struct WzBufferedIo
 {
 	std::string path;
-	FILE *fp = nullptr;
+	WzRawFile fp = WZ_NO_FILE;
 	PHYSFS_uint64 length = 0;
 	PHYSFS_uint64 pos = 0;                      // logical read position
 	PHYSFS_uint64 fpPos = WZ_BUFIO_NOWHERE;     // where fp stands (saves a seek per refill)
@@ -311,28 +319,56 @@ struct WzBufferedIo
 	std::vector<uint8_t> buf;
 };
 
-FILE *wzOpenReadBinary(const std::string &path)
+#if defined(WZ_OS_WIN)
+std::vector<wchar_t> wzWidePath(const std::string &path)
+{
+	const int wlen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+	if (wlen <= 0) { return {}; }
+	std::vector<wchar_t> wpath(static_cast<size_t>(wlen), 0);
+	if (MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wlen) == 0) { return {}; }
+	return wpath;
+}
+#endif
+
+WzRawFile wzOpenReadBinary(const std::string &path)
 {
 #if defined(WZ_OS_WIN)
-	const int wlen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
-	if (wlen <= 0) { return nullptr; }
-	std::vector<wchar_t> wpath(static_cast<size_t>(wlen), 0);
-	if (MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wlen) == 0) { return nullptr; }
-	return _wfopen(wpath.data(), L"rb");
+	const std::vector<wchar_t> wpath = wzWidePath(path);
+	if (wpath.empty()) { return WZ_NO_FILE; }
+	return CreateFileW(wpath.data(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 #else
 	return fopen(path.c_str(), "rb");
+#endif
+}
+
+void wzCloseFile(WzRawFile f)
+{
+#if defined(WZ_OS_WIN)
+	CloseHandle(f);
+#else
+	fclose(f);
+#endif
+}
+
+/// length of the file, -1 on error
+PHYSFS_sint64 wzFileLength(WzRawFile f)
+{
+#if defined(WZ_OS_WIN)
+	LARGE_INTEGER size;
+	return GetFileSizeEx(f, &size) ? static_cast<PHYSFS_sint64>(size.QuadPart) : -1;
+#else
+	if (fseeko(f, 0, SEEK_END) != 0) { return -1; }
+	return static_cast<PHYSFS_sint64>(ftello(f));
 #endif
 }
 
 bool wzIsRegularFile(const std::string &path)
 {
 #if defined(WZ_OS_WIN)
-	const int wlen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
-	if (wlen <= 0) { return false; }
-	std::vector<wchar_t> wpath(static_cast<size_t>(wlen), 0);
-	if (MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wlen) == 0) { return false; }
-	struct _stat64 st;
-	return _wstat64(wpath.data(), &st) == 0 && (st.st_mode & _S_IFREG) != 0;
+	const std::vector<wchar_t> wpath = wzWidePath(path);
+	if (wpath.empty()) { return false; }
+	const DWORD attr = GetFileAttributesW(wpath.data());
+	return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
 #else
 	struct stat st;
 	return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
@@ -343,7 +379,9 @@ bool wzSeekFile(WzBufferedIo *b, PHYSFS_uint64 offset)
 {
 	if (b->fpPos == offset) { return true; }
 #if defined(WZ_OS_WIN)
-	const bool ok = _fseeki64(b->fp, static_cast<__int64>(offset), SEEK_SET) == 0;
+	LARGE_INTEGER to;
+	to.QuadPart = static_cast<LONGLONG>(offset);
+	const bool ok = SetFilePointerEx(b->fp, to, nullptr, FILE_BEGIN) != 0;
 #else
 	const bool ok = fseeko(b->fp, static_cast<off_t>(offset), SEEK_SET) == 0;
 #endif
@@ -353,6 +391,18 @@ bool wzSeekFile(WzBufferedIo *b, PHYSFS_uint64 offset)
 
 size_t wzReadFile(WzBufferedIo *b, void *dst, size_t n)
 {
+#if defined(WZ_OS_WIN)
+	size_t got = 0;
+	while (got < n)
+	{
+		DWORD chunk = 0;
+		const DWORD want = static_cast<DWORD>(std::min<size_t>(n - got, 0x40000000));
+		if (!ReadFile(b->fp, static_cast<uint8_t *>(dst) + got, want, &chunk, nullptr) || chunk == 0) { break; }
+		got += chunk;
+	}
+	if (got < n) { b->fpPos = WZ_BUFIO_NOWHERE; } else { b->fpPos += got; }
+	return got;
+#else
 	const size_t got = fread(dst, 1, n, b->fp);
 	if (got < n)
 	{
@@ -364,6 +414,7 @@ size_t wzReadFile(WzBufferedIo *b, void *dst, size_t n)
 		b->fpPos += got;
 	}
 	return got;
+#endif
 }
 
 PHYSFS_Io *wzCreateBufferedIo(const std::string &path);
@@ -445,25 +496,19 @@ int wzBufFlush(PHYSFS_Io *)
 void wzBufDestroy(PHYSFS_Io *io)
 {
 	WzBufferedIo *b = static_cast<WzBufferedIo *>(io->opaque);
-	if (b->fp) { fclose(b->fp); }
+	if (b->fp != WZ_NO_FILE) { wzCloseFile(b->fp); }
 	delete b;
 	delete io;
 }
 
 PHYSFS_Io *wzCreateBufferedIo(const std::string &path)
 {
-	FILE *fp = wzOpenReadBinary(path);
-	if (fp == nullptr) { return nullptr; }
-#if defined(WZ_OS_WIN)
-	const bool atEnd = _fseeki64(fp, 0, SEEK_END) == 0;
-	const PHYSFS_sint64 len = atEnd ? static_cast<PHYSFS_sint64>(_ftelli64(fp)) : -1;
-#else
-	const bool atEnd = fseeko(fp, 0, SEEK_END) == 0;
-	const PHYSFS_sint64 len = atEnd ? static_cast<PHYSFS_sint64>(ftello(fp)) : -1;
-#endif
+	WzRawFile fp = wzOpenReadBinary(path);
+	if (fp == WZ_NO_FILE) { return nullptr; }
+	const PHYSFS_sint64 len = wzFileLength(fp);
 	if (len < 0)
 	{
-		fclose(fp);
+		wzCloseFile(fp);
 		return nullptr;
 	}
 	WzBufferedIo *b = new WzBufferedIo();
