@@ -190,6 +190,26 @@ bool enemyDirection(unsigned player, const Vector2i &p, double &ex, double &ey)
 }
 } // namespace
 
+/// (30.11.) steht der Infanterist dicht an einer eigenen/verbuendeten Sandsackmauer (Deckung an der Langseite)?
+static bool behindSandbags(const DROID *d)
+{
+	if (d == nullptr) { return false; }
+	const int tx = map_coord(d->pos.x), ty = map_coord(d->pos.y);
+	const int64_t near2 = static_cast<int64_t>(DIST_TILE * 9 / 10) * (DIST_TILE * 9 / 10);
+	for (int y = ty - 2; y <= ty + 2; ++y)
+	{
+		for (int x = tx - 2; x <= tx + 2; ++x)
+		{
+			if (!tileOnMap(gameWorld.map, x, y)) { continue; }
+			const MAPTILE *t = mapTile(gameWorld.map, x, y);
+			if (t == nullptr || t->psObject == nullptr || t->psObject->type != OBJ_STRUCTURE) { continue; }
+			const STRUCTURE *s = static_cast<const STRUCTURE *>(t->psObject);
+			if (sandbagWall(s, d->player) && dist2(s->pos.x, s->pos.y, d->pos.x, d->pos.y) <= near2) { return true; }
+		}
+	}
+	return false;
+}
+
 bool isCoverWall(const BASE_OBJECT *obj, const DROID *dominant)
 {
 	if (obj == nullptr || dominant == nullptr || obj->type != OBJ_STRUCTURE || !modoil::isInfantry(dominant)) { return false; }
@@ -452,7 +472,7 @@ void tick()
 		{
 			if (d->died || !modoil::isInfantry(d) || d->action != DACTION_NONE) { continue; }
 			if (d->order.type != DORDER_NONE && d->order.type != DORDER_GUARD && d->order.type != DORDER_HOLD) { continue; }
-			if (!(modoil::droidInTrench(d) || modterrain::droidInCover(d))) { continue; }
+			if (!(modoil::droidInTrench(d) || modterrain::droidInCover(d) || behindSandbags(d))) { continue; }
 			if (!baseDone)
 			{
 				baseDone = true;
