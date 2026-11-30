@@ -788,6 +788,7 @@ void openSite(int tileX, int tileY, int player, int rad, int revealRad)
 			{
 				dst.texture = src.texture;
 				dst.height = src.height;
+				mapNoteHeightChange(m, x, y);   // (30.11.) Sicht der Objekte im Untergrund nachziehen (frueher blieb sie beim Stand vor dem Freilegen)
 			}
 		}
 	}
@@ -841,7 +842,7 @@ bool drillTile(int tileX, int tileY, int player, int revealRad)
 			if (!tileOnMap(m, cx, cy)) { continue; }
 			const bool low = isOpen(cx, cy) || isOpen(cx - 1, cy) || isOpen(cx, cy - 1) || isOpen(cx - 1, cy - 1);
 			const uint32_t hv = hash2(cx, cy, salt);
-			mapTile(m, cx, cy)->height = low ? static_cast<int32_t>(hv % 24u) : static_cast<int32_t>(330u + (hv >> 8) % 110u);
+			setTileHeight(m, cx, cy, low ? static_cast<int32_t>(hv % 24u) : static_cast<int32_t>(330u + (hv >> 8) % 110u));   // (30.11.) meldet die Aenderung (Sicht)
 		}
 	}
 	mapSetupLayerWorld(m);
