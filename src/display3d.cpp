@@ -173,6 +173,7 @@ static void	calcFlagPosScreenCoords(SDWORD *pX, SDWORD *pY, SDWORD *pR, const gl
 static void	drawTiles(iView *player, LightingData& lightData, LightMap& lightmap, ILightingManager& lightManager);
 static void	display3DProjectiles(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
 static void	emitProjectileLights(LightingData &lightData);
+static void	emitUndergroundLights(LightingData &lightData);
 static void	drawDroidAndStructureSelections();
 static void	drawDroidSelections();
 static void	drawStructureSelections();
@@ -1500,6 +1501,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	atmosUpdateSystem(gameWorld.map);
 	avUpdateTiles(gameWorld.map);
 	emitProjectileLights(lightData);
+	emitUndergroundLights(lightData);
 	wzPerfEnd(PERF_EFFECTS);
 
 	// The lightmap need to be ready at this point
@@ -2021,6 +2023,34 @@ static void emitProjectileLights(LightingData &lightData)
 		recordProjectileLight(psObj->id, position, weaponIndex);
 	}
 	emitProjectileFades(lightData);
+}
+
+/// MOD (Wunsch 30.11. 23:41 "echtes Punktlicht um Einheiten im Untergrund", wie in MF): im Untergrund ist der Boden dunkel
+/// (modlayermap::shadeUnderground); sichtbare Einheiten und Gebaeude leuchten ihre Umgebung warmweiss aus (Lichtkarte, additiv).
+static void emitUndergroundLights(LightingData &lightData)
+{
+	if (modlayer::current() != modlayer::UNDERGROUND) { return; }
+	const PIELIGHT warm = pal_RGBA(31, 29, 26, 255);   // wie im MF-Bild (gemessen): Median gleich, hellste Stellen ~85
+	auto push = [&lightData, &warm](const BASE_OBJECT *o, UDWORD range) {
+		if (!o->visibleForLocalDisplay()) { return; }
+		LIGHT light;
+		light.position = Vector3i(o->pos.x, o->pos.z + 64, o->pos.y);   // Hoehe ist die mittlere Komponente
+		light.range = range;
+		light.colour = warm;
+		lightData.lights.push_back(light);
+	};
+	for (unsigned player = 0; player < MAX_PLAYERS; ++player)
+	{
+		for (const DROID *psDroid : gameWorld.objects.droids[player])
+		{
+			if (modlayer::layerOf(psDroid) == modlayer::UNDERGROUND) { push(psDroid, DIST_TILE * 6); }
+		}
+		for (const STRUCTURE *psStruct : gameWorld.objects.structures[player])
+		{
+			// Schaechte stehen in beiden Ebenen (Aufzug unten)
+			if (modlayer::layerOf(psStruct) == modlayer::UNDERGROUND || modlayer::isShaftStats(psStruct->pStructureType)) { push(psStruct, DIST_TILE * 8); }
+		}
+	}
 }
 
 /// Draw a projectile to the screen

@@ -365,21 +365,9 @@ int32_t undergroundHeight(bool low, uint32_t hv)
 	return low ? 8 : static_cast<int32_t>(150u + (hv >> 8) % 12u);
 }
 
-/// glatter Zufallswert 0..1 (Gitter alle `cell` Felder, dazwischen weich verblendet)
-static float smoothNoise(int x, int y, int cell, uint32_t salt)
-{
-	const int gx = (x >= 0 ? x : x - cell + 1) / cell, gy = (y >= 0 ? y : y - cell + 1) / cell;
-	float fx = static_cast<float>(x - gx * cell) / cell, fy = static_cast<float>(y - gy * cell) / cell;
-	fx = fx * fx * (3.f - 2.f * fx); fy = fy * fy * (3.f - 2.f * fy);
-	auto v = [salt](int a, int b) { return static_cast<float>(hash2(a, b, salt) & 0xffffu) / 65535.f; };
-	const float top = v(gx, gy) + (v(gx + 1, gy) - v(gx, gy)) * fx;
-	const float bot = v(gx, gy + 1) + (v(gx + 1, gy + 1) - v(gx, gy + 1)) * fx;
-	return top + (bot - top) * fy;
-}
-
 /// Untergrund-Licht wie in MF: Eckpunkte oben auf dem Fels bekommen kein Licht (die Wand laeuft vom beleuchteten Boden nach oben ins
-/// Schwarze, die Felsdecke ist schwarz). (Wunsch 30.11. 23:11 "in MF sieht es dynamischer aus, auch das Licht"): der Boden liegt in
-/// weichen Lichtinseln - hellere Flecken, dazwischen dunklere Zonen (zwei Rauschlagen, 9 und 4 Felder). Nur die Anzeige (Lichtkarte, Radar).
+/// Schwarze, die Felsdecke ist schwarz). (Wunsch 30.11. 23:41 "echtes Punktlicht um Einheiten"): der Boden selbst ist dunkel - hell
+/// wird er nur um Einheiten und Gebaeude (display3d emitUndergroundLights). Nur die Anzeige (Lichtkarte, Radar).
 static void shadeUnderground(WorldMapState &m, int x1, int y1, int x2, int y2)
 {
 	x1 = std::max(0, x1); y1 = std::max(0, y1);
@@ -396,8 +384,7 @@ static void shadeUnderground(WorldMapState &m, int x1, int y1, int x2, int y2)
 			}
 			else
 			{
-				const float n = 0.7f * smoothNoise(x, y, 9, s_seed ^ 0x5157u) + 0.3f * smoothNoise(x, y, 4, s_seed ^ 0x9e37u);
-				const float f = 0.6f + 0.6f * n;   // 0,6 .. 1,2
+				constexpr float f = 0.8f;   // Grundhelligkeit des Bodens fern jeder Lampe (MF-Bild: ~75 % der Helligkeit an der Einheit)
 				t->illumination = static_cast<uint8_t>(std::min(255.f, t->illumination * f));
 				t->ambientOcclusion = static_cast<uint8_t>(std::clamp(t->ambientOcclusion * f, 1.f, 254.f));   // die Gelaende-Lichtkarte nutzt diesen Wert
 			}
