@@ -277,7 +277,13 @@ void dirtyAround(int x, int y)
 	{
 		for (int dx = -1; dx <= 1; ++dx)
 		{
-			if (tileOnMap(gameWorld.map, x + dx, y + dy)) { markTileDirty(x + dx, y + dy); }
+			if (tileOnMap(gameWorld.map, x + dx, y + dy))
+			{
+				markTileDirty(x + dx, y + dy);
+				// (30.11.) die Hoehe (map_Height mit Absenkung) aendert sich: die Sichtabdeckung der Einheiten in der Naehe neu
+				// berechnen lassen (sonst sahen sie weiter mit der alten Augenhoehe - Abdeckungs-Pruefung des Mod-Tests)
+				mapNoteHeightChange(gameWorld.map, x + dx, y + dy);
+			}
 		}
 	}
 }

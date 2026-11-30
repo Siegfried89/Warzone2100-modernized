@@ -682,10 +682,25 @@ void saveFull(std::vector<int64_t> &out)
 {
 	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
 	for (const auto &kv : s_stuck) { put(10, kv.first, kv.second.player); put(11, kv.first, kv.second.nextAllowed); put(12, kv.first, kv.second.pending ? 1 : 0); }
+	// (30.11.) Stellungsnetz, wie es gerade gilt: es wird nur alle 2 s neu aufgebaut - nach dem Laden sofort neu gebaut, sah die
+	// Wegsuche sonst schon die Stellungen der letzten 2 s, die im laufenden Spiel noch nicht drin waren
+	if (!s_grid.empty())
+	{
+		put(1, 0, s_bucket); put(2, 0, s_w); put(3, 0, s_h);
+		for (size_t k = 0; k < s_grid.size(); ++k) { if (s_grid[k] != 0) { put(20, static_cast<int64_t>(k), s_grid[k]); } }
+		std::vector<std::pair<uint32_t, uint8_t>> open(s_open.begin(), s_open.end());
+		std::sort(open.begin(), open.end());
+		for (const auto &kv : open) { put(21, kv.first, kv.second); }
+	}
 }
 
 void loadFull(const std::vector<int64_t> &in)
 {
+	bool haveGrid = false;
+	unsigned bucket = UINT32_MAX;
+	int w = 0, h = 0;
+	std::vector<std::pair<size_t, uint8_t>> cells;
+	std::map<uint32_t, uint8_t> open;
 	for (size_t i = 0; i + 3 <= in.size(); i += 3)
 	{
 		const int64_t tag = in[i], id64 = in[i + 1], v = in[i + 2];
@@ -696,6 +711,22 @@ void loadFull(const std::vector<int64_t> &in)
 		if (tag == 10) { s_stuck[id].player = std::clamp(iv, 0, MAX_PLAYERS - 1); }
 		else if (tag == 11) { s_stuck[id].nextAllowed = u; }
 		else if (tag == 12) { s_stuck[id].pending = v != 0; }
+		else if (tag == 1) { bucket = u; haveGrid = true; }
+		else if (tag == 2) { w = iv; }
+		else if (tag == 3) { h = iv; }
+		else if (tag == 20 && id64 >= 0) { cells.emplace_back(static_cast<size_t>(id64), static_cast<uint8_t>(v)); }
+		else if (tag == 21) { open[id] = static_cast<uint8_t>(v); }
+	}
+	// Netz nur uebernehmen, wenn es zur Karte passt; sonst baut der naechste Schritt es neu
+	if (haveGrid && w == gameWorld.map.width && h == gameWorld.map.height && w > 0 && h > 0)
+	{
+		loadTable();
+		s_w = w; s_h = h;
+		s_grid.assign(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
+		for (const auto &c : cells) { if (c.first < s_grid.size()) { s_grid[c.first] = c.second; } }
+		s_open.clear();
+		for (const auto &kv : open) { s_open[kv.first] = kv.second; }
+		s_bucket = bucket;
 	}
 }
 } // namespace modfort

@@ -5732,7 +5732,8 @@ void findAssemblyPointPosition(GameWorld& world, UDWORD *pX, UDWORD *pY, UDWORD 
 		return;
 	}
 	/* If we got this far, then we failed - passed in values will be unchanged */
-	ASSERT(!"unable to find a valid location", "unable to find a valid location!");
+	// MOD (30.11.): kein Fehler im Programm, nur eine voll gebaute Umgebung (alte Spielstaende) - die Stelle bleibt, wie sie ist
+	debug(LOG_WARNING, "unable to find a valid location near tile (%u, %u) - keeping it", *pX, *pY);
 }
 
 
