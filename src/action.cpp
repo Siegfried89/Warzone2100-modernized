@@ -2731,7 +2731,9 @@ static void actionDroidBase(DROID *psDroid, DROID_ACTION_DATA *psAction)
 		{
 			psDroid->action = DACTION_MOVETOATTACK;
 			turnOffMultiMsg(true);
-			moveDroidTo(psDroid, psAction->psObj->pos.x, psAction->psObj->pos.y);
+			Vector2i ap;   // MOD (30.11.): Bodenziel-Punkt - nur bis in Reichweite davor, nicht auf den Punkt
+			if (modgroundfire::approachPoint(psDroid, psAction->psObj, ap)) { moveDroidTo(psDroid, ap.x, ap.y); }
+			else { moveDroidTo(psDroid, psAction->psObj->pos.x, psAction->psObj->pos.y); }
 			turnOffMultiMsg(false);
 		}
 		else if (actionIsInRange || (order->type != DORDER_HOLD && modHoldPosition(psDroid)))
