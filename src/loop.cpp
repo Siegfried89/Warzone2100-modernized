@@ -45,6 +45,7 @@
 #include "loop.h"
 #include "modmines.h"
 #include "modai.h"
+#include "modfactech.h"
 #include "modoutpost.h"
 #include "modrocket.h"
 #include "modapc.h"
@@ -640,6 +641,7 @@ static void gameStateUpdate()
 	modtunnel::tick(gameWorld);  // MOD (22.11.): Tunnel wie Nydus-Kanaele (Bohrer graebt, Einheiten reisen durch, Einsturz)
 	modbuild::tick(gameWorld);   // MOD: Befestigungsbau (Mulden zuschaufeln, Bauplan einreihen)
 	modai::tick(gameWorld);      // MOD: Computer-Spieler benutzen die Mod-Systeme (Tankstelle, Befestigung, Aussenposten, Orbit)
+	modfactech::tick();          // MOD (30.11.): Fraktions-Ruempfe zur Startausruestung (Nexus/Kollektiv/NP)
 	modoutpost::tick(gameWorld); // MOD: Aussenposten-Teleport (MF)
 	modrocket::tick();           // MOD (17.11. 20:56): Raketensilo -> Pioniere in den Orbit
 	modbridge::tick();           // MOD (22.11.): Bruecken (befahrbare Wasserfelder) - vor den Zuegen

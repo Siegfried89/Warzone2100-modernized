@@ -26,4 +26,12 @@ int factionColour(int faction);
 /// fuenf Fraktionen (Wunsch Punkt 7); jeder Spieler mit WZ-Fraktion bekommt die Originalfarbe seiner Fraktion, sofern kein anderer
 /// Spieler sie schon traegt (Punkt 6). Wird an alle Mitspieler verteilt.
 void prepareStart();
+/// (30.11.) Gegenstueck eines Rumpfes fuer die Fraktion des Spielers: ein Rumpf derselben Gewichtsklasse aus den eigenen
+/// Fraktions-Ruempfen (Index in asBodyStats), oder -1 (Spieler ohne Beschraenkung, Rumpf schon erlaubt, keiner passend).
+/// Damit koennen Computer-Gegner, deren Vorlagen nur Project-Ruempfe nennen, auch als Nexus/Kollektiv/New Paradigm bauen.
+int equivalentBody(unsigned player, int bodyIndex);
+/// (30.11.) jeden Spieltakt (nur Gefechte): hat ein Spieler mit Nexus/Kollektiv/New Paradigm den Project-Rumpf einer Gewichtsklasse
+/// (Viper/Cobra/Python, z. B. als Startausruestung), bekommt er den Rumpf seiner Fraktion in dieser Klasse dazu -
+/// sonst haetten diese Fraktionen am Anfang gar keinen baubaren Rumpf (auch kein Baufahrzeug).
+void tick();
 }

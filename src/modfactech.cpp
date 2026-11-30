@@ -11,6 +11,10 @@
 #include "multiplay.h"
 #include "multiint.h"
 #include "statsdef.h"
+#include "lib/framework/wzstring.h"
+#include "lib/netplay/sync_debug.h"
+#include "stats.h"
+#include "gamestate_harness.h"
 
 #include <cstring>
 #include <random>
@@ -94,7 +98,10 @@ bool bodyAllowed(unsigned player, const BODY_STATS *psBody)
 
 void prepareStart()
 {
-	std::mt19937 rng(std::random_device{}());   // nur beim Host; das Ergebnis wird verschickt
+	// nur beim Host; das Ergebnis wird verschickt. Testlaeufe (--gamestate-test-seed) wuerfeln mit dem Testwert,
+	// sonst bekaemen die Computer-Spieler bei jedem Lauf andere Fraktionen und kein Lauf liesse sich wiederholen
+	const auto testSeed = gamestate::harness::testGameSeed();
+	std::mt19937 rng(testSeed.has_value() ? testSeed.value() : std::random_device{}());
 	bool used[MAX_PLAYERS] = {};
 	for (unsigned i = 0; i < game.maxPlayers && i < MAX_PLAYERS; ++i)
 	{
@@ -131,6 +138,83 @@ void prepareStart()
 		{
 			setPlayerColour(i, want);
 			NETBroadcastPlayerInfo(i);
+		}
+	}
+}
+
+namespace
+{
+/// Fraktions-Ruempfe je Gewichtsklasse (leicht, mittel, schwer)
+const char *const kClassBodies[][3] = {
+	{"Body1REC", "Body5REC", "Body11ABT"},   // Project
+	{"Body4ABT", "Body8MBT", "Body12SUP"},   // New Paradigm
+	{"Body2SUP", "Body6SUPP", "Body9REC"},   // Kollektiv
+	{"Body3MBT", "Body7ABT", "Body10MBT"},   // Nexus
+};
+
+int classRow(int faction)
+{
+	switch (faction)
+	{
+	case FACTION_PROJECT: return 0;
+	case FACTION_NEW_PARADIGM: return 1;
+	case FACTION_COLLECTIVE: return 2;
+	case FACTION_NEXUS: return 3;
+	default: return -1;
+	}
+}
+
+/// Indizes in asBodyStats (neu ermittelt, wenn die Werte neu geladen wurden)
+int s_index[4][3];
+const BODY_STATS *s_indexFor = nullptr;
+size_t s_indexSize = 0;
+
+void ensureIndex()
+{
+	if (s_indexFor == asBodyStats.data() && s_indexSize == asBodyStats.size()) { return; }
+	s_indexFor = asBodyStats.data();
+	s_indexSize = asBodyStats.size();
+	for (int r = 0; r < 4; ++r)
+	{
+		for (int c = 0; c < 3; ++c) { s_index[r][c] = getCompFromName(COMP_BODY, WzString::fromUtf8(kClassBodies[r][c])); }
+	}
+}
+}
+
+int equivalentBody(unsigned player, int bodyIndex)
+{
+	if (player >= MAX_PLAYERS || bodyIndex < 0 || static_cast<size_t>(bodyIndex) >= asBodyStats.size()) { return -1; }
+	const int row = classRow(static_cast<int>(NetPlay.players[player].faction));
+	if (row < 0 || bodyAllowed(player, &asBodyStats[bodyIndex])) { return -1; }
+	ensureIndex();
+	const int size = static_cast<int>(asBodyStats[bodyIndex].size);
+	// gleiche Gewichtsklasse; superschwere Ruempfe (Wyvern, Dragon) gibt es nur beim Project - dann den schweren
+	for (int c = 2; c >= 0; --c)
+	{
+		const int idx = s_index[row][c];
+		if (idx < 0) { continue; }
+		if (static_cast<int>(asBodyStats[idx].size) == size || (size > static_cast<int>(SIZE_HEAVY) && c == 2)) { return idx; }
+	}
+	return -1;
+}
+
+void tick()
+{
+	if (!bMultiPlayer || asBodyStats.empty()) { return; }
+	ensureIndex();
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		const int row = classRow(static_cast<int>(NetPlay.players[p].faction));
+		if (row <= 0) { continue; }   // Scavengers frei, Project hat die Vorlage-Ruempfe selbst
+		for (int c = 0; c < 3; ++c)
+		{
+			const int pro = s_index[0][c], own = s_index[row][c];
+			if (pro < 0 || own < 0) { continue; }
+			if (apCompLists[p][COMP_BODY][pro] == AVAILABLE && apCompLists[p][COMP_BODY][own] != AVAILABLE && apCompLists[p][COMP_BODY][own] != REDUNDANT)
+			{
+				apCompLists[p][COMP_BODY][own] = AVAILABLE;
+				syncDebug("modfactech: player %u body %d available", p, own);
+			}
 		}
 	}
 }
