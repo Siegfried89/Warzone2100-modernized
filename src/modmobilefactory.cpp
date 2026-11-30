@@ -246,4 +246,23 @@ void reset()
 {
 	s_autoFlag.clear();
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	for (const auto &kv : s_autoFlag)
+	{
+		out.push_back(10); out.push_back(kv.first); out.push_back(kv.second.x);
+		out.push_back(11); out.push_back(kv.first); out.push_back(kv.second.y);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		if (in[i] == 10) { s_autoFlag[id].x = static_cast<int>(in[i + 2]); }
+		else if (in[i] == 11) { s_autoFlag[id].y = static_cast<int>(in[i + 2]); }
+	}
+}
 }

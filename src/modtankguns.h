@@ -12,6 +12,9 @@
 //   Feuerstoesse auf den naechsten sichtbaren Gegner im Bogen von +-25 Grad vor dem Bug; gelbes Muendungsfeuer vorn am Rumpf.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 struct DROID;
 struct WEAPON_STATS;
 
@@ -28,4 +31,7 @@ bool halted(const DROID *psDroid);
 /// jeden Spielschritt: Rumpf-MGs
 void tick();
 void reset();
+/// (Runde 4) Spielstand: voller Zustand je Einheit (Tripel tag, id, wert) - geladene Spiele laufen genau gleich weiter
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

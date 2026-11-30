@@ -4,6 +4,25 @@
 
 #include "modsave.h"
 #include "modlava.h"
+#include "modparts.h"
+#include "modinertia.h"
+#include "modsalvage.h"
+#include "modinvade.h"
+#include "modicbm.h"
+#include "modsat.h"
+#include "modnuke.h"
+#include "modai.h"
+#include "modrail.h"
+#include "modmobilefactory.h"
+#include "modferry.h"
+#include "modcombot.h"
+#include "modcrates.h"
+#include "modapc.h"
+#include "modmines.h"
+#include "modarty.h"
+#include "modmorale.h"
+#include "modtankguns.h"
+#include "modammo.h"
 #include "modslots_json.h"
 #include "modshield.h"
 
@@ -142,6 +161,34 @@ void write(const std::string &folder)
 		std::vector<int64_t> lava;
 		modlava::saveFull(lava);   // (Runde 2) Takt, Verteilungen, Restmengen der Lavafelder, Harvester
 		j["lava"] = lava;
+		// (Runde 4) Zustand je Einheit: Munition, Rumpf-MGs, Moral (Rueckzug nach schwerem Treffer)
+		std::vector<int64_t> ammo, tankguns, morale;
+		modammo::saveFull(ammo); modtankguns::saveFull(tankguns); modmorale::saveFull(morale);
+		j["ammo"] = ammo; j["tankguns"] = tankguns; j["morale"] = morale;
+		std::vector<int64_t> arty, mines;
+		modarty::saveFull(arty); modmines::saveFull(mines);   // Steilfeuer-Austritt, laufende Entschaerfungen
+		j["arty"] = arty; j["mines"] = mines;
+		std::vector<int64_t> craterq;
+		modterrain::saveFull(craterq);   // noch einsinkende Krater, Entstehungszeiten
+		j["craterq"] = craterq;
+		std::vector<int64_t> parts;
+		modparts::saveFull(parts);   // Turm/Laufwerk je Einheit (Lebenspunkte, abgeschossen, gemerkte Waffen)
+		j["partDamage"] = parts;
+		std::vector<int64_t> inertia;
+		modinertia::saveFull(inertia);   // Anlass-Verzoegerung beim Losfahren
+		j["inertia"] = inertia;
+		{ std::vector<int64_t> st_modsalvage; modsalvage::saveFull(st_modsalvage); j["salvage"] = st_modsalvage; }   // Beuteteile: Analysefortschritt
+		{ std::vector<int64_t> st_modinvade; modinvade::saveFull(st_modinvade); j["invade"] = st_modinvade; }   // Invade: laufende Uebernahmen, Verstaerker
+		{ std::vector<int64_t> st_modicbm; modicbm::saveFull(st_modicbm); j["icbm"] = st_modicbm; }   // modicbm
+		{ std::vector<int64_t> st_modsat; modsat::saveFull(st_modsat); j["satellites"] = st_modsat; }   // modsat
+		{ std::vector<int64_t> st_modnuke; modnuke::saveFull(st_modnuke); j["nuke"] = st_modnuke; }   // modnuke
+		{ std::vector<int64_t> st_modai; modai::saveFull(st_modai); j["aiplanner"] = st_modai; }   // Computer-Spieler (Mod-Systeme): Zeitgeber und Zug-Phasen je Spieler
+		{ std::vector<int64_t> st_modrail; modrail::saveFull(st_modrail); j["trains"] = st_modrail; }   // Zuege: Strecke, Lage, Tempo, gekuppelte Waggons
+		{ std::vector<int64_t> st_modmobilefactory; modmobilefactory::saveFull(st_modmobilefactory); j["mobilefactory"] = st_modmobilefactory; }   // fahrende Fabrik: mitgefuehrter Sammelpunkt
+		{ std::vector<int64_t> st_modferry; modferry::saveFull(st_modferry); j["ferry"] = st_modferry; }   // Transport-Dauerschleife: Phase je Transporter
+		{ std::vector<int64_t> st_modcombot; modcombot::saveFull(st_modcombot); j["combots"] = st_modcombot; }   // Combots: abgetrennte Teile, Teil-Trefferpunkte, Waffenmodus
+		{ std::vector<int64_t> st_modcrates; modcrates::saveFull(st_modcrates); j["crates"] = st_modcrates; }   // Munitionskisten: Lkw-Auftraege, Vorraete, Fabrik-Haufen
+		{ std::vector<int64_t> st_modapc; modapc::saveFull(st_modapc); j["apc"] = st_modapc; }   // Insassen der Schuetzenpanzer/Truppenwaggons
 		// (17.11.) Wracks (Alter, Lage, Bauplan) und Abschlepp-Lkw mit Ladung - nach dem Laden bergbar
 		nlohmann::json wr = nlohmann::json::array();
 		for (const modwreck::SavedWreck &w : modwreck::saveState())
@@ -229,6 +276,33 @@ void applyPending()
 		std::vector<int64_t> lava;
 		readArray(*j, "lava", lava);
 		modlava::loadFull(lava);
+		std::vector<int64_t> ammo, tankguns, morale;
+		readArray(*j, "ammo", ammo); readArray(*j, "tankguns", tankguns); readArray(*j, "morale", morale);
+		modammo::loadFull(ammo); modtankguns::loadFull(tankguns); modmorale::loadFull(morale);
+		std::vector<int64_t> arty, mines;
+		readArray(*j, "arty", arty); readArray(*j, "mines", mines);
+		modarty::loadFull(arty); modmines::loadFull(mines);
+		std::vector<int64_t> craterq;
+		readArray(*j, "craterq", craterq);
+		modterrain::loadFull(craterq);   // nach loadState (die Krater-Zellen muessen schon da sein)
+		std::vector<int64_t> parts;
+		readArray(*j, "partDamage", parts);
+		modparts::loadFull(parts);
+		std::vector<int64_t> inertia;
+		readArray(*j, "inertia", inertia);
+		modinertia::loadFull(inertia);
+		{ std::vector<int64_t> st_modsalvage; readArray(*j, "salvage", st_modsalvage); modsalvage::loadFull(st_modsalvage); }
+		{ std::vector<int64_t> st_modinvade; readArray(*j, "invade", st_modinvade); modinvade::loadFull(st_modinvade); }
+		{ std::vector<int64_t> st_modicbm; readArray(*j, "icbm", st_modicbm); modicbm::loadFull(st_modicbm); }
+		{ std::vector<int64_t> st_modsat; readArray(*j, "satellites", st_modsat); modsat::loadFull(st_modsat); }
+		{ std::vector<int64_t> st_modnuke; readArray(*j, "nuke", st_modnuke); modnuke::loadFull(st_modnuke); }
+		{ std::vector<int64_t> st_modai; readArray(*j, "aiplanner", st_modai); modai::loadFull(st_modai); }
+		{ std::vector<int64_t> st_modrail; readArray(*j, "trains", st_modrail); modrail::loadFull(st_modrail); }
+		{ std::vector<int64_t> st_modmobilefactory; readArray(*j, "mobilefactory", st_modmobilefactory); modmobilefactory::loadFull(st_modmobilefactory); }
+		{ std::vector<int64_t> st_modferry; readArray(*j, "ferry", st_modferry); modferry::loadFull(st_modferry); }
+		{ std::vector<int64_t> st_modcombot; readArray(*j, "combots", st_modcombot); modcombot::loadFull(st_modcombot); }
+		{ std::vector<int64_t> st_modcrates; readArray(*j, "crates", st_modcrates); modcrates::loadFull(st_modcrates); }
+		{ std::vector<int64_t> st_modapc; readArray(*j, "apc", st_modapc); modapc::loadFull(st_modapc); }
 		std::vector<int> shields;
 		readArray(*j, "shields", shields);
 		modshield::loadState(shields);

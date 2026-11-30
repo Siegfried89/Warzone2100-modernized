@@ -149,4 +149,33 @@ void reset()
 {
 	s_state.clear();
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (const auto &kv : s_state)
+	{
+		const Entry &e = kv.second;
+		put(10, kv.first, e.back.x); put(11, kv.first, e.back.y); put(12, kv.first, e.resumeAt); put(13, kv.first, e.cooldownUntil);
+		put(14, kv.first, e.pending ? 1 : 0);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		const int64_t v = in[i + 2];
+		switch (static_cast<int>(in[i]))
+		{
+		case 10: s_state[id].back.x = static_cast<int>(v); break;
+		case 11: s_state[id].back.y = static_cast<int>(v); break;
+		case 12: s_state[id].resumeAt = static_cast<unsigned>(std::max<int64_t>(0, v)); break;
+		case 13: s_state[id].cooldownUntil = static_cast<unsigned>(std::max<int64_t>(0, v)); break;
+		case 14: s_state[id].pending = v != 0; break;
+		default: break;
+		}
+	}
+}
 }

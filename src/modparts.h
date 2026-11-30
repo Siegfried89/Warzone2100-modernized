@@ -12,6 +12,8 @@
 
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include <glm/mat4x4.hpp>
+#include <cstdint>
+#include <vector>
 
 struct DROID;
 struct GameWorld;
@@ -35,4 +37,7 @@ bool slump(const DROID *psDroid, glm::mat4 &out);
 void tick(GameWorld &world);
 /// beim Spielende / Ladevorgang
 void reset();
+/// (Runde 4) Spielstand: Turm-/Laufwerk-Zustand je Einheit (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

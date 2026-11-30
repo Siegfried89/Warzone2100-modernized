@@ -220,4 +220,32 @@ void reset()
 	s_fuel.clear();
 	s_told.clear();
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(1, 0, s_lastSec);
+	put(2, 0, s_sec);
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		if (s_stock[p] != 0) { put(10, p, s_stock[p]); }
+		if (s_warnAt[p] != 0) { put(11, p, s_warnAt[p]); }
+	}
+	for (const auto &kv : s_fuel) { put(20, kv.first, kv.second); }
+	for (const auto &kv : s_told) { put(21, kv.first, kv.second ? 1 : 0); }
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id = in[i + 1], v = in[i + 2];
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		if (tag == 1) { s_lastSec = u; }
+		else if (tag == 2) { s_sec = u; }
+		else if ((tag == 10 || tag == 11) && id >= 0 && id < MAX_PLAYERS) { if (tag == 10) { s_stock[id] = static_cast<int>(v); } else { s_warnAt[id] = u; } }
+		else if (tag == 20) { s_fuel[static_cast<uint32_t>(id)] = static_cast<int>(v); }
+		else if (tag == 21) { s_told[static_cast<uint32_t>(id)] = v != 0; }
+	}
+}
 }

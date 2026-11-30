@@ -11,6 +11,9 @@
 // Nachladezeit: 1 Satellit 300 s, 2 Satelliten 200 s, 3 Satelliten 150 s. Spiellogik nur aus Spielzeit und Spielzustand (mehrspielersicher).
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include <glm/fwd.hpp>
 
@@ -41,4 +44,7 @@ void tick();
 /// Start von der Orbit-Insel, Satelliten am Orbit-Himmel
 void draw3D(const glm::mat4 &viewMatrix);
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

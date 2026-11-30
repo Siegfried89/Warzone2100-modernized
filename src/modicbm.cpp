@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <unordered_map>
 #include <vector>
 
@@ -829,5 +830,86 @@ void reset()
 	s_missile = nullptr;
 	s_flame = nullptr;
 	s_modelsGen = 0;   // beim naechsten Zeichnen neu holen
+}
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (size_t i = 0; i < s_flights.size(); ++i)   // Raketen im Flug (Einschlag = Spielwirkung)
+	{
+		const Flight &f = s_flights[i];
+		const int64_t k = static_cast<int64_t>(i);
+		put(10, k, f.player); put(11, k, f.src.x); put(12, k, f.src.y); put(13, k, f.src.z); put(14, k, f.dst.x); put(15, k, f.dst.y); put(16, k, f.dst.z);
+		put(17, k, f.launch); put(18, k, f.impact); put(19, k, f.done ? 1 : 0);
+		put(20, k, static_cast<int64_t>(std::lround(f.startH * 1000.f))); put(21, k, static_cast<int64_t>(std::lround(f.scale * 1000.f)));
+	}
+	std::vector<uint32_t> ids;
+	for (const auto &kv : s_tel) { ids.push_back(kv.first); }
+	std::sort(ids.begin(), ids.end());
+	for (const uint32_t id : ids)
+	{
+		const Tel &t = s_tel.at(id);
+		put(30, id, static_cast<int>(t.mode)); put(31, id, t.since); put(32, id, t.target.x); put(33, id, t.target.y); put(34, id, t.target.z);
+		put(35, id, static_cast<int64_t>(std::lround(t.from * 1000.f)));
+	}
+	ids.clear();
+	for (const auto &kv : s_telPending) { ids.push_back(kv.first); }
+	std::sort(ids.begin(), ids.end());
+	for (const uint32_t id : ids)
+	{
+		const TelPending &t = s_telPending.at(id);
+		put(40, id, t.target.x); put(41, id, t.target.y); put(42, id, t.approach.x); put(43, id, t.approach.y);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	std::map<int64_t, Flight> flights;
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id = in[i + 1], v = in[i + 2];
+		const int iv = static_cast<int>(v);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		if (tag >= 10 && tag <= 21)
+		{
+			if (id < 0 || id >= 10000) { continue; }
+			Flight &f = flights[id];
+			switch (tag)
+			{
+			case 10: f.player = std::clamp(iv, 0, MAX_PLAYERS - 1); break;
+			case 11: f.src.x = iv; break;
+			case 12: f.src.y = iv; break;
+			case 13: f.src.z = iv; break;
+			case 14: f.dst.x = iv; break;
+			case 15: f.dst.y = iv; break;
+			case 16: f.dst.z = iv; break;
+			case 17: f.launch = u; break;
+			case 18: f.impact = u; break;
+			case 19: f.done = v != 0; break;
+			case 20: f.startH = static_cast<float>(v) / 1000.f; break;
+			default: f.scale = static_cast<float>(v) / 1000.f; break;
+			}
+		}
+		else if (tag >= 30 && tag <= 35)
+		{
+			Tel &t = s_tel[static_cast<uint32_t>(id)];
+			switch (tag)
+			{
+			case 30: t.mode = (v == TEL_ERECT || v == TEL_LOWER) ? static_cast<TelMode>(v) : TEL_IDLE; break;
+			case 31: t.since = u; break;
+			case 32: t.target.x = iv; break;
+			case 33: t.target.y = iv; break;
+			case 34: t.target.z = iv; break;
+			default: t.from = static_cast<float>(v) / 1000.f; break;
+			}
+		}
+		else if (tag >= 40 && tag <= 43)
+		{
+			TelPending &t = s_telPending[static_cast<uint32_t>(id)];
+			if (tag == 40) { t.target.x = iv; } else if (tag == 41) { t.target.y = iv; } else if (tag == 42) { t.approach.x = iv; } else { t.approach.y = iv; }
+		}
+	}
+	s_flights.clear();
+	for (const auto &kv : flights) { s_flights.push_back(kv.second); }
 }
 }

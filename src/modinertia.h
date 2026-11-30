@@ -11,6 +11,9 @@
 // Spielrelevant und fuer alle Rechner gleich (Spielzeit, Einheitennummer).
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 struct DROID;
 
 namespace modinertia
@@ -22,4 +25,7 @@ int decelPercent(const DROID *psDroid);
 /// aus moveUpdateDroid(): started = faehrt in diesem Schritt aus dem Stand an. true = der Motor laeuft noch an - noch nicht fahren.
 bool holdStart(DROID *psDroid, bool started);
 void reset();
+/// (Runde 4) Spielstand: laufende Anlass-Verzoegerungen (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

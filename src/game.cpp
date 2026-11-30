@@ -6198,6 +6198,13 @@ static bool loadSaveDroid(const char *pFileName, GameWorld& world, PerPlayerDroi
 		}
 		ASSERT_OR_RETURN(false, psDroid != nullptr, "Failed to build unit %s", sortedList[i].second.toUtf8().c_str());
 		turnOffMultiMsg(false);
+		// MOD (30.11.): ein Panzer ohne Turm (modparts: abgeschossen) bleibt DROID_WEAPON mit leerem Waffenplatz -
+		// aus den Teilen neu gebaut waere er sonst DROID_DEFAULT (und wuerde anders getroffen und anvisiert)
+		if (static_cast<DROID_TYPE>(ini.value("droidType", static_cast<int>(psDroid->droidType)).toInt()) == DROID_WEAPON
+		    && psDroid->droidType == DROID_DEFAULT && psDroid->numWeaps > 0)
+		{
+			psDroid->droidType = DROID_WEAPON;
+		}
 		ASSERT(id != 0, "Droid ID should never be zero here");
 		// conditional check so that existing saved games don't break
 		if (ini.contains("originalBody"))

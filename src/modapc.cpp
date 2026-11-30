@@ -212,4 +212,27 @@ void reset()
 	s_load.clear();
 	s_seat.clear();
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	for (const auto &kv : s_load)
+	{
+		for (const uint32_t occ : kv.second) { out.push_back(10); out.push_back(kv.first); out.push_back(occ); }   // Reihenfolge = Sitzplatz
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		if (in[i] != 10) { continue; }
+		const uint32_t apc = static_cast<uint32_t>(in[i + 1]), occ = static_cast<uint32_t>(in[i + 2]);
+		DROID *d = findDroid(occ);
+		if (d == nullptr || s_seat.count(occ) != 0) { continue; }   // Insasse gibt es nicht mehr: weglassen
+		s_load[apc].push_back(occ);
+		s_seat[occ] = apc;
+		d->selected = false;
+		d->flags.set(OBJECT_FLAG_UNSELECTABLE, true);
+	}
+}
 }

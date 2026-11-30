@@ -9,6 +9,9 @@
 // Spielzustand (synchron). In der Kampagne sind Transporter Teil der Missionen und bleiben unangetastet.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include <glm/fwd.hpp>
 
@@ -26,4 +29,7 @@ void drawRoute(const Vector2i &from, const Vector2i &to, const glm::mat4 &perspe
 void draw3D(const glm::mat4 &viewMatrix);
 /// Spielende / Laden
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

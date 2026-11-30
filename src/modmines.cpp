@@ -360,4 +360,23 @@ void reset()
 	s_mine = nullptr;
 	s_looked = false;
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	for (const auto &kv : s_disarm)
+	{
+		out.push_back(10); out.push_back(kv.first); out.push_back(kv.second.droid);
+		out.push_back(11); out.push_back(kv.first); out.push_back(kv.second.start);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		if (in[i] == 10) { s_disarm[id].droid = static_cast<uint32_t>(in[i + 2]); }
+		else if (in[i] == 11) { s_disarm[id].start = static_cast<unsigned>(std::max<int64_t>(0, in[i + 2])); }
+	}
+}
 }

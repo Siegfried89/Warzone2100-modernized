@@ -293,4 +293,24 @@ void reset()
 	s_comps.clear();
 	for (auto &m : s_prog) { m.clear(); }
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	for (int p = 0; p < MAX_PLAYERS; ++p)
+	{
+		std::vector<std::pair<unsigned, unsigned>> v(s_prog[p].begin(), s_prog[p].end());
+		std::sort(v.begin(), v.end());
+		for (const auto &kv : v) { out.push_back(10 + p); out.push_back(kv.first); out.push_back(kv.second); }   // Tag = 10 + Spieler, id = Teil
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t p = in[i] - 10;
+		if (p < 0 || p >= MAX_PLAYERS || in[i + 1] < 0) { continue; }
+		s_prog[p][static_cast<unsigned>(in[i + 1])] = static_cast<unsigned>(std::max<int64_t>(0, in[i + 2]));
+	}
+}
 }

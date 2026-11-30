@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <unordered_map>
+#include <vector>
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
@@ -254,11 +255,19 @@ void tick(GameWorld &world)
 	s_nextTick = gameTime + TICK_MS;
 	if (s_state.empty()) { return; }
 	++s_smokeRound;
-	for (auto it = s_state.begin(); it != s_state.end();)
+	// nach Kennung geordnet: die Reihenfolge einer unordered_map haengt davon ab, in welcher Reihenfolge eingetragen
+	// wurde - nach dem Laden waere sie anders und die Folgen (Befehle, Bergung) liefen in anderer Reihenfolge ab
+	std::vector<uint32_t> ids;
+	ids.reserve(s_state.size());
+	for (const auto &kv : s_state) { ids.push_back(kv.first); }
+	std::sort(ids.begin(), ids.end());
+	for (const uint32_t id : ids)
 	{
+		const auto it = s_state.find(id);
+		if (it == s_state.end()) { continue; }
 		State &s = it->second;
 		DROID *d = IdToDroid(world.objects, it->first, s.player);
-		if (d == nullptr || d->died) { it = s_state.erase(it); continue; }
+		if (d == nullptr || d->died) { s_state.erase(it); continue; }
 		if (s.turretPending)
 		{
 			s.turretPending = false;
@@ -285,7 +294,7 @@ void tick(GameWorld &world)
 			{
 				restore(d, s);
 				modrecover::onRestored(d);
-				it = s_state.erase(it);
+				s_state.erase(it);
 				continue;
 			}
 			// MOD (16.11.): Rumpf heil, aber der Turm kommt erst mit dem geborgenen Teil (bzw. dem Ersatzteil der Werkstatt) zurueck
@@ -304,7 +313,6 @@ void tick(GameWorld &world)
 				addEffect(&p, EFFECT_SMOKE, s.turretGone ? SMOKE_TYPE_BILLOW : SMOKE_TYPE_DRIFTING, false, nullptr, 0);
 			}
 		}
-		++it;
 	}
 }
 
@@ -312,5 +320,60 @@ void reset()
 {
 	s_state.clear();
 	s_nextTick = 0;
+}
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(1, 0, s_nextTick);
+	put(2, 0, s_smokeRound);
+	std::vector<uint32_t> ids;
+	for (const auto &kv : s_state) { ids.push_back(kv.first); }
+	std::sort(ids.begin(), ids.end());
+	for (const uint32_t id : ids)
+	{
+		const State &s = s_state.at(id);
+		put(10, id, s.player);
+		put(11, id, s.turretHp); put(12, id, s.turretMax);
+		put(13, id, s.trackHp); put(14, id, s.trackMax);
+		put(15, id, s.lastBody);
+		put(16, id, (s.turretGone ? 1 : 0) | (s.trackGone ? 2 : 0) | (s.turretPending ? 4 : 0) | (s.trackPending ? 8 : 0));
+		put(17, id, s.shooterId); put(18, id, s.shooterPlayer);
+		for (unsigned i = 0; i < MAX_WEAPONS; ++i)
+		{
+			if (s.savedStat[i] != 0) { put(20 + static_cast<int>(i), id, s.savedStat[i]); }
+			if (s.savedAmmo[i] != 0) { put(40 + static_cast<int>(i), id, s.savedAmmo[i]); }
+		}
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], v = in[i + 2];
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		if (tag == 1) { s_nextTick = u; continue; }
+		if (tag == 2) { s_smokeRound = u; continue; }
+		if (tag < 10) { continue; }
+		State &s = s_state[id];
+		switch (tag)
+		{
+		case 10: s.player = std::min<unsigned>(u, MAX_PLAYERS - 1); break;
+		case 11: s.turretHp = static_cast<int>(v); break;
+		case 12: s.turretMax = static_cast<int>(v); break;
+		case 13: s.trackHp = static_cast<int>(v); break;
+		case 14: s.trackMax = static_cast<int>(v); break;
+		case 15: s.lastBody = u; break;
+		case 16: s.turretGone = (v & 1) != 0; s.trackGone = (v & 2) != 0; s.turretPending = (v & 4) != 0; s.trackPending = (v & 8) != 0; break;
+		case 17: s.shooterId = u; break;
+		case 18: s.shooterPlayer = std::min<unsigned>(u, MAX_PLAYERS - 1); break;
+		default:
+			if (tag >= 20 && tag < 20 + static_cast<int64_t>(MAX_WEAPONS)) { s.savedStat[tag - 20] = u; }
+			else if (tag >= 40 && tag < 40 + static_cast<int64_t>(MAX_WEAPONS)) { s.savedAmmo[tag - 40] = u; }
+			break;
+		}
+	}
 }
 }

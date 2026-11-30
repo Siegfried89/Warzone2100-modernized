@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <string>
+#include <cstdint>
 #include <vector>
 #include "lib/framework/vector.h"
 #include <glm/mat4x4.hpp>
@@ -176,4 +177,7 @@ int muzzleConnector(const DROID *d, int weaponSlot);
 /// Wird aus displayCompObj aufgerufen. true = gezeichnet (Standardpfad ueberspringen).
 bool draw(DROID *d, bool bButton, const glm::mat4 &model, const glm::mat4 &view, int colour, PIELIGHT brightness, int pieFlag, int pieFlagData);
 
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

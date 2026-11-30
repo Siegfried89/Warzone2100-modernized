@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
+#include <map>
 #include <vector>
 
 #include "modterrain.h"
@@ -971,5 +972,61 @@ void loadState(const std::vector<int> &in)
 		swapTexture(c, x, y, false);   // (18.11.) alte ganze Krater-Kacheln zurueck - der Krater ist jetzt ein Fleck in der Kachelmitte
 		dirtyAround(x, y);
 	}
+}
+
+void saveFull(std::vector<int64_t> &out)
+{
+	// Krater, die erst noch einsinken: Reihenfolge = Einschlagsreihenfolge (wie s_pending)
+	for (size_t i = 0; i < s_pending.size(); ++i)
+	{
+		const PendingCrater &pc = s_pending[i];
+		const int64_t id = static_cast<int64_t>(i);
+		out.push_back(20); out.push_back(id); out.push_back(pc.x);
+		out.push_back(21); out.push_back(id); out.push_back(pc.y);
+		out.push_back(22); out.push_back(id); out.push_back(pc.size);
+		out.push_back(23); out.push_back(id); out.push_back(pc.at);
+	}
+	const int surface = static_cast<int>(modlayer::SURFACE);
+	std::vector<std::pair<uint64_t, uint32_t>> born;
+	for (const auto &kv : s_cells)
+	{
+		if (static_cast<int>(kv.first >> 48) != surface || kv.second.dyn <= 0 || kv.second.born == 0) { continue; }
+		born.emplace_back(kv.first, kv.second.born);
+	}
+	std::sort(born.begin(), born.end());
+	for (const auto &b : born)
+	{
+		const int64_t x = static_cast<int64_t>((b.first >> 24) & 0xffffff), y = static_cast<int64_t>(b.first & 0xffffff);
+		out.push_back(10); out.push_back(x * 65536 + y); out.push_back(b.second);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	std::map<int64_t, PendingCrater> pend;
+	const int surface = static_cast<int>(modlayer::SURFACE);
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id = in[i + 1], v = in[i + 2];
+		if (tag >= 20 && tag <= 23)
+		{
+			if (id < 0 || id > 100000) { continue; }
+			auto it = pend.find(id);
+			if (it == pend.end()) { it = pend.emplace(id, PendingCrater{0, 0, 1, 0}).first; }
+			PendingCrater &pc = it->second;
+			if (tag == 20) { pc.x = static_cast<int>(v); }
+			else if (tag == 21) { pc.y = static_cast<int>(v); }
+			else if (tag == 22) { pc.size = std::clamp(static_cast<int>(v), 1, 3); }
+			else { pc.at = static_cast<unsigned>(std::max<int64_t>(0, v)); }
+		}
+		else if (tag == 10 && id >= 0)
+		{
+			const int x = static_cast<int>(id / 65536), y = static_cast<int>(id % 65536);
+			const auto it = s_cells.find(keyOf(surface, x, y));
+			if (it != s_cells.end()) { it->second.born = static_cast<uint32_t>(std::max<int64_t>(0, v)); }
+		}
+	}
+	s_pending.clear();
+	for (const auto &kv : pend) { s_pending.push_back(kv.second); }
 }
 } // namespace modterrain

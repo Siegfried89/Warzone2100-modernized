@@ -8,6 +8,9 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
+
+#include <cstdint>
 
 struct DROID;
 struct STRUCTURE;
@@ -19,4 +22,7 @@ STRUCTURE *coreOf(const DROID *psDroid);           ///< Fabrik-Kern dieses Fahrz
 void update();                                     ///< je Spieltakt (auf allen Rechnern gleich): Kerne anlegen, mitfuehren, entfernen
 void onDroidClicked(DROID *psDroid);               ///< Bedienung: Klick auf den eigenen Fatboy oeffnet seine Bauliste
 void reset();                                      ///< neues Spiel / Laden
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

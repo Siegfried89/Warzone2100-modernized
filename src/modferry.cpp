@@ -417,4 +417,26 @@ void reset()
 	s_trans.clear();
 	s_next = 0;
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	out.push_back(1); out.push_back(0); out.push_back(s_next);
+	for (const auto &kv : s_trans)
+	{
+		out.push_back(10); out.push_back(kv.first); out.push_back(static_cast<int>(kv.second.phase));
+		out.push_back(11); out.push_back(kv.first); out.push_back(kv.second.since);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], v = in[i + 2];
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		if (tag == 1) { s_next = u; }
+		else if (tag == 10) { s_trans[static_cast<uint32_t>(in[i + 1])].phase = (v >= IDLE && v <= RETURNING) ? static_cast<Phase>(v) : IDLE; }
+		else if (tag == 11) { s_trans[static_cast<uint32_t>(in[i + 1])].since = u; }
+	}
+}
 }

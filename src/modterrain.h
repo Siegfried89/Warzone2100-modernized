@@ -11,6 +11,7 @@
 
 #include "lib/framework/vector.h"
 
+#include <cstdint>
 #include <vector>
 
 struct BASE_OBJECT;
@@ -108,4 +109,7 @@ void reset();
 /// x, y, Tiefe, Originaltextur, Textur getauscht, Original-Decal) - und wieder einlesen nach dem Laden.
 void saveState(std::vector<int> &out);
 void loadState(const std::vector<int> &in);
+/// (Runde 4) Spielstand: noch nicht eingesunkene Krater (0,35 s nach dem Einschlag) und Entstehungszeiten (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

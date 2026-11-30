@@ -1970,6 +1970,21 @@ static int get_first_available_component(int player, int capacity, const wzapi::
 			debug(LOG_ERROR, "No such component: %s", componentName.c_str());
 		}
 	}
+	// MOD (30.11.): kein genannter Rumpf ist fuer die Fraktion des Spielers erlaubt - dann den Fraktions-Rumpf derselben
+	// Gewichtsklasse nehmen (die KI-Vorlagen nennen meist nur Project-Ruempfe; sonst baute die KI als Nexus/Kollektiv/NP nichts)
+	if (componentType == COMP_BODY && strict)
+	{
+		for (const auto& componentName : list.strings)
+		{
+			const int componentIndex = modfactech::equivalentBody(static_cast<unsigned>(player), getCompFromName(componentType, WzString::fromUtf8(componentName)));
+			if (componentIndex < 0) { continue; }
+			const int status = apCompLists[player][componentType][componentIndex];
+			if ((status == AVAILABLE || status == REDUNDANT) && asBodyStats[componentIndex].size <= capacity)
+			{
+				return componentIndex;
+			}
+		}
+	}
 	return -1; // no available component found in list
 }
 

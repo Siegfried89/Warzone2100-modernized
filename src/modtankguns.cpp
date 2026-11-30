@@ -190,4 +190,27 @@ void reset()
 	s_guns.clear();
 	s_mgStat = -2;
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (const auto &kv : s_haltUntil) { put(10, kv.first, kv.second); }
+	for (const auto &kv : s_guns) { put(11, kv.first, kv.second.next); put(12, kv.first, kv.second.shots); }
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		const unsigned v = static_cast<unsigned>(std::max<int64_t>(0, in[i + 2]));
+		switch (static_cast<int>(in[i]))
+		{
+		case 10: s_haltUntil[id] = v; break;
+		case 11: s_guns[id].next = v; break;
+		case 12: s_guns[id].shots = v; break;
+		default: break;
+		}
+	}
+}
 }

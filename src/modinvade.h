@@ -9,6 +9,9 @@
 // Raze (Abriss durch Hover-Truck, 50 % Rueckerstattung) bringt WZ schon mit: eigene Gebaeude abreissen erstattet die Haelfte.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"
 
 struct DROID;
@@ -28,4 +31,7 @@ int enhancer(unsigned player);
 int enhancerPercent(unsigned player);
 /// neues Spiel
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

@@ -927,4 +927,55 @@ void reset()
 		s_trainPhase[p] = TP_LOAD;
 	}
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (unsigned p = 0; p < MAX_PLAYERS; p++)
+	{
+		const int64_t vals[] = { s_next[p], s_nextFortify[p], s_nextOrbit[p], s_nextMF[p], s_nextHydro[p], s_nextDown[p], s_nextUp[p],
+		                         s_nextPlan[p], s_stageSince[p], s_nextDrill[p], s_nextRail[p], s_loadSince[p], s_phaseSince[p],
+		                         s_railOn[p] ? 1 : 0, s_railDone[p] ? 1 : 0, s_railA[p].x, s_railA[p].y, s_railB[p].x, s_railB[p].y, s_trainPhase[p] };
+		for (size_t k = 0; k < sizeof(vals) / sizeof(vals[0]); ++k)
+		{
+			if (vals[k] != 0) { put(10 + static_cast<int>(k), p, vals[k]); }
+		}
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], v = in[i + 2];
+		const int64_t p64 = in[i + 1];
+		if (p64 < 0 || p64 >= MAX_PLAYERS) { continue; }
+		const unsigned p = static_cast<unsigned>(p64);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		switch (tag)
+		{
+		case 10: s_next[p] = u; break;
+		case 11: s_nextFortify[p] = u; break;
+		case 12: s_nextOrbit[p] = u; break;
+		case 13: s_nextMF[p] = u; break;
+		case 14: s_nextHydro[p] = u; break;
+		case 15: s_nextDown[p] = u; break;
+		case 16: s_nextUp[p] = u; break;
+		case 17: s_nextPlan[p] = u; break;
+		case 18: s_stageSince[p] = u; break;
+		case 19: s_nextDrill[p] = u; break;
+		case 20: s_nextRail[p] = u; break;
+		case 21: s_loadSince[p] = u; break;
+		case 22: s_phaseSince[p] = u; break;
+		case 23: s_railOn[p] = v != 0; break;
+		case 24: s_railDone[p] = v != 0; break;
+		case 25: s_railA[p].x = static_cast<int>(v); break;
+		case 26: s_railA[p].y = static_cast<int>(v); break;
+		case 27: s_railB[p].x = static_cast<int>(v); break;
+		case 28: s_railB[p].y = static_cast<int>(v); break;
+		case 29: s_trainPhase[p] = static_cast<uint8_t>(std::min<unsigned>(u, 255)); break;
+		default: break;
+		}
+	}
+}
 }

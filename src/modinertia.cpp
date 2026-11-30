@@ -2,6 +2,7 @@
 // MOD: Anlassen und Traegheit der Panzer (siehe modinertia.h)
 #include "modinertia.h"
 
+#include <algorithm>
 #include <unordered_map>
 
 #include "lib/framework/frame.h"
@@ -71,5 +72,18 @@ bool holdStart(DROID *d, bool started)
 void reset()
 {
 	s_until.clear();
+}
+
+void saveFull(std::vector<int64_t> &out)
+{
+	for (const auto &kv : s_until) { out.push_back(10); out.push_back(kv.first); out.push_back(kv.second); }
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		if (in[i] == 10) { s_until[static_cast<unsigned>(in[i + 1])] = static_cast<unsigned>(std::max<int64_t>(0, in[i + 2])); }
+	}
 }
 }

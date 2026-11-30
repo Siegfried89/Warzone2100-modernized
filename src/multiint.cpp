@@ -27,6 +27,7 @@
  * along with connection and game options.
  */
 
+#include <random>
 #include "lib/framework/wzapp.h"
 #include "lib/framework/wzconfig.h"
 #include "lib/framework/wzpaths.h"
@@ -5270,10 +5271,16 @@ static void swapPlayerColours(uint32_t player1, uint32_t player2)
 static void resetPlayerConfiguration(const bool bShouldResetLocal = false)
 {
 	auto selectedPlayerPosition = bShouldResetLocal? 0: NetPlay.players[selectedPlayer].position;
+	// The colours are shuffled with rand(), whose state depends on how many rand() calls the loading made
+	// (worker threads, effects). Test runs (--gamestate-test-seed) shuffle with their own generator instead,
+	// so the same seed always gives the computer players the same colours (and so the same factions).
+	const auto testSeed = gamestate::harness::testGameSeed();
+	std::minstd_rand testColourRand(testSeed.has_value() ? testSeed.value() + 1u : 1u);
 	for (unsigned playerIndex = 0; playerIndex < MAX_PLAYERS_IN_GUI; playerIndex++)
 	{
 		setPlayerColour(playerIndex, playerIndex);
-		swapPlayerColours(playerIndex, rand() % (playerIndex + 1));
+		const unsigned r = testSeed.has_value() ? static_cast<unsigned>(testColourRand()) : static_cast<unsigned>(rand());
+		swapPlayerColours(playerIndex, r % (playerIndex + 1));
 		NetPlay.players[playerIndex].position = playerIndex;
 
 		if (!bShouldResetLocal && playerIndex == selectedPlayer)
