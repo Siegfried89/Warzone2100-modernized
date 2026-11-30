@@ -604,6 +604,12 @@ static void gameStateUpdate()
 	modlayermap::ensureWorlds();   // MOD: Ebenen - Untergrund-/Orbit-Karte aus der Kartenkennung erzeugen (einmal, auf jedem Rechner gleich)
 	modlayer::applyLoadedState();  // MOD (17.11.): Ebenen aus dem Spielstand (Felder nachbohren, Objekte in die Karte ihrer Ebene umtragen)
 
+	// The pathfinding overlays are built at the end of every update (below). After a load, an in-process restore
+	// or at a level start there are none yet: build them here, from the world as loaded, which is the world the
+	// saved run built them from (the layers are sorted just above). Unannounced, since the saved run did not
+	// announce a build at this point either.
+	fpathActiveBackend().rebuildIfStale(gameWorld.map);
+
 	sendPlayerGameTime();
 	NETflush();  // Make sure the game time tick message is really sent over the network.
 
@@ -683,14 +689,10 @@ static void gameStateUpdate()
 	mapUpdate(gameWorld);
 
 	// Snapshot each corridor's flow direction before any droid moves, so every
-	// droid this tick decides against the same picture. Runs before the
-	// backend update, whose overlay build reads the contest state: computed
-	// and consumed in the same tick, so a loaded game reconstructs it from
-	// synced state (apart from the joint flow a save restores).
+	// droid this tick decides against the same picture. The congestion overlays
+	// built at the end of this update read its contest state; a save carries
+	// it (with the joint flow), so a loaded game rebuilds the same overlays.
 	corridorGateUpdate(gameWorld);
-
-	//update the findpath system
-	fpathActiveBackend().updateTick(gameWorld.map);
 
 	// update the command droids
 	cmdDroidUpdate();
@@ -755,6 +757,14 @@ static void gameStateUpdate()
 	// up to date, so that at the end of every tick it is what a recompute from the current state gives
 	// (which is all a loaded game can do).
 	visFlushCoverageChanges();
+
+	// (30.11.) Build the pathfinding overlays from the world as this update leaves it. Every route asked for until
+	// the end of the next update - the orders arriving between the updates, the queued orders, scripts, AI and mod
+	// systems at the start of the next one and its droid updates - searches against them. They used to be built in
+	// the middle of the update, so everything before that point searched against overlays of a world a loaded game
+	// never sees (the fork test gamestate_bonecrusher routed differently right after a load); this world is the one
+	// a save holds, so a loaded game rebuilds exactly these.
+	fpathActiveBackend().updateTick(gameWorld.map);
 
 	// accumulate occasional stats / snapshots
 	if (!paused && !scriptPaused())

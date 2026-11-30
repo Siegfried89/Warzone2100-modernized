@@ -145,6 +145,10 @@ public:
 	/// update. A backend holding per-tick snapshots rebuilds them here.
 	virtual void updateTick(const WorldMapState& mapState) = 0;
 
+	/// (30.11.) Rebuilds the per-tick snapshots if there are none (after a load, a restore, a level start) -
+	/// without announcing them in the sync stream. Legacy has nothing to rebuild.
+	virtual void rebuildIfStale(const WorldMapState& mapState) { (void)mapState; }
+
 	/// Queues a route request, or polls one already queued. Returns FPR_WAIT
 	/// while a result is outstanding, and on FPR_OK has filled psDroid->sMove
 	/// with the path and its destination.

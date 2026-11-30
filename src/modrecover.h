@@ -15,6 +15,7 @@
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include <glm/mat4x4.hpp>
 #include <utility>
+#include <cstdint>
 #include <vector>
 
 #include "modwreck.h"
@@ -66,4 +67,7 @@ const void *towedWreckStats(const DROID *psDroid);
 unsigned partWeapon(const FEATURE *psFeature);
 /// Anzeige: Reparaturstation repariert gerade (Funken, Zischen, Arm wackelt). Gibt den Wackel-Winkel (Neigung, Richtung) zurueck.
 void repairEffects(const STRUCTURE *psStructure, const DROID *psTarget, int &pitchWobble, int &dirWobble);
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

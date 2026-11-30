@@ -162,6 +162,9 @@ int getCompFromName(COMPONENT_TYPE compType, const WzString &name);
 
 /// This function only allows you to use the old, deprecated ID name.
 int getCompFromID(COMPONENT_TYPE compType, const WzString &name);
+/// MOD (30.11.): wie getCompFromID, aber still: -1, wenn es das Bauteil (in diesem Typ) nicht gibt - fuer Bauteile, die nur manche
+/// Datenpakete haben (Mod-Teile im Originalspiel, Kampagnen ohne Mod)
+int findCompFromID(COMPONENT_TYPE compType, const WzString &name);
 
 /// Get the component pointer for a component based on the name
 COMPONENT_STATS *getCompStatsFromName(const WzString &name);

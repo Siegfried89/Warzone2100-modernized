@@ -814,7 +814,21 @@ class CongestionAStarBackend final : public LegacyAStarBackend
 public:
 	void updateTick(const WorldMapState& mapState) override
 	{
+		build(mapState, true);
+	}
+
+	void rebuildIfStale(const WorldMapState& mapState) override
+	{
+		if (stale)
+		{
+			build(mapState, false);
+		}
+	}
+
+	void build(const WorldMapState& mapState, bool announce)
+	{
 		LegacyAStarBackend::updateTick(mapState);
+		stale = false;
 		groupCaches.clear();
 		tickThread = std::this_thread::get_id();
 		// Flow cost has its own flag. The directional bias flag also selects
@@ -831,7 +845,7 @@ public:
 		overlays = buildCongestionOverlays(gameTime, pathfindingFlowCostEnabled(), pathfindingCrowdMassEnabled());
 		for (const auto& overlay : overlays)
 		{
-			if (overlay)
+			if (overlay && announce)
 			{
 				syncDebug("congestionOverlay(%u,%d) = %08X", overlay->gameTime, overlay->cohortPlayer, overlay->checksum);
 			}
@@ -843,15 +857,17 @@ public:
 		LegacyAStarBackend::shutdown();
 		overlays.clear();
 		groupCaches.clear();
+		stale = true;
 	}
 
 	// After a load or an in-process restore the overlays were built from another world state.
-	// The next updateTick rebuilds them. Until then, searches get none, as in a game loaded from disk.
+	// The start of the next update rebuilds them from the restored world (rebuildIfStale).
 	void hardReset() override
 	{
 		LegacyAStarBackend::hardReset();
 		overlays.clear();
 		groupCaches.clear();
+		stale = true;
 	}
 
 	std::shared_ptr<const DynamicCostOverlay> overlayForOwner(int owner) const override
@@ -904,6 +920,7 @@ private:
 	// Indexed by player, rebuilt each tick, read-only once built. The search
 	// reads the owner's overlay through overlayForOwner.
 	std::vector<std::shared_ptr<const DynamicCostOverlay>> overlays;
+	bool stale = true;   // no overlays built from the current world yet (start, load, restore)
 
 	// Per player, the group maps handed out this tick. Game thread only, and cleared whenever the overlays
 	// change (workers only see the finished maps, through their jobs).

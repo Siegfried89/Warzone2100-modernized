@@ -66,7 +66,7 @@ bool isFlail(const DROID *d)
 {
 	if (s_flail == -2)
 	{
-		s_flail = getCompFromID(COMP_ECM, WzString::fromUtf8("MineFlail"));
+		s_flail = findCompFromID(COMP_ECM, WzString::fromUtf8("MineFlail"));
 	}
 	return s_flail >= 0 && d != nullptr && static_cast<int>(d->asBits[COMP_ECM]) == s_flail;
 }

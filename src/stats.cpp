@@ -1585,6 +1585,16 @@ int getCompFromID(COMPONENT_TYPE compType, const WzString &name)
 	return static_cast<int>(psComp->index);
 }
 
+int findCompFromID(COMPONENT_TYPE compType, const WzString &name)
+{
+	const auto it = lookupCompStatPtr.find(name);
+	if (it == lookupCompStatPtr.end() || it->second == nullptr || it->second->compType != compType || it->second->index > INT_MAX)
+	{
+		return -1;
+	}
+	return static_cast<int>(it->second->index);
+}
+
 /// Get the component for a stat based on the name alone.
 /// Returns NULL if record not found
 COMPONENT_STATS *getCompStatsFromName(const WzString &name)

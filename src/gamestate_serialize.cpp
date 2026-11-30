@@ -109,6 +109,10 @@ static void to_json(nlohmann::ordered_json &j, const CorridorGateCarry &carry)
 	j = nlohmann::ordered_json::object();
 	j["mapChecksum"] = carry.mapChecksum;
 	j["flow"] = carry.flow;
+	if (!carry.contested.empty())
+	{
+		j["contested"] = carry.contested;
+	}
 }
 
 static void from_json(const nlohmann::ordered_json &j, CorridorGateCarry &carry)
@@ -120,6 +124,11 @@ static void from_json(const nlohmann::ordered_json &j, CorridorGateCarry &carry)
 		throw gamestate::StateError("corridorGate flow is not an array");
 	}
 	carry.flow = flow.get<std::vector<uint8_t>>();
+	carry.contested.clear();
+	if (j.contains("contested") && j.at("contested").is_array())
+	{
+		carry.contested = j.at("contested").get<std::vector<uint8_t>>();
+	}
 }
 
 namespace gamestate
@@ -3382,7 +3391,7 @@ static nlohmann::ordered_json writeWorldObjects(const GameWorld &world, bool onM
 	{
 		const std::optional<CorridorGateCarry> gateCarry = corridorGateCarry(world, p);
 		if (!gateCarry.has_value()
-		    || std::all_of(gateCarry->flow.begin(), gateCarry->flow.end(), [](uint8_t f) { return f == 0; }))
+		    || (std::all_of(gateCarry->flow.begin(), gateCarry->flow.end(), [](uint8_t f) { return f == 0; }) && gateCarry->contested.empty()))
 		{
 			continue;
 		}

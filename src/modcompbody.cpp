@@ -505,7 +505,7 @@ void buildFromStats(Catalog &c)
 		// (27.11.) Laufwerk fuer die Vorschau der Antriebsplaetze: Ketten, sonst Halbketten, Raeder, Hover
 		for (const char *pid : { "tracked01", "HalfTrack", "wheeled01", "hover01" })
 		{
-			const int pi = getCompFromID(COMP_PROPULSION, WzString::fromUtf8(pid));
+			const int pi = findCompFromID(COMP_PROPULSION, WzString::fromUtf8(pid));
 			if (pi < 0) { continue; }
 			const size_t k = static_cast<size_t>(pi) * NUM_PROP_SIDES + LEFT_PROP;
 			if (k < s.ppIMDList.size() && s.ppIMDList[k] != nullptr) { b.driveModel = s.ppIMDList[k]; break; }
