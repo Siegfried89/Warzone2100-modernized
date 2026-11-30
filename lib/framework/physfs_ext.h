@@ -296,4 +296,10 @@ int WZ_PHYSFS_cleanupOldFilesInFolder(const char *path, const CleanupFileEnumFil
 
 bool filenameEndWithExtension(const char *filename, const char *extension);
 
+/// (30.11.) Mount an archive file (.wz / .zip) through a read buffer: PhysFS reads the central directory of a zip entry by entry
+/// in single fields (17 reads per file entry - several hundred thousand system calls for the mod packages on every search path
+/// rebuild) and every file it opens starts with small header reads. Directories (and anything that is not a regular file) are
+/// mounted as before. Same arguments and return value as PHYSFS_mount.
+int WZ_PHYSFS_mountBuffered(const char *realPath, const char *mountPoint, int appendToPath);
+
 #endif // _physfs_ext_h

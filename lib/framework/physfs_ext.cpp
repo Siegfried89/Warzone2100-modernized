@@ -284,3 +284,230 @@ int WZ_PHYSFS_cleanupOldFilesInFolder(const char *path, const CleanupFileEnumFil
 	PHYSFS_freeList(files);
 	return numFilesDeleted;
 }
+
+// MARK: - Buffered archive reading (30.11.)
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+#include <sys/types.h>
+#include <sys/stat.h>
+
+namespace
+{
+constexpr size_t WZ_BUFIO_SIZE = 32 * 1024;
+constexpr PHYSFS_uint64 WZ_BUFIO_NOWHERE = ~static_cast<PHYSFS_uint64>(0);
+
+struct WzBufferedIo
+{
+	std::string path;
+	FILE *fp = nullptr;
+	PHYSFS_uint64 length = 0;
+	PHYSFS_uint64 pos = 0;                      // logical read position
+	PHYSFS_uint64 fpPos = WZ_BUFIO_NOWHERE;     // where fp stands (saves a seek per refill)
+	PHYSFS_uint64 bufStart = 0;                 // file offset of buf[0]
+	size_t bufLen = 0;                          // valid bytes in buf
+	std::vector<uint8_t> buf;
+};
+
+FILE *wzOpenReadBinary(const std::string &path)
+{
+#if defined(WZ_OS_WIN)
+	const int wlen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+	if (wlen <= 0) { return nullptr; }
+	std::vector<wchar_t> wpath(static_cast<size_t>(wlen), 0);
+	if (MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wlen) == 0) { return nullptr; }
+	return _wfopen(wpath.data(), L"rb");
+#else
+	return fopen(path.c_str(), "rb");
+#endif
+}
+
+bool wzIsRegularFile(const std::string &path)
+{
+#if defined(WZ_OS_WIN)
+	const int wlen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+	if (wlen <= 0) { return false; }
+	std::vector<wchar_t> wpath(static_cast<size_t>(wlen), 0);
+	if (MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wpath.data(), wlen) == 0) { return false; }
+	struct _stat64 st;
+	return _wstat64(wpath.data(), &st) == 0 && (st.st_mode & _S_IFREG) != 0;
+#else
+	struct stat st;
+	return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+#endif
+}
+
+bool wzSeekFile(WzBufferedIo *b, PHYSFS_uint64 offset)
+{
+	if (b->fpPos == offset) { return true; }
+#if defined(WZ_OS_WIN)
+	const bool ok = _fseeki64(b->fp, static_cast<__int64>(offset), SEEK_SET) == 0;
+#else
+	const bool ok = fseeko(b->fp, static_cast<off_t>(offset), SEEK_SET) == 0;
+#endif
+	b->fpPos = ok ? offset : WZ_BUFIO_NOWHERE;
+	return ok;
+}
+
+size_t wzReadFile(WzBufferedIo *b, void *dst, size_t n)
+{
+	const size_t got = fread(dst, 1, n, b->fp);
+	if (got < n)
+	{
+		clearerr(b->fp);
+		b->fpPos = WZ_BUFIO_NOWHERE;
+	}
+	else
+	{
+		b->fpPos += got;
+	}
+	return got;
+}
+
+PHYSFS_Io *wzCreateBufferedIo(const std::string &path);
+
+PHYSFS_sint64 wzBufRead(PHYSFS_Io *io, void *buffer, PHYSFS_uint64 len)
+{
+	WzBufferedIo *b = static_cast<WzBufferedIo *>(io->opaque);
+	if (b->pos >= b->length || len == 0) { return 0; }
+	len = std::min(len, b->length - b->pos);
+	uint8_t *out = static_cast<uint8_t *>(buffer);
+	PHYSFS_uint64 done = 0;
+	while (done < len)
+	{
+		if (b->pos >= b->bufStart && b->pos < b->bufStart + b->bufLen)
+		{
+			const size_t off = static_cast<size_t>(b->pos - b->bufStart);
+			const size_t n = static_cast<size_t>(std::min<PHYSFS_uint64>(b->bufLen - off, len - done));
+			memcpy(out + done, b->buf.data() + off, n);
+			done += n;
+			b->pos += n;
+			continue;
+		}
+		const PHYSFS_uint64 rest = len - done;
+		if (!wzSeekFile(b, b->pos)) { break; }
+		if (rest >= WZ_BUFIO_SIZE)
+		{
+			// large read (compressed file data): straight into the caller's memory
+			const size_t got = wzReadFile(b, out + done, static_cast<size_t>(rest));
+			done += got;
+			b->pos += got;
+			break;
+		}
+		b->bufStart = b->pos;
+		b->bufLen = wzReadFile(b, b->buf.data(), static_cast<size_t>(std::min<PHYSFS_uint64>(WZ_BUFIO_SIZE, b->length - b->pos)));
+		if (b->bufLen == 0) { break; }
+	}
+	if (done == 0)
+	{
+		PHYSFS_setErrorCode(PHYSFS_ERR_IO);
+		return -1;
+	}
+	return static_cast<PHYSFS_sint64>(done);
+}
+
+PHYSFS_sint64 wzBufWrite(PHYSFS_Io *, const void *, PHYSFS_uint64)
+{
+	PHYSFS_setErrorCode(PHYSFS_ERR_READ_ONLY);
+	return -1;
+}
+
+int wzBufSeek(PHYSFS_Io *io, PHYSFS_uint64 offset)
+{
+	static_cast<WzBufferedIo *>(io->opaque)->pos = offset;   // as a native file: seeking past the end is allowed, reads then return 0
+	return 1;
+}
+
+PHYSFS_sint64 wzBufTell(PHYSFS_Io *io)
+{
+	return static_cast<PHYSFS_sint64>(static_cast<WzBufferedIo *>(io->opaque)->pos);
+}
+
+PHYSFS_sint64 wzBufLength(PHYSFS_Io *io)
+{
+	return static_cast<PHYSFS_sint64>(static_cast<WzBufferedIo *>(io->opaque)->length);
+}
+
+PHYSFS_Io *wzBufDuplicate(PHYSFS_Io *io)
+{
+	PHYSFS_Io *dup = wzCreateBufferedIo(static_cast<WzBufferedIo *>(io->opaque)->path);
+	if (dup == nullptr) { PHYSFS_setErrorCode(PHYSFS_ERR_IO); }
+	return dup;
+}
+
+int wzBufFlush(PHYSFS_Io *)
+{
+	return 1;
+}
+
+void wzBufDestroy(PHYSFS_Io *io)
+{
+	WzBufferedIo *b = static_cast<WzBufferedIo *>(io->opaque);
+	if (b->fp) { fclose(b->fp); }
+	delete b;
+	delete io;
+}
+
+PHYSFS_Io *wzCreateBufferedIo(const std::string &path)
+{
+	FILE *fp = wzOpenReadBinary(path);
+	if (fp == nullptr) { return nullptr; }
+#if defined(WZ_OS_WIN)
+	const bool atEnd = _fseeki64(fp, 0, SEEK_END) == 0;
+	const PHYSFS_sint64 len = atEnd ? static_cast<PHYSFS_sint64>(_ftelli64(fp)) : -1;
+#else
+	const bool atEnd = fseeko(fp, 0, SEEK_END) == 0;
+	const PHYSFS_sint64 len = atEnd ? static_cast<PHYSFS_sint64>(ftello(fp)) : -1;
+#endif
+	if (len < 0)
+	{
+		fclose(fp);
+		return nullptr;
+	}
+	WzBufferedIo *b = new WzBufferedIo();
+	b->path = path;
+	b->fp = fp;
+	b->length = static_cast<PHYSFS_uint64>(len);
+	b->fpPos = WZ_BUFIO_NOWHERE;
+	b->buf.resize(WZ_BUFIO_SIZE);
+	PHYSFS_Io *io = new PHYSFS_Io();
+	io->version = 0;
+	io->opaque = b;
+	io->read = wzBufRead;
+	io->write = wzBufWrite;
+	io->seek = wzBufSeek;
+	io->tell = wzBufTell;
+	io->length = wzBufLength;
+	io->duplicate = wzBufDuplicate;
+	io->flush = wzBufFlush;
+	io->destroy = wzBufDestroy;
+	return io;
+}
+} // namespace
+
+int WZ_PHYSFS_mountBuffered(const char *realPath, const char *mountPoint, int appendToPath)
+{
+	if (realPath == nullptr || !wzIsRegularFile(realPath))
+	{
+		return PHYSFS_mount(realPath, mountPoint, appendToPath);
+	}
+	if (PHYSFS_getMountPoint(realPath) != nullptr)
+	{
+		return 1;   // already in the search path (PHYSFS_mount succeeds without doing anything, too)
+	}
+	PHYSFS_Io *io = wzCreateBufferedIo(realPath);
+	if (io == nullptr)
+	{
+		return PHYSFS_mount(realPath, mountPoint, appendToPath);
+	}
+	if (PHYSFS_mountIo(io, realPath, mountPoint, appendToPath) != 0)
+	{
+		return 1;   // PhysFS owns io now (destroyed on unmount)
+	}
+	const PHYSFS_ErrorCode err = PHYSFS_getLastErrorCode();
+	io->destroy(io);
+	PHYSFS_setErrorCode(err);
+	return 0;
+}
