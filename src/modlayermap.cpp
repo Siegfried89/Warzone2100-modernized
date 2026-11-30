@@ -26,6 +26,7 @@
 #include "lib/ivis_opengl/piepalette.h"
 
 #include <algorithm>
+#include <cctype>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -148,12 +149,14 @@ struct Palette
 {
 	std::vector<uint16_t> floor;
 	std::vector<uint16_t> rock;
-	bool floorRotates = false;   ///< Boden aus den Mod-Daten: zufaellig gedreht/gespiegelt verlegen (eine Kachel, kein Muster)
+	std::vector<uint8_t> floorRotates;   ///< je Bodenkachel aus den Mod-Daten: zufaellig gedreht/gespiegelt verlegen (gleichmaessige Koernung)
 };
 
-/// (Wunsch 30.11. "der Boden sollte ebener sein, wie in MF - versuch mal die Untergrund-Bodentextur von MF"): die Mod-Daten koennen
-/// in texpages/modunderground.txt die Bodenkacheln des Untergrunds nennen (Zusatzkacheln ab 256, durch Leerzeichen getrennt).
-static bool modUndergroundFloor(std::vector<uint16_t> &out)
+/// (Wunsch 30.11. "der Boden sollte ebener sein, wie in MF - versuch mal die Untergrund-Bodentextur von MF", 20:50 "es gibt verschiedene
+/// Untergrund-Bodentexturen"): die Mod-Daten nennen in texpages/modunderground.txt je Kartensatz die Bodenkacheln des Untergrunds
+/// (Zusatzkacheln ab 256). Aufbau: ein Wort waehlt den Kartensatz (arizona, urban, rockies, * = alle), danach Kachelnummern;
+/// Endung "r" = die Kachel darf gedreht und gespiegelt werden (gerichtete Muster ohne "r"). "#" bis Zeilenende = Anmerkung.
+static bool modUndergroundFloor(Palette &p)
 {
 	if (!PHYSFS_exists("texpages/modunderground.txt")) { return false; }
 	char *buf = nullptr;
@@ -161,15 +164,31 @@ static bool modUndergroundFloor(std::vector<uint16_t> &out)
 	if (!loadFile("texpages/modunderground.txt", &buf, &size) || buf == nullptr) { return false; }
 	const std::string txt(buf, size);
 	free(buf);
+	const char *want = (currentMapTileset == MAP_TILESET::URBAN) ? "urban" : ((currentMapTileset == MAP_TILESET::ROCKIES) ? "rockies" : "arizona");
 	std::vector<uint16_t> ids;
-	const char *c = txt.c_str();
-	int id = 0, n = 0;
-	while (sscanf(c, "%d%n", &id, &n) == 1)
+	std::vector<uint8_t> rot;
+	std::string section = "*";
+	size_t pos = 0;
+	while (pos < txt.size())
 	{
-		c += n;
+		while (pos < txt.size() && isspace(static_cast<unsigned char>(txt[pos]))) { ++pos; }
+		if (pos >= txt.size()) { break; }
+		if (txt[pos] == '#')
+		{
+			while (pos < txt.size() && txt[pos] != '\n') { ++pos; }
+			continue;
+		}
+		size_t end = pos;
+		while (end < txt.size() && !isspace(static_cast<unsigned char>(txt[end]))) { ++end; }
+		const std::string tok = txt.substr(pos, end - pos);
+		pos = end;
+		if (!isdigit(static_cast<unsigned char>(tok[0]))) { section = tok; continue; }
+		if (section != "*" && section != want) { continue; }
+		const int id = atoi(tok.c_str());
 		if (id >= static_cast<int>(MOD_TILE_VOID) + 1 && id < static_cast<int>(MOD_TILE_VOID) + modExtTileCount && id <= TILE_NUMMASK)
 		{
 			ids.push_back(static_cast<uint16_t>(id));
+			rot.push_back(tok.back() == 'r' ? 1 : 0);
 		}
 		else
 		{
@@ -177,18 +196,20 @@ static bool modUndergroundFloor(std::vector<uint16_t> &out)
 		}
 	}
 	if (ids.empty()) { return false; }
-	out = std::move(ids);
+	p.floor = std::move(ids);
+	p.floorRotates = std::move(rot);
 	return true;
 }
 
-/// Bodenkachel fuer ein Feld (hv = Feld-Zufallswert): bei Mod-Boden zufaellig gedreht und gespiegelt
+/// Bodenkachel fuer ein Feld (hv = Feld-Zufallswert); Mod-Boden mit "r" zufaellig gedreht und gespiegelt
 static uint16_t floorTexture(const Palette &pal, uint32_t hv)
 {
-	const uint16_t id = pal.floor[(hv >> 16) % pal.floor.size()];
-	if (!pal.floorRotates) { return id; }
-	const uint16_t rot = static_cast<uint16_t>(((hv >> 4) & 3u) << TILE_ROTSHIFT);
+	const size_t k = (hv >> 16) % pal.floor.size();
+	const uint16_t id = pal.floor[k];
+	if (k >= pal.floorRotates.size() || !pal.floorRotates[k]) { return id; }
+	const uint16_t rotBits = static_cast<uint16_t>(((hv >> 4) & 3u) << TILE_ROTSHIFT);
 	const uint16_t flip = (hv & 0x100u) ? TILE_XFLIP : 0;
-	return static_cast<uint16_t>(id | rot | flip);
+	return static_cast<uint16_t>(id | rotBits | flip);
 }
 
 bool pickPalette(Palette &p)
@@ -198,9 +219,8 @@ bool pickPalette(Palette &p)
 	{
 		if (terrainTypes[id] == TER_CLIFFFACE) { p.rock.push_back(static_cast<uint16_t>(id)); }
 	}
-	if (modUndergroundFloor(p.floor))
+	if (modUndergroundFloor(p))
 	{
-		p.floorRotates = true;
 		return !p.rock.empty();
 	}
 	// (Wunsch 30.11. "im Untergrund gibt es anscheinend Strassen, Stromkabel und Beton - da sollte aber keine Zivilisation sein"): vorher
@@ -269,9 +289,31 @@ constexpr int MARGIN = 3;
 
 /// Hoehe eines Eckpunkts im Untergrund. (Wunsch 30.11. "Der Boden sollte ebener sein (wie in MF)"): Boden ganz eben, Fels als
 /// gleichmaessige Decke mit nur wenig Schwankung (vorher Boden 0..23 und Fels 330..439 - spitze Zacken)
+/// (Wunsch 30.11. 20:51 "die Waende im Untergrund wie in MF weniger hoch machen, dafuer sofort oben schwarz ausblenden"): Fels nur noch
+/// gut eine Feldhoehe (vorher 340..363), die Felsdecke bekommt kein Licht (darkenRockTops)
 int32_t undergroundHeight(bool low, uint32_t hv)
 {
-	return low ? 8 : static_cast<int32_t>(340u + (hv >> 8) % 24u);
+	return low ? 8 : static_cast<int32_t>(150u + (hv >> 8) % 12u);
+}
+
+/// Eckpunkte oben auf dem Fels: kein Licht. Die Wand laeuft so vom beleuchteten Boden nach oben ins Schwarze (Lichtkarte wird
+/// zwischen den Eckpunkten verblendet), die Felsdecke ist schwarz wie in MF. Nur die Anzeige (Lichtkarte, Radar).
+static void darkenRockTops(WorldMapState &m, int x1, int y1, int x2, int y2)
+{
+	x1 = std::max(0, x1); y1 = std::max(0, y1);
+	x2 = std::min<int>(m.width, x2); y2 = std::min<int>(m.height, y2);
+	for (int y = y1; y < y2; ++y)
+	{
+		for (int x = x1; x < x2; ++x)
+		{
+			MAPTILE *t = mapTile(m, x, y);
+			if (t->height > 64)
+			{
+				t->illumination = 8;
+				t->ambientOcclusion = 0;
+			}
+		}
+	}
 }
 
 
@@ -778,6 +820,7 @@ bool ensureWorlds()
 	{
 		Scope sc(l);
 		initLighting(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height);
+		if (l == modlayer::UNDERGROUND) { darkenRockTops(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height); }
 		preProcessVisibility(gameWorld.map);
 	}
 	debug(LOG_INFO, "modlayermap: Untergrund- und Orbit-Karte erzeugt (%d x %d, Startwert %08X)", s_w, s_h, seed);
@@ -806,6 +849,7 @@ void placeHomes()
 		Scope sc(modlayer::UNDERGROUND);
 		mapSetupLayerWorld(gameWorld.map);
 		initLighting(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height);
+		darkenRockTops(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height);
 	}
 }
 
@@ -914,7 +958,11 @@ void openSite(int tileX, int tileY, int player, int rad, int revealRad)
 			}
 		}
 	}
-	if (!s_deferRefresh) { initLighting(m, 0, 0, static_cast<UDWORD>(W), static_cast<UDWORD>(H)); }
+	if (!s_deferRefresh)
+	{
+		initLighting(m, 0, 0, static_cast<UDWORD>(W), static_cast<UDWORD>(H));
+		darkenRockTops(m, 0, 0, W, H);
+	}
 	if (s_view == modlayer::UNDERGROUND) { s_dirtyView = true; }
 }
 
@@ -981,6 +1029,7 @@ static bool drillOne(int tileX, int tileY, int player, int revealRad, bool refre
 	}
 	initLighting(m, static_cast<UDWORD>(std::max(0, tileX - 3)), static_cast<UDWORD>(std::max(0, tileY - 3)),
 	             static_cast<UDWORD>(std::min(W, tileX + 5)), static_cast<UDWORD>(std::min(H, tileY + 5)));
+	darkenRockTops(m, tileX - 3, tileY - 3, tileX + 5, tileY + 5);
 	if (s_view == modlayer::UNDERGROUND) { s_dirtyView = true; }
 	s_drillLog.insert(s_drillLog.end(), {tileX, tileY, player, revealRad});   // MOD (17.11.): fuer den Spielstand
 	return true;
