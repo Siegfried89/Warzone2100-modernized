@@ -829,7 +829,6 @@ static void gameNameEditHandlerFunc(W_EDITBOX& widg)
 
 	if ((priorGameName.compare(str) != 0) && NetPlay.isHost && NetPlay.bComms)
 	{
-		NETsetLobbyOptField(game.name, NET_LOBBY_OPT_FIELD::GNAME);
 		sendOptions();
 
 		displayRoomSystemMessage(_("Game Name Updated."));
@@ -1038,7 +1037,6 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 			{
 				sendOptions();
 
-				NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
 			}
 		}
 	});
@@ -1065,7 +1063,6 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 			{
 				sendOptions();
 
-				NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
 			}
 		}
 	});
@@ -1093,7 +1090,6 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 			{
 				sendOptions();
 
-				NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
 			}
 		}
 	});
@@ -1121,7 +1117,6 @@ void WzMultiLobbyOptionsImpl::initialize(bool _isChallenge, const std::shared_pt
 				{
 					sendOptions();
 
-					NETsetLobbyConfigFlagsFields(game.alliance, game.techLevel, game.power, game.base);
 				}
 			}
 		});

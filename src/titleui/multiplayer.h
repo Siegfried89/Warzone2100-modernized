@@ -42,13 +42,6 @@ public:
 	virtual TITLECODE run() override;
 	virtual void render() override;
 
-	enum class MultiMessagesResult
-	{
-		Continue,
-		StoppedJoining
-	};
-	MultiMessagesResult frontendMultiMessages(bool running);
-
 	void openDifficultyChooser(uint32_t playerIndex);
 	void closeDifficultyChooser();
 

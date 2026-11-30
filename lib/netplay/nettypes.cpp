@@ -630,9 +630,6 @@ bool NETend(MessageWriter& w)
 		ASSERT(queue->numMessagesForNet() == 0, "Queue not empty (%u messages remaining). (message = type: %" PRIu8 ", size: %zu), (queue = index: %" PRIu8 "; queueType: %" PRIu8 "; exclude: %" PRIu8 "; isPair: %d)", queue->numMessagesForNet(), msgType, msgRawDataSize, w.queueInfo.index, w.queueInfo.queueType, w.queueInfo.exclude, (int)w.queueInfo.isPair);
 	}
 
-	// Process any delayed actions from the NETsend call
-	NETsendProcessDelayedActions();
-
 	return true;  // Serialising never fails.
 }
 

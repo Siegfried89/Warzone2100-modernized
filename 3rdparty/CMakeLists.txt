@@ -266,22 +266,6 @@ if (WZ_PROFILING_NVTX)
 
 endif ()
 
-set(PLUM_NO_EXAMPLE ON CACHE BOOL "Disable example build" FORCE)
-add_subdirectory(libplum EXCLUDE_FROM_ALL)
-set_target_properties(plum plum-static PROPERTIES FOLDER "3rdparty")
-if(NOT MSVC)
-	set(_supported_libplum_c_compiler_flags "")
-
-	# -Wshadow
-	check_compiler_flags_output("-Werror -Wno-shadow -Wno-error=cpp" COMPILER_TYPE C   OUTPUT_FLAGS "-Wno-shadow" OUTPUT_VARIABLE _supported_libplum_c_compiler_flags APPEND)
-
-	if (NOT _supported_libplum_c_compiler_flags STREQUAL "")
-		string(REPLACE " " ";" _supported_libplum_c_compiler_flags "${_supported_libplum_c_compiler_flags}")
-		target_compile_options(plum PRIVATE ${_supported_libplum_c_compiler_flags})
-		target_compile_options(plum-static PRIVATE ${_supported_libplum_c_compiler_flags})
-	endif()
-endif()
-
 set(EXPECTED_BUILD_TESTS OFF)
 add_subdirectory(expected EXCLUDE_FROM_ALL)
 # There isn't any release note or established CMake policy about this behavior,

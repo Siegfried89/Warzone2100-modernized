@@ -32,19 +32,12 @@
 #include "wzfile.h"
 #include "netlog.h"
 #include "sync_debug.h"
-#include "port_mapping_manager.h"
 
 #include <physfs.h>
 #include <vector>
 #include <functional>
 #include <memory>
 #include <unordered_map>
-
-namespace netlobby
-{
-	struct HostJoinOptions;
-	enum class HostJoinOptionType;
-}
 
 // Lobby Connection errors
 
@@ -213,15 +206,6 @@ enum class AIDifficulty : int8_t
 	HUMAN = -2,
 };
 
-enum class NET_LOBBY_OPT_FIELD
-{
-	INVALID,
-	GNAME,
-	MAPNAME,
-	HOSTNAME,
-	MAX
-};
-
 // ////////////////////////////////////////////////////////////////////////
 // Player information. Filled when players join, never re-ordered. selectedPlayer global points to
 // currently controlled player.
@@ -283,7 +267,6 @@ struct NETPLAY
 	uint32_t	hostPlayer;		///< Index of host in player array
 	bool		bComms;			///< Actually do the comms?
 	bool		isHost;			///< True if we are hosting the game
-	bool		isPortMappingEnabled;				// if we want the automatic Port mapping setup routines to run
 	bool		isHostAlive;	/// if the host is still alive
 	char gamePassword[password_string_size];		//
 	bool GamePassworded;				// if we have a password or not.
@@ -301,9 +284,6 @@ extern NETPLAY NetPlay;
 extern SYNC_COUNTER sync_counter;
 // update flags
 extern bool netPlayersUpdated;
-extern bool netGameserverPortOverride; // = false; (for cli override)
-
-extern PortMappingAsyncRequestHandle ipv4MappingRequest;
 
 #define ASSERT_HOST_ONLY(failAction) \
 	if (!NetPlay.isHost) \
@@ -312,40 +292,20 @@ extern PortMappingAsyncRequestHandle ipv4MappingRequest;
 		failAction; \
 	}
 
-enum class ConnectionProviderType : uint8_t;
 
 // ////////////////////////////////////////////////////////////////////////
 // functions available to you.
-int NETinit(ConnectionProviderType pt);
 bool NETsend(NETQUEUE queue, NetMessage const& message);   ///< send to player, or broadcast if player == NET_ALL_PLAYERS.
-void NETsendProcessDelayedActions();
-WZ_DECL_NONNULL(1, 2) bool NETrecvNet(NETQUEUE *queue, uint8_t *type);        ///< recv a message from the net queues if possible.
 WZ_DECL_NONNULL(1, 2) bool NETrecvGame(NETQUEUE *queue, uint8_t *type);       ///< recv a message from the game queues which is sceduled to execute by time, if possible.
-void NETflush();                                                              ///< Flushes any data stuck in compression buffers.
-
-int NETsendFile(WZFile &file, unsigned player);  ///< Send file chunk. Returns 100 when done.
-bool NETrecvFile(NETQUEUE queue);                ///< Receive file chunk. Returns true when a file has been received and validated.
-unsigned NETgetDownloadProgress(unsigned player);     ///< Returns 100 when done.
+void NETflush();                                                              ///< Single player: nothing to send.
 
 int NETclose();					// close current game
 int NETshutdown();					// leave the game in play.
 
 bool netplayShutDown();
 
-void NETaddRedirects();
-void NETremRedirects();
-/// Initializes the port mapping infrastructure and spawns a background thread,
-/// which will automatically add a port mapping rule and signal the main thread
-/// (NETrecvNet, in particular) when the operation is complete.
-void NETinitPortMapping();
-
-enum NetStatisticType {NetStatisticRawBytes, NetStatisticUncompressedBytes, NetStatisticPackets};
-size_t NETgetStatistic(NetStatisticType type, bool sent, bool isTotal = false);     // Return some statistic. Call regularly for good results.
-
 void NETplayerKicked(UDWORD index, bool quiet = false);			// Cleanup after player has been kicked
 bool NETplayerWasKicked(uint32_t index);
-
-bool NETplayerHasConnection(uint32_t index);
 
 bool NETcanOpenNewSpectatorSlot();
 bool NETopenNewSpectatorSlot();
@@ -403,36 +363,12 @@ SpectatorInfo NETGameGetSpectatorInfo();
 // from netjoin.c
 SDWORD NETgetGameFlags(UDWORD flag);			// return one of the four flags(dword) about the game.
 bool NETsetGameFlags(UDWORD flag, SDWORD value);	// set game flag(1-4) to value.
-bool NEThaltJoining(bool matchStarted);				// stop new players joining this game
-
-class IClientConnection;
-class IConnectionPollGroup;
-
-bool NETpromoteJoinAttemptToEstablishedConnectionToHost(uint32_t hostPlayer, uint8_t index, const char* playername, NETQUEUE joiningQUEUEInfo, IClientConnection** client_joining_socket, IConnectionPollGroup** client_joining_socket_set);
-bool NEThostGame(const char *SessionName, const char *PlayerName, const EcKey& playerIdentity, bool spectatorHost, // host a game
-                 uint32_t gameType, uint32_t blindMode,
-				 UDWORD plyrs, uint16_t desiredOpenSpectatorSlots,
-                 uint8_t alliancesType, uint8_t techLevel, uint8_t powerLevel, uint8_t basesLevel);
+bool NEThostGame();	// start the local game (single player: the local player hosts)
 bool NETchangePlayerName(UDWORD player, char *newName);// change a players name.
 void NETfixDuplicatePlayerNames(optional<uint32_t> changedPlayer = nullopt);  // Change a player's name automatically, if there are duplicates.
 
-void NETsetLobbyserverAddress(std::string_view lobbyAddress);
-const std::string& NETgetLobbyserverAddress();
-
-void NETsetGameserverPort(unsigned int port);
-unsigned int NETgetGameserverPort();
-void NETsetJoinPreferenceIPv6(bool bTryIPv6First);
-bool NETgetJoinPreferenceIPv6();
 void NETsetDefaultMPHostFreeChatPreference(bool enabled);
 bool NETgetDefaultMPHostFreeChatPreference();
-void NETsetEnableTCPNoDelay(bool enabled);
-bool NETgetEnableTCPNoDelay();
-uint32_t NETgetJoinConnectionNETPINGChallengeFromHostSize();
-uint32_t NETgetJoinConnectionNETPINGChallengeFromClientSize();
-
-std::vector<uint8_t> NETpingSignatureData(const uint8_t *challenge, size_t challengeSize, uint32_t pingerIndex, uint32_t responderIndex, uint32_t hostIndex, const EcKey::Key& hostPublicKey);
-std::vector<uint8_t> NETjoinClientSignatureData(const std::vector<uint8_t>& hostChallenge, const EcKey::Key& hostPublicKey, const EcKey::Key& clientPublicKey);
-std::vector<uint8_t> NETjoinHostSignatureData(const std::vector<uint8_t>& clientChallenge, const EcKey::Key& clientPublicKey, const EcKey::Key& hostPublicKey);
 
 void NETsetGamePassword(const char *password);
 void NETBroadcastPlayerInfo(uint32_t index);
@@ -446,35 +382,8 @@ void NET_InitPlayer(uint32_t i, bool initPosition, bool initTeams = false, bool 
 void NET_InitPlayers(bool initTeams = false, bool initSpectator = false);
 
 uint8_t NET_numHumanPlayers(void);
-void NETsetLobbyOptField(const char *Value, const NET_LOBBY_OPT_FIELD Field);
-void NETsetLobbyConfigFlagsFields(uint8_t alliancesType, uint8_t techLevel, uint8_t powerLevel, uint8_t basesLevel);
-void NETsetLobbyLimitFlags(uint8_t ingameLimitFlags);
-const netlobby::HostJoinOptions& NETgetLobbyHostJoinOptions();
-void NETsetLobbyHostJoinOptions(const netlobby::HostJoinOptions& newOpts);
-
-enum class LobbyHostDirectJoinOption
-{
-	None,
-	Local,
-	All
-};
-LobbyHostDirectJoinOption NETgetLobbyHostDirectJoinOption();
-void NETsetLobbyHostDirectJoinOption(LobbyHostDirectJoinOption newValue);
 
 std::vector<uint8_t> NET_getHumanPlayers(void);
-
-const std::vector<WZFile>& NET_getDownloadingWzFiles();
-void NET_addDownloadingWZFile(WZFile&& newFile);
-void NET_clearDownloadingWZFiles();
-
-bool NET_getLobbyDisabled();
-const std::string& NET_getLobbyDisabledInfoLinkURL();
-void NET_setLobbyDisabled(const std::string& infoLinkURL);
-std::string NET_getCurrentHostedLobbyGameId();
-optional<bool> NET_getHostJoinOptionSupportedByLobby(netlobby::HostJoinOptionType optType);
-
-// If a client, retrieve the current host's address
-optional<std::string> NET_getCurrentHostTextAddress();
 
 bool NETGameIsLocked();
 void NETGameLocked(bool flag);
@@ -482,18 +391,6 @@ void NETresetGamePassword();
 
 void NETsetPlayerConnectionStatus(CONNECTION_STATUS status, unsigned player);    ///< Cumulative, except that CONNECTIONSTATUS_NORMAL resets.
 bool NETcheckPlayerConnectionStatus(CONNECTION_STATUS status, unsigned player);  ///< True iff connection status icon hasn't expired for this player. CONNECTIONSTATUS_NORMAL means any status, NET_ALL_PLAYERS means all players.
-
-void NETsetAsyncJoinApprovalRequired(bool enabled);
-bool NETgetAsyncJoinApprovalRequired();
-
-enum class AsyncJoinApprovalAction
-{
-	Approve,
-	ApproveSpectators,
-	Reject
-};
-//	NOTE: *MUST* be called from the main thread!
-bool NETsetAsyncJoinApprovalResult(const std::string& uniqueJoinID, AsyncJoinApprovalAction action, optional<uint8_t> explicitPlayerIdx, LOBBY_ERROR_TYPES rejectedReason = ERROR_NOERROR, optional<std::string> customRejectionMessage = nullopt);
 
 const char *messageTypeToString(unsigned messageType);
 
@@ -540,15 +437,5 @@ private:
 	std::unique_ptr<PLAYER> detached = nullptr;
 	uint32_t index;
 };
-
-void NETacceptIncomingConnections();
-/// <summary>
-/// Increase the connected timeout for all player connection objects when transitioning
-/// from the lobby room to the main game loop.
-///
-/// Currently, this will set timeout value to 60 seconds, so that automatic lag-kick mechanism
-/// would be able to close stalled connections.
-/// </summary>
-void NETadjustConnectedTimeoutForClients();
 
 #endif

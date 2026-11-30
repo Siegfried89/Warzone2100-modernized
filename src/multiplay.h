@@ -291,11 +291,8 @@ void printConsoleNameChange(const char *oldName, const char *newName);  ///< Pri
 
 void turnOffMultiMsg(bool bDoit);
 
-void autoLagKickRoutine(std::chrono::steady_clock::time_point now);
-void autoLobbyNotReadyKickRoutine(std::chrono::steady_clock::time_point now);
 uint64_t calculateSecondsNotReadyForPlayer(size_t i, std::chrono::steady_clock::time_point now);
 
-void sendMap();
 bool multiplayerWinSequence(bool firstCall);
 
 /////////////////////////////////////////////////////////
@@ -356,12 +353,6 @@ bool kickRedirectPlayer(uint32_t player_id, JoinConnectionDescription::JoinConne
 
 // syncing.
 bool sendScoreCheck();							//score check only(frontend)
-void multiSyncResetAllChallenges();
-void multiSyncResetPlayerChallenge(uint32_t playerIdx);
-void multiSyncResetPlayerPingReplies(uint32_t playerIdx);
-void multiSyncSendPendingPingReplies();
-void multiSyncPlayerSwap(uint32_t playerIndexA, uint32_t playerIndexB);
-bool sendPing();							// allow game to request pings.
 void HandleBadParam(const char *msg, const int from, const int actual);
 bool recordInvalidMessage(uint8_t sender, uint8_t messageType);  ///< Returns true only for the first invalid message of this type from this sender (since the game started, or the player joined)
 void resetInvalidMessageLog();

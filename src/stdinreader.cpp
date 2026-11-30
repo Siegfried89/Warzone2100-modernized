@@ -696,22 +696,6 @@ static bool chatActivePlayerWithIdentity(const std::string& playerIdentityStrCop
 	});
 }
 
-static void handleCmdInterfaceConnectionClosed()
-{
-	if (!ingame.localJoiningInProgress || ingame.TimeEveryoneIsInGame.has_value())
-	{
-		// do nothing once game has fired up
-		return;
-	}
-
-	// if in lobby...
-	if (NETgetAsyncJoinApprovalRequired())
-	{
-		debug(LOG_INFO, "Shutting down lobby due to closed cmdinterface connection + async join approval required");
-		wzQuit(1);
-	}
-}
-
 static void refreshLobbyAdminStatusForConnectedPlayers()
 {
 	ASSERT_HOST_ONLY(return);
@@ -771,9 +755,6 @@ int cmdInputThreadFunc(void *)
 				if (!getInputLine(readFd, readFdIsSocket, nextLine))
 				{
 					errlog("WZCMD FAILURE: get input line failed! (did peer close the connection?)\n");
-					wzAsyncExecOnMainThread([]() {
-						handleCmdInterfaceConnectionClosed();
-					});
 					return 1;
 				}
 				break;
@@ -1117,101 +1098,6 @@ int cmdInputThreadFunc(void *)
 						wz_command_interface_output("WZCMD info: chat direct %s: failed to find currently-connected player with matching public key or hash\n", playerIdentityStrCopy.c_str());
 					}
 				});
-			}
-		}
-		else if(!strncmpl(line, "join "))
-		{
-			char action[1024] = {0};
-			char uniqueJoinID[1024] = {0};
-			char rejectionMessage[MAX_JOIN_REJECT_REASON] = {0};
-			unsigned int uintVal = static_cast<unsigned int>(ERROR_NOERROR);
-			int r = sscanf(line, "join %1023s %1023s %u %2047[^\n]s", action, uniqueJoinID, &uintVal, rejectionMessage);
-			if (r < 2 || r > 4)
-			{
-				wz_command_interface_output_onmainthread("WZCMD error: Failed to parse join command!\n");
-			}
-			else
-			{
-				optional<AsyncJoinApprovalAction> approve = nullopt;
-				optional<uint8_t> explicitPlayerIdx = nullopt;
-				LOBBY_ERROR_TYPES rejectedReason = ERROR_NOERROR;
-				if (strcmp(action, "approve") == 0)
-				{
-					approve = AsyncJoinApprovalAction::Approve;
-					if (r >= 3)
-					{
-						if (uintVal <= std::numeric_limits<uint8_t>::max())
-						{
-							explicitPlayerIdx = static_cast<uint8_t>(uintVal);
-						}
-						else
-						{
-							approve = nullopt;
-						}
-					}
-				}
-				else if (strcmp(action, "reject") == 0)
-				{
-					approve = AsyncJoinApprovalAction::Reject;
-					if (uintVal < static_cast<unsigned int>(std::numeric_limits<uint8_t>::max()))
-					{
-						rejectedReason = static_cast<LOBBY_ERROR_TYPES>(uintVal);
-					}
-				}
-				else if (strcmp(action, "approvespec") == 0)
-				{
-					approve = AsyncJoinApprovalAction::ApproveSpectators;
-				}
-				if (approve.has_value())
-				{
-					auto approveValue = approve.value();
-					std::string uniqueJoinIDCopy(uniqueJoinID);
-					std::string rejectionMessageCopy(rejectionMessage);
-					convertEscapedNewlines(rejectionMessageCopy);
-					wzAsyncExecOnMainThread([uniqueJoinIDCopy, approveValue, explicitPlayerIdx, rejectedReason, rejectionMessageCopy]() mutable {
-
-						if (rejectedReason == ERROR_REDIRECT)
-						{
-							// Parse the rejection message as a cmdinterface redirect string
-							auto redirectInfoOpt = parseCmdInterfaceRedirectStringToRedirectInfo(rejectionMessageCopy);
-							if (redirectInfoOpt.has_value())
-							{
-								// Convert it to json redirect string
-								std::string redirectStr;
-								try {
-									nlohmann::json obj = redirectInfoOpt.value();
-									redirectStr = obj.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
-								}
-								catch (const std::exception& e) {
-									debug(LOG_ERROR, "Failed to encode redirect string with error: %s", e.what());
-									redirectStr.clear();
-								}
-
-								if (!redirectStr.empty() && redirectStr.size() <= MAX_KICK_REASON)
-								{
-									rejectionMessageCopy = redirectStr;
-								}
-								else
-								{
-									wz_command_interface_output("WZCMD error: Encoded redirect string invalid length - redirect failed\n");
-								}
-							}
-							else
-							{
-								wz_command_interface_output("WZCMD error: Failed to parse redirect string\n");
-							}
-						}
-
-						if (!NETsetAsyncJoinApprovalResult(uniqueJoinIDCopy, approveValue, explicitPlayerIdx, rejectedReason, rejectionMessageCopy))
-						{
-							wz_command_interface_output("WZCMD info: Could not find currently-waiting join with specified uniqueJoinID\n");
-						}
-					});
-				}
-				else
-				{
-					wz_command_interface_output_onmainthread("WZCMD error: Invalid action, player index or rejectionReason passed to join approve/reject command\n");
-				}
 			}
 		}
 		else if(!strncmpl(line, "status"))
@@ -1782,14 +1668,6 @@ void wz_command_interface_output_room_status_json(bool queued)
 	else
 	{
 		data["state"] = "lobby";
-	}
-	if (NetPlay.isHost)
-	{
-		auto lobbyGameId = NET_getCurrentHostedLobbyGameId();
-		if (!lobbyGameId.empty())
-		{
-			data["lobbyid"] = lobbyGameId;
-		}
 	}
 	data["map"] = game.map;
 	data["blind"] = static_cast<uint8_t>(game.blindMode);
