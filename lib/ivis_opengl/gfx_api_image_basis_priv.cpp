@@ -26,6 +26,13 @@
 
 #include <vector>
 #include <array>
+#include <atomic>
+#include <cstring>
+#include <mutex>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <string>
 #include <algorithm>
 #include <limits>
 
@@ -400,6 +407,161 @@ static bool checkFormatVersusMaxCompressionLevel_Basis(optional<gfx_api::max_tex
 // - normal_map: TODO
 // - specular_map: A compressed single-channel format, or R8 uncompressed
 // Pass `nullopt` to desiredFormat to use the "best available" format for the current system
+// MOD (Engine-Umbau Runde 3, Tempo): Zwischenspeicher fuer umgewandelte KTX2-Texturen. Das Umwandeln UASTC -> Grafikkarten-Format (BC7 usw.)
+// kostete bei jedem Spielstart ein Drittel der Ladezeit (724 Seiten des Mod-Pakets). Jetzt wird jede Seite nur einmal umgewandelt und das
+// Ergebnis im Benutzerordner unter cache/modtex/ abgelegt. Schluessel = Inhalt der Datei (Pruefsumme) + Zielformat + Groessengrenzen +
+// Version des Umwandlers - eine geaenderte Textur, eine andere Grafikkarte oder ein neuer Umwandler ergeben einen neuen Eintrag.
+// Jeder Fehler beim Lesen heisst einfach "neu umwandeln"; geschrieben wird erst unter einem Zwischennamen.
+namespace
+{
+#if defined(BASISD_LIB_VERSION)
+constexpr uint32_t MOD_TEXCACHE_TRANSCODER = BASISD_LIB_VERSION;
+#else
+constexpr uint32_t MOD_TEXCACHE_TRANSCODER = 0;
+#endif
+constexpr uint32_t MOD_TEXCACHE_VERSION = 1;
+constexpr char MOD_TEXCACHE_MAGIC[8] = {'W', 'Z', 'T', 'X', 'C', 'A', 'C', 'H'};
+
+uint64_t modTexHash(const void *data, size_t size, std::initializer_list<uint64_t> extra)
+{
+	uint64_t h = 1469598103934665603ull;
+	auto mix = [&h](uint64_t v) { h ^= v; h *= 1099511628211ull; h ^= h >> 31; };
+	const unsigned char *p = static_cast<const unsigned char *>(data);
+	size_t i = 0;
+	for (; i + 8 <= size; i += 8) { uint64_t w; memcpy(&w, p + i, 8); mix(w); }
+	uint64_t tail = 0;
+	for (size_t k = 0; i < size; ++i, ++k) { tail |= static_cast<uint64_t>(p[i]) << (8 * k); }
+	mix(tail);
+	mix(static_cast<uint64_t>(size));
+	for (uint64_t e : extra) { mix(e); }
+	return h;
+}
+
+std::filesystem::path modTexCacheDir()
+{
+	const char *wd = PHYSFS_getWriteDir();
+	if (wd == nullptr || *wd == '\0') { return {}; }
+	const std::string s = std::string(wd) + "/cache/modtex";
+	return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t *>(s.data()), s.size()));
+}
+
+std::filesystem::path modTexCachePath(uint64_t key)
+{
+	const std::filesystem::path dir = modTexCacheDir();
+	if (dir.empty()) { return {}; }
+	char name[32];
+	snprintf(name, sizeof(name), "%016llx.bin", static_cast<unsigned long long>(key));
+	return dir / name;
+}
+
+struct ModTexLevelHdr
+{
+	uint32_t rowLength, imageHeight, width, height;
+	uint64_t size;
+};
+
+/// einmal je Programmlauf: ist der Speicher groesser als 1,5 GB, die am laengsten nicht benutzten Eintraege loeschen (bis unter 1 GB) -
+/// alte Eintraege entstehen, wenn sich Texturen des Mod-Pakets aendern
+void modTexCacheTrimOnce()
+{
+	static std::once_flag s_once;
+	std::call_once(s_once, [] {
+		const std::filesystem::path dir = modTexCacheDir();
+		std::error_code ec;
+		if (dir.empty() || !std::filesystem::is_directory(dir, ec)) { return; }
+		struct E { std::filesystem::path p; std::filesystem::file_time_type t; uintmax_t size; };
+		std::vector<E> all;
+		uintmax_t total = 0;
+		for (const auto &de : std::filesystem::directory_iterator(dir, ec))
+		{
+			std::error_code e2;
+			if (!de.is_regular_file(e2)) { continue; }
+			const uintmax_t sz = de.file_size(e2);
+			if (e2) { continue; }
+			const std::string name = de.path().filename().string();
+			if (name.find(".tmp") != std::string::npos) { std::filesystem::remove(de.path(), e2); continue; }   // Reste abgebrochener Schreibvorgaenge
+			all.push_back({de.path(), de.last_write_time(e2), sz});
+			total += sz;
+		}
+		constexpr uintmax_t LIMIT = 1536ull << 20, TARGET = 1024ull << 20;
+		if (total <= LIMIT) { return; }
+		std::sort(all.begin(), all.end(), [](const E &a, const E &b) { return a.t < b.t; });
+		for (const E &e : all)
+		{
+			if (total <= TARGET) { break; }
+			std::error_code e2;
+			if (std::filesystem::remove(e.p, e2)) { total -= e.size; }
+		}
+	});
+}
+
+bool modTexCacheRead(uint64_t key, gfx_api::pixel_format format, std::vector<std::unique_ptr<iV_BaseImage>> &out)
+{
+	modTexCacheTrimOnce();
+	const std::filesystem::path path = modTexCachePath(key);
+	if (path.empty()) { return false; }
+	std::ifstream in(path, std::ios::binary);
+	if (!in) { return false; }
+	char magic[8];
+	uint64_t k = 0;
+	uint32_t ver = 0, trans = 0, fmt = 0, levels = 0;
+	in.read(magic, 8);
+	in.read(reinterpret_cast<char *>(&ver), 4); in.read(reinterpret_cast<char *>(&trans), 4);
+	in.read(reinterpret_cast<char *>(&k), 8); in.read(reinterpret_cast<char *>(&fmt), 4); in.read(reinterpret_cast<char *>(&levels), 4);
+	if (!in || memcmp(magic, MOD_TEXCACHE_MAGIC, 8) != 0 || ver != MOD_TEXCACHE_VERSION || trans != MOD_TEXCACHE_TRANSCODER || k != key
+		|| fmt != static_cast<uint32_t>(format) || levels == 0 || levels > 20)
+	{
+		return false;
+	}
+	std::vector<std::unique_ptr<iV_BaseImage>> images;
+	for (uint32_t l = 0; l < levels; ++l)
+	{
+		ModTexLevelHdr h{};
+		in.read(reinterpret_cast<char *>(&h), sizeof(h));
+		if (!in || h.size == 0 || h.size > (256u << 20) || h.width == 0 || h.height == 0) { return false; }
+		auto img = std::make_unique<iV_CompressedImage>();
+		if (!img->allocate(format, static_cast<size_t>(h.size), h.rowLength, h.imageHeight, h.width, h.height, false)) { return false; }
+		in.read(reinterpret_cast<char *>(img->uint64_w()), static_cast<std::streamsize>(h.size));
+		if (!in) { return false; }
+		images.push_back(std::move(img));
+	}
+	out = std::move(images);
+	in.close();
+	std::error_code ec;
+	std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now(), ec);   // zuletzt benutzt (fuer das Aufraeumen)
+	return true;
+}
+
+void modTexCacheWrite(uint64_t key, gfx_api::pixel_format format, const std::vector<std::unique_ptr<iV_BaseImage>> &images)
+{
+	const std::filesystem::path path = modTexCachePath(key);
+	if (path.empty() || images.empty()) { return; }
+	std::error_code ec;
+	std::filesystem::create_directories(path.parent_path(), ec);
+	static std::atomic<uint64_t> s_tmpCounter{0};
+	std::filesystem::path tmp = path;
+	tmp += ".tmp" + std::to_string(s_tmpCounter.fetch_add(1));
+	{
+		std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+		if (!o) { return; }
+		const uint32_t ver = MOD_TEXCACHE_VERSION, trans = MOD_TEXCACHE_TRANSCODER, fmt = static_cast<uint32_t>(format);
+		const uint32_t levels = static_cast<uint32_t>(images.size());
+		o.write(MOD_TEXCACHE_MAGIC, 8);
+		o.write(reinterpret_cast<const char *>(&ver), 4); o.write(reinterpret_cast<const char *>(&trans), 4);
+		o.write(reinterpret_cast<const char *>(&key), 8); o.write(reinterpret_cast<const char *>(&fmt), 4); o.write(reinterpret_cast<const char *>(&levels), 4);
+		for (const auto &img : images)
+		{
+			const ModTexLevelHdr h{img->bufferRowLength(), img->bufferImageHeight(), img->width(), img->height(), static_cast<uint64_t>(img->data_size())};
+			o.write(reinterpret_cast<const char *>(&h), sizeof(h));
+			o.write(reinterpret_cast<const char *>(img->data()), static_cast<std::streamsize>(img->data_size()));
+		}
+		if (!o) { o.close(); std::filesystem::remove(tmp, ec); return; }
+	}
+	std::filesystem::rename(tmp, path, ec);
+	if (ec) { std::filesystem::remove(tmp, ec); }
+}
+}
+
 static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Data(const void* pData, uint32_t dataSize, const std::string& filename, gfx_api::texture_type textureType, gfx_api::pixel_format_target target, optional<gfx_api::pixel_format> desiredFormat /*= nullopt*/, uint32_t maxWidth /*= UINT32_MAX*/, uint32_t maxHeight /*= UINT32_MAX*/, optional<size_t> maxMips = nullopt)
 {
 	basist::ktx2_transcoder transcoder;
@@ -452,6 +614,16 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Dat
 	}
 
 	std::vector<std::unique_ptr<iV_BaseImage>> outputImages;
+	// MOD (Runde 3): fertig umgewandelt im Zwischenspeicher?
+	const bool modCacheable = !basist::basis_transcoder_format_is_uncompressed(format);
+	uint64_t modCacheKey = 0;
+	if (modCacheable)
+	{
+		modCacheKey = modTexHash(pData, dataSize, {static_cast<uint64_t>(internalFormat), static_cast<uint64_t>(format), static_cast<uint64_t>(textureType),
+			static_cast<uint64_t>(target), maxWidth, maxHeight, maxMips.has_value() ? static_cast<uint64_t>(maxMips.value()) : ~0ull});
+		if (modTexCacheRead(modCacheKey, internalFormat, outputImages)) { return outputImages; }
+		outputImages.clear();
+	}
 
 	uint32_t mipmapLevels = transcoder.get_levels();
 	uint32_t width = transcoder.get_width();
@@ -547,6 +719,7 @@ static std::vector<std::unique_ptr<iV_BaseImage>> loadiVImagesFromFile_Basis_Dat
 
 	transcoder.clear();
 
+	if (modCacheable && !outputImages.empty()) { modTexCacheWrite(modCacheKey, internalFormat, outputImages); }   // MOD (Runde 3)
 	return outputImages;
 }
 
