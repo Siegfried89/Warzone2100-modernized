@@ -57,4 +57,7 @@ void onDroidDestroyed(const DROID *psDel);
 /// jeden Spielschritt
 void tick();
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

@@ -8,6 +8,9 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
+
+#include <cstdint>
 
 struct DROID;
 struct SIMPLE_OBJECT;
@@ -26,4 +29,7 @@ int capacity(const DROID *psApc);
 /// jeden Spielschritt aus der Spielschleife (nach den Einheiten)
 void tick();
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

@@ -189,4 +189,31 @@ void reset()
 	s_lastCheck = 0;
 	for (int &e : s_enhancer) { e = 0; }
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(1, 0, s_lastCheck);
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p) { if (s_enhancer[p] != 0) { put(2, p, s_enhancer[p]); } }
+	for (const auto &kv : s_bores)
+	{
+		put(10, kv.first, kv.second.structId); put(11, kv.first, kv.second.structPlayer); put(12, kv.first, kv.second.from); put(13, kv.first, kv.second.until);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id = in[i + 1], v = in[i + 2];
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		if (tag == 1) { s_lastCheck = u; }
+		else if (tag == 2 && id >= 0 && id < MAX_PLAYERS) { s_enhancer[id] = std::clamp(static_cast<int>(v), 0, MAX_ENHANCER); }
+		else if (tag >= 10 && tag <= 13)
+		{
+			Bore &b = s_bores[static_cast<uint32_t>(id)];
+			if (tag == 10) { b.structId = u; } else if (tag == 11) { b.structPlayer = std::min<unsigned>(u, MAX_PLAYERS - 1); } else if (tag == 12) { b.from = u; } else { b.until = u; }
+		}
+	}
+}
 }

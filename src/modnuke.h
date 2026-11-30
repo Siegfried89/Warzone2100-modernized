@@ -12,6 +12,9 @@
 // Spiellogik nur aus Spielzeit und Spielzustand (mehrspielersicher); der Dampf ist reine Anzeige.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include <glm/fwd.hpp>
 
@@ -42,4 +45,7 @@ void tick();
 /// weisser Dampf ueber den Kuehltuermen laufender Kraftwerke
 void draw3D(const glm::mat4 &viewMatrix);
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

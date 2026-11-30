@@ -18,6 +18,9 @@
 // im Spielstand: nach dem Laden kuppeln Waggons, die direkt hinter einer Lok stehen, von selbst wieder an.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include "lib/ivis_opengl/pietypes.h"
 #include <glm/fwd.hpp>
@@ -56,4 +59,7 @@ void reset();
 
 /// display3d.cpp renderStructure: Gleisstuecke eines Schienenfeldes zeichnen (true = gezeichnet, das Bauwerksmodell entfaellt)
 bool drawRail(const STRUCTURE *psStruct, PIELIGHT brightness, const glm::mat4 &viewMatrix);
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

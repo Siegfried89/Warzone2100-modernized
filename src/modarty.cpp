@@ -195,4 +195,17 @@ void reset()
 	s_builtFor = nullptr;
 	s_builtSize = 0;
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	for (const auto &kv : s_leftAt) { out.push_back(10); out.push_back(kv.first); out.push_back(kv.second); }
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		if (in[i] == 10) { s_leftAt[static_cast<uint32_t>(in[i + 1])] = static_cast<uint32_t>(std::max<int64_t>(0, in[i + 2])); }
+	}
+}
 }

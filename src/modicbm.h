@@ -6,6 +6,9 @@
 //    Spielwirkung (Start, Einschlagzeit, Schaden) nur im Spielschritt mit gameTime -> fuer alle Rechner gleich; Flug und Atompilz sind Anzeige.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include <glm/fwd.hpp>
 
@@ -51,4 +54,7 @@ void tick();
 /// Rakete im Flug, Abgasfahne, Atompilz (Anzeige)
 void draw3D(const glm::mat4 &viewMatrix);
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

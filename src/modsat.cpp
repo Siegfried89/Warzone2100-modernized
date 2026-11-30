@@ -361,4 +361,30 @@ void reset()
 	s_told.clear();
 	s_rise.clear();
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		if (s_sats[p] != 0) { put(10, p, s_sats[p]); }
+		if (s_firedAt[p] != 0) { put(11, p, s_firedAt[p]); }
+	}
+	for (const uint32_t id : s_remove) { put(20, id, 1); }
+	for (const auto &kv : s_launchAt) { put(21, kv.first, kv.second); }
+	for (const uint32_t id : s_told) { put(22, id, 1); }
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id = in[i + 1], v = in[i + 2];
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		if ((tag == 10 || tag == 11) && id >= 0 && id < MAX_PLAYERS) { if (tag == 10) { s_sats[id] = std::max(0, static_cast<int>(v)); } else { s_firedAt[id] = u; } }
+		else if (tag == 20) { s_remove.insert(static_cast<uint32_t>(id)); }
+		else if (tag == 21) { s_launchAt[static_cast<uint32_t>(id)] = u; }
+		else if (tag == 22) { s_told.insert(static_cast<uint32_t>(id)); }
+	}
+}
 }

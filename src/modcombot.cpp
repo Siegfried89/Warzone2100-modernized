@@ -1942,4 +1942,33 @@ bool drawCorpse(unsigned id, const glm::mat4 &model, const glm::mat4 &view, int 
 	return true;
 }
 
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	std::vector<unsigned> ids;
+	for (const auto &kv : s_state) { ids.push_back(kv.first); }
+	std::sort(ids.begin(), ids.end());
+	for (const unsigned id : ids)
+	{
+		const State &s = s_state.at(id);
+		put(10, id, s.severed);
+		for (int i = 0; i < SLOT_COUNT; ++i) { put(11 + i, id, s.hp[i]); put(15 + i, id, s.hpMax[i]); }
+		put(19, id, static_cast<int>(s.mode));
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], v = in[i + 2];
+		if (tag < 10 || tag > 19) { continue; }
+		State &s = s_state[static_cast<unsigned>(in[i + 1])];
+		if (tag == 10) { s.severed = static_cast<unsigned>(std::max<int64_t>(0, v)); }
+		else if (tag <= 14) { s.hp[tag - 11] = static_cast<int>(v); }
+		else if (tag <= 18) { s.hpMax[tag - 15] = std::max(1, static_cast<int>(v)); }
+		else { s.mode = (v == MODE_MELEE || v == MODE_RANGED) ? static_cast<WeaponMode>(v) : MODE_ALL; }
+	}
+}
 }

@@ -13,6 +13,9 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
+
+#include <cstdint>
 
 struct DROID;
 
@@ -47,4 +50,7 @@ bool isMoveOrder(int orderType);
 void noteChanged(const DROID *psDroid, bool on);
 /// Tabellen verwerfen (nach dem Neuladen der Werte)
 void reset();
+/// (Runde 4) Spielstand: Zustand je Einheit (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

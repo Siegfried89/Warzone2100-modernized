@@ -9,6 +9,9 @@
 // Alles in der Spielzeit (gameTime, Spielobjekt-Reihenfolge) und damit im Mehrspieler synchron.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include <glm/fwd.hpp>
 
@@ -29,4 +32,7 @@ int clearMines(unsigned player);
 bool isFlail(const DROID *psDroid);
 /// Minenraeumer mit drehender Walze (synchron: Zweitbefehl DSO_MINECLEAR) - schlaegt Minen vor dem Bug ab, faehrt langsamer
 bool flailing(const DROID *psDroid);
+/// (Runde 4) Spielstand: Zustand je Einheit (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

@@ -10,10 +10,16 @@
 // (22.11. 20:01: Gleisstrecke zum Gegner, Lokschuppen, Zug mit Truppenwaggons bringt Infanterie vor die feindliche Basis).
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 struct GameWorld;
 
 namespace modai
 {
 void tick(GameWorld &world);
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

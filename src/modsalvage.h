@@ -7,6 +7,9 @@
 // normalen Komponentenlisten und wird deshalb mit gespeichert; nur der Analysefortschritt beginnt nach dem Laden von vorn.
 #pragma once
 
+#include <cstdint>
+#include <vector>
+
 struct DROID;
 struct FEATURE;
 
@@ -31,4 +34,7 @@ void onArtefact(int toPlayer, int fromPlayer);
 void unlockAll(int player);
 void tick();
 void reset();
+/// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }

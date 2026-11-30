@@ -2706,6 +2706,12 @@ static void readDroidPass1(GameWorld &world, const nlohmann::ordered_json &j, st
 		throw StateError("failed to reconstruct droid id " + std::to_string(id));
 	}
 	droidById[id] = d;
+	// MOD (30.11.): a tank whose turret was shot off (modparts) is still a DROID_WEAPON with an empty weapon slot.
+	// Rebuilt from its parts it would come back as a DROID_DEFAULT (and be targeted and hit differently).
+	if (templ.droidType == DROID_WEAPON && d->droidType == DROID_DEFAULT && d->numWeaps > 0)
+	{
+		d->droidType = DROID_WEAPON;
+	}
 
 	d->originalBody = j.at("originalBody").get<uint32_t>(); // must precede body (CHECK_DROID)
 	if (d->originalBody == 0)

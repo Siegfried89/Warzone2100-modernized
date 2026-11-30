@@ -893,6 +893,17 @@ void saveState(std::vector<int64_t> &out)
 		put(60, i, r.x); put(61, i, r.y); put(62, i, r.dir); put(63, i, r.player); put(64, i, r.broken ? 1 : 0);
 	}
 	for (size_t i = 0; i < s_tankRespawn.size(); ++i) { put(70, i, s_tankRespawn[i].first * 2 + (s_tankRespawn[i].second ? 1 : 0)); }
+	// (Runde 4) wiederholte Rohr-Bauauftraege und die sekuendliche Pipeline-Zuteilung (sonst bis zur naechsten Sekunde leer)
+	for (size_t i = 0; i < s_pipeRetry.size(); ++i)
+	{
+		const PipeRetry &r = s_pipeRetry[i];
+		if (r.stats == nullptr) { continue; }
+		put(80, i, r.player); put(81, i, r.droid); put(82, i, r.pos.x); put(83, i, r.pos.y); put(84, i, r.dir); put(85, i, r.until);
+		put(86, i, static_cast<int64_t>(r.stats->index));
+	}
+	for (const auto &kv : s_pipeAssign) { put(88, kv.first, kv.second); }
+	for (const auto &kv : s_genPiped) { put(89, kv.first, kv.second); }
+	for (const auto &kv : s_storeCapById) { put(90, kv.first, kv.second); }
 }
 
 void loadState(const std::vector<int64_t> &in)
@@ -963,9 +974,31 @@ void loadState(const std::vector<int64_t> &in)
 		case 70:
 			if (id < 100000) { if (s_tankRespawn.size() <= id) { s_tankRespawn.resize(id + 1, {0, false}); } s_tankRespawn[id] = {std::clamp(static_cast<int>(v / 2), 0, MAX_PLAYERS - 1), (v % 2) != 0}; }
 			break;
+		case 80: case 81: case 82: case 83: case 84: case 85: case 86:
+		{
+			if (id >= 100000) { break; }
+			if (s_pipeRetry.size() <= id) { s_pipeRetry.resize(id + 1); }
+			PipeRetry &r = s_pipeRetry[id];
+			switch (static_cast<int>(in[i]))
+			{
+			case 80: r.player = std::clamp(static_cast<int>(v), 0, MAX_PLAYERS - 1); break;
+			case 81: r.droid = static_cast<uint32_t>(v); break;
+			case 82: r.pos.x = static_cast<int>(v); break;
+			case 83: r.pos.y = static_cast<int>(v); break;
+			case 84: r.dir = static_cast<uint16_t>(v); break;
+			case 85: r.until = static_cast<UDWORD>(std::max<int64_t>(0, v)); break;
+			default: r.stats = (v >= 0 && v < numStructureStats && isPipe(&asStructureStats[v])) ? &asStructureStats[v] : nullptr; break;
+			}
+			break;
+		}
+		case 88: s_pipeAssign[id] = static_cast<uint32_t>(v); break;
+		case 89: s_genPiped[id] = iv; break;
+		case 90: s_storeCapById[id] = iv; break;
 		default: break;
 		}
 	}
+	// unvollstaendige Rohr-Auftraege (Bauwerkswerte geaendert) weglassen
+	s_pipeRetry.erase(std::remove_if(s_pipeRetry.begin(), s_pipeRetry.end(), [](const PipeRetry &r) { return r.stats == nullptr; }), s_pipeRetry.end());
 }
 
 bool isCargoVehicle(const DROID *d)

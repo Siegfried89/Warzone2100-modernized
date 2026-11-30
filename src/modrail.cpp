@@ -983,6 +983,61 @@ void reset()
 	s_afterLoad = true;
 }
 
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(1, 0, 1);   // Kennung: Zuege stehen im Spielstand (dann kein Neu-Ankuppeln nach dem Laden)
+	for (const auto &kv : s_trains)
+	{
+		const Train &t = kv.second;
+		put(10, kv.first, t.sLoco);
+		put(11, kv.first, t.rev ? 1 : 0);
+		put(12, kv.first, t.speed);
+		for (const Vector2i &pt : t.line) { put(20, kv.first, pt.x); put(21, kv.first, pt.y); }   // in Reihenfolge
+		for (const int64_t c : t.cum) { put(22, kv.first, c); }
+		for (const uint32_t w : t.wagons) { put(23, kv.first, w); }
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	bool marker = false;
+	std::map<uint32_t, Train> trains;
+	std::map<uint32_t, int> pendingX;   // Lok -> x des angefangenen Linienpunkts
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], v = in[i + 2];
+		const uint32_t id = static_cast<uint32_t>(in[i + 1]);
+		if (tag == 1) { marker = true; continue; }
+		if (tag < 10) { continue; }
+		Train &t = trains[id];
+		switch (tag)
+		{
+		case 10: t.sLoco = v; break;
+		case 11: t.rev = v != 0; break;
+		case 12: t.speed = v; break;
+		case 20: pendingX[id] = static_cast<int>(v); break;
+		case 21:
+			{
+				const auto px = pendingX.find(id);
+				if (px != pendingX.end()) { t.line.emplace_back(px->second, static_cast<int>(v)); pendingX.erase(px); }
+				break;
+			}
+		case 22: t.cum.push_back(v); break;
+		case 23: t.wagons.push_back(static_cast<uint32_t>(v)); break;
+		default: break;
+		}
+	}
+	for (auto &kv : trains)
+	{
+		Train &t = kv.second;
+		if (t.cum.size() != t.line.size()) { t.line.clear(); t.cum.clear(); t.speed = 0; }   // beschaedigt: Zug steht, Strecke wird neu gesucht
+		for (const uint32_t w : t.wagons) { s_coupled[w] = kv.first; }
+		s_trains[kv.first] = std::move(t);
+	}
+	if (marker) { s_afterLoad = false; }
+}
+
 // ---------------------------------------------------------------- Zeichnen
 bool drawRail(const STRUCTURE *s, PIELIGHT brightness, const glm::mat4 &viewMatrix)
 {

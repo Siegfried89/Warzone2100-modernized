@@ -796,4 +796,73 @@ void reset()
 	s_nextTick = 0;
 	s_nextAuto = 0;
 }
+
+void saveFull(std::vector<int64_t> &out)
+{
+	auto put = [&out](int tag, int64_t id, int64_t v) { out.push_back(tag); out.push_back(id); out.push_back(v); };
+	put(1, 0, s_nextTick);
+	put(2, 0, s_nextAuto);
+	for (const auto &kv : s_trucks)
+	{
+		const Truck &t = kv.second;
+		put(10, kv.first, t.player); put(11, kv.first, t.crates); put(12, kv.first, t.job); put(13, kv.first, t.autopilot ? 1 : 0);
+		put(14, kv.first, t.tx); put(15, kv.first, t.ty); put(16, kv.first, t.source); put(17, kv.first, t.mx); put(18, kv.first, t.my);
+		put(19, kv.first, t.since); put(20, kv.first, t.tries);
+	}
+	for (const auto &kv : s_stock) { put(30, kv.first, kv.second); }
+	for (const auto &kv : s_facPile) { put(31, kv.first, kv.second); }
+	for (const auto &kv : s_idleSince) { put(32, kv.first, kv.second); }
+	for (const auto &kv : s_facNext) { put(33, kv.first, kv.second); }
+	for (size_t i = 0; i < s_booms.size(); ++i)
+	{
+		const Boom &b = s_booms[i];
+		put(40, static_cast<int64_t>(i), b.due); put(41, static_cast<int64_t>(i), b.x); put(42, static_cast<int64_t>(i), b.y);
+		put(43, static_cast<int64_t>(i), b.z); put(44, static_cast<int64_t>(i), b.n);
+	}
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	std::map<int64_t, Boom> booms;
+	for (size_t i = 0; i + 3 <= in.size(); i += 3)
+	{
+		const int64_t tag = in[i], id64 = in[i + 1], v = in[i + 2];
+		const uint32_t id = static_cast<uint32_t>(id64);
+		const unsigned u = static_cast<unsigned>(std::max<int64_t>(0, v));
+		const int iv = static_cast<int>(v);
+		if (tag == 1) { s_nextTick = u; }
+		else if (tag == 2) { s_nextAuto = u; }
+		else if (tag >= 10 && tag <= 20)
+		{
+			Truck &t = s_trucks[id];
+			switch (tag)
+			{
+			case 10: t.player = static_cast<uint8_t>(std::min<unsigned>(u, MAX_PLAYERS - 1)); break;
+			case 11: t.crates = iv; break;
+			case 12: t.job = (iv >= J_NONE && iv <= J_STORE) ? iv : J_NONE; break;
+			case 13: t.autopilot = v != 0; break;
+			case 14: t.tx = iv; break;
+			case 15: t.ty = iv; break;
+			case 16: t.source = u; break;
+			case 17: t.mx = iv; break;
+			case 18: t.my = iv; break;
+			case 19: t.since = u; break;
+			default: t.tries = iv; break;
+			}
+		}
+		else if (tag == 30) { s_stock[id] = iv; }
+		else if (tag == 31) { s_facPile[id] = u; }
+		else if (tag == 32) { s_idleSince[id] = u; }
+		else if (tag == 33) { s_facNext[id] = u; }
+		else if (tag >= 40 && tag <= 44 && id64 >= 0 && id64 < 100000)
+		{
+			auto it = booms.find(id64);
+			if (it == booms.end()) { it = booms.emplace(id64, Boom{0, 0, 0, 0, 0}).first; }
+			Boom &b = it->second;
+			if (tag == 40) { b.due = u; } else if (tag == 41) { b.x = iv; } else if (tag == 42) { b.y = iv; } else if (tag == 43) { b.z = iv; } else { b.n = iv; }
+		}
+	}
+	s_booms.clear();
+	for (const auto &kv : booms) { s_booms.push_back(kv.second); }
+}
 } // namespace modcrates
