@@ -37,6 +37,7 @@
 #include "range_rings.h"
 #include "edit3d.h"
 #include "keybind.h"
+#include "modarty.h"   // MOD: Steilfeuer-Taste
 #include "modargfx.h"
 #include "modfacing.h"
 #include <algorithm>
@@ -2215,6 +2216,32 @@ MappableFunction kf_OrderDroid(const DroidOrderType order)
 		}
 		intRefreshOrder();
 	};
+}
+
+// --------------------------------------------------------------------------
+// MOD (Wunsch 01.12. 20:24 "schnell erreichbarer Shortcut fuer den Steilfeuermodus - kein Shift oder Alt, ein Buchstabe rechts von WASD,
+// der noch frei ist"): Taste V schaltet den Steilfeuermodus der ausgewaehlten Fahrzeuge um - ist er bei einem noch aus, gehen alle an,
+// sonst alle aus (nur Fahrzeuge, die ihn haben)
+void	kf_ToggleArtilleryMode()
+{
+	SPECTATOR_NO_OP();
+	bool any = false, anyOff = false;
+	for (DROID *psDroid : gameWorld.objects.droids[selectedPlayer])
+	{
+		if (!psDroid->selected || !modarty::supported(psDroid)) { continue; }
+		any = true;
+		if ((psDroid->secondaryOrder & DSS_ARTY_MASK) == 0) { anyOff = true; }
+	}
+	if (!any) { return; }
+	for (DROID *psDroid : gameWorld.objects.droids[selectedPlayer])
+	{
+		if (psDroid->selected && modarty::supported(psDroid))
+		{
+			secondarySetState(psDroid, gameWorld.objects, DSO_ARTILLERY, anyOff ? DSS_ARTY_SET : DSS_NONE);
+		}
+	}
+	CONPRINTF("%s", anyOff ? "Steilfeuer an" : "Steilfeuer aus");
+	intRefreshOrder();
 }
 
 // --------------------------------------------------------------------------

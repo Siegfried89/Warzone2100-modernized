@@ -119,6 +119,8 @@ static inline bool canLineBuild()
 
 extern bool buildRotateDrag;      // MOD: Ziehen beim Platzieren bestimmt die Richtung
 extern int buildRotateAnchorX, buildRotateAnchorY;
+extern bool buildRotateAnchorFresh;   // MOD (01.12.): Anker stammt vom laufenden Druck (nicht von einem frueheren Bauplatz)
+bool modBuildValidAtAnchor();
 extern int brushSize;
 extern bool quickQueueMode;
 

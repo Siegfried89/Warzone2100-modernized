@@ -294,6 +294,10 @@ void randomMap();                              ///< zufaellige Karte mit derselb
 int tileset();                                 ///< Kartensatz der aktuellen Karte (0 Wueste, 1 Stadt, 2 Gebirge), -1 unbekannt
 void touch();                                  ///< Spielerliste neu zeigen
 void startGame();
+/// MOD (E3, Entwurf "Merken"): Aufstellung (Karte, KI-Plaetze, Staerke, Teams, Fraktionen, Regeln, Gelaende) merken bzw. beim
+/// naechsten Oeffnen des Gefechtsmenues wieder einstellen (Datei modskirmish.json im Benutzerordner)
+void saveSetup();
+bool loadSetup();
 }
 
 #endif // __INCLUDED_SRC_MULTIINT_H__

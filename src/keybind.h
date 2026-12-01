@@ -137,6 +137,7 @@ void kf_ToggleProximitys();
 
 void kf_JumpToUnassignedUnits();
 void kf_ToggleVisibility();
+void kf_ToggleArtilleryMode();   // MOD: Steilfeuer an/aus (Taste V)
 MappableFunction kf_RadarZoom(const int multiplier);
 MappableFunction kf_SelectNextFactory(const STRUCTURE_TYPE factoryType, const bool bJumpToSelected = false);
 MappableFunction kf_SelectNextPowerStation(const bool bJumpToSelected = false);

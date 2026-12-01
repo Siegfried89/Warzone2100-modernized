@@ -47,6 +47,7 @@ is invalid (not currently being used)
 BuildState buildState = BUILD3D_NONE;
 bool buildRotateDrag = false;
 int buildRotateAnchorX = 0, buildRotateAnchorY = 0;
+bool buildRotateAnchorFresh = false;
 HIGHLIGHT buildSite;
 BUILDDETAILS sBuildDetails;
 int brushSize = 1;
@@ -277,6 +278,18 @@ bool process3DBuilding()
 	}
 
 	return false;
+}
+
+// MOD (Wunsch 01.12. 20:24 "Richtungs-Zieh-Platzierung pruefen - Scav-Moerser-Grube klappt manchmal nicht"): Bauplatz am Ankerpunkt
+// pruefen (wie process3DBuilding fuer Einzelgebaeude) - fuer einen schnellen Zug, den die Maus erst beim Loslassen als Ziehen meldet
+bool modBuildValidAtAnchor()
+{
+	const int border = 5*DIST_TILE/2;
+	Vector2i bv = {clip(buildRotateAnchorX, border, gameWorld.map.width*TILE_UNITS - border), clip(buildRotateAnchorY, border, gameWorld.map.height*TILE_UNITS - border)};
+	const Vector2i worldSize = world_coord(getStatsSize(sBuildDetails.psStats, getBuildingDirection()));
+	bv = round_to_nearest_tile(bv - worldSize/2) + worldSize/2;
+	modbuild::ObstacleScope obstacleScope(modbuild::selectedExcavator(selectedPlayer));
+	return validLocation(gameWorld, sBuildDetails.psStats, bv, getBuildingDirection(), selectedPlayer, true);
 }
 
 void incrementBuildingDirection(uint16_t amount)

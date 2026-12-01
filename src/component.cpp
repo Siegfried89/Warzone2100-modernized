@@ -707,7 +707,10 @@ static void modGaitUpdate(const DROID *psDroid, const ModGaitP &gp)
 {
 	ModGait &g = s_modGait[psDroid->id];
 	if (g.seen == graphicsTime) { return; }
-	const int64_t dx = psDroid->pos.x - g.x, dy = psDroid->pos.y - g.y;
+	// (01.12. 20:24 "reaktionsfreudige Animationen"): die Lage zwischen den Spielschritten weich interpoliert wie beim Zeichnen - sonst
+	// springt der Laufzyklus 10-mal je Sekunde um mehrere Bilder (abgehackt)
+	const Vector3i ipos = interpolateObjectSpacetime(psDroid, graphicsTime).pos;
+	const int64_t dx = ipos.x - g.x, dy = ipos.y - g.y;
 	const double step = std::sqrt(static_cast<double>(dx * dx + dy * dy));
 	const int levels = std::max(1, gp.blends);
 	if (g.seen != 0 && step < 3.0 * std::max(gp.stride, gp.runStride))   // Spruenge (Transport, Laden) zaehlen nicht
@@ -715,7 +718,10 @@ static void modGaitUpdate(const DROID *psDroid, const ModGaitP &gp)
 		const float dt = static_cast<float>(std::max<uint32_t>(1, graphicsTime - g.seen));
 		const float v = static_cast<float>(step) * 1000.f / dt;
 		g.spd += (v - g.spd) * (1.f - std::exp(-dt / 250.f));
-		const float vmax = static_cast<float>(std::max<uint32_t>(1, psDroid->baseSpeed));
+		// Hoechsttempo = was der Antrieb wirklich hergibt (baseSpeed ist bei leichten Einheiten weit ueber dem Antriebs-Hoechstwert)
+		const PROPULSION_STATS *gaitProp = psDroid->getPropulsionStats();
+		const uint32_t vcap = gaitProp != nullptr && gaitProp->maxSpeed > 0 ? std::min<uint32_t>(psDroid->baseSpeed, gaitProp->maxSpeed) : psDroid->baseSpeed;
+		const float vmax = static_cast<float>(std::max<uint32_t>(1, vcap));
 		const float target = std::clamp((g.spd / vmax - 0.55f) / 0.30f, 0.f, 1.f);       // ab 55 % der Hoechstgeschwindigkeit -> rennen
 		g.blend += (target - g.blend) * (1.f - std::exp(-dt / 450.f));
 		if (levels > 1)
@@ -730,7 +736,7 @@ static void modGaitUpdate(const DROID *psDroid, const ModGaitP &gp)
 		g.phase = std::fmod(g.phase + step / std::max(1.0, modGaitStrideOf(gp, g.level)), 1.0);
 		if (step > 0.5) { g.moved = graphicsTime; }
 	}
-	g.x = psDroid->pos.x; g.y = psDroid->pos.y; g.seen = graphicsTime;
+	g.x = ipos.x; g.y = ipos.y; g.seen = graphicsTime;
 }
 static UDWORD modGaitAnimStartP(const DROID *psDroid, const ModGaitP &gp, const iIMDShape *animShape, UDWORD fallback)
 {
@@ -1458,7 +1464,10 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 		{
 			bodyMatrix = modifiedModelMatrix * glm::rotate(glm::radians(wobblePitch), glm::vec3(1.f, 0.f, 0.f)) * glm::rotate(glm::radians(wobbleRoll), glm::vec3(0.f, 0.f, 1.f));
 		}
-		const UDWORD bodyAnimStart = bButton ? psDroid->timeAnimationStarted : modGaitAnimStart(psDroid, strImd, psDroid->timeAnimationStarted);   // MOD (19.11.)
+		// MOD (19.11.): Gang nach Strecke; (01.12. 20:24) Infanterie nur beim Laufen (Gehen/Rennen-Bloecke aus sprintlegs.py) - Schiessen,
+		// Sterben usw. laufen weiter nach Zeit
+		const bool modGaitBody = !bButton && (psDroid->droidType != DROID_PERSON || psDroid->animationEvent == ANIM_EVENT_ACTIVE);
+		const UDWORD bodyAnimStart = modGaitBody ? modGaitAnimStart(psDroid, strImd, psDroid->timeAnimationStarted) : psDroid->timeAnimationStarted;
 		const bool modAnimBody = modAnim && strImd == psShapeBody;   // MOD (27.11.): Ebenen des Verbundrumpfes = seine Teile
 		size_t modLevel = 0;
 		while (strImd)

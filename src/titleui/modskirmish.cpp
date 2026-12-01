@@ -56,7 +56,8 @@ namespace
 constexpr unsigned ID_ROOT = 4598000;
 std::weak_ptr<WzMultiplayerOptionsTitleUI> s_ui;
 bool s_built = false;
-bool s_locked = false;   // Herausforderung: Einstellungen fest vorgegeben, nur ansehen und starten
+bool s_locked = false;
+unsigned s_savedAt = 0;   // Echtzeit des letzten "Merken" (Bestaetigung)   // Herausforderung: Einstellungen fest vorgegeben, nur ansehen und starten
 
 using namespace modfleet;
 
@@ -619,7 +620,14 @@ void buildAll()
 	// ---- Fuss
 	const int fy = PH - L.footH + 10;
 	addChip(f, 22, fy, 110, 40, "Zurück", [wui] { if (auto u = wui.lock()) { modskirmishui::shutdown(); u->modCancel(); } })->setState(0);
-	s_summary = addText(f, 150, fy, PW - 150 - 260, 40, "", font_regular, COL_TEXT);
+	s_summary = addText(f, 150, fy, PW - 150 - 400, 40, "", font_regular, COL_TEXT);
+	if (!s_locked)
+	{
+		// (E3, Entwurf "Merken") diese Aufstellung merken - das Menue oeffnet beim naechsten Mal genau so; kurz hell als Bestaetigung
+		auto keep = addChip(f, PW - 22 - 220 - 14 - 120, fy, 120, 40, "Merken", [] { modskirmishapi::saveSetup(); s_savedAt = realTime; },
+		                    [] { return s_savedAt != 0 && realTime - s_savedAt < 1500; }, "Diese Aufstellung merken – das Gefechtsmenü öffnet beim nächsten Mal genau so");
+		keep->font = font_regular;
+	}
 	auto start = addChip(f, PW - 22 - 220, fy - 2, 220, 46, "START", [] { modskirmishapi::startGame(); });
 	start->big = true; start->font = font_large; start->setLabel("START");
 	start->setState(0);

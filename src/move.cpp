@@ -1917,6 +1917,12 @@ SDWORD moveCalcDroidSpeed(DROID *psDroid)
 		speed = 2 * speed / 3; // slow down damaged droids.
 	}
 	speed = speed * modfuel::speedPercent(psDroid) / 100;   // MOD: leerer Tank -> Mindesttempo
+	speed = speed * modterrain::craterSpeedPercent(psDroid) / 100;   // MOD (Wunsch 01.12. 20:24): Krater bremsen statt sperren
+	if (psDroid->isFlying() == false && psDroid->getPropulsionStats() != nullptr && psDroid->getPropulsionStats()->propulsionType == PROPULSION_TYPE_LEGGED
+	    && modfacing::isDriving(psDroid))
+	{
+		speed = speed * 125 / 100;   // MOD (20:24): per Tasten gefuehrter Soldat ist flinker (nur im WASD-Modus)
+	}
 	if (speed <= 10)
 	{
 		// Very nasty hack to deal with buggy maps, where some cliffs are
@@ -2303,6 +2309,15 @@ static void moveUpdateGroundModel(DROID *psDroid, SDWORD speed, uint16_t directi
 		turnSpeed = std::max<int32_t>(turnSpeed, DEG(120));
 		speed = speed * 165 / 100;   // vorwaerts deutlich schneller (die Obergrenze des Antriebs gilt fuer Bagger nicht)
 	}
+	// MOD (Wunsch 01.12. 20:24 "Das Scav-Trike hat einen quaelend langsamen Drehradius WAEHREND der Fahrt ... WASD-Steuerung sollte sich eher wie
+	// ein Third-Person-Shooter anfuehlen - NUR im WASD-Modus, die Werte im Strategiemodus bleiben"): per Tasten gefahrene Einheit lenkt
+	// waehrend der Fahrt schnell und verliert dabei kaum Tempo
+	if (modfacing::isDriving(psDroid))
+	{
+		spinAngle = std::max<int32_t>(spinAngle, DEG(110));
+		spinSpeed = std::max<int32_t>(spinSpeed, DEG(220));
+		turnSpeed = std::max<int32_t>(turnSpeed, DEG(150));
+	}
 
 	moveCheckFinalWaypoint(psDroid, &speed);
 
@@ -2424,8 +2439,17 @@ static void moveUpdatePersonModel(DROID *psDroid, SDWORD speed, uint16_t directi
 	psPropStats = psDroid->getPropulsionStats();
 	spinSpeed = psDroid->baseSpeed * psPropStats->spinSpeed;
 	turnSpeed = psDroid->baseSpeed * psPropStats->turnSpeed;
+	int32_t personSpinAngle = DEG(psPropStats->spinAngle);
+	// MOD (Wunsch 01.12. 20:24 "Infanterie besonders reaktionsfreudig ... das Gefuehl, einen schnellen und flexiblen Soldaten zu steuern"):
+	// per Tasten gefuehrt dreht der Soldat praktisch sofort und rennt ohne abzubremsen in die neue Richtung (nur im WASD-Modus)
+	if (modfacing::isDriving(psDroid))
+	{
+		personSpinAngle = std::max<int32_t>(personSpinAngle, DEG(150));
+		spinSpeed = std::max<int32_t>(spinSpeed, DEG(540));
+		turnSpeed = std::max<int32_t>(turnSpeed, DEG(420));
+	}
 
-	moveUpdateDroidDirection(psDroid, &speed, direction, DEG(psPropStats->spinAngle), spinSpeed, turnSpeed, &iDroidDir);
+	moveUpdateDroidDirection(psDroid, &speed, direction, static_cast<uint16_t>(personSpinAngle), spinSpeed, turnSpeed, &iDroidDir);
 
 	fNormalSpeed = moveCalcNormalSpeed(psDroid, speed, iDroidDir, psPropStats->acceleration, psPropStats->deceleration);
 
