@@ -11,6 +11,9 @@
 
 #include <cstdint>
 
+struct iIMDShape;
+class WzString;
+
 namespace modbiome
 {
 enum class Biome : uint8_t
@@ -32,6 +35,15 @@ void setActive(Biome b);
 
 /// Sollen jetzt die gruenen Kacheln geladen werden? (Gefecht + Wuesten-Kartensatz + Gruen)
 bool greenTiles();
+
+/// Gruene Ersatz-Baeume: Wuesten-Baeume/-Buesche werden zu Kamera-Aufstellern (Mayday-Baeume) mit eigenem
+/// Bodenschatten. variant (z. B. aus der Lage) waehlt unter den gruenen Baeumen. false = kein Ersatz
+struct GreenTree
+{
+	const iIMDShape *sprite = nullptr;   // senkrechte Flaeche, Ursprung am Stammfuss, zeigt nach +z
+	const iIMDShape *shadow = nullptr;   // flach am Boden, Schatten zeigt nach +x
+};
+bool greenTree(const WzString &featureId, uint32_t variant, GreenTree &out);
 
 /// texLoad meldet, womit geladen wurde; nach dem Laden eines Spielstands wird bei Abweichung neu geladen
 void noteLoaded(bool green);
