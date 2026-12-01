@@ -38,6 +38,7 @@
 
 #include "map.h"
 #include "lighting.h"
+#include "modbiome.h"
 #include "lib/framework/wzparallel.h"
 #include "display3d.h"
 #include "terrain.h"
@@ -345,7 +346,8 @@ void setDefaultFogColour()
 	{
 		case MAP_TILESET::ARIZONA:
 			// Arizona, and default. = b08f5f (or, 0x78684f)
-			pie_SetFogColour(WZCOL_FOG_ARIZONA);
+			// MOD (01.12.): Gelaende "Gruen" - blaugrauer Dunst statt Wuestenbraun
+			pie_SetFogColour(modbiome::greenTiles() ? pal_RGBA(140, 160, 172, 255) : WZCOL_FOG_ARIZONA);
 			break;
 		case MAP_TILESET::URBAN:
 			// Urban = 0x101040 (or, 0xc9920f)

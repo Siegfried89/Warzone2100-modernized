@@ -5,6 +5,8 @@
 #include "lib/framework/frame.h"
 #include "modbiome.h"
 
+#include "display3d.h"
+#include "lighting.h"
 #include "map.h"
 #include "multiplay.h"
 #include "terrain.h"
@@ -75,5 +77,12 @@ void syncAfterLoad()
 	debug(LOG_INFO, "MOD: Gelaende-Variante wechselt (%s) - Bodenkacheln neu laden", greenTiles() ? "gruen" : "standard");
 	reloadTileTextures();
 	dirtyAllSectors();
+	setDefaultFogColour();
+	// Himmel: setSkyBox tauscht den Wuestenhimmel bei Gruen selbst - hier nur erneut auflegen
+	if (greenTiles() && getCurrentSkyboxPage() == "texpages/page-25-sky-arizona.png")
+	{
+		const std::string page = getCurrentSkyboxPage();
+		setSkyBox(page.c_str(), getCurrentSkyboxWindSpeed(), getCurrentSkyboxScale());
+	}
 }
 }
