@@ -73,8 +73,36 @@ std::shared_ptr<W_SCREEN> s_screen;
 std::vector<std::shared_ptr<W_BUTTON>> s_btn;
 // (Wunsch 22.11. 15:47) Kartenoptionen wie die Map Options in Supreme Commander: Anzeigeart als Auswahlkaestchen (eins aktiv) und
 // "Resource Icons" als Haekchen; Bildschirmteilung mit zwei Knoepfen (Haelfte / ganz) wie die geteilte Ansicht dort (Pos1 / Ende)
-enum Btn { B_MAP = 0, B_SYM, B_SPLIT, B_FULL, B_CLOSE, B_V_TERRAIN, B_V_CARTO, B_V_ELEV, B_V_STRAT, B_RES, B_COUNT };
+// (E1, SupCom-Karte) Zeichen-Filter wie die "Strategic Filters" in Supreme Commander: Militaer (Kampfeinheiten), Wirtschaft (Fabriken,
+// Labore, Kraftwerke, Bohrtuerme, Bautrupps), Aufklaerung (Sensoren, Radar, Spaeher), Verteidigung (Stellungen, Mauern, Tuerme)
+enum Btn { B_MAP = 0, B_SYM, B_SPLIT, B_FULL, B_CLOSE, B_V_TERRAIN, B_V_CARTO, B_V_ELEV, B_V_STRAT, B_RES, B_F_MIL, B_F_ECO, B_F_INT, B_F_DEF, B_COUNT };
 bool isViewBtn(int b) { return b >= B_V_TERRAIN && b <= B_V_STRAT; }
+bool isFilterBtn(int b) { return b >= B_F_MIL && b <= B_F_DEF; }
+enum Cat { C_MIL = 0, C_ECO, C_INT, C_DEF };
+bool s_filter[4] = { true, true, true, true };
+
+Cat droidCat(const DROID *d)
+{
+	switch (d->droidType)
+	{
+	case DROID_CONSTRUCT: case DROID_CYBORG_CONSTRUCT: case DROID_REPAIR: case DROID_CYBORG_REPAIR: return C_ECO;
+	case DROID_SENSOR: return C_INT;
+	default: return C_MIL;
+	}
+}
+
+Cat structCat(const STRUCTURE *st)
+{
+	switch (st->pStructureType->type)
+	{
+	case REF_WALL: case REF_WALLCORNER: case REF_GATE: case REF_FORTRESS:
+		return C_DEF;
+	case REF_DEFENSE:   // Sensor-, Gegenbatterie- und VTOL-Tuerme (echter Sensorturm, keine Waffe) zaehlen zur Aufklaerung
+		return (st->numWeaps == 0 && st->pStructureType->pSensor != nullptr && st->pStructureType->pSensor->location == LOC_TURRET) ? C_INT : C_DEF;
+	case REF_SAT_UPLINK: case REF_LASSAT: return C_INT;
+	default: return C_ECO;
+	}
+}
 
 struct Rect { float x0, y0, x1, y1; };
 
@@ -84,7 +112,9 @@ Rect panel()
 	return s_mode == 2 ? Rect{ 0.f, 0.f, std::floor(W * 0.5f), H } : Rect{ 0.f, 0.f, W, H };
 }
 
-float barH() { return 34.f * modui::uiScale(); }
+int s_rows = 1;   // Kopfleiste ein- oder zweizeilig (schmaler geteilter Bildschirm: Filter in der zweiten Zeile)
+float rowH() { return 34.f * modui::uiScale(); }
+float barH() { return rowH() * static_cast<float>(s_rows); }
 
 Rect mapArea()
 {
@@ -428,6 +458,10 @@ const char *btnLabel(int b)
 	case B_V_ELEV: return "Höhen";
 	case B_V_STRAT: return "Strategisch";
 	case B_RES: return "Rohstoffe";
+	case B_F_MIL: return "Militär";
+	case B_F_ECO: return "Wirtschaft";
+	case B_F_INT: return "Aufklärung";
+	case B_F_DEF: return "Verteidigung";
 	default: return "";
 	}
 }
@@ -435,6 +469,7 @@ const char *btnLabel(int b)
 bool btnChecked(int b)
 {
 	if (isViewBtn(b)) { return s_view == b - B_V_TERRAIN; }
+	if (isFilterBtn(b)) { return s_filter[b - B_F_MIL]; }
 	return b == B_RES && s_res;
 }
 
@@ -497,9 +532,54 @@ void viewIcon(int b, int x, int y, int q, bool on)
 	iV_Box(x, y, x + q, y + q, rim);
 }
 
+/// Bild je Zeichen-Filter (Strichzeichnung)
+void filterIcon(int b, int x, int y, int q, PIELIGHT ink)
+{
+	const float cx = x + q * 0.5f, cy = y + q * 0.5f;
+	switch (b)
+	{
+	case B_F_MIL:   // Panzer: Wanne, Turm, Rohr
+		iV_Box(x + q / 8, y + q / 2, x + q * 7 / 8, y + q * 7 / 8, ink);
+		iV_Box(x + q * 3 / 8, y + q / 4 + 2, x + q * 5 / 8, y + q / 2, ink);
+		iV_Line(x + q * 5 / 8, y + q * 3 / 8, x + q - 1, y + q * 3 / 8, ink);
+		iV_Line(x + q * 5 / 8, y + q * 3 / 8 + 1, x + q - 1, y + q * 3 / 8 + 1, ink);
+		break;
+	case B_F_ECO:   // Fabrik: Saegedach und Schornstein
+		iV_Line(x + 1, y + q - 2, x + q - 1, y + q - 2, ink);
+		iV_Line(x + 1, y + q - 2, x + 1, y + q / 2, ink);
+		iV_Line(x + 1, y + q / 2, x + q / 3, y + q / 3, ink);
+		iV_Line(x + q / 3, y + q / 3, x + q / 3, y + q / 2, ink);
+		iV_Line(x + q / 3, y + q / 2, x + q * 2 / 3, y + q / 3, ink);
+		iV_Line(x + q * 2 / 3, y + q / 3, x + q * 2 / 3, y + q / 2, ink);
+		iV_Box(x + q * 3 / 4, y + 2, x + q - 2, y + q - 2, ink);
+		break;
+	case B_F_INT:   // Radar: Schale und Wellen
+		for (int k = 0; k < 3; ++k)
+		{
+			const float r = q * (0.18f + 0.15f * k);
+			for (int t = 0; t < 8; ++t)
+			{
+				const float a0 = -2.36f + t * 0.196f, a1 = a0 + 0.196f;
+				iV_Line(static_cast<int>(cx - q * 0.3f + r * std::cos(a0)), static_cast<int>(cy + q * 0.3f + r * std::sin(a0)),
+				        static_cast<int>(cx - q * 0.3f + r * std::cos(a1)), static_cast<int>(cy + q * 0.3f + r * std::sin(a1)), ink);
+			}
+		}
+		break;
+	default:        // Verteidigung: Schild
+		iV_Line(x + 2, y + 2, x + q - 2, y + 2, ink);
+		iV_Line(x + 2, y + 2, x + 2, y + q / 2, ink);
+		iV_Line(x + q - 2, y + 2, x + q - 2, y + q / 2, ink);
+		iV_Line(x + 2, y + q / 2, static_cast<int>(cx), y + q - 1, ink);
+		iV_Line(x + q - 2, y + q / 2, static_cast<int>(cx), y + q - 1, ink);
+		iV_Line(static_cast<int>(cx), y + 4, static_cast<int>(cx), y + q - 4, ink);
+		break;
+	}
+}
+
 void drawBtn(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 {
-	const int b = static_cast<int>(psWidget->UserData);
+	const int b = static_cast<int>(psWidget->UserData & 0xffu);
+	const bool noLabel = (psWidget->UserData & 0x100u) != 0;
 	const W_BUTTON *wb = static_cast<const W_BUTTON *>(psWidget);
 	const float s = modui::uiScale();
 	const int x = static_cast<int>(xOffset) + psWidget->x(), y = static_cast<int>(yOffset) + psWidget->y();
@@ -507,7 +587,7 @@ void drawBtn(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	const bool hover = (wb->getState() & WBUT_HIGHLIGHT) != 0, down = (wb->getState() & WBUT_DOWN) != 0;
 	const int sc = modui::sizeClassFor(s);
 	const int fh = (sc <= 0) ? 9 : (sc == 1 ? 12 : 16);
-	if (isViewBtn(b) || b == B_RES || b == B_SPLIT || b == B_FULL || b == B_CLOSE)
+	if (isViewBtn(b) || isFilterBtn(b) || b == B_RES || b == B_SPLIT || b == B_FULL || b == B_CLOSE)
 	{
 		using namespace modfleet;
 		const bool on = btnChecked(b) || (b == B_SPLIT && s_mode == 2) || (b == B_FULL && s_mode == 1);
@@ -525,10 +605,12 @@ void drawBtn(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 		}
 		if (down) { fillBox(x, y, x1, y1, rgba(255, 255, 255, 30)); }
 		const int q = std::min(h - static_cast<int>(8 * s), static_cast<int>(18 * s));
-		const int ix = (b == B_CLOSE || !s_labels) ? x + (w - q) / 2 : x + static_cast<int>(7 * s);
+		const bool lab = isFilterBtn(b) ? !noLabel : s_labels;
+		const int ix = (b == B_CLOSE || !lab) ? x + (w - q) / 2 : x + static_cast<int>(7 * s);
 		const int iy = y + (h - q) / 2;
 		const PIELIGHT ink = on || hover ? rgba(235, 248, 255) : rgba(170, 195, 230);
 		if (isViewBtn(b)) { viewIcon(b, ix, iy, q, on); }
+		else if (isFilterBtn(b)) { filterIcon(b, ix, iy, q, on ? ink : rgba(120, 132, 160)); }
 		else if (b == B_RES)
 		{
 			// Rohstoffe: gruener Ring wie die Oelquellen auf der Karte
@@ -559,7 +641,7 @@ void drawBtn(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 				iV_Line(ix + q - 3 + t, iy + 3, ix + 3 + t, iy + q - 3, hover ? rgba(255, 150, 140) : ink);
 			}
 		}
-		if (s_labels && b != B_CLOSE)
+		if (lab && b != B_CLOSE)
 		{
 			modui::text(btnLabel(b), ix + q + static_cast<int>(7 * s), y + (h - fh) / 2 - 1, on ? rgba(255, 255, 255) : (hover ? COL_TITLE : COL_TEXT), sc);
 		}
@@ -640,7 +722,11 @@ void ensureScreen()
 		"Karte: Papierkarte mit Höhenlinien",
 		"Höhen: Höhenschichtfarben mit Höhenlinien",
 		"Strategisch: dunkles Relief - die Zeichen stechen am deutlichsten hervor",
-		"Rohstoffe: alle Ölquellen (unerkundete gedämpft) und die Bohrtürme darauf" };
+		"Rohstoffe: alle Ölquellen (unerkundete gedämpft) und die Bohrtürme darauf",
+		"Militär: Kampfeinheiten zeigen oder ausblenden",
+		"Wirtschaft: Fabriken, Labore, Kraftwerke, Bohrtürme und Bautrupps zeigen oder ausblenden",
+		"Aufklärung: Sensoren, Radar und Späher zeigen oder ausblenden",
+		"Verteidigung: Stellungen, Türme und Mauern zeigen oder ausblenden" };
 	for (int b = 0; b < B_COUNT; ++b)
 	{
 		auto w = std::make_shared<W_BUTTON>();
@@ -657,6 +743,7 @@ void ensureScreen()
 			case B_FULL: open(1); break;
 			case B_CLOSE: open(0); break;
 			case B_RES: s_res = !s_res; break;
+			case B_F_MIL: case B_F_ECO: case B_F_INT: case B_F_DEF: s_filter[b - B_F_MIL] = !s_filter[b - B_F_MIL]; break;
 			default:
 				if (isViewBtn(b)) { s_view = b - B_V_TERRAIN; s_texAt = 0; }
 				break;
@@ -694,24 +781,33 @@ void layout()
 	const int iw = static_cast<int>(34 * s), ih = static_cast<int>(22 * s);
 	s_btn[B_MAP]->setGeometry(rx + 2 * bw + gap - 2 * iw - gap, ry - (ih - bh), iw, ih);
 	s_btn[B_SYM]->setGeometry(rx + 2 * bw + gap - iw, ry - (ih - bh), iw, ih);
-	// Kopfleiste der Karte: links Titel, Anzeigearten (eine Gruppe) und Rohstoffe, rechts Haelfte / Ganz / Schliessen
+	// Kopfleiste der Karte: links Titel, Anzeigearten (eine Gruppe), Rohstoffe und die Zeichen-Filter, rechts Haelfte / Ganz / Schliessen.
+	// Passt das nicht in eine Zeile, faellt erst der Titel, dann die Beschriftung weg; reicht auch das nicht, kommen die Filter in eine
+	// zweite Zeile (mit Beschriftung, wenn sie dort Platz hat).
 	const Rect p = panel();
-	const int hh = static_cast<int>(barH() - 8.f * s);
-	const int by = static_cast<int>(p.y0 + (barH() - static_cast<float>(hh)) * 0.5f);
+	const int hh = static_cast<int>(rowH() - 8.f * s);
 	const int pad = static_cast<int>(10 * s), seg = static_cast<int>(2 * s), grp = static_cast<int>(12 * s);
 	const int titleW = modui::textWidth("STRATEGISCHE KARTE", std::min(2, modui::sizeClassFor(s) + 1)) + static_cast<int>(18 * s);
-	auto need = [&](bool labels, bool title) {
+	const int gear = s_mode == 1 ? static_cast<int>(56 * s) : 0;
+	auto filtersW = [&](bool labels) { int n = 0; for (int b = B_F_MIL; b <= B_F_DEF; ++b) { n += headWidth(b, s, labels) + seg; } return n + grp; };
+	auto need = [&](bool labels, bool title, bool filters) {
 		int n = pad * 2 + (title ? titleW : 0);
 		for (int b = B_V_TERRAIN; b <= B_V_STRAT; ++b) { n += headWidth(b, s, labels) + seg; }
 		n += grp + headWidth(B_RES, s, labels) + grp;
-		n += headWidth(B_SPLIT, s, labels) + headWidth(B_FULL, s, labels) + headWidth(B_CLOSE, s, labels) + 2 * seg + grp;
-		n += s_mode == 1 ? static_cast<int>(56 * s) : 0;
+		n += filters ? filtersW(labels) : 0;
+		n += headWidth(B_SPLIT, s, labels) + headWidth(B_FULL, s, labels) + headWidth(B_CLOSE, s, labels) + 2 * seg + grp + gear;
 		return n;
 	};
 	const int avail = static_cast<int>(p.x1 - p.x0);
-	s_title = need(true, true) <= avail || need(false, true) <= avail;
-	s_labels = need(true, s_title) <= avail;
-	if (!s_labels) { s_title = need(false, true) <= avail; }
+	// Reihenfolge: Beschriftung geht vor einer einzigen Zeile (lieber zwei beschriftete Zeilen als nur Bilder)
+	struct Try { bool labels, title; int rows; };
+	static const Try tries[] = { {true, true, 1}, {true, true, 2}, {true, false, 2}, {false, true, 2}, {false, false, 2} };
+	s_rows = 2; s_title = false; s_labels = false;
+	for (const Try &t : tries)
+	{
+		if (need(t.labels, t.title, t.rows == 1) <= avail) { s_rows = t.rows; s_title = t.title; s_labels = t.labels; break; }
+	}
+	const int by = static_cast<int>(p.y0 + (rowH() - static_cast<float>(hh)) * 0.5f);
 	int cx = static_cast<int>(p.x0) + pad + (s_title ? titleW : 0);
 	for (int b = B_V_TERRAIN; b <= B_V_STRAT; ++b)
 	{
@@ -721,8 +817,20 @@ void layout()
 	}
 	cx += grp;
 	s_btn[B_RES]->setGeometry(cx, by, headWidth(B_RES, s, s_labels), hh);
+	cx += headWidth(B_RES, s, s_labels) + grp;
+	// Filter: in der ersten Zeile hinter den Rohstoffen, sonst links in der zweiten Zeile
+	const bool fLabels = s_rows == 2 ? (pad * 2 + (s_title ? titleW : 0) + filtersW(true) <= avail) : s_labels;
+	int fx = s_rows == 2 ? static_cast<int>(p.x0) + pad + (s_title ? titleW : 0) : cx;   // zweite Zeile unter den Anzeigearten
+	const int fy = s_rows == 2 ? by + static_cast<int>(rowH()) : by;
+	for (int b = B_F_MIL; b <= B_F_DEF; ++b)
+	{
+		const int cw = headWidth(b, s, fLabels);
+		s_btn[b]->setGeometry(fx, fy, cw, hh);
+		s_btn[b]->UserData = static_cast<UDWORD>(b) | (fLabels ? 0u : 0x100u);   // Beschriftung je Knopf (zweite Zeile kann sie haben)
+		fx += cw + seg;
+	}
 	// ganzer Bildschirm: rechts oben sitzt das Zahnrad (Spielmenue) - die Knoepfe bleiben links davon
-	int rx2 = static_cast<int>(p.x1) - pad - (s_mode == 1 ? static_cast<int>(56 * s) : 0);
+	int rx2 = static_cast<int>(p.x1) - pad - gear;
 	for (int b : { B_CLOSE, B_FULL, B_SPLIT })
 	{
 		const int cw = headWidth(b, s, s_labels);
@@ -920,6 +1028,7 @@ void draw()
 		for (const STRUCTURE *s : gameWorld.objects.structures[pl])
 		{
 			if (!visibleObj(s) || modlayer::layerOf(s) != view || s->pStructureType == nullptr || s->isMobileCore()) { continue; }
+			if (!s_filter[structCat(s)]) { continue; }
 			const glm::vec2 c = toScreen(static_cast<float>(s->pos.x), static_cast<float>(s->pos.y));
 			if (!inRect(a, c.x, c.y)) { continue; }
 			const STRUCTURE_TYPE t = s->pStructureType->type;
@@ -963,7 +1072,7 @@ void draw()
 	{
 		for (const DROID *d : gameWorld.objects.droids[pl])
 		{
-			if (!visibleObj(d) || modlayer::layerOf(d) != view) { continue; }
+			if (!visibleObj(d) || modlayer::layerOf(d) != view || !s_filter[droidCat(d)]) { continue; }
 			const glm::vec2 c = toScreen(static_cast<float>(d->pos.x), static_cast<float>(d->pos.y));
 			if (!inRect(a, c.x, c.y)) { continue; }
 			modtactical::drawDroidSymbol(d, c.x, c.y, ss);
@@ -989,7 +1098,7 @@ void draw()
 		{
 			const int tsc = std::min(2, modui::sizeClassFor(sc) + 1);
 			const int fh = tsc <= 0 ? 9 : (tsc == 1 ? 12 : 16);
-			modui::text("STRATEGISCHE KARTE", hx0 + static_cast<int>(12 * sc), hy0 + (hy1 - hy0 - fh) / 2 - 1, COL_TITLE, tsc);
+			modui::text("STRATEGISCHE KARTE", hx0 + static_cast<int>(12 * sc), hy0 + (static_cast<int>(rowH()) - fh) / 2 - 1, COL_TITLE, tsc);
 		}
 	}
 	if (s_mode == 2)
