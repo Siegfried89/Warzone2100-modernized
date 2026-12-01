@@ -41,6 +41,7 @@
 #include "../multiplay.h"
 #include "../warzoneconfig.h"
 #include "../modfleetstyle.h"
+#include "../modbiome.h"
 
 #include <algorithm>
 #include <cmath>
@@ -331,7 +332,7 @@ const char *tilesetName()
 {
 	switch (modskirmishapi::tileset())
 	{
-	case 0: return "Wüste";
+	case 0: return modbiome::chosen() == modbiome::Biome::Gruen ? "Grün" : "Wüste";
 	case 1: return "Stadt";
 	case 2: return "Gebirge";
 	default: return "";
@@ -564,7 +565,7 @@ void buildAll()
 	const int cx = L.colB + 16, cw = PW - 22 - cx;
 	addText(f, cx, top, 120, 26, "Regeln", font_medium_bold, COL_GOLD);
 	struct Opt { const char *label; std::vector<std::pair<const char *, int>> opts; std::function<int()> get; std::function<void(int)> set; };
-	const std::vector<Opt> rules = {
+	std::vector<Opt> rules = {
 		{"Startbasis", {{"Keine", CAMP_CLEAN}, {"Basis", CAMP_BASE}, {"Ausgebaut", CAMP_WALLS}}, [] { return static_cast<int>(game.base); }, [](int v) { modskirmishapi::setBase(v); }},
 		{"Energie", {{"Wenig", LEV_LOW}, {"Mittel", LEV_MED}, {"Viel", LEV_HI}}, [] { return static_cast<int>(game.power); }, [](int v) { modskirmishapi::setPower(v); }},
 		{"Technik", {{"T1", TECH_1}, {"T2", TECH_2}, {"T3", TECH_3}, {"T4", TECH_4}}, [] { return static_cast<int>(game.techLevel); }, [](int v) { modskirmishapi::setTech(v); }},
@@ -572,9 +573,14 @@ void buildAll()
 		{"Bündnisse", {{"Keine", NO_ALLIANCES}, {"Erlaubt", ALLIANCES}, {"Fest", ALLIANCES_TEAMS}}, [] { return static_cast<int>(game.alliance); }, [](int v) { modskirmishapi::setAlliance(v); }},
 		{"Zeitlimit (min)", {{"Aus", 0}, {"30", 30}, {"60", 60}, {"90", 90}}, [] { return static_cast<int>(game.gameTimeLimitMinutes); }, [](int v) { modskirmishapi::setTimeLimit(v); }},
 	};
+	if (modskirmishapi::tileset() == 0)
+	{
+		// MOD (01.12.): Wuestenkarten koennen auch gruen gespielt werden
+		rules.push_back({"Gelände", {{"Wüste", 0}, {"Grün", 1}}, [] { return static_cast<int>(modbiome::chosen()); }, [](int v) { modbiome::choose(v == 1 ? modbiome::Biome::Gruen : modbiome::Biome::Standard); }});
+	}
 	const int rulesTop = top + 32, rulesBottom = PH - L.footH - 44;
-	const int groupH = std::clamp((rulesBottom - rulesTop) / static_cast<int>(rules.size()), 40, 62);
-	const int labH = 16, optH = std::clamp(groupH - labH - 8, 20, 30);
+	const int groupH = std::clamp((rulesBottom - rulesTop) / static_cast<int>(rules.size()), 32, 62);
+	const int labH = groupH < 40 ? 14 : 16, optH = std::clamp(groupH - labH - 6, 16, 30);
 	y = rulesTop;
 	for (const Opt &o : rules)
 	{
