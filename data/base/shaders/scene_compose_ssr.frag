@@ -79,7 +79,10 @@ void main()
 	// looking down at water (same quantity as generate's dot(N, -V)).
 	vec3 V = normalize(-viewPos);
 	float ndotv = clamp(dot(N, V), 0.0, 1.0);
-	float F = F0 + (1.0 - F0) * pow(1.0 - ndotv, SCHLICK_EXPONENT);
+	// MOD (Wunsch 01.12. 16:20): Pfuetzen und nasse Strassen/Beton (Prepass-Alpha ueber 0; Wasser schreibt 0) spiegeln aus der Draufsicht
+	// kraeftiger als Wasser - sonst saehe man die Spiegelbilder kaum
+	float modF0 = (texture(prepassNormals, nUv).a > 0.02) ? 0.5 : F0;
+	float F = modF0 + (1.0 - modF0) * pow(1.0 - ndotv, SCHLICK_EXPONENT);
 	// intensity is Tuning::intensity * overWaterMix (overall gain, not a floor).
 	// ssr is premultiplied; unpremultiply for the mix color, keep a as the weight.
 	vec3 refl = ssr.rgb / max(ssr.a, SSR_WEIGHT_EPSILON);

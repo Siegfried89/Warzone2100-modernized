@@ -28,6 +28,7 @@
 #include "display3d_render_graph.h"
 #include "display3d_render_internal.h"
 #include "depth_aware_blur.h"
+#include "modwet.h"
 #include "terrain.h"
 
 #include "lib/framework/frame.h"
@@ -76,14 +77,27 @@ SsrSettings settingsFor(SSR_MODE mode)
 	return s;
 }
 
+bool waterReflections()
+{
+	return settingsFor(war_getSsrMode()).enabled
+		&& getTerrainShaderQuality() == TerrainShaderQuality::NORMAL_MAPPING
+		&& terrainHasWater();
+}
+
 SsrSettings activeSettings()
 {
 	SsrSettings s = settingsFor(war_getSsrMode());
-	if (s.enabled
-		&& (getTerrainShaderQuality() != TerrainShaderQuality::NORMAL_MAPPING
-			|| !terrainHasWater()))
+	if (!waterReflections())
 	{
 		s.enabled = false;
+	}
+	// MOD (Wunsch 01.12. 14:22 "Die Pfuetzen sollen ... tatsaechlich wirklich und echt spiegeln"): solange es nass ist, spiegeln die
+	// Pfuetzen und nassen Strassen echt - auch im Klassik-Gelaende und wenn SSR in den Optionen aus ist. (16:20 "nicht zu weich und
+	// verschwommen, sondern scharf genug"): halbe Aufloesung ohne weitere Verkleinerung, nur ein schmaler Weichzeichner (3 Punkte),
+	// 16 Schritte. Eine hoehere Stufe aus den Optionen bleibt.
+	if (!s.enabled && modwet::reflectionsActive())
+	{
+		s = SsrSettings{true, kHalf, kHalf, 16, 1};
 	}
 	return s;
 }

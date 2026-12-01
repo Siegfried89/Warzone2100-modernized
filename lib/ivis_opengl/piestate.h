@@ -82,6 +82,9 @@ PIELIGHT pie_GetFogColour() WZ_DECL_PURE;
 void pie_UpdateFogDistance(float begin, float end);
 /// Gain on the bright cores of additive effects (0 = none). Applied only while the scene is HDR.
 void pie_SetAdditiveCoreBoost(float boost);
+/// MOD (01.12.): Naesse der Modelle 0..1 bei Regen (nasser Glanz, Spiegelung des Himmels)
+void pie_SetModelWetness(float wet);
+float pie_GetModelWetness();
 float pie_GetAdditiveCoreBoost();
 //render states
 RENDER_STATE getCurrentRenderState();

@@ -147,6 +147,32 @@ void main()
 		light += boostedAmbient * visibility;
 	}
 
+	// MOD (Wunsch 01.12. 14:22 "... bei anderen Ruempfen und Metallbauteilen und Bauten genauso machen"): Metall spiegelt den Himmel,
+	// bei Regen glaenzen alle Modelle nass (oben liegende Flaechen am staerksten). Wie metallisch: die Glanzkarte (ohne Glanzkarte zaehlt
+	// nur die Naesse). Ein Texturzugriff mehr, nur wo es etwas zu spiegeln gibt.
+	{
+		float metal = 0.0;
+		if (specularmap != 0)
+		{
+			metal = clamp((texture(TextureSpecular, texCoord, WZ_MIP_LOAD_BIAS).r - 0.35) * 1.6, 0.0, 1.0);
+		}
+		float wetF = modWet * mix(0.35, 1.0, clamp(N.y, 0.0, 1.0));
+		if (metal + wetF > 0.002)
+		{
+			vec3 Vw = normalize(cameraPos.xyz - posModelSpace);
+			float NdV = clamp(dot(N, Vw), 0.0, 1.0);
+			float fr = pow(1.0 - NdV, 5.0);
+			float refl = metal * (0.10 + 0.25 * modWet + 0.30 * fr) + wetF * (0.04 + 0.30 * fr);
+			vec3 R = reflect(-Vw, N);
+			float lum = clamp(dot(sceneColor.rgb + ambient.rgb + diffuse.rgb, vec3(0.3333)), 0.08, 1.0);
+			vec3 sky = fogColor.rgb * (0.6 + 0.6 * clamp(R.y, 0.0, 1.0)) * lum;
+			light.rgb = mix(light.rgb, sky, clamp(refl, 0.0, 0.6));
+			// nasser Glanz der Sonne: scharf und hell
+			float NdH = max(dot(N, normalize(normalize(lightDir) + Vw)), 0.0);
+			light.rgb += specular.rgb * (pow(NdH, 90.0) * 1.4 * wetF * visibility);
+		}
+	}
+
 	if (WZ_POINT_LIGHT_ENABLED == 1)
 	{
 		vec2 clipSpaceCoord = gl_FragCoord.xy / vec2(viewportWidth, viewportHeight);

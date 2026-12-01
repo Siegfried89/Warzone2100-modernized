@@ -136,6 +136,7 @@
 #include "modammo.h"
 #include "modfuel.h"
 #include "modweather.h"
+#include "modwet.h"
 #include "modlayer.h"
 #include "modlayermap.h"
 #include "scene_effect_surfaces.h"
@@ -1505,6 +1506,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	processEffects(perspectiveViewMatrix, lightData);
 	modguard::run("modweather", [&] { modweather::tick(); }); // MOD: Wetter (Gewitter, Sandsturm, Schneesturm, Nacht) - nur Anzeige
 	atmosUpdateSystem(gameWorld.map);
+	modguard::run("modwet", [&] { modwet::tick(gameWorld.map); }); // MOD (01.12.): Naesse/Pfuetzen dem Regen nachfuehren
 	avUpdateTiles(gameWorld.map);
 	emitProjectileLights(lightData);
 	emitUndergroundLights(lightData);

@@ -32,6 +32,7 @@
 #include "modding.h"
 
 #include "intimage.h"
+#include "modfleetstyle.h"   // MOD (01.12.): Standard-Design
 
 #define INCEND	(0)
 
@@ -143,6 +144,12 @@ void RenderWindowFrame(FRAMETYPE frame, UDWORD x, UDWORD y, UDWORD Width, UDWORD
 {
 	if (Width == 0 || Height == 0)
 	{
+		return;
+	}
+	if (frame == FRAME_NORMAL)
+	{
+		// MOD (Wunsch 01.12. 14:01): alle Standard-Fenster (Rosette, Befehls-/Bau-/Fabrik-Leisten, Hauptmenue) im eigenen Flotten-Stil
+		modfleet::panel(static_cast<int>(x), static_cast<int>(y), static_cast<int>(x + Width), static_cast<int>(y + Height));
 		return;
 	}
 

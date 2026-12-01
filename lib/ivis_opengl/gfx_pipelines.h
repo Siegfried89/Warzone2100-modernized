@@ -237,13 +237,15 @@ namespace gfx_api
 	{
 		glm::mat4 ModelViewProjectionMatrix;
 		glm::mat4 ViewMatrix;
+		glm::mat4 ModelUVLightmapMatrix = glm::mat4(1.f);   // MOD (01.12.): Pfuetzenkarte (Lage wie die Lichtkarte)
+		glm::vec4 modWet = glm::vec4(0.f);                  // MOD (01.12.): Naesse/Pfuetzen fuer die Spiegel-Maske (SSR)
 	};
 
 	using TerrainDepthPrepass = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_LEQ_WRT_ON, 255, polygon_offset::enabled, stencil_mode::stencil_disabled, cull_mode::back>, primitive_type::triangles, index_type::u32,
 	std::tuple<constant_buffer_type<SHADER_TERRAIN_DEPTH_PREPASS>>,
 	std::tuple<
 		TerrainDepthPrepassVertexVBODescription
-	>, notexture, SHADER_TERRAIN_DEPTH_PREPASS>;
+	>, std::tuple<texture_description<0, sampler_type::bilinear, kSampler_modWetTex>>, SHADER_TERRAIN_DEPTH_PREPASS>;   // MOD (01.12.): Pfuetzenkarte
 
 	/// Terrain scene depth-only prepass (no color attachment - PrepassNeed::Normals absent)
 	using TerrainDepthPrepassDepthOnly = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_LEQ_WRT_ON, 255, polygon_offset::enabled, stencil_mode::stencil_disabled, cull_mode::back>, primitive_type::triangles, index_type::u32,
@@ -317,7 +319,8 @@ namespace gfx_api
 	texture_description<6, sampler_type::anisotropic, kSampler_decalNormal, pixel_format_target::texture_2d_array>, // decal normal
 	texture_description<7, sampler_type::anisotropic, kSampler_decalSpecular, pixel_format_target::texture_2d_array>, // decal specular
 	texture_description<8, sampler_type::anisotropic, kSampler_decalHeight, pixel_format_target::texture_2d_array>,  // decal height
-	texture_description<9, sampler_type::bilinear_border, kSampler_shadowMap, pixel_format_target::depth_map, border_color::opaque_white>  // depth / shadow map
+	texture_description<9, sampler_type::bilinear_border, kSampler_shadowMap, pixel_format_target::depth_map, border_color::opaque_white>,  // depth / shadow map
+	texture_description<10, sampler_type::bilinear, kSampler_modWetTex>  // MOD (01.12.): Pfuetzen-/Naessekarte
 	>, shader>;
 
 	using TerrainCombined_Classic = TerrainCombinedTemplate<REND_ALPHA, SHADER_TERRAIN_COMBINED_CLASSIC>;

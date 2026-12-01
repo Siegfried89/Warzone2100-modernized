@@ -26,6 +26,7 @@
 #include "scene_prepass.h"
 
 #include "display3d_render_graph.h"
+#include "ssr.h"
 #include "terrain.h"
 
 #include "lib/ivis_opengl/piedraw.h"
@@ -49,7 +50,8 @@ void recordScenePrepass(const gfx_api::RenderPassContext& passCtx)
 	if (writesNormals)
 	{
 		drawTerrainDepthNormalPrepass(fc.perspectiveViewMatrix, fc.viewMatrix);
-		const bool writeSsrWaterNormals = gfx_api::context::get().storedSceneEffectSurfaces().ssr;
+		// MOD (01.12.): SSR laeuft bei Naesse auch fuer die Pfuetzen allein - das Wasser spiegelt nur, wenn es selbst SSR haben soll
+		const bool writeSsrWaterNormals = gfx_api::context::get().storedSceneEffectSurfaces().ssr && ssr::waterReflections();
 		drawWaterDepthNormalPrepass(fc.perspectiveMatrix, fc.viewMatrix, writeSsrWaterNormals);
 	}
 	else

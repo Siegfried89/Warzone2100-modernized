@@ -19,6 +19,7 @@
 #include "map.h"
 #include "modlayer.h"
 #include "modweather.h"
+#include "modwet.h"
 #include "stats.h"
 #include "structure.h"
 #include "terrain.h"
@@ -122,6 +123,7 @@ Vector3i toGame(const glm::vec3 &r)
 {
 	return Vector3i(static_cast<int>(r.x), static_cast<int>(r.y), static_cast<int>(-r.z));
 }
+
 } // namespace
 
 void draw3D(const glm::mat4 &viewMatrix)
@@ -146,6 +148,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 	const int tailAlpha = std::clamp(static_cast<int>(210.f * k), 0, 255);
 	const glm::mat4 bill(glm::transpose(glm::mat3(viewMatrix)));
 	const int alpha = std::clamp(static_cast<int>(255.f * k), 0, 255);
+	const glm::vec3 cam(glm::inverse(viewMatrix)[3]);   // Kamera in Bild-Koordinaten (fuer die Spiegelbilder im nassen Boden)
 	const modlayer::Layer view = modlayer::current();
 	std::vector<Cand> cands;
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
@@ -175,6 +178,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 				{
 					const glm::mat4 bb = glm::translate(glm::mat4(1.f), c.lamp[s]) * glm::mat4(bill) * glm::scale(glm::mat4(1.f), glm::vec3(c.scale));
 					pie_Draw3DShape(shape, 0, 0, WZCOL_WHITE, pie_ADDITIVE, alpha, bb, viewMatrix, 0.f, true);
+					modwet::drawLampReflection(shape, c.lamp[s], cam, c.scale, alpha, viewMatrix);   // MOD (01.12.): Spiegelbild im nassen Boden
 				}
 			}
 			// sichtbarer Lichtkegel vor jeder Lampe (wie im WZ-Intro): leicht nach unten, verblasst nach vorn, versinkt im Boden
@@ -198,6 +202,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 					const glm::vec3 tp = glm::vec3(M * glm::vec4(s == 0 ? T.x : -T.x, T.y, T.z + 1.f, 1.f));
 					const glm::mat4 bb = glm::translate(glm::mat4(1.f), tp) * glm::mat4(bill) * glm::scale(glm::mat4(1.f), glm::vec3(c.scale * 0.55f));
 					pie_Draw3DShape(tail, 0, 0, WZCOL_WHITE, pie_ADDITIVE, tailAlpha, bb, viewMatrix, 0.f, true);
+					modwet::drawLampReflection(tail, tp, cam, c.scale * 0.55f, tailAlpha, viewMatrix);   // MOD (01.12.): rot im nassen Boden
 				}
 			}
 			cands.push_back(c);
@@ -226,6 +231,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 				{
 					const glm::mat4 bb = glm::translate(glm::mat4(1.f), lamp) * glm::mat4(bill) * glm::scale(glm::mat4(1.f), glm::vec3(0.9f));
 					pie_Draw3DShape(shape, 0, 0, WZCOL_WHITE, pie_ADDITIVE, alpha, bb, viewMatrix, 0.f, true);
+					modwet::drawLampReflection(shape, lamp, cam, 0.9f, alpha, viewMatrix);   // MOD (01.12.): Spiegelbild im nassen Boden
 				}
 				constexpr float SL_TILT = 0.42f;   // ca. 24 Grad nach unten: der Kegel trifft etwa 5-6 Felder vor dem Turm den Boden
 				if (beam != nullptr)

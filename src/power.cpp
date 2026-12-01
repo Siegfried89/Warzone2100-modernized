@@ -28,6 +28,7 @@
 #include "power.h"
 #include "modaidiff.h"
 #include "modoil.h"
+#include "modtempo.h"   // MOD (01.12.): schnelles Gefechts-Tempo
 #include "lib/gamelib/gtime.h"
 #include "lib/sound/audio.h"
 #include "objmem.h"
@@ -363,6 +364,10 @@ static void updateCurrentPower(STRUCTURE *psStruct, UDWORD player, int ticks)
 	}
 
 	extractedPower *= modoil::INCOME_MULT;   // MOD (24.11. 15:19): alle Energieeinnahmen x3
+	if (modtempo::active())
+	{
+		extractedPower = extractedPower * modtempo::INCOME_NUM / modtempo::INCOME_DEN;   // MOD (01.12.): Gefechts-Tempo, Einnahmen x1,5
+	}
 
 	syncDebug("updateCurrentPower%d = %" PRId64",%u", player, extractedPower, multiplier);
 

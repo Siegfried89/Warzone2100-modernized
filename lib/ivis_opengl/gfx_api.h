@@ -939,6 +939,7 @@ namespace gfx_api
 	inline constexpr char kSampler_decalNormal[] = "decalNormal";
 	inline constexpr char kSampler_decalSpecular[] = "decalSpecular";
 	inline constexpr char kSampler_decalHeight[] = "decalHeight";
+	inline constexpr char kSampler_modWetTex[] = "modWetTex";   // MOD (01.12.): Pfuetzen-/Naessekarte (eine Texel je Kachel wie die Lightmap)
 	inline constexpr char kSampler_terrainBakedHeight[] = "terrainBakedHeight";
 	inline constexpr char kSampler_terrainBakedOffset[] = "terrainBakedOffset";
 	inline constexpr char kSampler_terrainBakedNormal[] = "terrainBakedNormal";
@@ -1356,7 +1357,8 @@ namespace gfx_api
 		int bucketDimensionUsed;
 		/// Gain on additive effects' bright cores (0 = none)
 		float additiveCoreBoost = 0.f;
-		float pad2 = 0.f;
+		/// MOD (01.12.): Naesse der Modelle 0..1 (Regen, src/modwet.cpp)
+		float modWet = 0.f;
 		// The bucket table is last because its length follows the grid dimension, which may become variable.
 		// (Anything placed after it would shift whenever that changed.)
 		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;
@@ -1481,6 +1483,9 @@ namespace gfx_api
 		int bucketDimensionUsed;
 		/// 1 when linear lighting is on
 		int linearLighting = 0;
+		/// MOD (01.12.): Naesse (x Naesse 0..1, y Pfuetzen 0..1, z Zeit in s, w Regenstaerke 0..1.5) und Himmelsfarbe fuer Spiegelungen (rgb, a Staerke)
+		glm::vec4 modWet = glm::vec4(0.f);
+		glm::vec4 modWetSky = glm::vec4(0.f);
 		// The bucket table is last because its length follows the grid dimension, which may become variable.
 		// (Anything placed after it would shift whenever that changed.)
 		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;

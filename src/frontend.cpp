@@ -63,6 +63,7 @@
 #include "modfleetdesigner.h"
 #include "modunittest.h"
 #include "frontend.h"
+#include "modfleetstyle.h"   // MOD (01.12.): Standard-Design
 #include "group.h"
 #include "hci.h"
 #include "init.h"
@@ -859,23 +860,35 @@ void displayTextOption(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 
 	PIELIGHT colour;
 
+	// MOD (Wunsch 01.12. 14:01 "alle UIs, auch das Hauptmenue, auf unser Design"): Menue-Eintraege im Flotten-Stil - helle, kuehle
+	// Schrift; unter der Maus ein Lichtbalken, der zur Mitte hin aufleuchtet, mit feinen Kanten
 	if (greyOut)														// unavailable
 	{
-		colour = WZCOL_TEXT_DARK;
+		colour = modfleet::rgba(96, 108, 140);
 	}
 	else															// available
 	{
 		if (hilight)													// hilight
 		{
-			colour = WZCOL_TEXT_BRIGHT;
+			const int bx0 = static_cast<int>(xOffset) + psWidget->x(), bx1 = bx0 + psWidget->width();
+			const int by0 = static_cast<int>(yOffset) + psWidget->y() + 2, by1 = static_cast<int>(yOffset) + psWidget->y() + psWidget->height() - 2;
+			const int mid = (bx0 + bx1) / 2;
+			const uint8_t a = static_cast<uint8_t>(90 + 40 * modfleet::pulse(2400));
+			modfleet::hGradientBox(bx0, by0, mid, by1, modfleet::rgba(50, 130, 210, 0), modfleet::rgba(50, 130, 210, a), 10);
+			modfleet::hGradientBox(mid, by0, bx1, by1, modfleet::rgba(50, 130, 210, a), modfleet::rgba(50, 130, 210, 0), 10);
+			modfleet::hGradientBox(bx0, by0, mid, by0 + 1, modfleet::rgba(170, 235, 255, 0), modfleet::rgba(170, 235, 255, 200), 10);
+			modfleet::hGradientBox(mid, by0, bx1, by0 + 1, modfleet::rgba(170, 235, 255, 200), modfleet::rgba(170, 235, 255, 0), 10);
+			modfleet::hGradientBox(bx0, by1 - 1, mid, by1, modfleet::rgba(170, 235, 255, 0), modfleet::rgba(170, 235, 255, 160), 10);
+			modfleet::hGradientBox(mid, by1 - 1, bx1, by1, modfleet::rgba(170, 235, 255, 160), modfleet::rgba(170, 235, 255, 0), 10);
+			colour = modfleet::COL_TITLE;
 		}
 		else if (psWidget->id == FRONTEND_HYPERLINK || psWidget->id == FRONTEND_DONATELINK || psWidget->id == FRONTEND_CHATLINK) // special case for our hyperlink
 		{
-			colour = WZCOL_YELLOW;
+			colour = modfleet::COL_GOLD;
 		}
 		else														// don't highlight
 		{
-			colour = WZCOL_TEXT_MEDIUM;
+			colour = modfleet::COL_TEXT;
 		}
 	}
 

@@ -205,6 +205,14 @@ void main()
 		writeColor(vec4(0.0));
 		return;
 	}
+	// MOD (Wunsch 01.12. 16:20): Pfuetzen und nasse Strassen/Beton (Prepass-Alpha ueber 0; das Wasser schreibt 0). Ihre Spiegel-Staerke
+	// rechnet der Zusammenbau (compose) aus der Maske; hier zaehlt nur Treffer oder nicht - sonst hielte der Weichzeichner ihre
+	// Treffer fuer Fehlschuesse und mischte Himmel hinein.
+	bool modTerrainReflector = (1.0 - ssrWeight) > 0.02;
+	if (modTerrainReflector)
+	{
+		ssrWeight = 1.0;
+	}
 
 	// texCoords is the logical position over the used viewport; uv is the prepass texel.
 	vec3 origin = wzGetViewPosition(texCoords, depth, invProjectionMatrix);
@@ -222,12 +230,18 @@ void main()
 	// Depth buffer can only answer rays that recede from the camera
 	// (McGuire JCGT 3(4)). Toward-camera R still walks UV: nearer is larger
 	// on screen, so the DDA false-hits the shore. Miss to the skybox.
-	if (dot(R, V) <= 0.0)
+	// MOD (Wunsch 01.12. 16:20): Pfuetzen und nasse Strassen/Beton marschieren auch zur Kamera hin - aus der steilen Draufsicht laufen
+	// ALLE Spiegelstrahlen einer ebenen Flaeche so, und sie treffen dabei genau die sichtbaren Vorderseiten von Fahrzeugen und Gebaeuden
+	// dahinter. Am Ufer des Wassers bleibt es beim Original (Fehltreffer).
+	if (dot(R, V) <= 0.0 && !modTerrainReflector)
 	{
 		writeMiss(ssrWeight, N, V, R);
 		return;
 	}
-	float maxDist = ssrClipRayToNearPlane(origin, R, max(params.x, 1.0));
+	// MOD (01.12.): Strahlen von Pfuetzen und nassen Strassen kurz halten (gespiegelt wird, was nahe dahinter steht, bis ca. 300 hoch) -
+	// lang gerechnet faellt ihr Endpunkt weit aus dem Bild, und die wenigen Schritte springen ueber Fahrzeuge und Gebaeude hinweg
+	float modRayLen = modTerrainReflector ? 700.0 : params.x;
+	float maxDist = ssrClipRayToNearPlane(origin, R, max(modRayLen, 1.0));
 	if (maxDist <= MIN_RAY_START_ABS)
 	{
 		writeMiss(ssrWeight, N, V, R);

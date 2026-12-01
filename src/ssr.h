@@ -43,7 +43,10 @@ struct SsrSettings
 
 SsrSettings settingsFor(SSR_MODE mode);
 /// settingsFor(war_getSsrMode()), then disabled unless Normal Mapping terrain has water.
+/// MOD (01.12.): bei Naesse (modwet) immer an, damit die Pfuetzen echt spiegeln.
 SsrSettings activeSettings();
+/// MOD (01.12.): spiegelt das Wasser (Einstellung an, Normal Mapping, Karte hat Wasser)? Sonst spiegeln nur die Pfuetzen.
+bool waterReflections();
 
 void init();
 void shutdown();

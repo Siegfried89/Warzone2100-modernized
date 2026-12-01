@@ -24,6 +24,9 @@ layout(set = 2, binding = 8) uniform sampler2DArray decalHeight;
 // depth map
 layout(set = 2, binding = 9) uniform sampler2DArrayShadow shadowMap;
 
+// MOD (01.12.): Pfuetzen-/Naessekarte (src/modwet.cpp)
+layout(set = 2, binding = 10) uniform sampler2D modWetTex;
+
 layout(location = 0) in FragData frag;
 layout(location = 10) flat in FragFlatData fragf;
 layout(location = 15) flat in ivec4 fdiag;   // MOD (26.11.): Klassik - diagonale Nachbarkacheln (siehe modtApply)
@@ -308,6 +311,68 @@ vec4 modtShore(vec4 decal, vec2 wuv, vec2 wgx, vec2 wgy)
 	return vec4(mix(wc.rgb, decal.rgb, decal.a), max(decal.a, 0.85));
 }
 
+#include "modwet.glsl"
+// ===== MOD (Wunsch 01.12. 14:22): Naesse, Pfuetzen und Spiegelungen bei Regen (Rechnung in modwet.glsl) =====
+// col: fertig beleuchtete Bodenfarbe (Anzeige); P: Modellkoordinaten; uvL: Lichtkarten-UV; lightD: Licht (Anzeige);
+// lm: Effektlicht der Lichtkarte (Scheinwerfer, Feuer, Muendungsfeuer); vis: Sonnen-Sichtbarkeit (Schatten)
+vec3 modwShade(vec3 col, vec3 P, vec2 uvL, vec3 lightD, vec3 lm, float vis)
+{
+	if (modwDry()) { return col; }
+	vec4 wm = texture(modWetTex, uvL);
+	float wetAmt, rim, deep;
+	float puddle = modwPuddle(wm, P, wetAmt, rim, deep);
+	if (wetAmt < 0.003 && puddle < 0.003) { return col; }
+	vec3 V = normalize(cameraPos.xyz - P);
+	vec3 N = (puddle > 0.02) ? modwWaterNormal(P) : vec3(0.0, 1.0, 0.0);
+	// harte Flaechen (Strasse, Beton): ein glatter Wasserfilm - dunkler nur wenig, dafuer ein Spiegel
+	float hardW = wm.a * wetAmt;
+	// nasse Erde: dunkler und satter, am Pfuetzenrand vollgesogen noch dunkler; unter dem Wasser dunkel (die Spiegelung uebernimmt)
+	vec3 base = col * mix(1.0, 0.62, wetAmt * (1.0 - 0.6 * wm.a)) * (1.0 - 0.22 * rim);
+	float l = dot(base, vec3(0.299, 0.587, 0.114));
+	base = mix(vec3(l), base, 1.0 + 0.2 * wetAmt);
+	base = mix(base, base * mix(0.55, 0.30, deep), puddle);
+	// Spiegelung des Himmels (Fresnel; aus der Draufsicht etwas kraeftiger als physikalisch, sonst saehe man die Pfuetzen kaum).
+	// Am flachen Ufer scheint der Boden durch, in der Mitte spiegelt es voll.
+	float NdV = clamp(dot(N, V), 0.0, 1.0);
+	float fr = pow(1.0 - NdV, 4.0);
+	float F = mix((0.03 + 0.25 * fr) * wetAmt + (0.10 + 0.55 * fr) * hardW, (0.20 + 0.70 * fr) * mix(0.55, 1.0, deep), puddle);
+	vec3 R = reflect(-V, N);
+	float lum = clamp(dot(lightD, vec3(0.3333)), 0.06, 1.0);
+	vec3 sky = modwSkyReflection(R, modWetSky.rgb, modWet.z) * lum;
+	vec3 res = mix(base, sky, F);
+	// Sonnenglanz: Pfuetze scharf und hell, nasse Erde breit und schwach
+	vec3 Ls = normalize(sunPos.xyz);
+	float NdH = max(dot(N, normalize(Ls + V)), 0.0);
+	float sunUp = smoothstep(-0.02, 0.12, Ls.y);
+	// nasse Erde glitzert (Sonne): viele kleine Lichtpunkte; der Wasserfilm auf Strasse/Beton glaenzt glatt und scharf
+	float soil = wetAmt * (1.0 - puddle) * (1.0 - wm.a);
+	float glitS = (soil > 0.01) ? modwGlitter(P, V, Ls, 0.22) : 0.0;
+	res += diffuseLight.rgb * (vis * sunUp) * (pow(NdH, 260.0) * 3.5 * (puddle + hardW * (1.0 - puddle))
+		+ pow(NdH, 40.0) * 0.28 * wetAmt * (1.0 - puddle) + glitS * 3.5 * soil);
+	// Scheinwerfer, Feuer und andere Lichter: die Lichtkarte kennt nur ihre Helligkeit je Feld - die Richtung zur Lichtquelle zeigt ihr
+	// Anstieg (zwei Nachbar-Texel). Damit blitzt das Licht auf dem Wasser genau dort auf, wo es gespiegelt zum Betrachter faellt
+	// (mit den Regenringen funkelt es), statt die ganze Pfuetze gleichmaessig aufzuhellen; nasse Erde glaenzt breiter und schwaecher.
+	float lmL = dot(lm, vec3(0.3333));
+	if (lmL > 0.01)
+	{
+		vec2 ts = 1.0 / vec2(textureSize(lightmap_tex, 0));
+		float gx = dot(texture(lightmap_tex, uvL + vec2(ts.x, 0.0)).rgb, vec3(0.3333)) - lmL;
+		float gy = dot(texture(lightmap_tex, uvL + vec2(0.0, ts.y)).rgb, vec3(0.3333)) - lmL;
+		vec2 toLight = vec2(gx, -gy);   // Lichtkarte: u laeuft mit x, v gegen z
+		float gl = length(toLight);
+		// je heller, desto naeher die Lampe, desto steiler faellt ihr Licht ein - so erfuellt nur ein schmales Band die Spiegelbedingung
+		// (ein Lichtstreifen zum Betrachter hin) statt der ganzen Pfuetze
+		float elev = mix(0.22, 0.97, clamp(lmL * 1.6, 0.0, 1.0));
+		vec3 Lp = (gl > 0.002) ? normalize(vec3(toLight / gl * sqrt(1.0 - elev * elev), elev)) : vec3(0.0, 1.0, 0.0);
+		float NdHp = max(dot(N, normalize(Lp + V)), 0.0);
+		// Scheinwerfer im Regen: nasse Erde funkelt im Lichtkegel, Strasse/Beton spiegeln den Lichtfleck
+		float glitL = (soil > 0.01) ? modwGlitter(P, V, Lp, 0.3) : 0.0;
+		res += lm * (puddle * (pow(NdHp, 160.0) * 3.0 + 0.08) + wetAmt * (1.0 - puddle) * (pow(NdHp, 18.0) * 0.5 + 0.04)
+			+ hardW * (1.0 - puddle) * (pow(NdHp, 120.0) * 2.4 + 0.06) + glitL * 4.0 * soil);
+	}
+	return res;
+}
+
 vec3 blendAddEffectLighting(vec3 a, vec3 b) {
 	return min(a + b, vec3(1.0));
 }
@@ -339,7 +404,8 @@ vec4 main_classic() {
 		// The tier's lighting was tuned for display values, so it is evaluated in display space
 		vec3 lightD = (visibility * wzLinearToSrgb(diffuseLight.rgb) * diffuseFactor * 0.75 + wzLinearToSrgb(ambientLight.rgb) * 0.25) * tileBrightness;
 		lightD = blendAddEffectLighting(lightD, lightmap_vec4.rgb / 1.5f);
-		return vec4(wzSrgbToLinear(lightD * wzLinearToSrgb(decal.rgb)), decal.a);
+		vec3 litD = modwShade(lightD * wzLinearToSrgb(decal.rgb), frag.posModelSpace, frag.uvLightmap, lightD, lightmap_vec4.rgb, visibility);   // MOD (01.12.): Naesse/Pfuetzen
+		return vec4(wzSrgbToLinear(litD), decal.a);
 	}
 	vec3 diffuseTerm = (visibility*diffuseLight*diffuseFactor).rgb * 0.75;
 	vec3 ambientTerm = ambientLight.rgb * 0.25;
@@ -347,7 +413,9 @@ vec4 main_classic() {
 	light.rgb = blendAddEffectLighting(light.rgb, lightmap_vec4.rgb / 1.5f); // additive color (from environmental point lights / effects)
 	light.a = 1.f;
 
-	return light * decal;
+	vec4 lit = light * decal;
+	lit.rgb = modwShade(lit.rgb, frag.posModelSpace, frag.uvLightmap, light.rgb, lightmap_vec4.rgb, visibility);   // MOD (01.12.): Naesse/Pfuetzen
+	return lit;
 }
 
 // MOD (Wunsch 16.11.): Terrain strahlender - etwas heller, kraeftigere Farben, leicht mehr Kontrast (im Anzeige-Farbraum)

@@ -62,6 +62,8 @@ WT_CLASS atmosGetBaseWeatherType();
 /// aktive Erscheinung setzen (aendert das Grundwetter nicht). type = Teilchenart (RAINING/SNOWING/NONE); intensity 0..1.5; wind in Weltkoordinaten/s
 void atmosModSet(WT_CLASS type, AtmosStyle style, float intensity, float windX, float windZ);
 bool atmosModActive();
+/// MOD (01.12.): Regenstaerke (0 = kein Regen) fuer Naesse und Pfuetzen
+float atmosRainIntensity();
 // User preference gating the weather particle simulation and rendering,
 // independent of the weather type set by the map or scripts
 void atmosSetWeatherEnabled(bool enabled);

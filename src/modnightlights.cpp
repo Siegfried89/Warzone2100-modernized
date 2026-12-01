@@ -15,6 +15,7 @@
 #include "map.h"
 #include "modlayer.h"
 #include "modweather.h"
+#include "modwet.h"
 #include "structure.h"
 
 #include <algorithm>
@@ -73,12 +74,14 @@ void draw3D(const glm::mat4 &viewMatrix)
 	const iIMDShape *shape = s_shape->displayModel();
 	const glm::mat4 bill(glm::transpose(glm::mat3(viewMatrix)));
 	const int alpha = std::clamp(static_cast<int>(235.f * k), 0, 255);
+	const glm::vec3 cam(glm::inverse(viewMatrix)[3]);   // MOD (01.12.): Kamera (fuer die Spiegelbilder im nassen Boden)
 	std::vector<Spot> spots;
 	auto light = [&](int wx, int wy, int h, float sc)
 	{
 		const glm::vec3 pos(static_cast<float>(wx), static_cast<float>(map_Height(gameWorld.map, wx, wy) + h), static_cast<float>(-wy));
 		const glm::mat4 bb = glm::translate(glm::mat4(1.f), pos) * glm::mat4(bill) * glm::scale(glm::mat4(1.f), glm::vec3(sc));
 		pie_Draw3DShape(shape, 0, 0, WZCOL_WHITE, pie_ADDITIVE, alpha, bb, viewMatrix, 0.f, true);
+		modwet::drawLampReflection(shape, pos, cam, sc, alpha, viewMatrix);   // MOD (01.12.): Spiegelbild im nassen Boden
 		const int64_t dx = wx - playerPos.p.x, dy = wy - playerPos.p.z;
 		spots.push_back({glm::vec3(static_cast<float>(wx), static_cast<float>(wy), pos.y), dx * dx + dy * dy});
 	};
