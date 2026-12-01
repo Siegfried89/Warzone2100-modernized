@@ -109,6 +109,7 @@
 
 #include "multiplay.h"
 #include "multiint.h"
+#include "titleui/modskirmish.h"   // MOD (01.12.): Gefechts-Menue im Flotten-Stil
 #include "multijoin.h"
 #include "multistat.h"
 #include "multirecv.h"
@@ -1271,6 +1272,11 @@ void multiLobbyHandleHostOptionsChanges(const std::array<bool, MAX_CONNECTED_PLA
 // need to check for side effects.
 void WzMultiplayerOptionsTitleUI::addGameOptions()
 {
+	if (modskirmishui::enabled())   // MOD (01.12.): Regeln im Gefechts-Menue im Flotten-Stil
+	{
+		modskirmishui::refresh();
+		return;
+	}
 	auto psExistingOptions = widgGetFromID(psWScreen, MULTIOP_OPTIONS);
 	if (psExistingOptions)
 	{
@@ -2061,6 +2067,11 @@ void WzMultiplayerOptionsTitleUI::updatePlayers()
 
 void WzMultiplayerOptionsTitleUI::updateGameOptions()
 {
+	if (modskirmishui::enabled())
+	{
+		modskirmishui::refresh();
+		return;
+	}
 	updatePlayerNameBox();
 
 	auto psMultiLobbyOptionsForm = std::dynamic_pointer_cast<WzMultiLobbyOptionsWidgetBase>(multiLobbyOptionsForm);
@@ -3249,6 +3260,11 @@ optional<uint32_t> WzMultiplayerOptionsTitleUI::playerSlotSwapChooserOpenForPlay
 
 void WzMultiplayerOptionsTitleUI::addPlayerBox(bool players)
 {
+	if (modskirmishui::enabled())   // MOD (01.12.): das Gefechts-Menue im Flotten-Stil zeigt die Spieler selbst
+	{
+		modskirmishui::refresh();
+		return;
+	}
 	// if background isn't there, then return since were not ready to draw the box yet!
 	if (widgGetFromID(psWScreen, FRONTEND_BACKDROP) == nullptr)
 	{
@@ -4296,6 +4312,7 @@ void ChatBoxWidget::displayParagraphContextualMenu(const std::string& textToCopy
 
 static void addChatBox(bool preserveOldChat)
 {
+	if (modskirmishui::enabled() && ingame.side == InGameSide::HOST_OR_SINGLEPLAYER) { return; }   // MOD: das Gefechtsmenü hat keinen Chat
 	if (widgGetFromID(psWScreen, FRONTEND_TOPFORM))
 	{
 		widgDelete(psWScreen, FRONTEND_TOPFORM);
@@ -5740,6 +5757,7 @@ WzMultiplayerOptionsTitleUI::WzMultiplayerOptionsTitleUI(std::shared_ptr<WzTitle
 
 WzMultiplayerOptionsTitleUI::~WzMultiplayerOptionsTitleUI()
 {
+	modskirmishui::shutdown();
 	closeMultiRequester();
 	widgRemoveOverlayScreen(psInlineChooserOverlayScreen);
 	closeAllChoosers();
@@ -5831,7 +5849,10 @@ void WzMultiplayerOptionsTitleUI::start()
 	netPlayersUpdated = true;
 
 	addBackdrop()->setCalcLayout(calcBackdropLayoutForMultiplayerOptionsTitleUI);
-	addTopForm(true);
+	if (!modskirmishui::enabled())
+	{
+		addTopForm(true);
+	}
 
 	/* Entering the first time */
 	if (!bReenter)
@@ -5912,9 +5933,16 @@ void WzMultiplayerOptionsTitleUI::start()
 	/* Re-entering or entering without a challenge */
 	if (bReenter || !challengeActive)
 	{
-		addPlayerBox(false);
-		addGameOptions();
-		addChatBox(bReenter);
+		if (modskirmishui::enabled())
+		{
+			modskirmishui::build(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
+		}
+		else
+		{
+			addPlayerBox(false);
+			addGameOptions();
+			addChatBox(bReenter);
+		}
 
 		if (hostOrSingle)
 		{
@@ -7122,4 +7150,123 @@ bool WZGameReplayOptionsHandler::restoreOptions(const nlohmann::json& object, Em
 	NetPlay.isHostAlive = true; // lie and say the host is alive for multiplayer games
 
 	return true;
+}
+
+// ---------------------------------------------------------------- MOD (01.12.): Schnittstelle fuer das Gefechts-Menue im Flotten-Stil
+void WzMultiplayerOptionsTitleUI::modCancel()
+{
+	processMultiopWidgets(CON_CANCEL);
+}
+
+namespace modskirmishapi
+{
+bool challenge() { return challengeActive; }
+
+int defaultAI()
+{
+	const std::string js = getDefaultSkirmishAI();
+	for (size_t i = 0; i < aidata.size(); ++i) { if (js == aidata[i].js) { return static_cast<int>(i); } }
+	return aidata.empty() ? AI_CLOSED : 0;
+}
+
+bool setTeam(unsigned player, unsigned team)
+{
+	if (player >= MAX_PLAYERS || team >= MAX_PLAYERS) { return false; }
+	return changeTeam(static_cast<UBYTE>(player), static_cast<UBYTE>(team), realSelectedPlayer);
+}
+
+bool setPosition(unsigned player, unsigned position)
+{
+	if (player >= MAX_PLAYERS || position >= MAX_PLAYERS) { return false; }
+	return changePosition(static_cast<UBYTE>(player), static_cast<UBYTE>(position), realSelectedPlayer);
+}
+
+void setDifficulty(unsigned player, int level)
+{
+	if (player >= MAX_PLAYERS || NetPlay.players[player].ai < 0) { return; }
+	static const AIDifficulty levels[] = {AIDifficulty::EASY, AIDifficulty::MEDIUM, AIDifficulty::HARD, AIDifficulty::INSANE};
+	NetPlay.players[player].difficulty = levels[std::clamp(level, 0, 3)];
+	NETBroadcastPlayerInfo(player);
+	resetReadyStatus(false);
+	netPlayersUpdated = true;
+}
+
+void setAI(unsigned player, int ai)
+{
+	if (player >= MAX_PLAYERS || isHumanPlayer(static_cast<int>(player)) || NetPlay.players[player].allocated) { return; }
+	NetPlay.players[player].isSpectator = false;
+	if (ai >= 0 && ai < static_cast<int>(aidata.size()))
+	{
+		changeAI(player, static_cast<int8_t>(ai));
+		setPlayerName(static_cast<int>(player), getAIName(static_cast<int>(player)));
+		if (NetPlay.players[player].difficulty == AIDifficulty::DISABLED) { NetPlay.players[player].difficulty = AIDifficulty::DEFAULT; }
+	}
+	else
+	{
+		changeAI(player, AI_CLOSED);
+		NetPlay.players[player].difficulty = AIDifficulty::DISABLED;
+	}
+	NETBroadcastPlayerInfo(player);
+	resetReadyStatus(false);
+	netPlayersUpdated = true;
+}
+
+void setBase(int v) { game.base = static_cast<uint8_t>(v); resetReadyStatus(false); }
+void setPower(int v) { game.power = static_cast<uint32_t>(v); resetReadyStatus(false); }
+void setTech(int v) { game.techLevel = static_cast<uint32_t>(v); resetReadyStatus(false); }
+void setScavengers(int v) { game.scavengers = static_cast<uint8_t>(v); resetReadyStatus(false); }
+void setAlliance(int v) { game.alliance = static_cast<uint8_t>(v); resetReadyStatus(false); netPlayersUpdated = true; }
+void setTimeLimit(int minutes) { game.gameTimeLimitMinutes = static_cast<uint32_t>(std::max(0, minutes)); resetReadyStatus(false); }
+
+void randomMap()
+{
+	LEVEL_LIST maps = enumerateMultiMaps(static_cast<int>(game.techLevel), game.maxPlayers);
+	maps.erase(std::remove_if(maps.begin(), maps.end(), [](LEVEL_DATASET *l) { return l == nullptr || l->pName == game.map; }), maps.end());
+	if (maps.empty()) { return; }
+	LEVEL_DATASET *pick = maps[static_cast<size_t>(rand()) % maps.size()];
+	// Spieler-Aufstellung (KI, Stärke, Team, Fraktion) über den Kartenwechsel retten
+	struct Slot { int8_t ai; AIDifficulty diff; int32_t team; FactionID faction; };
+	std::array<Slot, MAX_PLAYERS> keep;
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p) { keep[p] = {NetPlay.players[p].ai, NetPlay.players[p].difficulty, NetPlay.players[p].team, NetPlay.players[p].faction}; }
+	updateMapSettings(pick);
+	requestMapPreviewLoad(false);
+	loadMapChallengeAndPlayerSettings();
+	for (unsigned p = 0; p < MAX_PLAYERS && p < static_cast<unsigned>(game.maxPlayers); ++p)
+	{
+		if (isHumanPlayer(static_cast<int>(p))) { NetPlay.players[p].team = keep[p].team; NetPlay.players[p].faction = keep[p].faction; continue; }
+		NetPlay.players[p].ai = keep[p].ai;
+		NetPlay.players[p].difficulty = keep[p].diff;
+		NetPlay.players[p].team = keep[p].team;
+		NetPlay.players[p].faction = keep[p].faction;
+		if (keep[p].ai < 0) { NetPlay.players[p].allocated = false; }
+	}
+	netPlayersUpdated = true;
+}
+
+int tileset()
+{
+	LEVEL_DATASET *lev = levFindDataSet(game.map, &game.hash);
+	return lev ? static_cast<int>(guessMapTilesetType(lev)) : -1;
+}
+
+void touch() { netPlayersUpdated = true; }
+
+void startGame()
+{
+	if (!NetPlay.isHost)
+	{
+		// im Gefecht wird erst beim Start "gehostet" (ersetzt den alten Host-Knopf)
+		auto ui = currentMultiOptionsTitleUI.lock();
+		if (!ui || ingame.side != InGameSide::HOST_OR_SINGLEPLAYER || !ui->modStartHost()) { return; }
+	}
+	sendReadyRequest(selectedPlayer, true);
+	if (!multiplayPlayersReady())
+	{
+		debug(LOG_INFO, "MOD-Gefecht: Start nicht moeglich (zu wenige Spieler oder alle im selben Team)");
+		return;
+	}
+	modskirmishui::shutdown();
+	startMultiplayerGame();
+	NETsetPlayerConnectionStatus(CONNECTIONSTATUS_NORMAL, NET_ALL_PLAYERS);   // wie der Bereit-Knopf
+}
 }

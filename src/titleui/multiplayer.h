@@ -64,6 +64,8 @@ public:
 	void closeColourChooser();
 
 	void openMapChooser();
+	void modCancel();
+	bool modStartHost() { return startHost(); }   ///< MOD (01.12.): Zurueck aus dem Gefechts-Menue im Flotten-Stil
 
 	void closeAllChoosers();
 
