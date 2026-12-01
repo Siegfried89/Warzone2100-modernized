@@ -134,10 +134,6 @@
 #include "hci/chatoptions.h"
 #include "multivote.h"
 #include "campaigninfo.h"
-#include "titleui/widgets/lobbyplayerrow.h"
-#include "titleui/widgets/lobbyplayerboxtabs.h"
-#include "titleui/widgets/multilobbyoptions.h"
-#include "titleui/widgets/starthostingbutton.h"
 #include "lib/widget/popovermenu.h"
 #include "titleui/widgets/advcheckbox.h"
 
@@ -223,17 +219,9 @@ static std::weak_ptr<WzMultiplayerOptionsTitleUI> currentMultiOptionsTitleUI;
 // Function protos
 
 // widget functions
-static W_EDITBOX* addMultiEditBox(UDWORD formid, UDWORD id, UDWORD x, UDWORD y, char const *tip, char const *tipres, UDWORD icon, UDWORD iconhi, UDWORD iconid, bool disabled = false);
-static int numSlotsToBeDisplayed();
-static inline bool spectatorSlotsSupported();
 
 // Drawing Functions
 static void displayChatEdit(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
-static void displaySpectatorAddButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
-static void displayAi(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
-static void displayDifficulty(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
-static void displayMultiEditBox(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
-static void drawBlueBox_Spectator(UDWORD x, UDWORD y, UDWORD w, UDWORD h);
 static void drawBlueBox_SpectatorOnly(UDWORD x, UDWORD y, UDWORD w, UDWORD h);
 void intDisplayFeBox_SpectatorOnly(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
 
@@ -254,7 +242,6 @@ static	void	SendFireUp();
 
 static	void	decideWRF();
 
-static bool		SendPositionRequest(UBYTE player, UBYTE chosenPlayer);
 static bool		SendPlayerSlotTypeRequest(uint32_t player, bool isSpectator);
 bool changeReadyStatus(UBYTE player, bool bReady);
 static void stopJoining(std::shared_ptr<WzTitleUI> parent, LOBBY_ERROR_TYPES errorResult);
@@ -275,18 +262,6 @@ static std::vector<AIDATA> aidata;
 const std::vector<AIDATA>& getAIData() { return aidata; }
 const MultiplayOptionsLocked& getLockedOptions() { return locked; }
 
-bool updateLockedOptionsOnHost(const MultiplayOptionsLocked& newOpts)
-{
-	ASSERT_HOST_ONLY(return false);
-	if (newOpts == locked)
-	{
-		return false;
-	}
-	locked = newOpts;
-	sendHostConfig();
-	return true;
-}
-
 bool updateLockedOptionsFromHost(const MultiplayOptionsLocked& newOpts)
 {
 	ASSERT_OR_RETURN(false, !NetPlay.isHost, "Should not be called for the host");
@@ -296,16 +271,6 @@ bool updateLockedOptionsFromHost(const MultiplayOptionsLocked& newOpts)
 	}
 	locked = newOpts;
 	return true;
-}
-
-const char* getDifficultyListStr(size_t idx)
-{
-	ASSERT_OR_RETURN("", idx < difficultyList.size(), "Invalid idx: %zu", idx);
-	return difficultyList[idx];
-}
-size_t getDifficultyListCount()
-{
-	return difficultyList.size();
 }
 
 class ChatBoxButton : public W_BUTTON
@@ -451,21 +416,6 @@ const std::vector<WzString> getAINames()
 		}
 	}
 	return l;
-}
-
-void frontendCycleAIs()
-{
-	std::string currAI = getDefaultSkirmishAI();
-
-	for (size_t i = 0; i < aidata.size(); ++i)
-	{
-		if (aidata[i].js == currAI)
-		{
-			size_t idx = ((i + 1) >= aidata.size()) ? 0 : (i + 1);
-			setDefaultSkirmishAI(aidata[idx].js);
-			break;
-		}
-	}
 }
 
 void setDefaultSkirmishAI(const std::string& name)
@@ -1133,29 +1083,8 @@ void from_json(const nlohmann::json& j, JoinConnectionDescription& v)
 
 // ////////////////////////////////////////////////////////////////////////////
 
-static std::shared_ptr<W_FORM> addInlineChooserBlueForm(const std::shared_ptr<W_SCREEN> &psScreen, W_FORM *psParent, UDWORD id, WzString txt, UDWORD x, UDWORD y, UDWORD w, UDWORD h)
-{
-	W_FORMINIT sFormInit;                  // draw options box.
-	sFormInit.formID = MULTIOP_INLINE_OVERLAY_ROOT_FRM;
-	sFormInit.id	= id;
-	sFormInit.x		= (UWORD) x;
-	sFormInit.y		= (UWORD) y;
-	sFormInit.style = WFORM_PLAIN;
-	sFormInit.width = (UWORD)w;//190;
-	sFormInit.height = (UWORD)h; //27;
-	sFormInit.pDisplay =  intDisplayFeBox;
-
-	std::weak_ptr<WIDGET> psWeakParent(psParent->shared_from_this());
-	sFormInit.calcLayout = [x, y, psWeakParent](WIDGET *psWidget) {
-		if (auto psParent = psWeakParent.lock())
-		{
-			psWidget->move(psParent->screenPosX() + x, psParent->screenPosY() + y);
-		}
-	};
-	W_FORM *psForm = widgAddForm(psScreen, &sFormInit);
-	ASSERT_OR_RETURN(nullptr, psForm != nullptr, "widgAddForm failed");
-	return std::dynamic_pointer_cast<W_FORM>(psForm->shared_from_this());
-}
+// Gebaeude, deren Sperre (Grenze 0) ein Bit in ingame.flags setzt - Reihenfolge wie MPFLAGS_NO_TANKS .. MPFLAGS_NO_LASSAT
+static const std::array<const char *, 5> limitFlagStats = {"A0LightFactory", "A0CyborgFactory", "A0VTolFactory1", "A0Sat-linkCentre", "A0LasSatCommand"};
 
 void updateStructureDisabledFlags()
 {
@@ -1167,21 +1096,15 @@ void updateStructureDisabledFlags()
 
 	unsigned flags = ingame.flags & MPFLAGS_FORCELIMITS;
 
-	static_assert(MPFLAGS_FORCELIMITS == (1 << (static_cast<unsigned>(limitIcons.size()) - 1)), "");
-	for (unsigned i = 0; i < static_cast<unsigned>(limitIcons.size()) - 1; ++i)	// skip last item, MPFLAGS_FORCELIMITS
+	static_assert(MPFLAGS_FORCELIMITS == (1 << static_cast<unsigned>(limitFlagStats.size())), "");
+	for (unsigned i = 0; i < static_cast<unsigned>(limitFlagStats.size()); ++i)
 	{
-		int stat = getStructStatFromName(limitIcons[i].stat);
+		int stat = getStructStatFromName(limitFlagStats[i]);
 		bool disabled = stat >= 0 && asStructureStats[stat].upgrade[0].limit == 0;
 		flags |= disabled << i;
 	}
 
 	ingame.flags = flags;
-}
-
-WzString formatGameName(WzString name)
-{
-	WzString withoutTechlevel = WzString::fromUtf8(mapNameWithoutTechlevel(name.toUtf8().c_str()));
-	return withoutTechlevel + " (T" + WzString::number(game.techLevel) + " " + WzString::number(game.maxPlayers) + "P)";
 }
 
 static bool canChangeMapOrRandomize()
@@ -1213,156 +1136,9 @@ static bool canChangeMapOrRandomize()
 	return allowed;
 }
 
-static bool updatePlayerNameBox()
-{
-	auto pNameEditBox = widgGetFromID(psWScreen, MULTIOP_PNAME);
-	auto pNameMultiBut = widgGetFromID(psWScreen, MULTIOP_PNAME_ICON);
-
-	ASSERT_OR_RETURN(false, pNameEditBox != nullptr, "No player name edit box?");
-	ASSERT_OR_RETURN(false, pNameMultiBut != nullptr, "No player name edit button?");
-
-	const bool isInBlindMode = (game.blindMode != BLIND_MODE::NONE);
-	const bool changesAllowed = ingame.hostChatPermissions[selectedPlayer] && !isInBlindMode && !locked.name;
-
-	WzString playerNameTip;
-	if (!isInBlindMode)
-	{
-		if (changesAllowed)
-		{
-			playerNameTip = _("Select Player Name");
-		}
-		else if (!ingame.hostChatPermissions[selectedPlayer])
-		{
-			playerNameTip = _("Player Name changes are not allowed when you are muted");
-		}
-		else
-		{
-			playerNameTip = _("Player Name changes are not allowed by the host");
-		}
-	}
-	else
-	{
-		if (game.blindMode >= BLIND_MODE::BLIND_GAME)
-		{
-			playerNameTip = _("Blind Game:");
-			playerNameTip += "\n";
-			playerNameTip += _("- Player names will not be visible to other players (until the game is over)");
-		}
-		else
-		{
-			playerNameTip = _("Blind Lobby:");
-			playerNameTip += "\n";
-			playerNameTip += _("- Player names will not be visible to other players (until the game has started)");
-		}
-	}
-
-	pNameEditBox->setTip(playerNameTip.toUtf8());
-
-	pNameEditBox->setState((changesAllowed) ? 0 : WEDBS_DISABLE);
-	pNameMultiBut->setState((changesAllowed) ? 0 : WBUT_DISABLE);
-
-	return true;
-}
-
 void multiLobbyHandleHostOptionsChanges(const std::array<bool, MAX_CONNECTED_PLAYERS>& priorHostChatPermissions)
 {
-	updatePlayerNameBox();
-	// Possible future TODO: Update other UI if locked options changed?
-}
-
-// need to check for side effects.
-void WzMultiplayerOptionsTitleUI::addGameOptions()
-{
-	if (modskirmishui::enabled())   // MOD (01.12.): Regeln im Gefechts-Menue im Flotten-Stil
-	{
-		modskirmishui::refresh();
-		return;
-	}
-	auto psExistingOptions = widgGetFromID(psWScreen, MULTIOP_OPTIONS);
-	if (psExistingOptions)
-	{
-		// options is already up - refresh data
-		updateGameOptions();
-		return;
-	}
-
-	widgDelete(psWScreen, MULTIOP_OPTIONS);  				// clear options list
-	widgDelete(psWScreen, FRONTEND_SIDETEXT3);				// del text..
-
-	WIDGET *psBackdrop = widgGetFromID(psWScreen, FRONTEND_BACKDROP);
-
-	// draw options box.
-	auto optionsForm = std::make_shared<IntFormAnimated>(false);
-	psBackdrop->attach(optionsForm);
-	optionsForm->id = MULTIOP_OPTIONS;
-	optionsForm->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		psWidget->setGeometry(MULTIOP_OPTIONSX, MULTIOP_OPTIONSY, MULTIOP_OPTIONSW, MULTIOP_OPTIONSH);
-	}));
-
-	addSideText(FRONTEND_SIDETEXT3, MULTIOP_OPTIONSX - 6 , MULTIOP_OPTIONSY, _("OPTIONS"));
-
-	bool isInBlindMode = (game.blindMode != BLIND_MODE::NONE);
-	auto pNameEditBox = addMultiEditBox(MULTIOP_OPTIONS, MULTIOP_PNAME, MCOL0, MROW1, "", (char *) sPlayer, IMAGE_EDIT_PLAYER, IMAGE_EDIT_PLAYER_HI, MULTIOP_PNAME_ICON, isInBlindMode);
-	if (pNameEditBox)
-	{
-		updatePlayerNameBox();
-	}
-
-	// Create the Start Hosting button
-	auto psWeakTitleUI = std::weak_ptr<WzMultiplayerOptionsTitleUI>(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
-	startHostingButton = WzStartHostingButton::make(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
-	startHostingButton->addOnClickHandler([psWeakTitleUI](W_BUTTON&) {
-		if (auto strongTitleUI = psWeakTitleUI.lock())
-		{
-			strongTitleUI->startHost();
-		}
-	});
-	optionsForm->attach(startHostingButton);
-	int hostButtonHeight = startHostingButton->idealHeight();
-	startHostingButton->setGeometry(1, optionsForm->height() - hostButtonHeight - 1, optionsForm->width() - 2, hostButtonHeight);
-
-	bool showHostButton = (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER) && (!challengeActive) && !(NetPlay.isHost);
-	if (showHostButton)
-	{
-		startHostingButton->show();
-	}
-	else
-	{
-		startHostingButton->hide();
-	}
-
-	// Add any relevant factory disabled icons / flags
-	updateStructureDisabledFlags();
-
-	// Add game options list
-	multiLobbyOptionsForm = makeWzMultiLobbyOptionsForm(challengeActive, std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
-	optionsForm->attach(multiLobbyOptionsForm);
-	multiLobbyOptionsForm->setCalcLayout([psWeakTitleUI](WIDGET *psWidget){
-		auto psParent = psWidget->parent();
-		ASSERT_OR_RETURN(, psParent != nullptr, "No parent?");
-		auto strongTitleUI = psWeakTitleUI.lock();
-		ASSERT_OR_RETURN(, strongTitleUI != nullptr, "No titleUI?");
-		int x0 = 1;
-		int y0 = 42;
-		int width = psParent->width() - 2;
-		bool showHostButton = (strongTitleUI->startHostingButton) ? strongTitleUI->startHostingButton->visible() : false;
-		int parentHeight = psParent->height();
-		int hostButtonVerticalSpace = (showHostButton) ? (parentHeight - strongTitleUI->startHostingButton->y()) : 0;
-		int maxOptionsListHeight = parentHeight - y0 - hostButtonVerticalSpace;
-		psWidget->setGeometry(x0, y0, width, std::min<int>(maxOptionsListHeight, psWidget->idealHeight()));
-	});
-
-	// cancel
-	addMultiBut(psWScreen, MULTIOP_OPTIONS, CON_CANCEL,
-	            MULTIOP_CANCELX, MULTIOP_CANCELY,
-	            iV_GetImageWidth(FrontImages, IMAGE_RETURN),
-	            iV_GetImageHeight(FrontImages, IMAGE_RETURN),
-	            _("Return To Previous Screen"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
-}
-
-bool isHostOrAdmin()
-{
-	return NetPlay.isHost || NetPlay.players[selectedPlayer].isAdmin;
+	modskirmishui::refresh();
 }
 
 bool isPlayerHostOrAdmin(uint32_t playerIdx)
@@ -1424,177 +1200,6 @@ int allPlayersOnSameTeam(int except)
 	return -1;  // Players not all on same team.
 }
 
-int WzMultiplayerOptionsTitleUI::playerRowY0(uint32_t row) const
-{
-	if (row >= playerRows.size())
-	{
-		return -1;
-	}
-	return playerRows[row]->y();
-}
-
-static int playerBoxHeight(uint32_t rowPosition)
-{
-	bool hasPlayersTabs = widgGetFromID(psWScreen, MULTIOP_PLAYERS_TABS) != nullptr;
-	int playersTop = (hasPlayersTabs) ? MULTIOP_PLAYERS_TABS_H + 1 : 1;
-	int gap = (MULTIOP_PLAYERSH - playersTop) - MULTIOP_TEAMSHEIGHT * numSlotsToBeDisplayed();
-	int gapDiv = std::max(numSlotsToBeDisplayed() - 1, 1);
-	gap = std::min(gap, 5 * gapDiv);
-	if (hasPlayersTabs)
-	{
-		gap = 0;
-	}
-	STATIC_ASSERT(MULTIOP_TEAMSHEIGHT == MULTIOP_PLAYERHEIGHT);  // Why are these different defines?
-	return playersTop + (MULTIOP_TEAMSHEIGHT * gapDiv + gap) * rowPosition / gapDiv;
-}
-
-void WzMultiplayerOptionsTitleUI::closeAllChoosers()
-{
-	closeColourChooser();
-	closeTeamChooser();
-
-	// AiChooser, DifficultyChooser, and PositionChooser currently use the same form id, so to avoid a double-delete-later, do it once explicitly here
-	widgDelete(psInlineChooserOverlayScreen, MULTIOP_AI_FORM);
-	widgDelete(psInlineChooserOverlayScreen, FRONTEND_SIDETEXT2);
-	aiChooserUp = -1;
-	difficultyChooserUp = -1;
-	playerSlotSwapChooserUp = nullopt;
-	widgRemoveOverlayScreen(psInlineChooserOverlayScreen);
-}
-
-void WzMultiplayerOptionsTitleUI::initInlineChooser(uint32_t player)
-{
-	// remove any choosers already up
-	closeAllChoosers();
-
-	psInlineChooserOverlayScreen->screenSizeDidChange(screenWidth, screenHeight, screenWidth, screenHeight); // trigger a screenSizeDidChange so it can relayout (if screen size changed since last time it was registered as an overlay screen)
-	widgRegisterOverlayScreen(psInlineChooserOverlayScreen, 1);
-}
-
-std::shared_ptr<IntFormAnimated> WzMultiplayerOptionsTitleUI::initRightSideChooser(const char* sideText)
-{
-	// remove any choosers already up
-	closeAllChoosers();
-
-	// delete everything on that player's row,
-	widgDelete(psWScreen, MULTIOP_PLAYERS);
-	widgDelete(psWScreen, FRONTEND_SIDETEXT2);
-
-	widgRegisterOverlayScreen(psInlineChooserOverlayScreen, 1);
-
-	WIDGET* psParent = widgGetFromID(psWScreen, FRONTEND_BACKDROP);
-	if (psParent == nullptr)
-	{
-		return nullptr;
-	}
-	std::weak_ptr<WIDGET> psWeakParent(psParent->shared_from_this());
-
-	WIDGET *chooserParent = widgGetFromID(psInlineChooserOverlayScreen, MULTIOP_INLINE_OVERLAY_ROOT_FRM);
-
-	auto aiForm = std::make_shared<IntFormAnimated>(false);
-	chooserParent->attach(aiForm);
-	aiForm->id = MULTIOP_AI_FORM;
-	aiForm->setCalcLayout([psWeakParent](WIDGET *psWidget) {
-		if (auto psParent = psWeakParent.lock())
-		{
-			psWidget->setGeometry(psParent->screenPosX() + MULTIOP_PLAYERSX, psParent->screenPosY() + MULTIOP_PLAYERSY, MULTIOP_PLAYERSW, MULTIOP_PLAYERSH);
-		}
-	});
-
-	W_LABEL *psSideTextLabel = addSideText(psInlineChooserOverlayScreen, MULTIOP_INLINE_OVERLAY_ROOT_FRM, FRONTEND_SIDETEXT2, MULTIOP_PLAYERSX - 3, MULTIOP_PLAYERSY, sideText);
-	if (psSideTextLabel)
-	{
-		psSideTextLabel->setCalcLayout([psWeakParent](WIDGET *psWidget) {
-			if (auto psParent = psWeakParent.lock())
-			{
-				psWidget->setGeometry(psParent->screenPosX() + MULTIOP_PLAYERSX - 3, psParent->screenPosY() + MULTIOP_PLAYERSY, MULTIOP_PLAYERSW, MULTIOP_PLAYERSH);
-			}
-		});
-	}
-
-	return aiForm;
-}
-
-static std::shared_ptr<WzMultiButton> addMultiButWithClickHandler(const std::shared_ptr<WIDGET> &parent, UDWORD id, UDWORD x, UDWORD y, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, const W_BUTTON::W_BUTTON_ONCLICK_FUNC& clickHandler, unsigned tc = MAX_PLAYERS)
-{
-	ASSERT_OR_RETURN(nullptr, parent != nullptr, "Null parent");
-	auto psButton = std::dynamic_pointer_cast<WzMultiButton>(addMultiBut(*(parent.get()), id, x, y, width, height, tipres, norm, down, hi, tc));
-	if (!psButton)
-	{
-		return nullptr;
-	}
-	psButton->addOnClickHandler(clickHandler);
-	return psButton;
-}
-
-void WzMultiplayerOptionsTitleUI::openDifficultyChooser(uint32_t player)
-{
-	ASSERT_HOST_ONLY(return);
-
-	std::shared_ptr<IntFormAnimated> aiForm = initRightSideChooser(_("DIFFICULTY"));
-	if (!aiForm)
-	{
-		debug(LOG_ERROR, "Failed to initialize right-side chooser?");
-		return;
-	}
-
-	auto psWeakTitleUI = std::weak_ptr<WzMultiplayerOptionsTitleUI>(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
-
-	for (int difficultyIdx = static_cast<int>(AIDifficulty::EASY); difficultyIdx < static_cast<int>(AIDifficulty::INSANE) + 1; ++difficultyIdx)
-	{
-		auto onClickHandler = [psWeakTitleUI, difficultyIdx, player](W_BUTTON& clickedButton) {
-			auto pStrongPtr = psWeakTitleUI.lock();
-			ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-			NetPlay.players[player].difficulty = difficultyValue[difficultyIdx];
-			NETBroadcastPlayerInfo(player);
-			resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));
-			widgScheduleTask([pStrongPtr] {
-				pStrongPtr->closeDifficultyChooser();
-				pStrongPtr->addPlayerBox(true);
-			});
-		};
-
-		W_BUTINIT sButInit;
-		auto pDifficultyRow = std::make_shared<W_BUTTON>();
-		pDifficultyRow->id = 0; //MULTIOP_DIFFICULTY_CHOOSE_START + difficultyIdx;
-		pDifficultyRow->setGeometry(7, (MULTIOP_PLAYERHEIGHT + 5) * (difficultyIdx - 1) + 4, MULTIOP_PLAYERWIDTH + 1, MULTIOP_PLAYERHEIGHT);
-		std::string tipStr;
-		switch (difficultyIdx)
-		{
-		case static_cast<int>(AIDifficulty::EASY): tipStr = _("Starts disadvantaged"); break;
-		case static_cast<int>(AIDifficulty::MEDIUM): tipStr = _("Plays nice"); break;
-		case static_cast<int>(AIDifficulty::HARD): tipStr = _("No holds barred"); break;
-		case static_cast<int>(AIDifficulty::INSANE): tipStr = _("Starts with advantages"); break;
-		}
-		if (NetPlay.players[player].ai < aidata.size())
-		{
-			const char *difficultyTip = aidata[NetPlay.players[player].ai].difficultyTips[difficultyIdx];
-			if (strcmp(difficultyTip, "") != 0)
-			{
-				tipStr += "\n";
-				tipStr += difficultyTip;
-			}
-		}
-		else
-		{
-			ASSERT(false, "Invalid AI (index: %" PRIi8 ", num AIs: %zu)", NetPlay.players[player].ai, aidata.size());
-		}
-		pDifficultyRow->setTip(tipStr);
-		pDifficultyRow->displayFunction = displayDifficulty;
-		pDifficultyRow->UserData = difficultyIdx;
-		pDifficultyRow->pUserData = new DisplayDifficultyCache();
-		pDifficultyRow->setOnDelete([](WIDGET *psWidget) {
-			assert(psWidget->pUserData != nullptr);
-			delete static_cast<DisplayDifficultyCache *>(psWidget->pUserData);
-			psWidget->pUserData = nullptr;
-		});
-		aiForm->attach(pDifficultyRow);
-		pDifficultyRow->addOnClickHandler(onClickHandler);
-	}
-
-	difficultyChooserUp = player;
-}
-
 static void changeAI(uint32_t player, int8_t ai)
 {
 	ASSERT_OR_RETURN(, player < MAX_CONNECTED_PLAYERS, "Invalid player: %" PRIu32, player);
@@ -1609,733 +1214,11 @@ static void changeAI(uint32_t player, int8_t ai)
 	}
 }
 
-void WzMultiplayerOptionsTitleUI::openAiChooser(uint32_t player)
-{
-	ASSERT_HOST_ONLY(return);
-
-	std::shared_ptr<IntFormAnimated> aiForm = initRightSideChooser(_("CHOOSE AI"));
-	if (!aiForm)
-	{
-		debug(LOG_ERROR, "Failed to initialize right-side chooser?");
-		return;
-	}
-
-	bool spectatorSlotSupported = spectatorSlotsSupported() && isSpectatorOnlySlot(player);
-	bool openSlotSupported = (NetPlay.bComms) && !isSpectatorOnlySlot(player);
-	bool aiSlotSupported = !isSpectatorOnlySlot(player);
-
-	auto psWeakTitleUI = std::weak_ptr<WzMultiplayerOptionsTitleUI>(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
-
-	W_BUTINIT sButInit;
-	sButInit.formID = MULTIOP_AI_FORM;
-	sButInit.x = 7;
-	sButInit.width = MULTIOP_PLAYERWIDTH + 1;
-	sButInit.height = MULTIOP_PLAYERHEIGHT;
-	sButInit.pDisplay = displayAi;
-	sButInit.initPUserDataFunc = []() -> void * { return new DisplayAICache(); };
-	sButInit.onDelete = [](WIDGET *psWidget) {
-		assert(psWidget->pUserData != nullptr);
-		delete static_cast<DisplayAICache *>(psWidget->pUserData);
-		psWidget->pUserData = nullptr;
-	};
-
-	auto openCloseOnClickHandler = [psWeakTitleUI, player](W_BUTTON& clickedButton) {
-		auto pStrongPtr = psWeakTitleUI.lock();
-		ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-
-		if (!NetPlay.players[player].allocated)
-		{
-			switch (clickedButton.id)
-			{
-			case MULTIOP_AI_CLOSED:
-				changeAI(player, AI_CLOSED);
-				NetPlay.players[player].isSpectator = false;
-				break;
-			case MULTIOP_AI_OPEN:
-				changeAI(player, AI_OPEN);
-				NetPlay.players[player].isSpectator = false;
-				break;
-			case MULTIOP_AI_SPECTATOR:
-				// set slot to open
-				changeAI(player, AI_OPEN);
-				// but also a spectator
-				NetPlay.players[player].isSpectator = true;
-				break;
-			default:
-				debug(LOG_ERROR, "Unexpected button id");
-				return;
-				break;
-			}
-
-			// common code
-			NetPlay.players[player].difficulty = AIDifficulty::DISABLED; // disable AI for this slot
-			NETBroadcastPlayerInfo(player);
-			resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));
-		}
-		else
-		{
-			debug(LOG_INFO, "Player joined slot %d while chooser was open", player);
-		}
-		widgScheduleTask([pStrongPtr] {
-			pStrongPtr->closeAiChooser();
-			pStrongPtr->addPlayerBox(true);
-		});
-		ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
-	};
-
-	const int topMostYPos = 3;
-
-	// Open button
-	if (openSlotSupported)
-	{
-		sButInit.id = MULTIOP_AI_OPEN;
-		sButInit.pTip = _("Allow human players to join in this slot");
-		sButInit.UserData = (UDWORD)AI_OPEN;
-		sButInit.y = topMostYPos;	//Top most position
-		auto psButton = widgAddButton(psInlineChooserOverlayScreen, &sButInit);
-		if (psButton)
-		{
-			psButton->addOnClickHandler(openCloseOnClickHandler);
-		}
-	}
-
-	// Closed button
-	sButInit.pTip = _("Leave this slot unused");
-	sButInit.id = MULTIOP_AI_CLOSED;
-	sButInit.UserData = (UDWORD)AI_CLOSED;
-	if (NetPlay.bComms)
-	{
-		sButInit.y = sButInit.y + sButInit.height;
-	}
-	else
-	{
-		sButInit.y = topMostYPos; //since we don't have the lone mpbutton, we can start at position 0
-	}
-	auto psCloseButton = widgAddButton(psInlineChooserOverlayScreen, &sButInit);
-	if (psCloseButton)
-	{
-		psCloseButton->addOnClickHandler(openCloseOnClickHandler);
-	}
-
-	// Spectator button
-	if (spectatorSlotSupported)
-	{
-		sButInit.pTip = _("Allow spectators to join in this slot");
-		sButInit.id = MULTIOP_AI_SPECTATOR;
-		sButInit.UserData = (UDWORD)AI_OPEN;
-		sButInit.y = sButInit.y + sButInit.height;
-		auto psSpectatorButton = widgAddButton(psInlineChooserOverlayScreen, &sButInit);
-		if (psSpectatorButton)
-		{
-			psSpectatorButton->addOnClickHandler(openCloseOnClickHandler);
-		}
-	}
-
-	if (aiSlotSupported)
-	{
-		auto pAIScrollableList = ScrollableListWidget::make();
-		aiForm->attach(pAIScrollableList);
-		pAIScrollableList->setBackgroundColor(WZCOL_TRANSPARENT_BOX);
-		int aiListStartXPos = sButInit.x;
-		int aiListStartYPos = (sButInit.height + sButInit.y) + 10;
-		int aiListEntryHeight = sButInit.height;
-		int aiListEntryWidth = sButInit.width;
-		int aiListHeight = aiListEntryHeight * (NetPlay.bComms ? 7 : 8);
-		pAIScrollableList->setCalcLayout([aiListStartXPos, aiListStartYPos, aiListEntryWidth, aiListHeight](WIDGET *psWidget) {
-			psWidget->setGeometry(aiListStartXPos, aiListStartYPos, aiListEntryWidth, aiListHeight);
-		});
-
-		W_BUTINIT emptyInit;
-		for (size_t aiIdx = 0; aiIdx < aidata.size(); aiIdx++)
-		{
-			auto pAIRow = std::make_shared<W_BUTTON>(&emptyInit);
-			pAIRow->setTip(aidata[aiIdx].tip);
-			pAIRow->id = 0; //MULTIOP_AI_START + aiIdx;
-			pAIRow->UserData = aiIdx;
-			pAIRow->setGeometry(0, 0, sButInit.width, sButInit.height);
-			pAIRow->displayFunction = displayAi;
-			pAIRow->pUserData = new DisplayAICache();
-			pAIRow->setOnDelete([](WIDGET *psWidget) {
-				assert(psWidget->pUserData != nullptr);
-				delete static_cast<DisplayAICache *>(psWidget->pUserData);
-				psWidget->pUserData = nullptr;
-			});
-			pAIRow->addOnClickHandler([psWeakTitleUI, aiIdx, player](W_BUTTON& clickedButton) {
-				auto pStrongPtr = psWeakTitleUI.lock();
-				ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-				if (!NetPlay.players[player].allocated)
-				{
-					NetPlay.players[player].isSpectator = false;
-					changeAI(player, aiIdx);
-					setPlayerName(player, getAIName(player));
-					// Difficulty is preserved when switching open AI slots.
-					if (NetPlay.players[player].difficulty == AIDifficulty::DISABLED)
-					{
-						NetPlay.players[player].difficulty = AIDifficulty::DEFAULT;
-					}
-					NETBroadcastPlayerInfo(player);
-					resetReadyStatus(false);
-				}
-				else
-				{
-					debug(LOG_INFO, "Player joined slot %d while chooser was open", player);
-				}
-				widgScheduleTask([pStrongPtr] {
-					pStrongPtr->closeAiChooser();
-					pStrongPtr->addPlayerBox(true);
-				});
-				ActivityManager::instance().updateMultiplayGameData(game, ingame, NETGameIsLocked());
-			});
-			pAIScrollableList->addItem(pAIRow);
-		}
-	}
-
-	aiChooserUp = player;
-}
-
-class WzPlayerSelectPositionRowFactory
-{
-public:
-	virtual ~WzPlayerSelectPositionRowFactory() { }
-	virtual std::shared_ptr<W_BUTTON> make(uint32_t switcherPlayerIdx, uint32_t targetPlayerIdx, const std::shared_ptr<WzMultiplayerOptionsTitleUI>& parent) const = 0;
-};
-
-class WzPlayerSelectionChangePositionRow : public W_BUTTON
-{
-protected:
-	WzPlayerSelectionChangePositionRow(uint32_t targetPlayerIdx)
-	: W_BUTTON()
-	, targetPlayerIdx(targetPlayerIdx)
-	{ }
-public:
-	static std::shared_ptr<WzPlayerSelectionChangePositionRow> make(uint32_t switcherPlayerIdx, uint32_t targetPlayerIdx, const std::shared_ptr<WzMultiplayerOptionsTitleUI>& parent)
-	{
-		class make_shared_enabler: public WzPlayerSelectionChangePositionRow {
-		public:
-			make_shared_enabler(uint32_t targetPlayerIdx) : WzPlayerSelectionChangePositionRow(targetPlayerIdx) { }
-		};
-		auto widget = std::make_shared<make_shared_enabler>(targetPlayerIdx);
-		widget->setTip(_("Click to change to this slot"));
-
-		std::weak_ptr<WzMultiplayerOptionsTitleUI> titleUI(parent);
-		widget->addOnClickHandler([switcherPlayerIdx, titleUI](W_BUTTON& button){
-			auto selectPositionRow = std::dynamic_pointer_cast<WzPlayerSelectionChangePositionRow>(button.shared_from_this());
-			ASSERT_OR_RETURN(, selectPositionRow != nullptr, "Wrong widget type");
-			auto strongTitleUI = titleUI.lock();
-			ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
-			// Switch player
-			SendPositionRequest(switcherPlayerIdx, NetPlay.players[selectPositionRow->targetPlayerIdx].position);
-			widgScheduleTask([strongTitleUI] {
-				strongTitleUI->closePositionChooser();
-				strongTitleUI->updatePlayers();
-			});
-		});
-
-		return widget;
-	}
-
-	void display(int xOffset, int yOffset) override
-	{
-		const int x0 = xOffset + x();
-		const int y0 = yOffset + y();
-		char text[80];
-
-		drawBlueBox(x0, y0, width(), height());
-		ssprintf(text, _("Click to take player slot %u"), static_cast<unsigned>(NetPlay.players[targetPlayerIdx].position));
-		cache.wzPositionText.setText(text, font_regular);
-		cache.wzPositionText.render(x0 + 10, y0 + 22, WZCOL_FORM_TEXT);
-	}
-public:
-	uint32_t targetPlayerIdx;
-	DisplayPositionCache cache;
-};
-
-class WzPlayerSelectionChangePositionRowFactory : public WzPlayerSelectPositionRowFactory
-{
-public:
-	~WzPlayerSelectionChangePositionRowFactory() { }
-	virtual std::shared_ptr<W_BUTTON> make(uint32_t switcherPlayerIdx, uint32_t targetPlayerIdx, const std::shared_ptr<WzMultiplayerOptionsTitleUI>& parent) const override
-	{
-		return WzPlayerSelectionChangePositionRow::make(switcherPlayerIdx, targetPlayerIdx, parent);
-	}
-};
-
-class WzPlayerIndexSwapPositionRow : public W_BUTTON
-{
-protected:
-	WzPlayerIndexSwapPositionRow(uint32_t targetPlayerIdx)
-	: W_BUTTON()
-	, targetPlayerIdx(targetPlayerIdx)
-	{ }
-public:
-	static std::shared_ptr<WzPlayerIndexSwapPositionRow> make(uint32_t switcherPlayerIdx, uint32_t targetPlayerIdx, const std::shared_ptr<WzMultiplayerOptionsTitleUI>& parent)
-	{
-		class make_shared_enabler: public WzPlayerIndexSwapPositionRow {
-		public:
-			make_shared_enabler(uint32_t targetPlayerIdx) : WzPlayerIndexSwapPositionRow(targetPlayerIdx) { }
-		};
-
-		auto widget = std::make_shared<make_shared_enabler>(targetPlayerIdx);
-		if (targetPlayerIdx != NetPlay.hostPlayer)
-		{
-			widget->setTip(_("Click to swap player to this slot"));
-
-			std::weak_ptr<WzMultiplayerOptionsTitleUI> titleUI(parent);
-			widget->addOnClickHandler([switcherPlayerIdx, titleUI](W_BUTTON& button){
-				auto selectPositionRow = std::dynamic_pointer_cast<WzPlayerIndexSwapPositionRow>(button.shared_from_this());
-				ASSERT_OR_RETURN(, selectPositionRow != nullptr, "Wrong widget type");
-				auto strongTitleUI = titleUI.lock();
-				ASSERT_OR_RETURN(, strongTitleUI != nullptr, "Title UI is gone?");
-
-				optional<uint32_t> newPlayerIdx = selectPositionRow->targetPlayerIdx;
-				auto result = NETmoveSpectatorToPlayerSlot(switcherPlayerIdx, newPlayerIdx, true);
-				resetReadyStatus(true, isBlindSimpleLobby(game.blindMode));		//reset and send notification to all clients
-				widgScheduleTask([strongTitleUI] {
-					strongTitleUI->closePlayerSlotSwapChooser();
-					strongTitleUI->updatePlayers();
-				});
-				if (result == SpectatorToPlayerMoveResult::SUCCESS)
-				{
-					sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::SpectatorMovedToPlayers, 0, newPlayerIdx);
-				}
-			});
-		}
-		else
-		{
-			widget->setTip(_("Cannot swap with host"));
-			widget->setState(WBUT_DISABLE);
-		}
-
-		return widget;
-	}
-
-	void display(int xOffset, int yOffset) override
-	{
-		const int x0 = xOffset + x();
-		const int y0 = yOffset + y();
-
-		bool isDisabled = (getState() & WBUT_DISABLE) != 0;
-
-		if (isDisabled)
-		{
-			pie_UniTransBoxFill(x0, y0, x0 + width(), y0 + height(), pal_RGBA(0, 0, 0, 125));
-			return;
-		}
-
-		iV_Box(x0, y0, x0 + width(), y0 + height(), WZCOL_MENU_BORDER);
-	}
-public:
-	uint32_t targetPlayerIdx;
-};
-
-class WzPlayerIndexSwapPositionRowRactory : public WzPlayerSelectPositionRowFactory
-{
-public:
-	~WzPlayerIndexSwapPositionRowRactory() { }
-	virtual std::shared_ptr<W_BUTTON> make(uint32_t switcherPlayerIdx, uint32_t targetPlayerIdx, const std::shared_ptr<WzMultiplayerOptionsTitleUI>& parent) const override
-	{
-		return WzPlayerIndexSwapPositionRow::make(switcherPlayerIdx, targetPlayerIdx, parent);
-	}
-};
-
-std::set<uint32_t> validPlayerIdxTargetsForPlayerPositionMove(uint32_t player)
-{
-	std::set<uint32_t> validTargetPlayerIdx;
-	for (uint32_t i = 0; i < game.maxPlayers; i++)
-	{
-		if (player != i
-			&& (isHostOrAdmin() || !isHumanPlayer(i)) // host/admin can move a player to any slot, player can only move to empty slots
-			&& !isSpectatorOnlySlot(i)) // target cannot be a spectator only slot (for player position changes)
-		{
-			validTargetPlayerIdx.insert(i);
-		}
-	}
-	return validTargetPlayerIdx;
-}
-
-class WzPositionChooser : public WIDGET
-{
-protected:
-	WzPositionChooser(uint32_t switcherPlayerIdx, const std::shared_ptr<WzMultiplayerOptionsTitleUI> &parentTitleUI)
-	: WIDGET()
-	, switcherPlayerIdx(switcherPlayerIdx)
-	, psWeakTitleUI(parentTitleUI)
-	{ }
-public:
-	static std::shared_ptr<WzPositionChooser> make(uint32_t switcherPlayerIdx, const WzPlayerSelectPositionRowFactory& rowFactory, const std::shared_ptr<WzMultiplayerOptionsTitleUI> &parent)
-	{
-		class make_shared_enabler: public WzPositionChooser {
-		public:
-			make_shared_enabler(uint32_t switcherPlayerIdx, const std::shared_ptr<WzMultiplayerOptionsTitleUI> &parentTitleUI) : WzPositionChooser(switcherPlayerIdx, parentTitleUI) { }
-		};
-		auto widget = std::make_shared<make_shared_enabler>(switcherPlayerIdx, parent);
-
-		// Create WzPlayerSelectPositionRow all player positions
-		for (uint32_t i = 0; i < game.maxPlayers; i++)
-		{
-			auto playerPositionRow = rowFactory.make(switcherPlayerIdx, i, parent);
-			widget->attach(playerPositionRow);
-			widget->positionSelectionRows.push_back(PlayerButtonRow(playerPositionRow, i));
-		}
-		widget->positionRows();
-
-		// Position each in the appropriate spot
-		return widget;
-	}
-
-	void clicked(W_CONTEXT *, WIDGET_KEY key) override
-	{
-		auto psWeakTitleUICopy = psWeakTitleUI;
-		widgScheduleTask([psWeakTitleUICopy]{
-			auto psTitleUI = psWeakTitleUICopy.lock();
-			ASSERT_OR_RETURN(, psTitleUI != nullptr, "Title UI is null");
-			psTitleUI->closeAllChoosers(); // this also removes the overlay screen
-			psTitleUI->updatePlayers();
-		});
-	}
-
-	void geometryChanged() override
-	{
-		positionRows();
-	}
-
-	void run(W_CONTEXT *psContext) override
-	{
-		positionRows();
-	}
-
-	void positionRows()
-	{
-		auto strongTitleUI = psWeakTitleUI.lock();
-		ASSERT_OR_RETURN(, strongTitleUI != nullptr, "No valid TitleUI pointer");
-		auto validPlayerIdxRowsToDisplay = validPlayerIdxTargetsForPlayerPositionMove(switcherPlayerIdx);
-		for (auto& row : positionSelectionRows)
-		{
-			if (validPlayerIdxRowsToDisplay.count(row.targetPlayerIdx) == 0)
-			{
-				row.widget->hide();
-				continue;
-			}
-			int newWidth = width();
-			row.widget->setGeometry(0, std::max(strongTitleUI->playerRowY0(row.targetPlayerIdx), 0), newWidth, MULTIOP_PLAYERHEIGHT);
-			row.widget->show();
-		}
-	}
-private:
-	uint32_t switcherPlayerIdx;
-	std::weak_ptr<WzMultiplayerOptionsTitleUI> psWeakTitleUI;
-	struct PlayerButtonRow
-	{
-		PlayerButtonRow(const std::shared_ptr<W_BUTTON>& widget, uint32_t targetPlayerIdx)
-		: widget(widget)
-		, targetPlayerIdx(targetPlayerIdx)
-		{ }
-		std::shared_ptr<W_BUTTON> widget;
-		uint32_t targetPlayerIdx = 0;
-	};
-	std::vector<PlayerButtonRow> positionSelectionRows;
-};
-
-void WzMultiplayerOptionsTitleUI::openPositionChooser(uint32_t player)
-{
-	// remove any choosers already up
-	closeAllChoosers();
-
-	widgRegisterOverlayScreen(psInlineChooserOverlayScreen, 1);
-
-	WIDGET* psParent = widgGetFromID(psWScreen, FRONTEND_BACKDROP);
-	ASSERT_OR_RETURN(, psParent != nullptr, "Could not find root form");
-	std::weak_ptr<WIDGET> psWeakParent(psParent->shared_from_this());
-
-	WIDGET *chooserParent = widgGetFromID(psInlineChooserOverlayScreen, MULTIOP_INLINE_OVERLAY_ROOT_FRM);
-
-	WzPlayerSelectionChangePositionRowFactory rowFactory;
-	auto positionChooser = WzPositionChooser::make(player, rowFactory, std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
-	chooserParent->attach(positionChooser);
-	positionChooser->id = MULTIOP_AI_FORM;
-	positionChooser->setCalcLayout([psWeakParent](WIDGET *psWidget) {
-		if (auto psParent = psWeakParent.lock())
-		{
-			psWidget->setGeometry(psParent->screenPosX() + MULTIOP_PLAYERSX, psParent->screenPosY() + MULTIOP_PLAYERSY, MULTIOP_PLAYERSW, MULTIOP_PLAYERSH);
-		}
-	});
-}
-
-void WzMultiplayerOptionsTitleUI::updatePlayers()
-{
-	addPlayerBox(true);
-}
-
 void WzMultiplayerOptionsTitleUI::updateGameOptions()
 {
-	if (modskirmishui::enabled())
-	{
-		modskirmishui::refresh();
-		return;
-	}
-	updatePlayerNameBox();
-
-	auto psMultiLobbyOptionsForm = std::dynamic_pointer_cast<WzMultiLobbyOptionsWidgetBase>(multiLobbyOptionsForm);
-	if (psMultiLobbyOptionsForm)
-	{
-		psMultiLobbyOptionsForm->refreshData();
-	}
-
-	if (startHostingButton)
-	{
-		bool showHostButton = (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER) && (!challengeActive) && !(NetPlay.isHost);
-		if (showHostButton)
-		{
-			startHostingButton->show();
-		}
-		else
-		{
-			startHostingButton->hide();
-		}
-	}
-
-	if (multiLobbyOptionsForm)
-	{
-		multiLobbyOptionsForm->callCalcLayout();
-	}
+	modskirmishui::refresh();
 }
 
-static bool SendTeamRequest(UBYTE player, UBYTE chosenTeam); // forward-declare
-
-void WzMultiplayerOptionsTitleUI::openTeamChooser(uint32_t player)
-{
-	ASSERT_OR_RETURN(, player < MAX_CONNECTED_PLAYERS, "Invalid player: %" PRIu32 "", player);
-
-	const bool bIsTrueMultiplayerGame = bMultiPlayer && NetPlay.bComms;
-
-	UDWORD i;
-	int disallow = allPlayersOnSameTeam(player);
-	if (bIsTrueMultiplayerGame && isHostOrAdmin())
-	{
-		// allow configuration of all teams in true multiplayer mode (by host/admin), even if they would block the game starting
-		// (i.e. even if all players would be configured to be on the same team)
-		disallow = -1;
-	}
-	SpectatorInfo currSpectatorInfo = NETGameGetSpectatorInfo();
-
-	bool isSpectator = NetPlay.players[player].isSpectator;
-	bool canChangeTeams = !locked.teams && !isSpectator && alliancesSetTeamsBeforeGame(game.alliance);
-	bool canKickPlayer = player != selectedPlayer && NetPlay.bComms && NetPlay.isHost && NetPlay.players[player].allocated;
-	bool canChangeSpectatorStatus = !locked.spectators && NetPlay.bComms && isHumanPlayer(player) && (player != NetPlay.hostPlayer) && (NetPlay.isHost || player == selectedPlayer);
-	bool displayMoveToSpectatorsButton = canChangeSpectatorStatus && !isSpectator && (currSpectatorInfo.availableSpectatorSlots() > 0 || (NetPlay.isHost && NETcanOpenNewSpectatorSlot()));
-	bool displayMoveToPlayersButton = canChangeSpectatorStatus && isSpectator;
-	canChangeSpectatorStatus = canChangeSpectatorStatus && (displayMoveToSpectatorsButton || displayMoveToPlayersButton);
-
-	if (!canChangeTeams && !canKickPlayer && !canChangeSpectatorStatus)
-	{
-		// can't change teams / spectator status because player is a spectator and spectators are locked
-		return;
-	}
-
-	debug(LOG_NET, "Opened team chooser for %d, current team: %d", player, NetPlay.players[player].team);
-
-	initInlineChooser(player);
-
-	// add form.
-//	addBlueForm(MULTIOP_PLAYERS, MULTIOP_TEAMCHOOSER_FORM, "", 8, playerBoxHeight(player), MULTIOP_ROW_WIDTH, MULTIOP_TEAMSHEIGHT);
-	auto psParentForm = (W_FORM *)widgGetFromID(psWScreen, MULTIOP_PLAYERS);
-	auto psInlineChooserForm = addInlineChooserBlueForm(psInlineChooserOverlayScreen, psParentForm, MULTIOP_TEAMCHOOSER_FORM, "", PLAYERBOX_X0 + 1, std::max(playerRowY0(player), 0), MULTIOP_ROW_WIDTH, MULTIOP_TEAMSHEIGHT);
-	ASSERT(psInlineChooserForm != nullptr, "Failed to create form");
-
-	auto psWeakTitleUI = std::weak_ptr<WzMultiplayerOptionsTitleUI>(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
-
-	if (canChangeTeams)
-	{
-		int teamW = iV_GetImageWidth(FrontImages, IMAGE_TEAM0);
-		int teamH = iV_GetImageHeight(FrontImages, IMAGE_TEAM0);
-		int space = (MULTIOP_ROW_WIDTH - 52) - 4 - teamW * (game.maxPlayers + 1);
-		int spaceDiv = game.maxPlayers;
-		space = std::min(space, 3 * spaceDiv);
-
-		auto onClickHandler = [player, psWeakTitleUI](W_BUTTON &button) {
-			UDWORD id = button.id;
-			auto pStrongPtr = psWeakTitleUI.lock();
-			ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-
-			//clicked on a team
-			STATIC_ASSERT(MULTIOP_TEAMCHOOSER + MAX_PLAYERS - 1 <= MULTIOP_TEAMCHOOSER_END);
-			if (id >= MULTIOP_TEAMCHOOSER && id <= MULTIOP_TEAMCHOOSER + MAX_PLAYERS - 1)
-			{
-				ASSERT(id >= MULTIOP_TEAMCHOOSER
-					   && (id - MULTIOP_TEAMCHOOSER) < MAX_PLAYERS, "processMultiopWidgets: wrong id - MULTIOP_TEAMCHOOSER value (%d)", id - MULTIOP_TEAMCHOOSER);
-
-				resetReadyStatus(false, isBlindSimpleLobby(game.blindMode));		// will reset only locally if not a host
-
-				SendTeamRequest(player, (UBYTE)id - MULTIOP_TEAMCHOOSER);
-
-				debug(LOG_WZ, "Changed team for player %d to %d", player, NetPlay.players[player].team);
-
-				widgScheduleTask([pStrongPtr] {
-					pStrongPtr->closeTeamChooser();
-					// restore player list
-					pStrongPtr->addPlayerBox(true);
-				});
-			}
-		};
-
-		// add the teams, skipping the one we CAN'T be on (if applicable)
-		for (i = 0; i < game.maxPlayers; i++)
-		{
-			if (i != disallow)
-			{
-				addMultiButWithClickHandler(psInlineChooserForm, MULTIOP_TEAMCHOOSER + i, i * (teamW * spaceDiv + space) / spaceDiv + 3, 6, teamW, teamH, _("Team"), IMAGE_TEAM0 + i, IMAGE_TEAM0_HI + i, IMAGE_TEAM0_HI + i, onClickHandler);
-			}
-			// may want to add some kind of 'can't do' icon instead of being blank?
-		}
-	}
-	else if (isSpectator)
-	{
-  		const int imgwidth = iV_GetImageWidth(FrontImages, IMAGE_SPECTATOR);
-  		const int imgheight = iV_GetImageHeight(FrontImages, IMAGE_SPECTATOR);
-  		addMultiBut(psInlineChooserOverlayScreen, MULTIOP_TEAMCHOOSER_FORM, MULTIOP_TEAMCHOOSER_SPECTATOR, 3, 6, imgwidth, imgheight,
-  		_("Spectator"), IMAGE_SPECTATOR, IMAGE_SPECTATOR_HI, IMAGE_SPECTATOR_HI);
-  	}
-
-	// add kick & ban buttons
-	int kickImageX = MULTIOP_ROW_WIDTH;
-	if (canKickPlayer)
-	{
-		// Add "kick" button
-		auto onClickHandler = [player, psWeakTitleUI](W_BUTTON &button) {
-			auto pStrongPtr = psWeakTitleUI.lock();
-			ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-
-			kickPlayer(player, _("The host has kicked you from the game."), ERROR_KICKED, false);
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostKickedPlayer, 0, player);
-			resetReadyStatus(true);		//reset and send notification to all clients
-			widgScheduleTask([pStrongPtr] {
-				pStrongPtr->closeTeamChooser();
-			});
-		};
-
-		const int imgwidth = iV_GetImageWidth(FrontImages, IMAGE_NOJOIN);
-		const int imgheight = iV_GetImageHeight(FrontImages, IMAGE_NOJOIN);
-		kickImageX = MULTIOP_ROW_WIDTH - imgwidth - 4;
-		addMultiButWithClickHandler(psInlineChooserForm, MULTIOP_TEAMCHOOSER_KICK, kickImageX, 8, imgwidth, imgheight,
-			("Kick player"), IMAGE_NOJOIN, IMAGE_NOJOIN, IMAGE_NOJOIN, onClickHandler);
-
-		// Add "ban" button
-		auto banOnClickHandler = [player, psWeakTitleUI](W_BUTTON &button) {
-			auto pStrongPtr = psWeakTitleUI.lock();
-			ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-
-			kickPlayer(player, _("The host has banned you from the game."), ERROR_KICKED, true);
-			sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostBannedPlayer, 0, player);
-			resetReadyStatus(true);		//reset and send notification to all clients
-			widgScheduleTask([pStrongPtr] {
-				pStrongPtr->closeTeamChooser();
-			});
-		};
-
-		const int imgwidth_ban = iV_GetImageWidth(FrontImages, IMAGE_NOJOIN_FULL);
-		const int imgheight_ban = iV_GetImageHeight(FrontImages, IMAGE_NOJOIN_FULL);
-		kickImageX = kickImageX - imgwidth - 4;
-		addMultiButWithClickHandler(psInlineChooserForm, MULTIOP_TEAMCHOOSER_BAN, kickImageX, 8, imgwidth_ban, imgheight_ban,
-			("Ban player"), IMAGE_NOJOIN_FULL, IMAGE_NOJOIN_FULL, IMAGE_NOJOIN_FULL, banOnClickHandler);
-	}
-
-	if (canChangeSpectatorStatus)
-	{
-		// Add a "make spectator" button (if there are available spectator slots, and this is a player)
-		if (displayMoveToSpectatorsButton)
-		{
-			const int imgwidth_spec = iV_GetImageWidth(FrontImages, IMAGE_SPECTATOR);
-			const int imgheight_spec = iV_GetImageHeight(FrontImages, IMAGE_SPECTATOR);
-
-			W_BUTTON::W_BUTTON_ONCLICK_FUNC onSpecClickHandler;
-
-			if (NetPlay.isHost)
-			{
-				onSpecClickHandler = [player, psWeakTitleUI](W_BUTTON &button) {
-					auto pStrongPtr = psWeakTitleUI.lock();
-					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-
-					std::string playerName = getPlayerName(player, true);
-
-					auto newSpectatorIdx = NETmovePlayerToSpectatorOnlySlot(player, true);
-					if (!newSpectatorIdx.has_value())
-					{
-						std::string msg = astringf(_("Failed to move %s to Spectators"), playerName.c_str());
-						displayRoomSystemMessage(msg.c_str());
-						return;
-					}
-
-					sendHostNotice(WzQuickChatDataContexts::INTERNAL_LOCALIZED_HOST_NOTICE::Context::HostMovedPlayerToSpectators, 0, newSpectatorIdx);
-					resetReadyStatus(true);		//reset and send notification to all clients
-					widgScheduleTask([pStrongPtr] {
-						pStrongPtr->closeTeamChooser();
-					});
-				};
-			}
-			else
-			{
-				onSpecClickHandler = [player, psWeakTitleUI](W_BUTTON &button) {
-					auto pStrongPtr = psWeakTitleUI.lock();
-					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-
-					// Send net message to host asking to be a spectator, as host is responsible for these changes
-					SendPlayerSlotTypeRequest(player, true);
-					widgScheduleTask([pStrongPtr] {
-						pStrongPtr->closeTeamChooser();
-					});
-				};
-			}
-
-			addMultiButWithClickHandler(psInlineChooserForm, MULTIOP_TEAMCHOOSER_SPECTATOR, kickImageX - imgwidth_spec - 4, 6, imgwidth_spec, imgheight_spec,
-			_("Move to Spectators"), IMAGE_SPECTATOR, IMAGE_SPECTATOR_HI, IMAGE_SPECTATOR_HI, onSpecClickHandler);
-		}
-		else if (displayMoveToPlayersButton)
-		{
-			const int imgwidth_spec = iV_GetImageWidth(FrontImages, IMAGE_EDIT_PLAYER);
-			const int imgheight_spec = iV_GetImageHeight(FrontImages, IMAGE_EDIT_PLAYER);
-
-			W_BUTTON::W_BUTTON_ONCLICK_FUNC onSpecClickHandler;
-			std::string toolTip;
-			if (NetPlay.isHost)
-			{
-				onSpecClickHandler = [player, psWeakTitleUI](W_BUTTON &button) {
-					auto pStrongPtr = psWeakTitleUI.lock();
-					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-
-					// Ask the spectator if they are okay with a move from spectator -> player?
-					SendPlayerSlotTypeRequest(player, false);
-					widgScheduleTask([pStrongPtr] {
-						pStrongPtr->closeTeamChooser();
-					});
-				};
-				toolTip = _("Ask Spectator to Play");
-			}
-			else
-			{
-				// Ask the host for a move from spectator -> player
-				onSpecClickHandler = [player, psWeakTitleUI](W_BUTTON &button) {
-					auto pStrongPtr = psWeakTitleUI.lock();
-					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-
-					// Send net message to host asking to be a player, as host is responsible for these changes
-					SendPlayerSlotTypeRequest(player, false);
-
-					widgScheduleTask([pStrongPtr] {
-						pStrongPtr->closeTeamChooser();
-					});
-				};
-				toolTip = _("Ask to Play");
-			}
-
-			auto psButton = addMultiButWithClickHandler(psInlineChooserForm, MULTIOP_TEAMCHOOSER_SPECTATOR, kickImageX - imgwidth_spec - 4, 5, imgwidth_spec, imgheight_spec,
-				toolTip.c_str(), IMAGE_EDIT_PLAYER, IMAGE_EDIT_PLAYER_HI, IMAGE_EDIT_PLAYER_HI, onSpecClickHandler);
-			ASSERT(psButton != nullptr, "Null button??");
-			psButton->drawBlueBorder = false; // HACK: to disable the other hack in WzMultiButton::display() for IMAGE_EDIT_PLAYER (sigh...)
-		}
-	}
-
-	inlineChooserUp = player;
-}
 
 void WzMultiplayerOptionsTitleUI::openMapChooser()
 {
@@ -2349,41 +1232,6 @@ void WzMultiplayerOptionsTitleUI::openMapChooser()
 	{
 		sendOptions();
 	}
-}
-
-void WzMultiplayerOptionsTitleUI::closeColourChooser()
-{
-	inlineChooserUp = -1;
-	widgDelete(psInlineChooserOverlayScreen, MULTIOP_COLCHOOSER_FORM);
-	widgRemoveOverlayScreen(psInlineChooserOverlayScreen);
-}
-
-void WzMultiplayerOptionsTitleUI::closeTeamChooser()
-{
-	inlineChooserUp = -1;
-	widgDelete(psInlineChooserOverlayScreen, MULTIOP_TEAMCHOOSER_FORM);
-	widgRemoveOverlayScreen(psInlineChooserOverlayScreen);
-}
-
-void WzMultiplayerOptionsTitleUI::closeAiChooser()
-{
-	// AiChooser and DifficultyChooser currently use the same formID
-	// Just call closeAllChoosers() for now
-	closeAllChoosers();
-}
-
-void WzMultiplayerOptionsTitleUI::closeDifficultyChooser()
-{
-	// AiChooser and DifficultyChooser currently use the same formID
-	// Just call closeAllChoosers() for now
-	closeAllChoosers();
-}
-
-void WzMultiplayerOptionsTitleUI::closePositionChooser()
-{
-	// AiChooser / DifficultyChooser / PositionChooser currently use the same formID
-	// Just call closeAllChoosers() for now
-	closeAllChoosers();
 }
 
 static void informIfAdminChangedOtherTeam(uint32_t targetPlayerIdx, uint32_t responsibleIdx)
@@ -2493,23 +1341,6 @@ static bool changeTeam(UBYTE player, UBYTE team, uint32_t responsibleIdx)
 	return true;
 }
 
-static bool SendTeamRequest(UBYTE player, UBYTE chosenTeam)
-{
-	if (NetPlay.isHost)			// do or request the change.
-	{
-		changeTeam(player, chosenTeam, realSelectedPlayer);	// do the change, remember only the host can do this to avoid confusion.
-	}
-	else
-	{
-		auto w = NETbeginEncode(NETnetQueue(NetPlay.hostPlayer), NET_TEAMREQUEST);
-		NETuint8_t(w, player);
-		NETuint8_t(w, chosenTeam);
-		NETend(w);
-
-	}
-	return true;
-}
-
 class LobbyRequestRateLimit
 {
 public:
@@ -2572,11 +1403,6 @@ void lobbyRequestRateLimitsReset(uint32_t playerIndex)
 	teamRequestLimit.reset(playerIndex);
 	slotTypeRequestLimit.reset(playerIndex);
 	nameChangeRequestLimit.reset(playerIndex);
-}
-
-bool lobbyNameChangeRequestAllowed(uint32_t sender)
-{
-	return nameChangeRequestLimit.allow(sender);
 }
 
 bool recvTeamRequest(NETQUEUE queue)
@@ -2902,23 +1728,6 @@ bool changeColour(unsigned player, int col, uint32_t responsibleIdx)
 	return false;
 }
 
-bool SendColourRequest(UBYTE player, UBYTE col)
-{
-	if (NetPlay.isHost)			// do or request the change
-	{
-		return changeColour(player, col, realSelectedPlayer);
-	}
-	else
-	{
-		// clients tell the host which color they want
-		auto w = NETbeginEncode(NETnetQueue(NetPlay.hostPlayer), NET_COLOURREQUEST);
-		NETuint8_t(w, player);
-		NETuint8_t(w, col);
-		NETend(w);
-	}
-	return true;
-}
-
 static void informIfAdminChangedOtherFaction(uint32_t targetPlayerIdx, uint32_t responsibleIdx)
 {
 	if (!shouldInformOfAdminAction(targetPlayerIdx, responsibleIdx))
@@ -2949,44 +1758,6 @@ bool changeFaction(unsigned player, FactionID faction, uint32_t responsibleIdx)
 
 	informIfAdminChangedOtherFaction(player, responsibleIdx);
 
-	return true;
-}
-
-bool SendFactionRequest(UBYTE player, UBYTE faction)
-{
-	// TODO: needs to be rewritten from scratch
-	ASSERT_OR_RETURN(false, faction <= static_cast<UBYTE>(MAX_FACTION_ID), "Invalid faction: %u", (unsigned int)faction);
-	if (NetPlay.isHost)			// do or request the change
-	{
-		changeFaction(player, static_cast<FactionID>(faction), realSelectedPlayer);
-		return true;
-	}
-	else
-	{
-		// clients tell the host which color they want
-		auto w = NETbeginEncode(NETnetQueue(NetPlay.hostPlayer), NET_FACTIONREQUEST);
-		NETuint8_t(w, player);
-		NETuint8_t(w, faction);
-		NETend(w);
-	}
-	return true;
-}
-
-static bool SendPositionRequest(UBYTE player, UBYTE position)
-{
-	if (NetPlay.isHost)			// do or request the change
-	{
-		return changePosition(player, position, realSelectedPlayer);
-	}
-	else
-	{
-		debug(LOG_NET, "Requesting the host to change our position. From %d to %d", player, position);
-		// clients tell the host which position they want
-		auto w = NETbeginEncode(NETnetQueue(NetPlay.hostPlayer), NET_POSITIONREQUEST);
-		NETuint8_t(w, player);
-		NETuint8_t(w, position);
-		NETend(w);
-	}
 	return true;
 }
 
@@ -3132,317 +1903,8 @@ enum class SwapPlayerIndexesResult
 
 // ////////////////////////////////////////////////////////////////////////////
 
-void WzMultiplayerOptionsTitleUI::openPlayerSlotSwapChooser(uint32_t playerIndex)
-{
-	// remove any choosers already up
-	closeAllChoosers();
-
-	// make sure "players" view is visible
-	std::shared_ptr<WzPlayerBoxTabs> playersTabButtons = std::dynamic_pointer_cast<WzPlayerBoxTabs>(widgFormGetFromID(psWScreen->psForm, MULTIOP_PLAYERS_TABS));
-	if (playersTabButtons)
-	{
-		playersTabButtons->setDisplayView(WzPlayerBoxTabs::PlayerDisplayView::Players);
-	}
-	updatePlayers();
-
-	widgRegisterOverlayScreen(psInlineChooserOverlayScreen, 1);
-
-	WIDGET* psParent = widgGetFromID(psWScreen, FRONTEND_BACKDROP);
-	ASSERT_OR_RETURN(, psParent != nullptr, "Could not find root form");
-	std::weak_ptr<WIDGET> psWeakParent(psParent->shared_from_this());
-
-	WIDGET *psInlineChooserOverlayRootForm = widgGetFromID(psInlineChooserOverlayScreen, MULTIOP_INLINE_OVERLAY_ROOT_FRM);
-	ASSERT_OR_RETURN(, psInlineChooserOverlayRootForm != nullptr, "Could not find overlay root form");
-	std::shared_ptr<W_FULLSCREENOVERLAY_CLICKFORM> chooserParent = std::dynamic_pointer_cast<W_FULLSCREENOVERLAY_CLICKFORM>(psInlineChooserOverlayRootForm->shared_from_this());
-	auto psParentPlayersForm = (W_FORM *)widgGetFromID(psWScreen, MULTIOP_PLAYERS);
-	ASSERT_OR_RETURN(, psParentPlayersForm != nullptr, "Could not find players form?");
-	chooserParent->setCutoutWidget(psParentPlayersForm->shared_from_this()); // should be cleared on close
-	auto titleUI = std::static_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this());
-
-	int textHeight = iV_GetTextLineSize(font_regular);
-	int swapContextFormMargin = 1;
-	int swapContextFormPadding = 4;
-	int swapContextFormHeight = swapContextFormPadding + textHeight + 4 + MULTIOP_PLAYERHEIGHT + (swapContextFormPadding * 2);
-	int additionalHeightForSwappingRow = swapContextFormMargin + swapContextFormHeight;
-
-	auto aiForm = std::make_shared<WIDGET>();
-	chooserParent->attach(aiForm);
-	aiForm->id = MULTIOP_AI_FORM;
-	aiForm->setCalcLayout([psWeakParent, additionalHeightForSwappingRow](WIDGET *psWidget) {
-		if (auto psParent = psWeakParent.lock())
-		{
-			psWidget->setGeometry(psParent->screenPosX() + MULTIOP_PLAYERSX, psParent->screenPosY() + MULTIOP_PLAYERSY, MULTIOP_PLAYERSW, MULTIOP_PLAYERSH + additionalHeightForSwappingRow);
-		}
-	});
-	aiForm->setTransparentToClicks(true);
-
-	WzPlayerIndexSwapPositionRowRactory rowFactory;
-	auto positionChooser = WzPositionChooser::make(playerIndex, rowFactory, titleUI);
-	aiForm->attach(positionChooser);
-	positionChooser->setCalcLayout([](WIDGET *psWidget) {
-		psWidget->setGeometry(0, 0, MULTIOP_PLAYERSW, MULTIOP_PLAYERSH);
-	});
-
-	// Create parent form for row being swapped
-	std::weak_ptr<WzPositionChooser> psWeakPositionChooser(positionChooser);
-	auto swapContextForm = std::make_shared<IntFormAnimated>(false);
-	positionChooser->attach(swapContextForm);
-	swapContextForm->setCalcLayout([psWeakPositionChooser, swapContextFormHeight, swapContextFormMargin](WIDGET *psWidget) {
-		if (auto psStrongPositionChooser = psWeakPositionChooser.lock())
-		{
-			psWidget->setGeometry(0, psStrongPositionChooser->y() + psStrongPositionChooser->height() + swapContextFormMargin, psStrongPositionChooser->width(), swapContextFormHeight);
-		}
-	});
-
-	// Now create a dummy row for the row being swapped, and display beneath
-	auto playerRow = WzPlayerRow::make(playerIndex, titleUI);
-	playerRow->setTransparentToMouse(true); // ensure clicks on this display-only row have no effect
-	swapContextForm->attach(playerRow);
-	playerRow->setCalcLayout([swapContextFormPadding, textHeight](WIDGET *psWidget) {
-		psWidget->setGeometry(PLAYERBOX_X0, swapContextFormPadding + textHeight + 4, MULTIOP_PLAYERWIDTH, MULTIOP_PLAYERHEIGHT);
-	});
-	auto playerRowLabel = std::make_shared<W_LABEL>();
-	playerRowLabel->setFont(font_regular, WZCOL_TEXT_BRIGHT);
-	const char* playerDescription = (NetPlay.players[playerIndex].isSpectator) ? _("For Spectator:") : _("For Player:");
-	playerRowLabel->setString(playerDescription);
-	swapContextForm->attach(playerRowLabel);
-	playerRowLabel->setCalcLayout([swapContextFormPadding, textHeight](WIDGET *psWidget) {
-		psWidget->setGeometry(PLAYERBOX_X0, swapContextFormPadding, MULTIOP_PLAYERWIDTH, textHeight);
-	});
-	auto playerRowSwitchArrow = std::make_shared<W_LABEL>();
-	playerRowSwitchArrow->setFont(font_regular, WZCOL_TEXT_MEDIUM);
-	playerRowSwitchArrow->setString("\u21C5"); // ⇅
-	playerRowSwitchArrow->setGeometry(0, 0, playerRowSwitchArrow->idealWidth(), playerRowSwitchArrow->idealHeight());
-	swapContextForm->attach(playerRowSwitchArrow);
-	playerRowSwitchArrow->setCalcLayout([swapContextFormPadding, textHeight](WIDGET *psWidget) {
-		auto psParent = psWidget->parent();
-		ASSERT_OR_RETURN(, psParent != nullptr, "No parent?");
-		psWidget->setGeometry(psParent->width() - PLAYERBOX_X0 - psWidget->width(), swapContextFormPadding, psWidget->width(), textHeight);
-	});
-
-	// Add side text
-	W_LABEL *psSideTextLabel = addSideText(psInlineChooserOverlayScreen, MULTIOP_INLINE_OVERLAY_ROOT_FRM, FRONTEND_SIDETEXT2, MULTIOP_PLAYERSX - 3, MULTIOP_PLAYERSY - 15, _("Choose Player Slot"));
-	if (psSideTextLabel)
-	{
-		psSideTextLabel->setCalcLayout([psWeakParent](WIDGET *psWidget) {
-			if (auto psParent = psWeakParent.lock())
-			{
-				psWidget->setGeometry(psParent->screenPosX() + MULTIOP_PLAYERSX - 3, psParent->screenPosY() + MULTIOP_PLAYERSY, MULTIOP_PLAYERSW, MULTIOP_PLAYERSH);
-			}
-		});
-	}
-
-	playerSlotSwapChooserUp = playerIndex;
-}
-
-void WzMultiplayerOptionsTitleUI::closePlayerSlotSwapChooser()
-{
-	WIDGET *psInlineChooserOverlayRootForm = widgGetFromID(psInlineChooserOverlayScreen, MULTIOP_INLINE_OVERLAY_ROOT_FRM);
-	std::shared_ptr<W_FULLSCREENOVERLAY_CLICKFORM> chooserParent = std::dynamic_pointer_cast<W_FULLSCREENOVERLAY_CLICKFORM>(psInlineChooserOverlayRootForm->shared_from_this());
-	if (chooserParent)
-	{
-		chooserParent->setCutoutWidget(nullptr);
-	}
-
-	// AiChooser / DifficultyChooser / PositionChooser / PlayerSlotSwapChooser currently use the same formID
-	// Just call closeAllChoosers() for now
-	closeAllChoosers();
-
-	playerSlotSwapChooserUp = nullopt;
-}
-
-optional<uint32_t> WzMultiplayerOptionsTitleUI::playerSlotSwapChooserOpenForPlayer() const
-{
-	return playerSlotSwapChooserUp;
-}
-
 // ////////////////////////////////////////////////////////////////////////////
 // box for players.
-
-void WzMultiplayerOptionsTitleUI::addPlayerBox(bool players)
-{
-	if (modskirmishui::enabled())   // MOD (01.12.): das Gefechts-Menue im Flotten-Stil zeigt die Spieler selbst
-	{
-		modskirmishui::refresh();
-		return;
-	}
-	// if background isn't there, then return since were not ready to draw the box yet!
-	if (widgGetFromID(psWScreen, FRONTEND_BACKDROP) == nullptr)
-	{
-		return;
-	}
-
-	if (aiChooserUp >= 0)
-	{
-		return;
-	}
-	else if (difficultyChooserUp >= 0)
-	{
-		return;
-	}
-
-	// draw player window
-	WIDGET *widgetParent = widgGetFromID(psWScreen, FRONTEND_BACKDROP);
-
-	std::shared_ptr<IntFormAnimated> playersForm = std::dynamic_pointer_cast<IntFormAnimated>(widgFormGetFromID(psWScreen->psForm, MULTIOP_PLAYERS));
-	if (!playersForm)
-	{
-		widgDelete(psWScreen, MULTIOP_PLAYERS);
-		playersForm = std::make_shared<IntFormAnimated>(false);
-		widgetParent->attach(playersForm);
-		playersForm->id = MULTIOP_PLAYERS;
-		playersForm->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-			psWidget->setGeometry(MULTIOP_PLAYERSX, MULTIOP_PLAYERSY, MULTIOP_PLAYERSW, MULTIOP_PLAYERSH);
-		}));
-	}
-
-	widgDelete(psWScreen, FRONTEND_SIDETEXT2);	// del text
-	W_LABEL* pPlayersLabel = addSideText(FRONTEND_SIDETEXT2, MULTIOP_PLAYERSX - 3, MULTIOP_PLAYERSY, _("PLAYERS"));
-	pPlayersLabel->hide(); // hide for now
-
-	if (!players)
-	{
-		return;
-	}
-
-	auto titleUI = std::static_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this());
-
-	// Normal case - display players / spectators lists
-
-	// Add "players" / "spectators" tab buttons (if in multiplay mode)
-	bool isMultiplayMode = NetPlay.bComms && (NetPlay.isHost || ingame.side == InGameSide::MULTIPLAYER_CLIENT);
-	std::shared_ptr<WzPlayerBoxTabs> playersTabButtons = std::dynamic_pointer_cast<WzPlayerBoxTabs>(widgFormGetFromID(psWScreen->psForm, MULTIOP_PLAYERS_TABS));
-	if (isMultiplayMode && !playersTabButtons)
-	{
-		playersTabButtons = WzPlayerBoxTabs::make(NetPlay.isHost, titleUI);
-		playersTabButtons->id = MULTIOP_PLAYERS_TABS;
-		playersForm->attach(playersTabButtons);
-		playersTabButtons->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-			psWidget->setGeometry(PLAYERBOX_X0 - 1, 0, MULTIOP_PLAYERSW - PLAYERBOX_X0, MULTIOP_PLAYERS_TABS_H);
-		}));
-	}
-	const auto playerDisplayView = (playersTabButtons) ? playersTabButtons->getDisplayView() : WzPlayerBoxTabs::PlayerDisplayView::Players;
-
-	ASSERT(static_cast<size_t>(MAX_CONNECTED_PLAYERS) <= NetPlay.players.size(), "Insufficient array size: %zu versus %zu", NetPlay.players.size(), (size_t)MAX_CONNECTED_PLAYERS);
-	uint32_t numSlotsDisplayed = 0;
-	if (playerRows.empty())
-	{
-		for (uint32_t i = 0; i < MAX_CONNECTED_PLAYERS; i++)
-		{
-			if (!ingame.localOptionsReceived)
-			{
-				break;
-			}
-
-			// Create player row
-			auto playerRow = WzPlayerRow::make(i, titleUI);
-			playersForm->attach(playerRow);
-			playerRows.push_back(playerRow);
-		}
-	}
-
-	for (uint32_t i = 0; i < MAX_CONNECTED_PLAYERS; i++)
-	{
-		if (!ingame.localOptionsReceived)
-		{
-			break;
-		}
-		if (i >= playerRows.size())
-		{
-			ASSERT(i < playerRows.size(), "Row widget does not currently exist");
-			continue;
-		}
-		auto playerRow = std::dynamic_pointer_cast<WzPlayerRow>(playerRows[i]);
-
-		switch (playerDisplayView)
-		{
-			case WzPlayerBoxTabs::PlayerDisplayView::Players:
-				if (isSpectatorOnlySlot(i))
-				{
-					// should not be visible
-					playerRow->hide();
-					continue; // skip
-				}
-				break;
-			case WzPlayerBoxTabs::PlayerDisplayView::Spectators:
-				if (!isSpectatorOnlySlot(i))
-				{
-					// should not be visible
-					playerRow->hide();
-					continue; // skip
-				}
-				break;
-		}
-
-		if (isSpectatorOnlySlot(i)
-			&& ((i >= NetPlay.players.size()) || !(NetPlay.players[i].isSpectator && NetPlay.players[i].ai == AI_OPEN)))
-		{
-			// the only slots displayable beyond game.maxPlayers are spectator slots
-			playerRow->hide();
-			continue;
-		}
-
-		uint32_t playerRowPosition = (playerDisplayView == WzPlayerBoxTabs::PlayerDisplayView::Players) ? NetPlay.players[i].position : numSlotsDisplayed;
-		playerRow->setGeometry(PLAYERBOX_X0, playerBoxHeight(playerRowPosition), MULTIOP_PLAYERWIDTH, MULTIOP_PLAYERHEIGHT);
-		playerRow->show();
-		playerRow->updateState();
-		// make sure it's attached to the current player form
-		if (playerRow->parent() == nullptr)
-		{
-			playersForm->attach(playerRow);
-		}
-
-		numSlotsDisplayed++;
-	}
-
-	std::shared_ptr<W_BUTTON> spectatorAddButton = std::dynamic_pointer_cast<W_BUTTON>(widgFormGetFromID(psWScreen->psForm, MULTIOP_ADD_SPECTATOR_SLOTS));
-	if (!spectatorAddButton)
-	{
-		// Create a "+ Spectator Slots" button
-		const int imgheight = iV_GetImageHeight(FrontImages, IMAGE_SPECTATOR) + 2;
-		W_BUTINIT sAddSpecSlotInit;
-		sAddSpecSlotInit.formID = MULTIOP_PLAYERS;
-		sAddSpecSlotInit.id = MULTIOP_ADD_SPECTATOR_SLOTS;
-		sAddSpecSlotInit.x = 7;
-		sAddSpecSlotInit.y = MULTIOP_PLAYERSH - (imgheight + 4) - 4;
-		sAddSpecSlotInit.width = MULTIOP_TEAMSWIDTH;
-		sAddSpecSlotInit.height = imgheight;
-		sAddSpecSlotInit.pTip = _("Add spectator slot");
-		sAddSpecSlotInit.pDisplay = displaySpectatorAddButton;
-		sAddSpecSlotInit.UserData = 0;
-		W_BUTTON *pButton = widgAddButton(psWScreen, &sAddSpecSlotInit);
-		if (pButton)
-		{
-			auto psWeakTitleUI = std::weak_ptr<WzMultiplayerOptionsTitleUI>(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
-			auto onClickHandler = [psWeakTitleUI](W_BUTTON& clickedButton) {
-				auto pStrongPtr = psWeakTitleUI.lock();
-				ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-				widgScheduleTask([psWeakTitleUI]{
-					auto pStrongPtr = psWeakTitleUI.lock();
-					ASSERT_OR_RETURN(, pStrongPtr.operator bool(), "WzMultiplayerOptionsTitleUI no longer exists");
-					if (NETopenNewSpectatorSlot())
-					{
-						pStrongPtr->addPlayerBox(true);
-//							resetReadyStatus(false);
-					}
-				});
-			};
-			pButton->addOnClickHandler(onClickHandler);
-		}
-		spectatorAddButton = (pButton) ? std::dynamic_pointer_cast<W_BUTTON>(pButton->shared_from_this()) : nullptr;
-	}
-
-	ASSERT_OR_RETURN(, spectatorAddButton != nullptr, "Unable to create or find button");
-	if ((playerDisplayView == WzPlayerBoxTabs::PlayerDisplayView::Spectators) && (numSlotsDisplayed < (MAX_PLAYERS_IN_GUI)) && spectatorSlotsSupported() && NetPlay.isHost)
-	{
-		// spectator add button should be visible
-		spectatorAddButton->show();
-	}
-	else
-	{
-		spectatorAddButton->hide();
-	}
-}
 
 /*
  * Notify all players of host launching the game
@@ -3593,17 +2055,6 @@ bool kickRedirectPlayer(uint32_t player_id, JoinConnectionDescription::JoinConne
 	redirectInfo.asSpectator = asSpectator;
 
 	return kickRedirectPlayer(player_id, redirectInfo);
-}
-
-void displayKickReasonPopup(const std::string &reason)
-{
-	WZ_Notification notification;
-	notification.duration = GAME_TICKS_PER_SEC * 10;
-	notification.contentTitle = _("Kicked from game");
-	notification.contentText = reason;
-	notification.tag = KICK_REASON_TAG;
-
-	addNotification(notification, WZ_Notification_Trigger(GAME_TICKS_PER_SEC * 1));
 }
 
 RoomMessage buildMessage(int32_t sender, const char *text)
@@ -4313,7 +2764,7 @@ void ChatBoxWidget::displayParagraphContextualMenu(const std::string& textToCopy
 
 static void addChatBox(bool preserveOldChat)
 {
-	if (modskirmishui::enabled() && ingame.side == InGameSide::HOST_OR_SINGLEPLAYER) { return; }   // MOD: das Gefechtsmenü hat keinen Chat
+	if (ingame.side == InGameSide::HOST_OR_SINGLEPLAYER) { return; }   // MOD: das Gefechtsmenü hat keinen Chat
 	if (widgGetFromID(psWScreen, FRONTEND_TOPFORM))
 	{
 		widgDelete(psWScreen, FRONTEND_TOPFORM);
@@ -4924,117 +3375,6 @@ static bool loadMapChallengeAndPlayerSettings(bool forceLoadPlayers = false)
 	return retVal;
 }
 
-static void randomizeLimit(const char *name)
-{
-	int stat = getStructStatFromName(name);
-	ASSERT_OR_RETURN(, stat >= 0, "Invalid struct stat name: %s", (name) ? name : "");
-	if (rand() % 2 == 0)
-	{
-		asStructureStats[stat].upgrade[0].limit = asStructureStats[stat].base.limit;
-	}
-	else
-	{
-		asStructureStats[stat].upgrade[0].limit = 0;
-	}
-}
-
-/* Generate random options */
-void multiLobbyRandomizeOptions()
-{
-	RUN_ONLY_ON_SIDE(InGameSide::HOST_OR_SINGLEPLAYER)
-
-	if (NetPlay.bComms && NetPlay.isHost && !canChangeMapOrRandomize())
-	{
-		return;
-	}
-
-	resetPlayerPositions();
-
-	// Reset and randomize player positions, also to guard
-	// against case where in the previous map some players
-	// took slots, which aren't available anymore
-
-	unsigned pos = repositionHumanSlots();
-
-	// Fill with AIs if places remain
-	for (int i = 0; i < current_numplayers; i++)
-	{
-		if (!isHumanPlayer(i) && !(game.mapHasScavengers && NetPlay.players[i].position == scavengerSlot()))
-		{
-			// Skip the scavenger slot
-			if (game.mapHasScavengers && pos == scavengerSlot())
-			{
-				pos++;
-			}
-			NetPlay.players[i].position = pos;
-			NETBroadcastPlayerInfo(i);
-			pos++;
-		}
-	}
-
-	// Randomize positions
-	for (int i = 0; i < current_numplayers; i++)
-	{
-		SendPositionRequest(i, NetPlay.players[rand() % current_numplayers].position);
-	}
-
-	// Structure limits are simply 0 or max, only for NO_TANK, NO_CYBORG, NO_VTOL, NO_UPLINK, NO_LASSAT.
-	if (!bLimiterLoaded || !asStructureStats)
-	{
-		auto& controller = ResourceLoadingController::instance();
-		ResourceLoadingController::FramePolicy policy;
-		policy.showLoadingScreen = true;
-		if (runBlockingResourceLoad(resLoad(controller, "wrf/limiter_data.wrf", 503), policy))
-		{
-			bLimiterLoaded = true;
-		}
-	}
-	resetLimits();
-	for (int i = 0; i < static_cast<unsigned>(limitIcons.size()) - 1; ++i)	// skip last item, MPFLAGS_FORCELIMITS
-	{
-		randomizeLimit(limitIcons[i].stat);
-	}
-	if (rand() % 2 == 0)
-	{
-		ingame.flags |= MPFLAGS_FORCELIMITS;
-	}
-	else
-	{
-		ingame.flags &= ~MPFLAGS_FORCELIMITS;
-	}
-	createLimitSet();
-	updateStructureDisabledFlags();
-
-	// Game options
-	if (!locked.scavengers && game.mapHasScavengers)
-	{
-		game.scavengers = static_cast<uint8_t>(static_cast<uint32_t>(rand()) % (static_cast<uint32_t>(SCAV_TYPE_MAX) + 1));
-	}
-
-	if (!locked.alliances)
-	{
-		game.alliance = static_cast<uint8_t>(static_cast<uint32_t>(rand()) % (static_cast<uint32_t>(ALLIANCE_TYPE_MAX) + 1));
-	}
-	if (!locked.power)
-	{
-		game.power = static_cast<uint32_t>(rand()) % (static_cast<uint32_t>(POWER_SETTING_MAX) + 1);
-	}
-	if (!locked.bases)
-	{
-		game.base = static_cast<uint8_t>(static_cast<uint32_t>(rand()) % (static_cast<uint32_t>(CAMP_TYPE_MAX) + 1));
-	}
-
-	game.techLevel = (static_cast<uint32_t>(rand()) % static_cast<uint32_t>(TECH_LEVEL_MAX)) + TECH_LEVEL_MIN;
-
-	if (NetPlay.isHost)
-	{
-		resetReadyStatus(true);
-	}
-
-	refreshMultiplayerOptionsTitleUIIfActive();
-
-}
-
 bool WzMultiplayerOptionsTitleUI::startHost()
 {
 	debug(LOG_NET, "MULTIOP_HOST enabled");
@@ -5074,10 +3414,8 @@ bool WzMultiplayerOptionsTitleUI::startHost()
 	ingame.localOptionsReceived = true;
 
 
-	addGameOptions();
+	modskirmishui::refresh();
 	addChatBox();
-
-	addPlayerBox(true);
 
 	if (game.blindMode != BLIND_MODE::NONE)
 	{
@@ -5093,60 +3431,8 @@ bool WzMultiplayerOptionsTitleUI::startHost()
  */
 void WzMultiplayerOptionsTitleUI::processMultiopWidgets(UDWORD id)
 {
-	PLAYERSTATS playerStats;
-
-	char sPlayer_new[128] = {'\0'};
-
-	// these work all the time.
 	switch (id)
 	{
-
-	case MULTIOP_PNAME:
-		sstrcpy(sPlayer_new, widgGetString(psWScreen, MULTIOP_PNAME));
-
-		// chop to 15 chars..
-		while (strlen(sPlayer_new) > 15)	// clip name.
-		{
-			sPlayer_new[strlen(sPlayer_new) - 1] = '\0';
-		}
-		removeWildcards(sPlayer_new);
-
-		playerStats = getMultiStats(selectedPlayer); 		// retrieve current identity + stats to pass-in to loadMultiStats on name change
-		if (loadMultiStats((char *)sPlayer_new, &playerStats))
-		{
-			sstrcpy(sPlayer, sPlayer_new);
-			// update string.
-			widgSetString(psWScreen, MULTIOP_PNAME, sPlayer);
-			printConsoleNameChange(NetPlay.players[selectedPlayer].name, sPlayer);
-
-			NETchangePlayerName(selectedPlayer, (char *)sPlayer);			// update if joined.
-			setMultiStats(selectedPlayer, playerStats, false);
-			setMultiStats(selectedPlayer, playerStats, true);
-			netPlayersUpdated = true;
-
-			if (NetPlay.isHost && NetPlay.bComms)
-			{
-				sendOptions();
-			}
-		}
-		else
-		{
-			debug(LOG_ERROR, "Failed to load or create player profile: %s", sPlayer_new);
-		}
-
-		break;
-
-	case MULTIOP_PNAME_ICON:
-		widgDelete(psWScreen, MULTIOP_PLAYERS);
-		widgDelete(psWScreen, FRONTEND_SIDETEXT2);					// del text too,
-
-		addMultiRequest(MultiPlayersPath, ".sta2", MULTIOP_PNAME, 0);
-		break;
-
-	case MULTIOP_CHATEDIT:
-		// now handled in setOnReturnHandler
-		break;
-
 	case CON_CANCEL:
 
 		resetHostLaunch(); // Dont load the autohost file on subsequent hosts
@@ -5175,21 +3461,6 @@ void WzMultiplayerOptionsTitleUI::processMultiopWidgets(UDWORD id)
 	}
 }
 
-bool WzMultiplayerOptionsTitleUI::getOption_SpectatorHost()
-{
-	return spectatorHost;
-}
-
-void WzMultiplayerOptionsTitleUI::setOption_SpectatorHost(bool value)
-{
-	spectatorHost = value;
-	if (!spectatorHost)
-	{
-		// disable blind mode options (which are only available when spectator host)
-		game.blindMode = BLIND_MODE::NONE;
-	}
-}
-
 /* Start a multiplayer or skirmish game */
 void startMultiplayerGame()
 {
@@ -5203,7 +3474,7 @@ void startMultiplayerGame()
 		return (tag.rfind(SLOTTYPE_TAG_PREFIX, 0) == 0);
 	});
 
-	modbiome::startGame(modskirmishui::enabled());       // MOD (01.12.): Gelaende-Variante aus dem Gefechtsmenue (sonst Standard)
+	modbiome::startGame(!challengeActive);       // MOD (01.12.): Gelaende-Variante aus dem Gefechtsmenue (Herausforderungen: Standard)
 	decideWRF();										// set up swrf & game.map
 	bMultiPlayer = true;
 	bMultiMessages = true;
@@ -5255,33 +3526,6 @@ void startMultiplayerGame()
 
 // ////////////////////////////////////////////////////////////////////////////
 // Net message handling
-
-void handleAutoReadyRequest()
-{
-	if (NetPlay.isHost)
-	{
-		return; // no-op for host (currently)
-	}
-
-	if (GetGameMode() == GS_NORMAL)
-	{
-		return; // don't bother sending anything - the game is starting / started...
-	}
-
-	bool desiredReadyState = NetPlay.players[selectedPlayer].ready;
-
-	// Spectators are always ready (there is nothing to download)
-	if (NetPlay.players[selectedPlayer].isSpectator)
-	{
-		desiredReadyState = true;
-	}
-
-	if (desiredReadyState != NetPlay.players[selectedPlayer].ready)
-	{
-		// Automatically set ready status
-		sendReadyRequest(selectedPlayer, desiredReadyState);
-	}
-}
 
 void multiClearHostRequestMoveToPlayer(uint32_t playerIdx)
 {
@@ -5506,7 +3750,6 @@ static WzHostLobbyOperationsInterface cmdInterface;
 TITLECODE WzMultiplayerOptionsTitleUI::run()
 {
 	static UDWORD	lastrefresh = 0;
-	PLAYERSTATS		playerStats;
 
 	bool isHeadless = headlessGameMode();
 
@@ -5525,14 +3768,8 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 		lastrefresh = gameTime;
 		if (!multiRequestUp && (NetPlay.isHost || ingame.localJoiningInProgress) && !isHeadless)
 		{
-			if (aiChooserUp >= 0 && NetPlay.players[aiChooserUp].allocated)
-			{
-				closeAiChooser(); // close ai chooser that's open for a slot which a player just joined into
-			}
-
-			addPlayerBox(true);				// update the player box.
 			requestMapPreviewLoad(false);
-			updateGameOptions();
+			modskirmishui::refresh();
 		}
 	}
 
@@ -5573,34 +3810,10 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 		LEVEL_DATASET *mapData = nullptr;
 		bool isHoverPreview = false;
 		WzString sTemp;
-		char sPlayer_new[128] = {'\0'};
 		if (runMultiRequester(id, &id, &sTemp, &mapData, &isHoverPreview))
 		{
 			switch (id)
 			{
-			case MULTIOP_PNAME:
-				sstrcpy(sPlayer_new, sTemp.toUtf8().c_str());
-				removeWildcards((char *)sPlayer_new);
-
-				if (loadMultiStats((char *)sPlayer_new, &playerStats))
-				{
-					sstrcpy(sPlayer, sPlayer_new);
-					widgSetString(psWScreen, MULTIOP_PNAME, sTemp.toUtf8().c_str());
-					printConsoleNameChange(NetPlay.players[selectedPlayer].name, sPlayer);
-					NETchangePlayerName(selectedPlayer, (char *)sPlayer);
-					setMultiStats(selectedPlayer, playerStats, false);
-					setMultiStats(selectedPlayer, playerStats, true);
-					netPlayersUpdated = true;
-					if (NetPlay.isHost && NetPlay.bComms)
-					{
-						sendOptions();
-					}
-				}
-				else
-				{
-					debug(LOG_ERROR, "Failed to load or create player profile: %s", sPlayer_new);
-				}
-				break;
 			case MULTIOP_MAP:
 				{
 					if (isHoverPreview)
@@ -5671,7 +3884,7 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 						}
 					}
 
-					addGameOptions();
+					modskirmishui::refresh();
 
 					if (NetPlay.isHost && NetPlay.bComms)
 					{
@@ -5687,7 +3900,7 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 			}
 			if (!isHoverPreview)
 			{
-				addPlayerBox(ingame.side != InGameSide::HOST_OR_SINGLEPLAYER);
+				modskirmishui::refresh();
 			}
 		}
 	}
@@ -5751,9 +3964,6 @@ void WzMultiplayerOptionsTitleUI::render()
 
 WzMultiplayerOptionsTitleUI::WzMultiplayerOptionsTitleUI(std::shared_ptr<WzTitleUI> parent)
 	: parent(parent)
-	, inlineChooserUp(-1)
-	, aiChooserUp(-1)
-	, difficultyChooserUp(-1)
 {
 }
 
@@ -5761,8 +3971,6 @@ WzMultiplayerOptionsTitleUI::~WzMultiplayerOptionsTitleUI()
 {
 	modskirmishui::shutdown();
 	closeMultiRequester();
-	widgRemoveOverlayScreen(psInlineChooserOverlayScreen);
-	closeAllChoosers();
 	bInActualHostedLobby = false; // don't bother calling updateInActualHostedLobby here because we're destroying everything
 }
 
@@ -5851,33 +4059,13 @@ void WzMultiplayerOptionsTitleUI::start()
 	netPlayersUpdated = true;
 
 	addBackdrop()->setCalcLayout(calcBackdropLayoutForMultiplayerOptionsTitleUI);
-	if (!modskirmishui::enabled())
-	{
-		addTopForm(true);
-	}
 
 	/* Entering the first time */
 	if (!bReenter)
 	{
-		// Initialize the inline chooser overlay screen
-		psInlineChooserOverlayScreen = W_SCREEN::make();
-		auto newRootFrm = W_FULLSCREENOVERLAY_CLICKFORM::make(MULTIOP_INLINE_OVERLAY_ROOT_FRM);
-		std::weak_ptr<WzMultiplayerOptionsTitleUI> psWeakTitleUI = std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this());
-		newRootFrm->onClickedFunc = [psWeakTitleUI]() {
-			widgScheduleTask([psWeakTitleUI]{
-				auto psTitleUI = psWeakTitleUI.lock();
-				ASSERT_OR_RETURN(, psTitleUI != nullptr, "Title UI is null");
-				psTitleUI->closeAllChoosers(); // this also removes the overlay screen
-				psTitleUI->updatePlayers();
-			});
-		};
-		newRootFrm->onCancelPressed = newRootFrm->onClickedFunc;
-		psInlineChooserOverlayScreen->psForm->attach(newRootFrm);
-
 		currentMultiOptionsTitleUI = std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this());
 		bRequestedSelfMoveToPlayers = false;
 		bHostRequestedMoveToPlayers.assign(MAX_CONNECTED_PLAYERS, false);
-		playerRows.clear();
 		initKnownPlayers();
 		resetPlayerConfiguration(true);
 		memset(&locked, 0, sizeof(locked));
@@ -5899,11 +4087,6 @@ void WzMultiplayerOptionsTitleUI::start()
 		game.isMapMod = false;
 		game.isRandom = false;
 		game.mapHasScavengers = true; // FIXME, should default to false
-
-		inlineChooserUp = -1;
-		aiChooserUp = -1;
-		difficultyChooserUp = -1;
-		playerSlotSwapChooserUp = nullopt;
 
 		const std::string notificationIdentifierPrefix = SLOTTYPE_NOTIFICATION_ID_PREFIX;
 		removeNotificationPreferencesIf([&notificationIdentifierPrefix](const std::string &uniqueNotificationIdentifier) -> bool {
@@ -5932,28 +4115,11 @@ void WzMultiplayerOptionsTitleUI::start()
 	requestMapPreviewLoad(false);
 
 	const bool hostOrSingle = ingame.side == InGameSide::HOST_OR_SINGLEPLAYER;
-	/* Re-entering or entering without a challenge */
-	if (bReenter || !challengeActive)
+	// MOD (01.12.): Gefechts-Menue im Flotten-Stil, auch fuer Herausforderungen (dort nur ansehen und starten)
+	modskirmishui::build(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
+	if (hostOrSingle)
 	{
-		if (modskirmishui::enabled())
-		{
-			modskirmishui::build(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
-		}
-		else
-		{
-			addPlayerBox(false);
-			addGameOptions();
-			addChatBox(bReenter);
-		}
-
-		if (hostOrSingle)
-		{
-			printHostHelpMessagesToConsole();
-		}
-	}
-	if (!bReenter && challengeActive && hostOrSingle)
-	{
-		printHostHelpMessagesToConsole(); // Print the challenge text the first time
+		printHostHelpMessagesToConsole();
 	}
 	if (!bReenter && game.blindMode != BLIND_MODE::NONE && ingame.side == InGameSide::MULTIPLAYER_CLIENT)
 	{
@@ -6016,118 +4182,6 @@ void displayChatEdit(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 
 // ////////////////////////////////////////////////////////////////////////////
 
-void displaySpectatorAddButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
-{
-	int x = xOffset + psWidget->x();
-	int y = yOffset + psWidget->y();
-
-	drawBlueBox_SpectatorOnly(x, y, psWidget->width(), psWidget->height());
-	iV_DrawImage(FrontImages, IMAGE_SPECTATOR, x + 2, y + 1);
-}
-
-void displayAi(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
-{
-	// Any widget using displayAi must have its pUserData initialized to a (DisplayAICache*)
-	assert(psWidget->pUserData != nullptr);
-	DisplayAICache& cache = *static_cast<DisplayAICache *>(psWidget->pUserData);
-
-	const int x = xOffset + psWidget->x();
-	const int y = yOffset + psWidget->y();
-	const int j = psWidget->UserData;
-
-	drawBlueBox(x, y, psWidget->width(), psWidget->height());
-	WzString displayText;
-	PIELIGHT textColor = WZCOL_FORM_TEXT;
-
-	if (j >= 0)
-	{
-		if (j < aidata.size())
-		{
-			displayText = aidata[j].name;
-		}
-		else
-		{
-			debug(LOG_ERROR, "Invalid aidata index: %d; (num AIs: %zu)", j, aidata.size());
-		}
-	}
-	else
-	{
-		const int id = psWidget->id;
-		switch (id)
-		{
-		case MULTIOP_AI_CLOSED:
-			displayText = _("Closed");
-			break;
-		case MULTIOP_AI_OPEN:
-			displayText = _("Open");
-			break;
-		case MULTIOP_AI_SPECTATOR:
-			displayText = _("Spectator");
-			break;
-		default:
-			debug(LOG_ERROR, "Unexpected button id: %d", id);
-			break;
-		}
-	}
-	cache.wzText.setText(displayText, font_regular);
-	cache.wzText.render(x + 10, y + 22, textColor);
-}
-
-int difficultyIcon(int difficulty)
-{
-	switch (difficulty)
-	{
-	case static_cast<int>(AIDifficulty::EASY): return IMAGE_EASY;
-	case static_cast<int>(AIDifficulty::MEDIUM): return IMAGE_MEDIUM;
-	case static_cast<int>(AIDifficulty::HARD): return IMAGE_HARD;
-	case static_cast<int>(AIDifficulty::INSANE): return IMAGE_INSANE;
-	default: return IMAGE_NO;	/// what??
-	}
-}
-
-static void displayDifficulty(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
-{
-	// Any widget using displayDifficulty must have its pUserData initialized to a (DisplayDifficultyCache*)
-	assert(psWidget->pUserData != nullptr);
-	DisplayDifficultyCache& cache = *static_cast<DisplayDifficultyCache *>(psWidget->pUserData);
-
-	const int x = xOffset + psWidget->x();
-	const int y = yOffset + psWidget->y();
-	const int j = psWidget->UserData;
-
-	ASSERT_OR_RETURN(, j < difficultyList.size(), "Bad difficulty found: %d", j);
-	drawBlueBox(x, y, psWidget->width(), psWidget->height());
-	iV_DrawImage(FrontImages, difficultyIcon(j), x + 5, y + 5);
-	cache.wzDifficultyText.setText(gettext(difficultyList[j]), font_regular);
-	cache.wzDifficultyText.render(x + 42, y + 22, WZCOL_FORM_TEXT);
-}
-
-
-// ////////////////////////////////////////////////////////////////////////////
-// Display blue box
-void intDisplayFeBox(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
-{
-	int x = xOffset + psWidget->x();
-	int y = yOffset + psWidget->y();
-	int w = psWidget->width();
-	int h = psWidget->height();
-
-	drawBlueBox(x, y, w, h);
-}
-
-static void drawBlueBox_Spectator(UDWORD x, UDWORD y, UDWORD w, UDWORD h)
-{
-	// Match drawBlueBox behavior
-	x -= 1;
-	y -= 1;
-	w += 2;
-	h += 2;
-	PIELIGHT backgroundClr = WZCOL_FORM_DARK;
-	backgroundClr.byte.a = 200;
-	pie_BoxFill(x, y, x + w, y + h, WZCOL_MENU_BORDER);
-	pie_UniTransBoxFill(x + 1, y + 1, x + w - 1, y + h - 1, backgroundClr);
-}
-
 static void drawBlueBox_SpectatorOnly(UDWORD x, UDWORD y, UDWORD w, UDWORD h)
 {
 	// Match drawBlueBox behavior
@@ -6143,17 +4197,6 @@ static void drawBlueBox_SpectatorOnly(UDWORD x, UDWORD y, UDWORD w, UDWORD h)
 	pie_UniTransBoxFill(x, y, x + w, y + h, backgroundClr);
 }
 
-// ////////////////////////////////////////////////////////////////////////////
-// Display (not-blue) box for spectators
-void intDisplayFeBox_Spectator(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
-{
-	int x = xOffset + psWidget->x();
-	int y = yOffset + psWidget->y();
-	int w = psWidget->width();
-	int h = psWidget->height();
-
-	drawBlueBox_Spectator(x, y, w, h);
-}
 void intDisplayFeBox_SpectatorOnly(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 {
 	int x = xOffset + psWidget->x();
@@ -6162,27 +4205,6 @@ void intDisplayFeBox_SpectatorOnly(WIDGET *psWidget, UDWORD xOffset, UDWORD yOff
 	int h = psWidget->height();
 
 	drawBlueBox_SpectatorOnly(x, y, w, h);
-}
-
-// ////////////////////////////////////////////////////////////////////////////
-// Display edit box
-void displayMultiEditBox(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
-{
-	int x = xOffset + psWidget->x();
-	int y = yOffset + psWidget->y();
-
-	drawBlueBox(x, y, psWidget->width(), psWidget->height());
-
-	if (((W_EDITBOX *)psWidget)->state & WEDBS_DISABLE)					// disabled
-	{
-		PIELIGHT colour;
-
-		colour.byte.r = FILLRED;
-		colour.byte.b = FILLBLUE;
-		colour.byte.g = FILLGREEN;
-		colour.byte.a = FILLTRANS;
-		pie_UniTransBoxFill(x, y, x + psWidget->width() + psWidget->height() - 1, y + psWidget->height(), colour);
-	}
 }
 
 AtlasImage mpwidgetGetFrontHighlightImage(AtlasImage image)
@@ -6285,34 +4307,6 @@ void WzMultiButton::display(int xOffset, int yOffset)
 /////////////////////////////////////////////////////////////////////////////////////////
 // common widgets
 
-static W_EDITBOX* addMultiEditBox(UDWORD formid, UDWORD id, UDWORD x, UDWORD y, char const *tip, char const *tipres, UDWORD icon, UDWORD iconhi, UDWORD iconid, bool disabled)
-{
-	W_EDBINIT sEdInit;                           // editbox
-	sEdInit.formID = formid;
-	sEdInit.id = id;
-	sEdInit.x = (short)x;
-	sEdInit.y = (short)y;
-	sEdInit.width = MULTIOP_EDITBOXW;
-	sEdInit.height = MULTIOP_EDITBOXH;
-	sEdInit.pText = tipres;
-	sEdInit.pBoxDisplay = displayMultiEditBox;
-	auto editBox = widgAddEditBox(psWScreen, &sEdInit);
-	if (!editBox)
-	{
-		return nullptr;
-	}
-
-	auto multiBut = addMultiBut(psWScreen, MULTIOP_OPTIONS, iconid, x + MULTIOP_EDITBOXW + 2, y + 2, MULTIOP_EDITBOXH, MULTIOP_EDITBOXH, tip, icon, iconhi, iconhi);
-
-	if (disabled)
-	{
-		editBox->setState(WEDBS_DISABLE);
-		multiBut->setState(WBUT_DISABLE);
-	}
-
-	return editBox;
-}
-
 void updateMultiBut(std::shared_ptr<WzMultiButton> button, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, unsigned tc, uint8_t alpha = 255)
 {
 	button->setGeometry(button->x(), button->y(), width, height);
@@ -6322,14 +4316,6 @@ void updateMultiBut(std::shared_ptr<WzMultiButton> button, UDWORD width, UDWORD 
 	button->doHighlight = hi;
 	button->tc = tc;
 	button->alpha = alpha;
-}
-
-std::shared_ptr<WzMultiButton> makeMultiBut(UDWORD id, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, unsigned tc, uint8_t alpha)
-{
-	auto button = std::make_shared<WzMultiButton>();
-	button->id = id;
-	updateMultiBut(button, width, height, tipres, norm, down, hi, tc, alpha);
-	return button;
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////
@@ -6438,14 +4424,6 @@ void sendRoomSystemMessage(char const *text)
 	message.enqueue(NETbroadcastQueue());
 }
 
-void sendRoomNotifyMessage(char const *text)
-{
-	ASSERT_HOST_ONLY(return);
-	NetworkTextMessage message(NOTIFY_MESSAGE, text);
-	displayRoomSystemMessage(text);
-	message.enqueue(NETbroadcastQueue());
-}
-
 void sendRoomSystemMessageToSingleReceiver(char const *text, uint32_t receiver, bool skipLocalDisplay)
 {
 	ASSERT_OR_RETURN(, isHumanPlayer(receiver), "Invalid receiver: %" PRIu32 "", receiver);
@@ -6494,35 +4472,6 @@ static void sendRoomChatMessage(char const *text, bool skipLocalDisplay)
 	{
 		message.enqueue(NETbroadcastQueue());
 	}
-}
-
-static int numSlotsToBeDisplayed()
-{
-	ASSERT(static_cast<size_t>(MAX_CONNECTED_PLAYERS) <= NetPlay.players.size(), "Insufficient array size: %zu versus %zu", NetPlay.players.size(), (size_t)MAX_CONNECTED_PLAYERS);
-	int numSlotsToBeDisplayed = 0;
-	for (int i = 0; i < MAX_CONNECTED_PLAYERS; i++)
-	{
-		if (isSpectatorOnlySlot(i)
-				 && ((i >= NetPlay.players.size()) || !(NetPlay.players[i].isSpectator && NetPlay.players[i].ai == AI_OPEN)))
-		{
-			// the only slots displayable beyond maxPlayers are spectator-only slots that are enabled
-			continue;
-		}
-		numSlotsToBeDisplayed++;
-	}
-	return numSlotsToBeDisplayed;
-}
-
-static inline bool spectatorSlotsSupported()
-{
-	return NetPlay.bComms;
-}
-
-// NOTE: Pass in the index in the NetPlay.players array
-bool isSpectatorOnlySlot(UDWORD playerIdx)
-{
-	ASSERT_OR_RETURN(false, playerIdx < NetPlay.players.size(), "Invalid playerIdx: %" PRIu32 "", playerIdx);
-	return playerIdx >= MAX_PLAYERS || NetPlay.players[playerIdx].position >= game.maxPlayers;
 }
 
 //// NOTE: Pass in NetPlay.players[i].position

@@ -42,6 +42,7 @@
 #include "../warzoneconfig.h"
 #include "../modfleetstyle.h"
 #include "../modbiome.h"
+#include "../challenge.h"
 
 #include <algorithm>
 #include <cmath>
@@ -55,6 +56,7 @@ namespace
 constexpr unsigned ID_ROOT = 4598000;
 std::weak_ptr<WzMultiplayerOptionsTitleUI> s_ui;
 bool s_built = false;
+bool s_locked = false;   // Herausforderung: Einstellungen fest vorgegeben, nur ansehen und starten
 
 using namespace modfleet;
 
@@ -278,6 +280,7 @@ std::shared_ptr<Chip> addChip(WIDGET *parent, int x, int y, int w, int h, const 
 	c->setLabel(label);
 	c->isOn = std::move(isOn);
 	if (tip != nullptr) { c->setTip(tip); }
+	if (s_locked) { c->setState(WBUT_DISABLE); }
 	auto cb = std::move(onClick);
 	c->addOnClickHandler([cb](W_BUTTON &) { widgScheduleTask([cb] { if (cb) { cb(); } modskirmishui::refresh(); }); });
 	return c;
@@ -430,6 +433,7 @@ void buildAll()
 	widgDelete(psWScreen, ID_ROOT);
 	s_dynText.clear();
 	s_lay = computeLayout();
+	s_locked = modskirmishapi::challenge();
 	const Layout &L = s_lay;
 	auto panel = std::make_shared<Panel>();
 	psWScreen->psForm->attach(panel);
@@ -446,8 +450,12 @@ void buildAll()
 	const iV_fonts fSmall = narrow ? font_small : font_regular;
 
 	// ---- Kopf
-	addText(f, 22, 8, 300, 32, "GEFECHT", font_large, COL_TITLE);
-	addText(f, 22, 40, 380, 18, "Alles auf einen Blick – ein Klick pro Einstellung", fSmall, COL_SUB);
+	addText(f, 22, 8, 400, 32, s_locked ? "HERAUSFORDERUNG" : "GEFECHT", font_large, COL_TITLE);
+	{
+		const char *cname = currentChallengeName();
+		addText(f, 22, 40, PW - 44, 18, s_locked ? std::string(cname ? cname : "") + " – Einstellungen sind fest vorgegeben" : std::string("Alles auf einen Blick – ein Klick pro Einstellung"), fSmall, COL_SUB);
+	}
+	if (!s_locked)
 	{
 		const char *names[] = {"Schnellstart", "1 gegen 1", "2 gegen 2", "Jeder gegen jeden", "Ich gegen alle"};
 		const int gap = 6;
@@ -472,8 +480,11 @@ void buildAll()
 	const int mbw = mapBtnsOwnRow ? (aw - 6) / 2 : 118;
 	const int mby = mapBtnsOwnRow ? top + 30 : top;
 	const int mbx = mapBtnsOwnRow ? ax : ax + aw - 2 * mbw - 6;
-	addChip(f, mbx, mby, mbw, 28, "Karte wählen", [wui] { if (auto u = wui.lock()) { u->openMapChooser(); } })->font = font_small;
-	addChip(f, mbx + mbw + 6, mby, mbw, 28, "Zufallskarte", [] { modskirmishapi::randomMap(); }, {}, "Wählt eine zufällige Karte mit derselben Spielerzahl")->font = font_small;
+	if (!s_locked)
+	{
+		addChip(f, mbx, mby, mbw, 28, "Karte wählen", [wui] { if (auto u = wui.lock()) { u->openMapChooser(); } })->font = font_small;
+		addChip(f, mbx + mbw + 6, mby, mbw, 28, "Zufallskarte", [] { modskirmishapi::randomMap(); }, {}, "Wählt eine zufällige Karte mit derselben Spielerzahl")->font = font_small;
+	}
 	const int mapTop = (mapBtnsOwnRow ? mby + 36 : top + 36);
 	panel->mapX = ax; panel->mapY = mapTop; panel->mapW = aw; panel->mapH = std::clamp(PH - L.footH - mapTop - 76, 110, static_cast<int>(aw * 0.80f));
 	s_mapCaption = addText(f, ax + 6, panel->mapY + panel->mapH + 6, aw - 12, 20, "", font_regular_bold, COL_TITLE);
@@ -540,9 +551,12 @@ void buildAll()
 			f->attach(pos);
 			pos->player = pi;
 			pos->setGeometry(xPos, cy, posW, chipH);
-			pos->setTip("Startplatz – Klick tauscht mit dem nächsten");
-			pos->addOnClickHandler([p](W_BUTTON &) { widgScheduleTask([p] { nextPosition(p); modskirmishapi::touch(); modskirmishui::refresh(); }); });
-			if (aiSlot)
+			if (!s_locked)
+			{
+				pos->setTip("Startplatz – Klick tauscht mit dem nächsten");
+				pos->addOnClickHandler([p](W_BUTTON &) { widgScheduleTask([p] { nextPosition(p); modskirmishapi::touch(); modskirmishui::refresh(); }); });
+			}
+			if (aiSlot && !s_locked)
 			{
 				addChip(f, xX, cy, xW, chipH, "x", [p] { modskirmishapi::setAI(p, AI_CLOSED); }, {}, "Diese KI entfernen")->font = font_small;
 			}
@@ -550,16 +564,19 @@ void buildAll()
 		else
 		{
 			addText(f, nameX, y, std::max(30, xFac - 6 - nameX), rowH - 3, slotName(p), font_small, pal_RGBA(120, 126, 160, 255));
-			addChip(f, xFac, cy, xRight - xFac, chipH, "+ KI", [p] { modskirmishapi::setAI(p, modskirmishapi::defaultAI()); modskirmishapi::setDifficulty(p, 1); })->font = font_small;
+			if (!s_locked) addChip(f, xFac, cy, xRight - xFac, chipH, "+ KI", [p] { modskirmishapi::setAI(p, modskirmishapi::defaultAI()); modskirmishapi::setDifficulty(p, 1); })->font = font_small;
 		}
 		y += rowH;
 	}
 	y += 8;
-	const int bbw = std::min(170, (bwid - 10) / 2);
-	addChip(f, bx, y, bbw, 32, "KI hinzufügen", [] { addAI(); });
-	addChip(f, bx + bbw + 10, y, bbw, 32, "Teams ausgleichen", [] { balanceTeams(); });
+	if (!s_locked)
+	{
+		const int bbw = std::min(170, (bwid - 10) / 2);
+		addChip(f, bx, y, bbw, 32, "KI hinzufügen", [] { addAI(); });
+		addChip(f, bx + bbw + 10, y, bbw, 32, "Teams ausgleichen", [] { balanceTeams(); });
+	}
 	addText(f, bx, PH - L.footH - 48, bwid, 18, "Stärke: 1 Leicht · 2 Mittel · 3 Schwer · 4 Brutal", font_small, COL_SUB);
-	addText(f, bx, PH - L.footH - 30, bwid, 18, "Startnummer anklicken = Platz tauschen", font_small, COL_SUB);
+	addText(f, bx, PH - L.footH - 30, bwid, 18, s_locked ? "Die Herausforderung legt Gegner und Plätze fest" : "Startnummer anklicken = Platz tauschen", font_small, COL_SUB);
 
 	// ---- rechts: Regeln (Hoehen aus dem verfuegbaren Platz)
 	const int cx = L.colB + 16, cw = PW - 22 - cx;
@@ -597,14 +614,15 @@ void buildAll()
 		}
 		y += groupH;
 	}
-	addChip(f, cx, PH - L.footH - 38, cw, 28, "Bau-Grenzen …", [wui] { if (auto u = wui.lock()) { modskirmishui::shutdown(); changeTitleUI(std::make_shared<WzMultiLimitTitleUI>(u)); } })->font = font_small;
+	if (!s_locked) addChip(f, cx, PH - L.footH - 38, cw, 28, "Bau-Grenzen …", [wui] { if (auto u = wui.lock()) { modskirmishui::shutdown(); changeTitleUI(std::make_shared<WzMultiLimitTitleUI>(u)); } })->font = font_small;
 
 	// ---- Fuss
 	const int fy = PH - L.footH + 10;
-	addChip(f, 22, fy, 110, 40, "Zurück", [wui] { if (auto u = wui.lock()) { modskirmishui::shutdown(); u->modCancel(); } });
+	addChip(f, 22, fy, 110, 40, "Zurück", [wui] { if (auto u = wui.lock()) { modskirmishui::shutdown(); u->modCancel(); } })->setState(0);
 	s_summary = addText(f, 150, fy, PW - 150 - 260, 40, "", font_regular, COL_TEXT);
 	auto start = addChip(f, PW - 22 - 220, fy - 2, 220, 46, "START", [] { modskirmishapi::startGame(); });
 	start->big = true; start->font = font_large; start->setLabel("START");
+	start->setState(0);
 	s_built = true;
 	modskirmishui::refresh();
 }
@@ -612,11 +630,6 @@ void buildAll()
 
 namespace modskirmishui
 {
-bool enabled()
-{
-	return !modskirmishapi::challenge();
-}
-
 void build(const std::shared_ptr<WzMultiplayerOptionsTitleUI> &ui)
 {
 	s_ui = ui;

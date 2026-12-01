@@ -6,9 +6,10 @@
 // ("Sink"). Die Hoehe einer Stelle = Gelaende minus Absenkung, die an den Kachelraendern nur auf einem schmalen Streifen (SINK_EDGE
 // Einheiten je Seite) uebergeht - fast senkrechte Waende. Die Originalhoehen werden nie veraendert; nur die Kacheltextur wird
 // fuer Krater getauscht und beim Zuschuetten wiederhergestellt.
-// 17.11. (Wunsch): "ganz hart ein 1-Feld-Krater", nur so tief wie ein Schuetzenloch, fuer ALLE Fahrzeuge unbefahrbar (Infanterie darf
-// hinein, Flieger darueber), verbrannte Kratertextur schwarz / schwarzbraun im Wechsel (Zusatzkacheln, mf/crater.txt). Im Klassik-Netz
+// 17.11. (Wunsch): "ganz hart ein 1-Feld-Krater", nur so tief wie ein Schuetzenloch, verbrannte Kratertextur schwarz / schwarzbraun im Wechsel (Zusatzkacheln, mf/crater.txt). Im Klassik-Netz
 // ohne Unterteilung senkt der Krater nur den Mittelpunkt SEINES Feldes ab (Trichter) - die Nachbarfelder bleiben eben.
+// 01.12. 19:32 (Wunsch "Krater sollen ab sofort wieder komplett befahrbar sein. Sie sperren das komplette Gelaende zu"): Krater sperren
+// keine Fahrzeuge mehr (vorher ab 8 Tiefe fuer Raeder, Ketten, Halbketten und Luftkissen unbefahrbar).
 #include "lib/framework/frame.h"
 #include "lib/framework/vector.h"
 #include "lib/framework/fixedpoint.h"
@@ -56,7 +57,6 @@ constexpr int SINK_EDGE = 14;          // Uebergangsbreite je Kachelseite (Weltm
 constexpr int MAX_CRATER_SINK = 64;    // tiefer werden Krater auch bei vielen Treffern nicht
 constexpr int COVER_DEPTH = 10;        // ab dieser Tiefe gibt die Mulde Deckung
 constexpr int CRATER_DEPTH = 26;       // (17.11.) ein Krater = ein Schuetzenloch tief; weitere Treffer vertiefen nicht
-constexpr int VEHICLE_BLOCK_DEPTH = 8;  // ab dieser Tiefe kommt kein Fahrzeug mehr durch
 
 struct Cell
 {
@@ -191,14 +191,6 @@ uint64_t keyOf(int layer, int x, int y)
 	return (static_cast<uint64_t>(layer) << 48) | (static_cast<uint64_t>(static_cast<uint32_t>(x) & 0xffffff) << 24) | static_cast<uint64_t>(static_cast<uint32_t>(y) & 0xffffff);
 }
 
-unsigned s_version = 1;   // jede Aenderung an s_cells zaehlt hoch (Sperrkarte fuer Fahrzeuge neu aufbauen)
-struct BlockCache
-{
-	unsigned version = 0;
-	int w = 0, h = 0;
-	std::vector<uint8_t> grid;
-};
-std::unordered_map<int, BlockCache> s_blockCache;
 
 int cellDyn(int layer, int x, int y);
 int cellFixed(int layer, int x, int y);
@@ -272,7 +264,6 @@ bool tileOk(const WorldMapState &m, int x, int y)
 
 void dirtyAround(int x, int y)
 {
-	++s_version;
 	for (int dy = -1; dy <= 1; ++dy)
 	{
 		for (int dx = -1; dx <= 1; ++dx)
@@ -581,30 +572,6 @@ int centerSink(const WorldMapState &mapState, int x, int y)
 		return std::max({0, std::max(d, tr) - avg, d > f ? d - f : 0});
 	}
 	return d > f ? d - f : 0;   // die Ecken sind um die Grabentiefe schon abgesenkt
-}
-
-bool blocksVehicles(const WorldMapState &mapState, int x, int y)
-{
-	if (s_cells.empty() || &mapState != &gameWorld.map || x < 0 || y < 0 || x >= mapState.width || y >= mapState.height)
-	{
-		return false;
-	}
-	const int layer = layerTag();
-	BlockCache &bc = s_blockCache[layer];
-	if (bc.version != s_version || bc.w != mapState.width || bc.h != mapState.height)
-	{
-		bc.version = s_version;
-		bc.w = mapState.width;
-		bc.h = mapState.height;
-		bc.grid.assign(static_cast<size_t>(bc.w) * static_cast<size_t>(bc.h), 0);
-		for (const auto &kv : s_cells)
-		{
-			if (static_cast<int>(kv.first >> 48) != layer || kv.second.dyn < VEHICLE_BLOCK_DEPTH) { continue; }
-			const int cx = static_cast<int>((kv.first >> 24) & 0xffffff), cy = static_cast<int>(kv.first & 0xffffff);
-			if (cx >= 0 && cy >= 0 && cx < bc.w && cy < bc.h) { bc.grid[static_cast<size_t>(cx) + static_cast<size_t>(cy) * bc.w] = 1; }
-		}
-	}
-	return bc.grid[static_cast<size_t>(x) + static_cast<size_t>(y) * bc.w] != 0;
 }
 
 bool addCrater(int worldX, int worldY, int size)
@@ -926,7 +893,6 @@ void setTrenchSinks(std::vector<TrenchSink> list)
 			}
 		}
 	}
-	++s_version;
 }
 
 void reset()
@@ -936,8 +902,6 @@ void reset()
 	s_trenchLayer = -1;
 	s_cells.clear();
 	s_pending.clear();
-	s_blockCache.clear();
-	++s_version;
 	s_craterFirst = -2;
 }
 

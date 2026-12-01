@@ -314,8 +314,9 @@ vec4 modtShore(vec4 decal, vec2 wuv, vec2 wgx, vec2 wgy)
 #include "modwet.glsl"
 // ===== MOD (Wunsch 01.12. 14:22): Naesse, Pfuetzen und Spiegelungen bei Regen (Rechnung in modwet.glsl) =====
 // col: fertig beleuchtete Bodenfarbe (Anzeige); P: Modellkoordinaten; uvL: Lichtkarten-UV; lightD: Licht (Anzeige);
-// lm: Effektlicht der Lichtkarte (Scheinwerfer, Feuer, Muendungsfeuer); vis: Sonnen-Sichtbarkeit (Schatten)
-vec3 modwShade(vec3 col, vec3 P, vec2 uvL, vec3 lightD, vec3 lm, float vis)
+// lm: Effektlicht der Lichtkarte (Scheinwerfer, Feuer, Muendungsfeuer); vis: Sonnen-Sichtbarkeit (Schatten);
+// tb: Kachelhelligkeit (0 = unerkundet/schwarz) - Spiegelungen und Glanzlichter gibt es nur, wo man den Boden sieht
+vec3 modwShade(vec3 col, vec3 P, vec2 uvL, vec3 lightD, vec3 lm, float vis, float tb)
 {
 	if (modwDry()) { return col; }
 	vec4 wm = texture(modWetTex, uvL);
@@ -339,7 +340,7 @@ vec3 modwShade(vec3 col, vec3 P, vec2 uvL, vec3 lightD, vec3 lm, float vis)
 	float F = mix((0.02 + 0.25 * fr) * wetAmt + (0.03 + 0.45 * fr) * hardW, 0.22 + 0.60 * fr, puddle);
 	vec3 R = reflect(-V, N);
 	float lum = clamp(dot(lightD, vec3(0.3333)), 0.06, 1.0);
-	vec3 sky = modwSkyReflection(R, P, modWetSky.rgb, modWet.z) * lum;
+	vec3 sky = modwSkyReflection(R, P, modWetSky.rgb, modWet.z) * lum * tb;
 	// am Ufer spiegelt sich die dunkle Umgebung (Boden, Grasrand, Kraterwand), zur Mitte hin der helle, wolkige Himmel
 	sky = mix(sky, mix(sky, base * 0.55, 1.0 - smoothstep(0.0, 0.6, deep)), puddle);
 	vec3 res = mix(base, sky, F);
@@ -358,7 +359,7 @@ vec3 modwShade(vec3 col, vec3 P, vec2 uvL, vec3 lightD, vec3 lm, float vis)
 	camF = (camF.y > 0.0) ? -camF : camF;   // Blickrichtung (nach unten)
 	vec3 Lg = normalize(vec3(camF.x, max(-camF.y, 0.2), camF.z));
 	float glitS = (soil > 0.01 && sunGlit > 0.05) ? modwGlitter(P, V, Lg, 0.5) : 0.0;
-	res += diffuseLight.rgb * (vis * sunUp) * (pow(NdH, 400.0) * 2.5 * (puddle + hardW * (1.0 - puddle))
+	res += diffuseLight.rgb * (vis * sunUp * tb) * (pow(NdH, 400.0) * 2.5 * (puddle + hardW * (1.0 - puddle))
 		+ pow(NdH, 40.0) * 0.22 * wetAmt * (1.0 - puddle) + glitS * 1.8 * soil * sunGlit);
 	// Scheinwerfer, Feuer und andere Lichter: die Lichtkarte kennt nur ihre Helligkeit je Feld - die Richtung zur Lichtquelle zeigt ihr
 	// Anstieg (zwei Nachbar-Texel). Damit blitzt das Licht auf dem Wasser genau dort auf, wo es gespiegelt zum Betrachter faellt
@@ -378,7 +379,7 @@ vec3 modwShade(vec3 col, vec3 P, vec2 uvL, vec3 lightD, vec3 lm, float vis)
 		float NdHp = max(dot(N, normalize(Lp + V)), 0.0);
 		// Scheinwerfer im Regen: nasse Erde funkelt im Lichtkegel, Strasse/Beton spiegeln den Lichtfleck
 		float glitL = (soil > 0.01) ? modwGlitter(P, V, Lp, 0.5) : 0.0;
-		res += lm * (puddle * (pow(NdHp, 160.0) * 3.0 + 0.05) + wetAmt * (1.0 - puddle) * (pow(NdHp, 18.0) * 0.5 + 0.03)
+		res += lm * tb * (puddle * (pow(NdHp, 160.0) * 3.0 + 0.05) + wetAmt * (1.0 - puddle) * (pow(NdHp, 18.0) * 0.5 + 0.03)
 			+ hardW * (1.0 - puddle) * (pow(NdHp, 120.0) * 2.4 + 0.04) + glitL * 2.2 * soil);
 	}
 	return res;
@@ -441,8 +442,9 @@ vec4 main_classic() {
 		// The tier's lighting was tuned for display values, so it is evaluated in display space
 		vec3 lightD = (visibility * wzLinearToSrgb(diffuseLight.rgb) * diffuseFactor * 0.75 + wzLinearToSrgb(ambientLight.rgb) * 0.25) * tileBrightness;
 		lightD = blendAddEffectLighting(lightD, lightmap_vec4.rgb / 1.5f);
-		vec3 litD = lightD * wzLinearToSrgb(decal.rgb) + (wzLinearToSrgb(specularLight.rgb) * visibility + lightmap_vec4.rgb * 0.5) * modSpec;   // MOD (17:45): Glanz
-		litD = modwShade(litD, frag.posModelSpace, frag.uvLightmap, lightD, lightmap_vec4.rgb, visibility);   // MOD (01.12.): Naesse/Pfuetzen
+		// MOD (01.12. 19:32): Glanz nur, wo der Boden zu sehen ist - vorher funkelte er weiss im unerkundeten (schwarzen) Gelaende
+		vec3 litD = lightD * wzLinearToSrgb(decal.rgb) + (wzLinearToSrgb(specularLight.rgb) * visibility + lightmap_vec4.rgb * 0.5) * modSpec * tileBrightness;   // MOD (17:45): Glanz
+		litD = modwShade(litD, frag.posModelSpace, frag.uvLightmap, lightD, lightmap_vec4.rgb, visibility, tileBrightness);   // MOD (01.12.): Naesse/Pfuetzen
 		return vec4(wzSrgbToLinear(litD), decal.a);
 	}
 	vec3 diffuseTerm = (visibility*diffuseLight*diffuseFactor).rgb * 0.75;
@@ -452,8 +454,8 @@ vec4 main_classic() {
 	light.a = 1.f;
 
 	vec4 lit = light * decal;
-	lit.rgb += (specularLight.rgb * visibility + lightmap_vec4.rgb * 0.5) * modSpec;   // MOD (17:45): Glanzlicht der Steine (Sonne, Lichter)
-	lit.rgb = modwShade(lit.rgb, frag.posModelSpace, frag.uvLightmap, light.rgb, lightmap_vec4.rgb, visibility);   // MOD (01.12.): Naesse/Pfuetzen
+	lit.rgb += (specularLight.rgb * visibility + lightmap_vec4.rgb * 0.5) * modSpec * tileBrightness;   // MOD (17:45): Glanzlicht der Steine (Sonne, Lichter); nur auf sichtbarem Boden
+	lit.rgb = modwShade(lit.rgb, frag.posModelSpace, frag.uvLightmap, light.rgb, lightmap_vec4.rgb, visibility, tileBrightness);   // MOD (01.12.): Naesse/Pfuetzen
 	return lit;
 }
 

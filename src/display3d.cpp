@@ -2646,26 +2646,52 @@ static void displayOrbitAsteroids(const glm::mat4 &viewMatrix)
 	}
 }
 
+// MOD (Wunsch 01.12. 19:32 "wir brauchen Krater fuer die anderen Biome - das sieht unpassend aus und sticht mega hervor"): Kraterfleck,
+// Erdwall und Erdkegel je Gelaendesatz (Stadt: grauer Schutt, Gebirge: Fels mit Schnee, Gruen: dunkle Erde; Wueste: wie bisher).
+// Modelle "<name>_<satz>.pie" aus dem Mod-Paket (cratervariants.py); fehlt eines, gilt das Wuesten-Modell.
+static const char *craterSet()
+{
+	if (currentMapTileset == MAP_TILESET::URBAN) { return "_urban"; }
+	if (currentMapTileset == MAP_TILESET::ROCKIES) { return "_rockies"; }
+	if (modbiome::chosen() == modbiome::Biome::Gruen) { return "_green"; }
+	return "";
+}
+
+static const iIMDShape *craterModel(const char *base)
+{
+	const iIMDBaseShape *b = modelGet(WzString::fromUtf8(std::string(base) + craterSet() + ".pie"));
+	if (b == nullptr && craterSet()[0] != '\0') { b = modelGet(WzString::fromUtf8(std::string(base) + ".pie")); }
+	return b != nullptr ? b->displayModel() : nullptr;
+}
+
+/// Modelle neu holen, wenn die Modelle neu geladen wurden ODER der Gelaendesatz gewechselt hat
+static bool craterModelsStale(unsigned &tried, const char *&set)
+{
+	const bool stale = modelCacheStale(tried);
+	if (stale || set != craterSet()) { set = craterSet(); return true; }
+	return false;
+}
+
 // MOD (17.11. 14:14) "Beim Krater sieht man einen kegelfoermigen Erdhaufen. Den schuettet der Bagger dann hinein.": je Krater ein
 // Erdkegel (effects/craterpile.pie, Mod-Daten craterpile.py) am Rand, Groesse nach Resttiefe - beim Zuschaufeln schrumpft er.
 static void displayCraterPiles(const glm::mat4 &viewMatrix)
 {
 	static const iIMDShape *pile = nullptr;
 	static unsigned tried = 0;   // MOD (18.11.): Modell-Generation (Neuladen zwischen Spielen)
-	if (modelCacheStale(tried))
+	static const char *pileSet = nullptr;
+	if (craterModelsStale(tried, pileSet))
 	{
-		const iIMDBaseShape *b = modelGet("craterpile.pie");
-		pile = b != nullptr ? b->displayModel() : nullptr;
+		pile = craterModel("craterpile");
 	}
 	if (selectedPlayer >= MAX_PLAYERS) { return; }
 	// (Wunsch 18.11. 13:04) Kraterfleck: ein Viertel Kachel in der Kachelmitte, weicher Rand, folgt der Trichter-Mulde (Mitte tiefer)
 	{
 		static const iIMDShape *decal = nullptr;
 		static unsigned dTried = 0;   // MOD (18.11.): Modell-Generation (Neuladen zwischen Spielen)
-		if (modelCacheStale(dTried))
+		static const char *decalSet = nullptr;
+		if (craterModelsStale(dTried, decalSet))
 		{
-			const iIMDBaseShape *b = modelGet("modcraterdecal.pie");
-			decal = b != nullptr ? b->displayModel() : nullptr;
+			decal = craterModel("modcraterdecal");
 		}
 		static std::vector<modterrain::CraterDecal> decals;
 		if (decal != nullptr)
@@ -2723,12 +2749,12 @@ static void displayCraterPiles(const glm::mat4 &viewMatrix)
 					static const iIMDShape *wrecks[6] = {};
 					static const iIMDShape *rim = nullptr;
 					static unsigned wTried = 0;
-					if (modelCacheStale(wTried))
+					static const char *rimSet = nullptr;
+					if (craterModelsStale(wTried, rimSet))
 					{
 						static const char *names[6] = { "miwreck.pie", "miwrek1.pie", "miwrek2.pie", "miwrek3.pie", "miwrek4.pie", "miwrek5.pie" };
 						for (int k = 0; k < 6; ++k) { const iIMDBaseShape *b = modelGet(names[k]); wrecks[k] = b != nullptr ? b->displayModel() : nullptr; }
-						const iIMDBaseShape *r = modelGet("modcraterrim.pie");
-						rim = r != nullptr ? r->displayModel() : nullptr;
+						rim = craterModel("modcraterrim");
 					}
 					const unsigned hh = static_cast<unsigned>(d.tileX) * 73856093u ^ static_cast<unsigned>(d.tileY) * 19349663u;
 					const float dep = std::clamp(d.depth, 0.f, 1.f);
@@ -4032,6 +4058,45 @@ static bool modCornerWallShape(const STRUCTURE *s, iIMDBaseShape *&imdOut, uint1
 	return true;
 }
 
+// MOD (Wunsch 01.12. 19:42 "Loesung fuer die sehr ungleichmaessigen Hoehen der Mauern ... ohne den Boden zu veraendern"): bisher sass der
+// Nullpunkt eines Mauerstuecks auf dem HOECHSTEN Bodenpunkt unter ihm und die Unterkante wurde bis zum tiefsten gezogen - am Hang
+// sprang deshalb jede Krone auf eine andere Hoehe und der untere Teil wirkte langgezogen. Jetzt folgt das Stueck dem Boden (Scherung):
+// beide Enden stehen auf der Bodenhoehe ihrer Feldkante - dieselbe Hoehe wie beim Nachbarn, die Krone laeuft durchgehend den Hang
+// entlang. Senkrechte Kanten bleiben senkrecht, die Textur wird nicht gestreckt, der Boden bleibt unveraendert. Nur der Rest, den
+// eine Ebene nicht abbildet (verdrehter Boden), wird unten nachgezogen. Ab etwa 25 Grad Hang: gleichmaessige Stufen (Krone auf
+// ganze 32er-Stufen gerundet) statt einer steilen Schraege.
+static bool modWallShear(const STRUCTURE *psStructure, float &outY, glm::mat4 &shear, float &outStretch)
+{
+	const int half = TILE_UNITS / 2;
+	const int x0 = psStructure->pos.x - half, x1 = psStructure->pos.x + half;
+	const int y0 = psStructure->pos.y - half, y1 = psStructure->pos.y + half;
+	if (x0 < 0 || y0 < 0 || x1 >= world_coord(gameWorld.map.width) || y1 >= world_coord(gameWorld.map.height)) { return false; }
+	const float h00 = static_cast<float>(map_Height(gameWorld.map, x0, y0)), h10 = static_cast<float>(map_Height(gameWorld.map, x1, y0));
+	const float h01 = static_cast<float>(map_Height(gameWorld.map, x0, y1)), h11 = static_cast<float>(map_Height(gameWorld.map, x1, y1));
+	const float gx = ((h10 + h11) - (h00 + h01)) / (2.f * TILE_UNITS);   // Anstieg je Welteinheit in x
+	const float gy = ((h01 + h11) - (h00 + h10)) / (2.f * TILE_UNITS);   // ... in Karten-y (Anzeige-z = -y)
+	const float hc = (h00 + h10 + h01 + h11) * 0.25f;
+	constexpr float MAX_SLOPE = 0.466f;   // tan(25 Grad)
+	if (std::max(std::fabs(gx), std::fabs(gy)) > MAX_SLOPE)
+	{
+		const float hMax = std::max({h00, h10, h01, h11}), hMin = std::min({h00, h10, h01, h11});
+		outY = std::ceil(hMax / 32.f) * 32.f;
+		shear = glm::mat4(1.f);
+		outStretch = outY - hMin;
+		return true;
+	}
+	outY = hc;
+	shear = glm::mat4(1.f);
+	shear[0][1] = gx;    // Anzeige-x hebt y
+	shear[2][1] = -gy;   // Anzeige-z = -Karten-y
+	// wo der verdrehte Boden unter der Ebene liegt, die Unterkante bis dorthin ziehen (kein Schweben)
+	const float d = static_cast<float>(half);
+	const float r00 = (hc - gx * d - gy * d) - h00, r10 = (hc + gx * d - gy * d) - h10;
+	const float r01 = (hc - gx * d + gy * d) - h01, r11 = (hc + gx * d + gy * d) - h11;
+	outStretch = std::max({0.f, r00, r10, r01, r11}) + 2.f;
+	return true;
+}
+
 static bool renderWallSection(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix)
 {
 	int ecmFlag = 0;
@@ -4069,8 +4134,18 @@ static bool renderWallSection(STRUCTURE *psStructure, const glm::mat4 &viewMatri
 	iIMDBaseShape *modCornerImd = nullptr;   // MOD (21.11.): passendes Mauerstueck fuer Eckmauern
 	uint16_t modDrawDir = psStructure->rot.direction;
 	if (fortImd == nullptr && !modCornerWallShape(psStructure, modCornerImd, modDrawDir)) { modCornerImd = nullptr; modDrawDir = psStructure->rot.direction; }
+	glm::mat4 modShear(1.f);
+	if (fortImd == nullptr)
+	{
+		float shY = 0.f, shStretch = 0.f;
+		if (modWallShear(psStructure, shY, modShear, shStretch))
+		{
+			dv.y = static_cast<int>(std::lround(shY)) - gateCurrentOpenHeight(psStructure, graphicsTime, 1);
+			stretch = shStretch;
+		}
+	}
 	const glm::mat4 modelMatrix = fortImd != nullptr ? glm::translate(glm::vec3(dv))
-	                              : glm::translate(glm::vec3(dv)) * glm::rotate(UNDEG(-modDrawDir), glm::vec3(0.f, 1.f, 0.f));
+	                              : glm::translate(glm::vec3(dv)) * modShear * glm::rotate(UNDEG(-modDrawDir), glm::vec3(0.f, 1.f, 0.f));
 
 	/* Actually render it */
 	if (psStructure->status == SS_BEING_BUILT)

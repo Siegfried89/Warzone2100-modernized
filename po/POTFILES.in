@@ -496,11 +496,7 @@ src/radar.cpp
 src/random.cpp
 src/raycast.cpp
 src/research.cpp
-src/researchtree/researchdetailpopover.cpp
-src/researchtree/researchtracks.cpp
 src/researchtree/researcheffecttext.cpp
-src/researchtree/researchtreecanvas.cpp
-src/researchtree/researchtreeview.cpp
 src/scores.cpp
 src/screens/chatscreen.cpp
 src/screens/guidescreen.cpp
@@ -535,11 +531,7 @@ src/titleui/titleui.cpp
 src/titleui/widgets/advcheckbox.cpp
 src/titleui/widgets/frontendimagebutton.cpp
 src/titleui/widgets/infobutton.cpp
-src/titleui/widgets/lobbyplayerboxtabs.cpp
-src/titleui/widgets/lobbyplayerrow.cpp
-src/titleui/widgets/multilobbyoptions.cpp
 src/titleui/widgets/optionsform.cpp
-src/titleui/widgets/starthostingbutton.cpp
 src/titleui/widgets/titleformwrapper.cpp
 src/transporter.cpp
 src/urlhelpers.cpp

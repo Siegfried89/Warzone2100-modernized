@@ -597,39 +597,9 @@ void	kf_ResearchTreeClose()
 	closeResearchTreeScreen();
 }
 
-void	kf_ResearchTreeTracePath()
-{
-	researchTreeScreenTracePath();
-}
-
 void	kf_ResearchTreeSearch()
 {
 	researchTreeScreenFocusSearch();
-}
-
-void	kf_ResearchTreeToggleNames()
-{
-	researchTreeScreenToggleNames();
-}
-
-void	kf_ResearchTreeSelectNext()
-{
-	researchTreeScreenStepSelection(1);
-}
-
-void	kf_ResearchTreeNextPerspective()
-{
-	researchTreeScreenCyclePerspective(1);
-}
-
-void	kf_ResearchTreePreviousPerspective()
-{
-	researchTreeScreenCyclePerspective(-1);
-}
-
-void	kf_ResearchTreeSelectPrevious()
-{
-	researchTreeScreenStepSelection(-1);
 }
 
 void kf_ToggleTeamChat()

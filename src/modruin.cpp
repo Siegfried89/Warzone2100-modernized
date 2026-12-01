@@ -193,7 +193,10 @@ void tick()
 			if (!free) { continue; }
 			FEATURE *f = buildFeature(gameWorld, fs, p.pos.x, p.pos.y, false);
 			if (f == nullptr) { continue; }
-			if (ownRuin) { f->rot.direction = p.dir; }          // eigene Ruine liegt so wie das Bauwerk stand
+			// eigene Ruine liegt so wie das Bauwerk stand; (Wunsch 01.12. 19:45 "Die Mauerruinen sollen aneinander gereiht sein. Hier sind sie
+			// 90 Grad versetzt") die allgemeine quadratische Ruine ebenso - eine Mauer in Kartenrichtung y (90 Grad) hinterliess sonst quer
+			// liegende Truemmer; nicht quadratische Ruinen sind schon nach der gedrehten Grundflaeche gewaehlt
+			if (ownRuin || p.size.x == p.size.y) { f->rot.direction = p.dir; }
 			Info in;
 			in.statsIdx = p.statsIdx; in.pos = p.pos; in.dir = p.dir; in.player = p.player; in.born = gameTime;
 			in.fpos = f->pos.xy(); in.spread = 40 + 30 * std::max(fs->baseWidth, fs->baseBreadth);
@@ -215,6 +218,8 @@ void tick()
 			if (it == s_info.end()) { Info in; in.born = gameTime; it = s_info.emplace(f->id, in).first; }
 			it->second.fpos = f->pos.xy();
 			it->second.spread = 40 + 30 * std::max(f->psStats->baseWidth, f->psStats->baseBreadth);
+			// (01.12.) quer liegende Mauertruemmer aus aelteren Spielstaenden geraderuecken (nur Anzeige)
+			if (it->second.statsIdx >= 0 && f->psStats->baseWidth == f->psStats->baseBreadth) { f->rot.direction = it->second.dir; }
 			if (gameTime - it->second.born > LIFE_MS) { expired.push_back(f); }
 		}
 		for (FEATURE *f : expired)

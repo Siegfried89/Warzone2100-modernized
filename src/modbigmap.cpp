@@ -33,6 +33,7 @@
 #include "modpaint.h"
 #include "modtactical.h"
 #include "modui.h"
+#include "modfleetstyle.h"
 #include "order.h"
 #include "radar.h"
 #include "structure.h"
@@ -83,7 +84,7 @@ Rect panel()
 	return s_mode == 2 ? Rect{ 0.f, 0.f, std::floor(W * 0.5f), H } : Rect{ 0.f, 0.f, W, H };
 }
 
-float barH() { return 26.f * modui::uiScale(); }
+float barH() { return 34.f * modui::uiScale(); }
 
 Rect mapArea()
 {
@@ -284,6 +285,67 @@ void rebuildTexture()
 	s_texView = s_view;
 }
 
+void line(const glm::vec2 &a, const glm::vec2 &b, float w, PIELIGHT c);
+
+// (E1, SupCom-Karte) Die Karte liegt als Flaeche im Weltraum: Sterne (mit leichter Parallaxe beim Verschieben) und farbige Nebel
+// hinter der Karte, statt einer einfarbigen Flaeche. Billig: ein paar hundert Punkte und drei weiche Flecken.
+void drawSpace(const Rect &p)
+{
+	using namespace modfleet;
+	modfleet::gradientBox(static_cast<int>(p.x0), static_cast<int>(p.y0), static_cast<int>(p.x1), static_cast<int>(p.y1), rgba(6, 8, 18), rgba(2, 3, 9), 8);
+	const float W = p.x1 - p.x0, H = p.y1 - p.y0;
+	const float px = -(s_cx / std::max(1.f, worldW()) - 0.5f) * 40.f, py = -(s_cy / std::max(1.f, worldH()) - 0.5f) * 40.f;
+	// Nebel: violett, blau, tuerkis - sehr weich, wenig Deckkraft
+	static const PIELIGHT neb[3] = { rgba(120, 50, 170, 34), rgba(40, 80, 190, 30), rgba(30, 150, 160, 24) };
+	static const float nx[3] = { 0.22f, 0.78f, 0.55f }, ny[3] = { 0.30f, 0.62f, 0.88f }, nr[3] = { 0.42f, 0.36f, 0.30f };
+	for (int k = 0; k < 3; ++k)
+	{
+		const float cx = p.x0 + W * nx[k] + px * 0.5f, cy = p.y0 + H * ny[k] + py * 0.5f, r = std::max(W, H) * nr[k];
+		pie_DrawSoftRoundedBox(cx - r, cy - r * 0.7f, cx + r, cy + r * 0.7f, neb[k], r * 0.7f, r * 0.6f);
+	}
+	// Sterne: feste Zufallsorte (Hash), wenige hell mit Lichthof
+	const int n = std::clamp(static_cast<int>(W * H / 2600.f), 60, 700);
+	for (int i = 0; i < n; ++i)
+	{
+		uint32_t h = static_cast<uint32_t>(i) * 2654435761u;
+		h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+		const float fx = static_cast<float>(h & 0xffff) / 65535.f, fy = static_cast<float>((h >> 16) & 0xffff) / 65535.f;
+		const float depth = 0.3f + 0.7f * static_cast<float>((h >> 7) & 0xff) / 255.f;
+		float x = p.x0 + std::fmod(fx * W + px * depth + W, W), y = p.y0 + std::fmod(fy * H + py * depth + H, H);
+		const UBYTE a = static_cast<UBYTE>(70 + 150 * depth);
+		const bool blue = (h & 3u) == 0u, warm = (h & 7u) == 1u;
+		const PIELIGHT c = blue ? pal_RGBA(170, 200, 255, a) : (warm ? pal_RGBA(255, 220, 180, a) : pal_RGBA(235, 238, 255, a));
+		if ((h % 41u) == 0u)
+		{
+			pie_DrawSoftRoundedBox(x - 4.f, y - 4.f, x + 4.f, y + 4.f, pal_RGBA(c.byte.r, c.byte.g, c.byte.b, 60), 4.f, 3.f);
+			pie_UniTransBoxFill(x - 1.f, y - 1.f, x + 1.f, y + 1.f, c);
+		}
+		else
+		{
+			pie_UniTransBoxFill(x, y, x + 1.f, y + 1.f, c);
+		}
+	}
+}
+
+/// leuchtender Kartenrand (nur die Kanten, die im Bild liegen), sanft pulsierend
+void drawMapEdge(const Rect &a)
+{
+	const glm::vec2 m0 = toScreen(0.f, 0.f), m1 = toScreen(worldW(), worldH());
+	const float x0 = std::max(a.x0, m0.x), y0 = std::max(a.y0, m0.y), x1 = std::min(a.x1, m1.x), y1 = std::min(a.y1, m1.y);
+	if (x1 <= x0 || y1 <= y0) { return; }
+	const float glow = 0.55f + 0.25f * modfleet::pulse(4200);
+	for (int g = 7; g >= 0; --g)
+	{
+		const UBYTE al = static_cast<UBYTE>(g == 0 ? 235 : std::clamp(glow * 120.f * (1.f - (g - 1) / 7.f), 0.f, 255.f));
+		const PIELIGHT c = g == 0 ? pal_RGBA(170, 235, 255, al) : pal_RGBA(90, 190, 255, al);
+		const float o = static_cast<float>(g);
+		if (m0.y >= a.y0) { line(glm::vec2(x0 - o, m0.y - o), glm::vec2(x1 + o, m0.y - o), 1.f, c); }
+		if (m1.y <= a.y1) { line(glm::vec2(x0 - o, m1.y + o), glm::vec2(x1 + o, m1.y + o), 1.f, c); }
+		if (m0.x >= a.x0) { line(glm::vec2(m0.x - o, y0 - o), glm::vec2(m0.x - o, y1 + o), 1.f, c); }
+		if (m1.x <= a.x1) { line(glm::vec2(m1.x + o, y0 - o), glm::vec2(m1.x + o, y1 + o), 1.f, c); }
+	}
+}
+
 void drawTerrain()
 {
 	if (s_gfx == nullptr) { return; }
@@ -358,14 +420,14 @@ const char *btnLabel(int b)
 	{
 	case B_MAP: return s_mode != 0 ? "Map: on" : "Map";
 	case B_SYM: return modtactical::enabled() ? "Symbols: on" : "Symbols";
-	case B_SPLIT: return "Split";
-	case B_FULL: return "Full";
-	case B_CLOSE: return "Close";
-	case B_V_TERRAIN: return "Terrain";
-	case B_V_CARTO: return "Cartographic";
-	case B_V_ELEV: return "Elevation";
-	case B_V_STRAT: return "Strategic";
-	case B_RES: return "Resource Icons";
+	case B_SPLIT: return "Hälfte";
+	case B_FULL: return "Ganz";
+	case B_CLOSE: return "";
+	case B_V_TERRAIN: return "Gelände";
+	case B_V_CARTO: return "Karte";
+	case B_V_ELEV: return "Höhen";
+	case B_V_STRAT: return "Strategisch";
+	case B_RES: return "Rohstoffe";
 	default: return "";
 	}
 }
@@ -376,10 +438,63 @@ bool btnChecked(int b)
 	return b == B_RES && s_res;
 }
 
-/// Breite eines Auswahlkaestchens samt Beschriftung
-int checkWidth(int b, float s)
+// (Wunsch 01.12. 18:47 "nur die Knoepfe und das Layout waren noch nicht ausgereift") Kopfleiste neu im Flotten-Stil:
+// Anzeigearten als zusammenhaengende Knopfgruppe mit kleinen Bildern, Rohstoffe als Schalter, rechts Haelfte / Ganz / Schliessen.
+// Passt die Leiste nicht in die Breite (geteilter Bildschirm), faellt erst der Titel und dann die Beschriftung weg (Bild + Tooltip bleiben).
+bool s_labels = true;            // Beschriftung neben den Bildern (Platz reicht)
+bool s_title = true;             // Titel "STRATEGISCHE KARTE" links (Platz reicht)
+
+/// Breite eines Kopfleisten-Knopfs: Bild + (wenn Platz) Beschriftung
+int headWidth(int b, float s, bool labels)
 {
-	return static_cast<int>(18 * s) + modui::textWidth(btnLabel(b), modui::sizeClassFor(s)) + static_cast<int>(10 * s);
+	const int icon = static_cast<int>(22 * s);
+	if (b == B_CLOSE) { return static_cast<int>(30 * s); }
+	if (!labels) { return icon + static_cast<int>(14 * s); }
+	return icon + static_cast<int>(16 * s) + modui::textWidth(btnLabel(b), modui::sizeClassFor(s));
+}
+
+/// kleines Bild je Anzeigeart (in ein Quadrat der Kantenlaenge q)
+void viewIcon(int b, int x, int y, int q, bool on)
+{
+	using namespace modfleet;
+	const PIELIGHT rim = on ? rgba(200, 240, 255) : rgba(140, 170, 215);
+	switch (b)
+	{
+	case B_V_TERRAIN:   // Gelaende: braun-gruene Flaeche mit Bergzug
+		gradientBox(x, y, x + q, y + q, rgba(120, 150, 80), rgba(150, 110, 60), 4);
+		for (int t = 0; t < 2; ++t)
+		{
+			iV_Line(x + 1, y + q * 3 / 4 + t, x + q * 2 / 5, y + q / 4 + t, rgba(240, 235, 210));
+			iV_Line(x + q * 2 / 5, y + q / 4 + t, x + q * 3 / 5, y + q / 2 + t, rgba(240, 235, 210));
+			iV_Line(x + q * 3 / 5, y + q / 2 + t, x + q - 1, y + q / 3 + t, rgba(240, 235, 210));
+		}
+		break;
+	case B_V_CARTO:     // Karte: Papier mit Hoehenlinien
+		fillBox(x, y, x + q, y + q, rgba(226, 214, 170));
+		for (int k = 1; k <= 3; ++k)
+		{
+			const int r = q * k / 7;
+			iV_Box(x + q / 2 - r, y + q / 2 - r * 3 / 4, x + q / 2 + r, y + q / 2 + r * 3 / 4, rgba(140, 100, 60));
+		}
+		break;
+	case B_V_ELEV:      // Hoehen: Farbschichten
+	{
+		static const PIELIGHT band[5] = { rgba(40, 90, 170), rgba(70, 150, 80), rgba(190, 190, 80), rgba(180, 110, 60), rgba(240, 240, 240) };
+		for (int k = 0; k < 5; ++k) { fillBox(x, y + q * (4 - k) / 5, x + q, y + q * (5 - k) / 5, band[k]); }
+		break;
+	}
+	default:            // Strategisch: dunkel mit Gitter und Zeichen
+		fillBox(x, y, x + q, y + q, rgba(12, 24, 44));
+		for (int k = 1; k < 3; ++k)
+		{
+			iV_Line(x + q * k / 3, y, x + q * k / 3, y + q, rgba(60, 110, 170));
+			iV_Line(x, y + q * k / 3, x + q, y + q * k / 3, rgba(60, 110, 170));
+		}
+		fillBox(x + q / 5, y + q / 5, x + q / 5 + q / 4, y + q / 5 + q / 4, rgba(90, 170, 255));
+		fillBox(x + q * 3 / 5, y + q * 3 / 5, x + q * 3 / 5 + q / 4, y + q * 3 / 5 + q / 4, rgba(255, 90, 80));
+		break;
+	}
+	iV_Box(x, y, x + q, y + q, rim);
 }
 
 void drawBtn(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
@@ -392,58 +507,62 @@ void drawBtn(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	const bool hover = (wb->getState() & WBUT_HIGHLIGHT) != 0, down = (wb->getState() & WBUT_DOWN) != 0;
 	const int sc = modui::sizeClassFor(s);
 	const int fh = (sc <= 0) ? 9 : (sc == 1 ? 12 : 16);
-	if (isViewBtn(b) || b == B_RES)
+	if (isViewBtn(b) || b == B_RES || b == B_SPLIT || b == B_FULL || b == B_CLOSE)
 	{
-		// Auswahlkaestchen wie in den Kartenoptionen: rund = eine von mehreren Anzeigearten, eckig = an/aus
-		const bool on = btnChecked(b);
-		if (hover) { pie_UniTransBoxFill(x, y, x + w, y + h, pal_RGBA(40, 64, 140, 130)); }
-		const float bs = std::min(static_cast<float>(h) - 6.f * s, 12.f * s);
-		const float cx = static_cast<float>(x) + 4.f * s + bs * 0.5f, cy = static_cast<float>(y) + static_cast<float>(h) * 0.5f;
-		const PIELIGHT rim = on ? pal_RGBA(150, 205, 255, 255) : pal_RGBA(120, 140, 190, 255);
-		if (isViewBtn(b))
+		using namespace modfleet;
+		const bool on = btnChecked(b) || (b == B_SPLIT && s_mode == 2) || (b == B_FULL && s_mode == 1);
+		const int x1 = x + w, y1 = y + h;
+		// Grund: gewaehlt hell mit Lichthof, sonst dunkles Glas; Anzeigearten bilden eine zusammenhaengende Gruppe
+		if (on)
 		{
-			pie_DrawSoftRoundedBox(cx - bs * 0.5f, cy - bs * 0.5f, cx + bs * 0.5f, cy + bs * 0.5f, rim, bs * 0.5f, 1.f);
-			pie_DrawSoftRoundedBox(cx - bs * 0.5f + 1.5f * s, cy - bs * 0.5f + 1.5f * s, cx + bs * 0.5f - 1.5f * s, cy + bs * 0.5f - 1.5f * s, pal_RGBA(8, 12, 40, 255), bs * 0.5f, 1.f);
-			if (on) { pie_DrawSoftRoundedBox(cx - bs * 0.25f, cy - bs * 0.25f, cx + bs * 0.25f, cy + bs * 0.25f, pal_RGBA(140, 215, 255, 255), bs * 0.25f, 1.f); }
+			gradientBox(x, y, x1, y1, rgba(70, 110, 180, 245), rgba(36, 60, 120, 245), 4);
+			glowFrame(x, y, x1 - 1, y1 - 1, rgba(150, 220, 255), static_cast<int>(3 * s), 0.6f);
 		}
 		else
 		{
-			const int bx0 = static_cast<int>(cx - bs * 0.5f), by0 = static_cast<int>(cy - bs * 0.5f), bx1 = static_cast<int>(cx + bs * 0.5f), by1 = static_cast<int>(cy + bs * 0.5f);
-			pie_UniTransBoxFill(bx0, by0, bx1, by1, pal_RGBA(8, 12, 40, 255));
-			iV_Box(bx0, by0, bx1, by1, rim);
-			if (on)
+			gradientBox(x, y, x1, y1, hover ? rgba(52, 70, 120, 235) : rgba(30, 42, 78, 225), hover ? rgba(34, 48, 92, 235) : rgba(16, 24, 50, 225), 4);
+			iV_Box(x, y, x1 - 1, y1 - 1, hover ? rgba(120, 180, 240) : rgba(64, 104, 160));
+		}
+		if (down) { fillBox(x, y, x1, y1, rgba(255, 255, 255, 30)); }
+		const int q = std::min(h - static_cast<int>(8 * s), static_cast<int>(18 * s));
+		const int ix = (b == B_CLOSE || !s_labels) ? x + (w - q) / 2 : x + static_cast<int>(7 * s);
+		const int iy = y + (h - q) / 2;
+		const PIELIGHT ink = on || hover ? rgba(235, 248, 255) : rgba(170, 195, 230);
+		if (isViewBtn(b)) { viewIcon(b, ix, iy, q, on); }
+		else if (b == B_RES)
+		{
+			// Rohstoffe: gruener Ring wie die Oelquellen auf der Karte
+			const float cx = ix + q * 0.5f, cy = iy + q * 0.5f, r = q * 0.5f;
+			const UBYTE a = on ? 255 : 150;
+			pie_DrawSoftRoundedBox(cx - r, cy - r, cx + r, cy + r, pal_RGBA(140, 255, 100, a), r, 1.f);
+			pie_DrawSoftRoundedBox(cx - r * 0.62f, cy - r * 0.62f, cx + r * 0.62f, cy + r * 0.62f, pal_RGBA(10, 30, 8, 255), r * 0.62f, 1.f);
+			if (!on) { iV_Line(ix, iy + q, ix + q, iy, rgba(230, 90, 80)); }
+		}
+		else if (b == B_SPLIT || b == B_FULL)
+		{
+			// Teilung als kleines Bild: zwei Haelften bzw. ein ganzer Schirm
+			const int ih = q * 3 / 4, iy2 = y + (h - ih) / 2;
+			iV_Box(ix, iy2, ix + q, iy2 + ih, ink);
+			if (b == B_SPLIT)
 			{
-				const PIELIGHT ck = pal_RGBA(140, 255, 120, 255);
-				for (int t = 0; t < 2; ++t)
-				{
-					iV_Line(bx0 + 2, (by0 + by1) / 2 + t, (bx0 + bx1) / 2 - 1, by1 - 3 + t, ck);
-					iV_Line((bx0 + bx1) / 2 - 1, by1 - 3 + t, bx1 - 2, by0 + 2 + t, ck);
-				}
+				fillBox(ix + 2, iy2 + 2, ix + q / 2 - 1, iy2 + ih - 1, withAlpha(ink, 200));
+				iV_Line(ix + q / 2, iy2, ix + q / 2, iy2 + ih, ink);
+			}
+			else { fillBox(ix + 2, iy2 + 2, ix + q - 1, iy2 + ih - 1, withAlpha(ink, 200)); }
+		}
+		else
+		{
+			// Schliessen: Kreuz
+			for (int t = -1; t <= 1; ++t)
+			{
+				iV_Line(ix + 3 + t, iy + 3, ix + q - 3 + t, iy + q - 3, hover ? rgba(255, 150, 140) : ink);
+				iV_Line(ix + q - 3 + t, iy + 3, ix + 3 + t, iy + q - 3, hover ? rgba(255, 150, 140) : ink);
 			}
 		}
-		modui::text(btnLabel(b), x + static_cast<int>(8.f * s + bs), y + (h - fh) / 2 - 1, on || hover ? modui::buttonText(true) : pal_RGBA(178, 190, 220, 255), sc);
-		return;
-	}
-	if (b == B_SPLIT || b == B_FULL)
-	{
-		// Teilung als kleines Bild: zwei Haelften bzw. ein ganzer Schirm, daneben die Beschriftung
-		const bool on = (b == B_SPLIT && s_mode == 2) || (b == B_FULL && s_mode == 1);
-		modui::wzButton(x, y, w, h, "", on, hover, down, sc, nullptr);
-		const int iw = static_cast<int>(16 * s), ih = static_cast<int>(10 * s);
-		const int ix = x + static_cast<int>(5 * s), iy = y + (h - ih) / 2;
-		const PIELIGHT ic = on ? pal_RGBA(150, 210, 255, 255) : pal_RGBA(150, 165, 210, 255);
-		iV_Box(ix, iy, ix + iw, iy + ih, ic);
-		if (b == B_SPLIT)
+		if (s_labels && b != B_CLOSE)
 		{
-			pie_UniTransBoxFill(ix + 2, iy + 2, ix + iw / 2 - 1, iy + ih - 1, pal_RGBA(ic.byte.r, ic.byte.g, ic.byte.b, 200));
-			iV_Line(ix + iw / 2, iy, ix + iw / 2, iy + ih, ic);
+			modui::text(btnLabel(b), ix + q + static_cast<int>(7 * s), y + (h - fh) / 2 - 1, on ? rgba(255, 255, 255) : (hover ? COL_TITLE : COL_TEXT), sc);
 		}
-		else
-		{
-			pie_UniTransBoxFill(ix + 2, iy + 2, ix + iw - 1, iy + ih - 1, pal_RGBA(ic.byte.r, ic.byte.g, ic.byte.b, 200));
-		}
-		const int tx = ix + iw + static_cast<int>(6 * s);
-		modui::text(btnLabel(b), tx, y + (h - fh) / 2 - 1, modui::buttonText(on || hover), sc);
 		return;
 	}
 	const bool on = (b == B_MAP && s_mode != 0) || (b == B_SYM && modtactical::enabled());
@@ -512,16 +631,16 @@ void ensureScreen()
 	screen->psForm->hide();   // durchlaessige Wurzel (siehe modpaint)
 	s_btn.clear();
 	static const char *tips[B_COUNT] = {
-		"Map: strategic map - also opens with a click on the minimap. Home: split screen, End: back to the battlefield",
-		"Symbols: at medium and far zoom the units are shown as military map symbols instead of models/sprites",
-		"Split screen: strategic map on the left half, battlefield on the right half (Home)",
-		"Single view: strategic map over the whole screen",
-		"Close the strategic map - back to the battlefield (End)",
-		"Terrain: the ground in its own colours with relief",
-		"Cartographic: paper map with contour lines",
-		"Elevation: height colours with contour lines",
-		"Strategic: dark relief - the symbols stand out the most",
-		"Resource icons: all oil resources (not yet explored ones dimmed) and the derricks standing on them" };
+		"Strategische Karte - öffnet auch mit einem Klick auf die Minikarte. Pos1: geteilter Bildschirm, Ende: zurück zum Schlachtfeld",
+		"Symbole: bei mittlerem und weitem Zoom zeigen sich die Einheiten als militärische Kartenzeichen statt als Modelle",
+		"Geteilter Bildschirm: links die strategische Karte, rechts das Schlachtfeld (Pos1)",
+		"Strategische Karte über den ganzen Bildschirm",
+		"Karte schließen - zurück zum Schlachtfeld (Ende)",
+		"Gelände: der Boden in seinen eigenen Farben mit Relief",
+		"Karte: Papierkarte mit Höhenlinien",
+		"Höhen: Höhenschichtfarben mit Höhenlinien",
+		"Strategisch: dunkles Relief - die Zeichen stechen am deutlichsten hervor",
+		"Rohstoffe: alle Ölquellen (unerkundete gedämpft) und die Bohrtürme darauf" };
 	for (int b = 0; b < B_COUNT; ++b)
 	{
 		auto w = std::make_shared<W_BUTTON>();
@@ -575,20 +694,41 @@ void layout()
 	const int iw = static_cast<int>(34 * s), ih = static_cast<int>(22 * s);
 	s_btn[B_MAP]->setGeometry(rx + 2 * bw + gap - 2 * iw - gap, ry - (ih - bh), iw, ih);
 	s_btn[B_SYM]->setGeometry(rx + 2 * bw + gap - iw, ry - (ih - bh), iw, ih);
-	// Titelleiste der Karte: links die Anzeigearten und "Resource Icons", rechts Teilung (Haelfte / ganz) und "Close"
+	// Kopfleiste der Karte: links Titel, Anzeigearten (eine Gruppe) und Rohstoffe, rechts Haelfte / Ganz / Schliessen
 	const Rect p = panel();
-	const int by = static_cast<int>(p.y0 + (barH() - static_cast<float>(bh)) * 0.5f);
-	const int sw = static_cast<int>(64 * s);
-	s_btn[B_CLOSE]->setGeometry(static_cast<int>(p.x1) - bw - gap * 2, by, bw, bh);
-	s_btn[B_FULL]->setGeometry(static_cast<int>(p.x1) - bw - sw - gap * 3, by, sw, bh);
-	s_btn[B_SPLIT]->setGeometry(static_cast<int>(p.x1) - bw - 2 * sw - gap * 4, by, sw, bh);
-	int cx = static_cast<int>(p.x0) + modui::textWidth("Strategic map", modui::sizeClassFor(s)) + static_cast<int>(22 * s);
-	for (int b = B_V_TERRAIN; b <= B_RES; ++b)
+	const int hh = static_cast<int>(barH() - 8.f * s);
+	const int by = static_cast<int>(p.y0 + (barH() - static_cast<float>(hh)) * 0.5f);
+	const int pad = static_cast<int>(10 * s), seg = static_cast<int>(2 * s), grp = static_cast<int>(12 * s);
+	const int titleW = modui::textWidth("STRATEGISCHE KARTE", std::min(2, modui::sizeClassFor(s) + 1)) + static_cast<int>(18 * s);
+	auto need = [&](bool labels, bool title) {
+		int n = pad * 2 + (title ? titleW : 0);
+		for (int b = B_V_TERRAIN; b <= B_V_STRAT; ++b) { n += headWidth(b, s, labels) + seg; }
+		n += grp + headWidth(B_RES, s, labels) + grp;
+		n += headWidth(B_SPLIT, s, labels) + headWidth(B_FULL, s, labels) + headWidth(B_CLOSE, s, labels) + 2 * seg + grp;
+		n += s_mode == 1 ? static_cast<int>(56 * s) : 0;
+		return n;
+	};
+	const int avail = static_cast<int>(p.x1 - p.x0);
+	s_title = need(true, true) <= avail || need(false, true) <= avail;
+	s_labels = need(true, s_title) <= avail;
+	if (!s_labels) { s_title = need(false, true) <= avail; }
+	int cx = static_cast<int>(p.x0) + pad + (s_title ? titleW : 0);
+	for (int b = B_V_TERRAIN; b <= B_V_STRAT; ++b)
 	{
-		const int cw = checkWidth(b, s);
-		if (b == B_RES) { cx += static_cast<int>(12 * s); }
-		s_btn[b]->setGeometry(cx, by, cw, bh);
-		cx += cw + gap;
+		const int cw = headWidth(b, s, s_labels);
+		s_btn[b]->setGeometry(cx, by, cw, hh);
+		cx += cw + seg;
+	}
+	cx += grp;
+	s_btn[B_RES]->setGeometry(cx, by, headWidth(B_RES, s, s_labels), hh);
+	// ganzer Bildschirm: rechts oben sitzt das Zahnrad (Spielmenue) - die Knoepfe bleiben links davon
+	int rx2 = static_cast<int>(p.x1) - pad - (s_mode == 1 ? static_cast<int>(56 * s) : 0);
+	for (int b : { B_CLOSE, B_FULL, B_SPLIT })
+	{
+		const int cw = headWidth(b, s, s_labels);
+		rx2 -= cw;
+		s_btn[b]->setGeometry(rx2, by, cw, hh);
+		rx2 -= (b == B_CLOSE ? grp : seg);
 	}
 	for (int b = B_SPLIT; b < B_COUNT; ++b) { s_btn[b]->show(s_mode != 0); }
 }
@@ -718,10 +858,11 @@ void draw()
 	if (s_mode == 0 || selectedPlayer >= MAX_PLAYERS || gameWorld.map.width <= 0) { return; }
 	const float sc = modui::uiScale();
 	const Rect p = panel(), a = mapArea();
-	// Grund und Gelaende
-	pie_UniTransBoxFill(static_cast<int>(p.x0), static_cast<int>(p.y0), static_cast<int>(p.x1), static_cast<int>(p.y1), pal_RGBA(8, 12, 22, 255));
+	// Grund (Weltraum) und Gelaende mit leuchtendem Rand
+	drawSpace(p);
 	if (s_gfx == nullptr) { rebuildTexture(); }
 	drawTerrain();
+	drawMapEdge(a);
 	// Gitter (alle 16 Felder); (22.11.) kein grauer Blauschleier mehr ueber dem Gelaende
 	const PIELIGHT gridCol = s_view == V_CARTO ? pal_RGBA(90, 70, 50, 45) : pal_RGBA(170, 210, 255, 34);
 	const float step = static_cast<float>(world_coord(16));
@@ -837,8 +978,20 @@ void draw()
 		line(glm::vec2(x0, y0), glm::vec2(x1, y0), 1.5f, pal_RGBA(150, 230, 255, 220)); line(glm::vec2(x1, y0), glm::vec2(x1, y1), 1.5f, pal_RGBA(150, 230, 255, 220));
 		line(glm::vec2(x1, y1), glm::vec2(x0, y1), 1.5f, pal_RGBA(150, 230, 255, 220)); line(glm::vec2(x0, y1), glm::vec2(x0, y0), 1.5f, pal_RGBA(150, 230, 255, 220));
 	}
-	// Titelleiste (WZ-Stil) und Trennlinie zur 3D-Ansicht
-	modui::wzPanel(static_cast<int>(p.x0), static_cast<int>(p.y0), static_cast<int>(p.x1), static_cast<int>(p.y0 + barH()), "Strategic map", modui::sizeClassFor(sc));
+	// Kopfleiste im Flotten-Stil und Trennlinie zur 3D-Ansicht
+	{
+		using namespace modfleet;
+		const int hx0 = static_cast<int>(p.x0), hy0 = static_cast<int>(p.y0), hx1 = static_cast<int>(p.x1), hy1 = static_cast<int>(p.y0 + barH());
+		gradientBox(hx0, hy0, hx1, hy1, rgba(24, 36, 70, 240), rgba(10, 15, 34, 240), 6);
+		fillBox(hx0, hy0 + 1, hx1, hy0 + 2, rgba(140, 215, 255, 60));
+		hGradientBox(hx0 + 12, hy1 - 2, hx1 - 12, hy1, rgba(120, 220, 255, 230), rgba(54, 98, 142, 160), 12);
+		if (s_title)
+		{
+			const int tsc = std::min(2, modui::sizeClassFor(sc) + 1);
+			const int fh = tsc <= 0 ? 9 : (tsc == 1 ? 12 : 16);
+			modui::text("STRATEGISCHE KARTE", hx0 + static_cast<int>(12 * sc), hy0 + (hy1 - hy0 - fh) / 2 - 1, COL_TITLE, tsc);
+		}
+	}
 	if (s_mode == 2)
 	{
 		pie_UniTransBoxFill(static_cast<int>(p.x1) - 2, 0, static_cast<int>(p.x1) + 2, static_cast<int>(p.y1), pal_RGBA(150, 200, 255, 200));
