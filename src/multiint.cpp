@@ -5221,6 +5221,7 @@ void saveSetup()
 	j["alliance"] = static_cast<int>(game.alliance);
 	j["timeLimit"] = static_cast<int>(game.gameTimeLimitMinutes);
 	j["biome"] = static_cast<int>(modbiome::chosen());
+	j["ebene"] = modbiome::chosenLevel();
 	nlohmann::json slots = nlohmann::json::array();
 	for (unsigned p = 0; p < game.maxPlayers && p < MAX_PLAYERS; ++p)
 	{
@@ -5257,6 +5258,7 @@ bool loadSetup()
 	setAlliance(j.value("alliance", static_cast<int>(game.alliance)));
 	setTimeLimit(j.value("timeLimit", 0));
 	modbiome::choose(j.value("biome", 0) == static_cast<int>(modbiome::Biome::Gruen) ? modbiome::Biome::Gruen : modbiome::Biome::Standard);
+	modbiome::chooseLevel(j.value("ebene", 0) == 3 ? 3 : 0);
 	const nlohmann::json slots = j.value("slots", nlohmann::json::array());
 	for (unsigned p = 0; p < game.maxPlayers && p < MAX_PLAYERS && p < slots.size(); ++p)
 	{

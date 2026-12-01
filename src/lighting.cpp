@@ -342,6 +342,12 @@ void updateFogDistance(float distance)
 
 void setDefaultFogColour()
 {
+	// MOD (01.12. 18:53): tiefer Weltraum - dunkler, leicht blauer Dunst (die Himmelskugel liegt dahinter)
+	if (modbiome::spaceActive())
+	{
+		pie_SetFogColour(pal_RGBA(4, 6, 14, 255));
+		return;
+	}
 	switch (currentMapTileset)
 	{
 		case MAP_TILESET::ARIZONA:

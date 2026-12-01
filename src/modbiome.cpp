@@ -23,7 +23,8 @@ namespace
 {
 Biome s_chosen = Biome::Standard;
 Biome s_active = Biome::Standard;
-bool s_loadedGreen = false;
+int s_loadedVariant = 0;
+int s_chosenLevel = 0;
 }
 
 Biome chosen() { return s_chosen; }
@@ -31,7 +32,20 @@ void choose(Biome b) { s_chosen = b; }
 
 void startGame(bool fromSkirmishMenu)
 {
-	s_active = fromSkirmishMenu ? s_chosen : Biome::Standard;
+	s_active = fromSkirmishMenu ? (s_chosenLevel == 3 ? Biome::Weltraum : s_chosen) : Biome::Standard;
+}
+
+int chosenLevel() { return s_chosenLevel; }
+void chooseLevel(int level) { s_chosenLevel = level; }
+
+bool spaceActive()
+{
+	return s_active == Biome::Weltraum && bMultiPlayer;
+}
+
+int tileVariant()
+{
+	return greenTiles() ? 1 : (spaceActive() ? 2 : 0);
 }
 
 Biome active() { return s_active; }
@@ -42,7 +56,7 @@ bool greenTiles()
 	return s_active == Biome::Gruen && bMultiPlayer && currentMapTileset == MAP_TILESET::ARIZONA;
 }
 
-void noteLoaded(bool green) { s_loadedGreen = green; }
+void noteLoaded(int variant) { s_loadedVariant = variant; }
 
 bool greenTree(const WzString &featureId, uint32_t variant, GreenTree &out)
 {
@@ -73,8 +87,8 @@ bool greenTree(const WzString &featureId, uint32_t variant, GreenTree &out)
 
 void syncAfterLoad()
 {
-	if (!texTilesetTexturesLoaded() || greenTiles() == s_loadedGreen) { return; }
-	debug(LOG_INFO, "MOD: Gelaende-Variante wechselt (%s) - Bodenkacheln neu laden", greenTiles() ? "gruen" : "standard");
+	if (!texTilesetTexturesLoaded() || tileVariant() == s_loadedVariant) { return; }
+	debug(LOG_INFO, "MOD: Gelaende-Variante wechselt (%d) - Bodenkacheln neu laden", tileVariant());
 	reloadTileTextures();
 	dirtyAllSectors();
 	setDefaultFogColour();

@@ -20,6 +20,7 @@
 #include "modlayer.h"
 #include "modlayermap.h"
 #include "modterrain.h"
+#include "modbiome.h"
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
@@ -73,6 +74,7 @@ void draw(const glm::mat4 &viewMatrix)
 {
 	if (selectedPlayer >= MAX_PLAYERS || getViewDistance() > MAX_VIEW_DISTANCE) { return; }
 	if (modlayermap::worldsExist() && modlayermap::viewLayer() != modlayer::SURFACE) { return; }   // kein Gras im Untergrund/Orbit
+	if (modbiome::spaceActive()) { return; }   // und keins im tiefen Weltraum
 	const char *bname = "desert";
 	const int biome = biomeIndex(bname);
 	static const iIMDShape *shapes[4][VARIANTS] = {};

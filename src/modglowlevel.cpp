@@ -113,6 +113,24 @@ int glowHook(const iIMDShape *lvl, int pieFlag, const glm::mat4 &model, const gl
 		}
 		return a;
 	}
+	// (Wunsch 01.12. 18:46 "Duesentriebwerke, die schoen blau und gelbweiss leuchten"): Triebwerks-Strahl (Anbauteile ModPartJet*,
+	// w/jetengine.py) - hell mit schnellem Flackern, wirft blau-weisses Licht in die Umgebung
+	if (tex.find("glowlvl-jet") != std::string::npos)
+	{
+		const int a = std::clamp(static_cast<int>(222.f + 22.f * std::sin(t * 41.f + ph) + 11.f * std::sin(t * 97.f + ph * 2.3f)), 0, 255);
+		if (!(pieFlag & pie_BUTTON))
+		{
+			const glm::vec3 c = (glm::vec3(lvl->min) + glm::vec3(lvl->max)) * 0.5f;
+			const glm::vec3 wp = glm::vec3(model * glm::vec4(c, 1.f));
+			LIGHT l;
+			l.position = Vector3i(static_cast<int>(wp.x), static_cast<int>(wp.y), static_cast<int>(-wp.z));
+			l.range = 200;
+			l.colour = pal_Colour(110, 170, 255);
+			l.intensity = 0.7f * static_cast<float>(a) / 255.f;
+			getCurrentLightingData().lights.push_back(l);
+		}
+		return a;
+	}
 	// ruhiges Leuchten (Augen): leichtes Flackern
 	// (Wunsch 23.11. 04:23 "Kommandoturm 'Auge' leuchtet, pulsiert und hat Godrays"): "eyecmd" pulsiert langsam und kraeftig
 	const bool cmdEye = tex.find("eyecmd") != std::string::npos;

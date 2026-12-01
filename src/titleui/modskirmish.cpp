@@ -591,7 +591,10 @@ void buildAll()
 		{"Bündnisse", {{"Keine", NO_ALLIANCES}, {"Erlaubt", ALLIANCES}, {"Fest", ALLIANCES_TEAMS}}, [] { return static_cast<int>(game.alliance); }, [](int v) { modskirmishapi::setAlliance(v); }},
 		{"Zeitlimit (min)", {{"Aus", 0}, {"30", 30}, {"60", 60}, {"90", 90}}, [] { return static_cast<int>(game.gameTimeLimitMinutes); }, [](int v) { modskirmishapi::setTimeLimit(v); }},
 	};
-	if (modskirmishapi::tileset() == 0)
+	// (Wunsch 01.12. 18:46 "Ebene: Normal / Nur Orbit / Nur Untergrund / Nur Weltraum"): erst Normal und Weltraum (tiefer Raum mit
+	// Himmelskugel und verwaschenem Weltraum-Boden); Orbit/Untergrund folgen
+	rules.push_back({"Ebene", {{"Normal", 0}, {"Weltraum", 3}}, [] { return modbiome::chosenLevel(); }, [](int v) { modbiome::chooseLevel(v); }});
+	if (modskirmishapi::tileset() == 0 && modbiome::chosenLevel() != 3)
 	{
 		// MOD (01.12.): Wuestenkarten koennen auch gruen gespielt werden
 		rules.push_back({"Gelände", {{"Wüste", 0}, {"Grün", 1}}, [] { return static_cast<int>(modbiome::chosen()); }, [](int v) { modbiome::choose(v == 1 ? modbiome::Biome::Gruen : modbiome::Biome::Standard); }});

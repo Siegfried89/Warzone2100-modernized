@@ -5563,6 +5563,13 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 	{
 		return;
 	}
+	// MOD (Wunsch 01.12. 18:53/18:57): Gefecht im tiefen Weltraum - Himmelskugel mit Sternen und farbigen Nebeln rundum (auch unter der
+	// Karte), dreht sich kaum merklich
+	if (modbiome::spaceActive())
+	{
+		pie_DrawSkySphere("texpages/page-1473-spacesky.png", skybox_scale, projectionMatrix, skyboxViewMatrix * glm::rotate(RADIANS(wind * 0.1f), glm::vec3(0.f, 1.f, 0.f)));
+		return;
+	}
 	// MOD (16.11.): Orbit - Himmel mit Dunst und tiefer Planetenboden rundum (keine schwarzen Raender, weicher Uebergang)
 	if (modlayermap::viewLayer() == modlayer::ORBIT)
 	{
