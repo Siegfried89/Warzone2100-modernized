@@ -774,6 +774,11 @@ static void setScreenDispWithPerspective(SCREEN_DISP_DATA *sDisplay, const glm::
 
 void setSkyBox(const char *page, float mywind, float myscale)
 {
+	// MOD (01.12.): Gelaende "Gruen" - statt des Wuestenhimmels der graublaue Himmel (die Karte/der Spielstand merkt sich trotzdem den Wuestenhimmel)
+	if (page != nullptr && modbiome::greenTiles() && strcmp(page, "texpages/page-25-sky-arizona.png") == 0)
+	{
+		page = "texpages/page-25-sky-urban.png";
+	}
 	windSpeed = mywind;
 	skybox_baseWindSpeed = mywind;
 	wind = 0.0f;

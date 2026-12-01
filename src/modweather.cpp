@@ -2,6 +2,7 @@
 // MOD: Wetter (siehe modweather.h)
 
 #include "modweather.h"
+#include "modbiome.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/physfs_ext.h"
@@ -162,7 +163,9 @@ Mode pickEvent()
 	const unsigned r = rnd() % 100;
 	switch (currentMapTileset)
 	{
-	case MAP_TILESET::ARIZONA:  return r < 60 ? M_SAND : (r < 85 ? M_THUNDER : M_RAIN);
+	case MAP_TILESET::ARIZONA:
+		if (modbiome::greenTiles()) { return r < 65 ? M_RAIN : M_THUNDER; }   // MOD (01.12.): gruenes Gelaende - Regen statt Sandsturm
+		return r < 60 ? M_SAND : (r < 85 ? M_THUNDER : M_RAIN);
 	case MAP_TILESET::URBAN:    return r < 42 ? M_RAIN : (r < 78 ? M_THUNDER : M_SAND);
 	case MAP_TILESET::ROCKIES:  return r < 55 ? M_SNOW : M_BLIZZARD;
 	}
