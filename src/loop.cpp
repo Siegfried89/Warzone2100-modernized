@@ -44,6 +44,7 @@
 
 #include "loop.h"
 #include "modguard.h"
+#include "modspacemap.h"
 #include "modmines.h"
 #include "modai.h"
 #include "modfactech.h"
@@ -602,6 +603,7 @@ static void gameStateUpdate()
 	// Actually send pending droid orders.
 	sendQueuedDroidInfo();
 
+	modguard::run("modspacemap", [&] { modspacemap::convertIfNeeded(); });   // MOD (01.12. 23:46): Weltraum-Gefecht - Karte zu Asteroiden-Plattformen
 	modguard::run("modlayermap", [&] { modlayermap::ensureWorlds(); });   // MOD: Ebenen - Untergrund-/Orbit-Karte aus der Kartenkennung erzeugen (einmal, auf jedem Rechner gleich)
 	modguard::run("modlayer", [&] { modlayer::applyLoadedState(); });  // MOD (17.11.): Ebenen aus dem Spielstand (Felder nachbohren, Objekte in die Karte ihrer Ebene umtragen)
 

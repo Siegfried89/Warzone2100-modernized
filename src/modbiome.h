@@ -20,7 +20,7 @@ enum class Biome : uint8_t
 {
 	Standard = 0,
 	Gruen = 1,
-	Weltraum = 2,   ///< (Wunsch 01.12. 18:53 "Nur Weltraum"): Gefecht im tiefen Raum - Himmelskugel, verwaschener Weltraum als Boden
+	Weltraum = 2,   ///< (Wunsch 01.12. 18:53/23:46 "Nur Weltraum"): freischwebende Asteroiden-Plattformen in der Himmelskugel (modspacemap)
 };
 
 /// (Wunsch 01.12. 18:46 "Ebene: Normal / Nur Orbit / Nur Untergrund / Nur Weltraum"): Auswahl "Ebene" im Gefechtsmenue (0 Normal, 3 Weltraum)
@@ -28,7 +28,7 @@ int chosenLevel();
 void chooseLevel(int level);
 /// laufende Partie im tiefen Weltraum? (Gefecht mit Ebene "Weltraum")
 bool spaceActive();
-/// Bodenkachel-Satz, der jetzt gilt: 0 Standard, 1 gruen, 2 Weltraum
+/// Bodenkachel-Satz, der jetzt gilt: 0 Standard, 1 gruen
 int tileVariant();
 
 /// Auswahl im Gefechtsmenue (gilt fuer das naechste Gefecht)

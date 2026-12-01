@@ -163,10 +163,9 @@ bool texLoad(const char *fileName)
 	free(buffer);
 
 	// MOD (01.12.): Gelaende-Variante "Gruen" (nur Gefecht auf Wuestenkarten): eigene Radarfarben und Bodenkacheln
-	// (01.12. 18:53) bzw. "Weltraum": verwaschener Weltraum als Boden fuer jede Kachelnummer (w/spacesky.py)
 	const int modVariant = modbiome::tileVariant();
 	const bool modGreen = modVariant != 0;
-	const char *modVarDir = modVariant == 2 ? "weltraum" : "gruen";
+	const char *modVarDir = "gruen";
 	modbiome::noteLoaded(modVariant);
 	const std::string modVarRadar = astringf("texpages/%s.radar", modVarDir);
 	if (modGreen && PHYSFS_exists(modVarRadar.c_str()) && loadFile(modVarRadar.c_str(), &buffer, &size))

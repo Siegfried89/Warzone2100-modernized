@@ -85,6 +85,11 @@ struct IslandModel
 	float scale = 1.f;
 };
 const std::vector<IslandModel> &orbitIslandModels();
+/// MOD (01.12. 23:46, Weltraum-Gefecht modspacemap): passendes MF-Asteroiden-Modell fuer eine Plattform (Rechteck x0,y0 w x h Felder);
+/// false = keine MF-Asteroiden-Daten
+bool asteroidFor(int x0, int y0, int w, int h, IslandModel &out);
+/// Plattform-Kachel (Nummer relativ zu MOD_TILE_ISLAND0) fuer Feld x,y: Muster der groessten MF-Plattform, nie Fels; -1 = keine Daten
+int platformTile(int x, int y);
 /// MOD (17.11.): Farbe des Planetenbodens unter dem Orbit (Oberflaechenkarte, je Feld, mit Relief). true, wenn gerade die
 /// Orbit-Karte in gameWorld.map liegt; rgb dann gesetzt.
 bool orbitFloorColour(int x, int y, uint8_t rgb[3]);
