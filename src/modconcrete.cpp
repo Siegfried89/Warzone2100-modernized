@@ -161,7 +161,7 @@ int classicDecal(WorldMapState &m, int x, int y, int decalNo, bool waterOnly)
 	const MAPTILE *t = mapTile(m, x, y);
 	// (18.11.) auch Felder mit Gestruepp-/Decal-Kachel bekommen den weichen Rand - in der Klassik ist jede Kachel ein Decal, und rund um die
 	// Gebaeude liegen fast nur solche Felder (deshalb endete der Beton dort hart an der Kachelkante, an der LZ aber weich)
-	if (TileNumber_tile(t->texture) == MOD_TILE_VOID) { return decalNo; }
+	if (TileNumber_tile(t->texture) == MOD_TILE_VOID || TileNumber_tile(t->texture) == MOD_TILE_SPACEVOID) { return decalNo; }
 	const unsigned char tt = terrainType(t);
 	// (18.11. 12:19 "der Beton soll nicht in Strassen hineinbluten - da sollte die Strasse Vorrang haben"): kein Betonrand auf Strassenfeldern
 	if (tt == TER_WATER || tt == TER_CLIFFFACE || roadTile(t)) { return decalNo; }

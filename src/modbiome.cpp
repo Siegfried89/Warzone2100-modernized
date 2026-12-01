@@ -46,7 +46,7 @@ bool spaceActive()
 
 int tileVariant()
 {
-	return greenTiles() ? 1 : (spaceActive() ? 2 : 0);
+	return greenTiles() ? 1 : 0;   // (01.12. 23:46) Weltraum hat keinen eigenen Boden mehr - dort sind es Asteroiden-Plattformen (modspacemap)
 }
 
 Biome active() { return s_active; }

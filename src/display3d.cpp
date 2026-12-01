@@ -73,6 +73,7 @@
 #include "modfort.h"
 #include "modterrain.h"
 #include "modgrass.h"
+#include "modspacemap.h"
 #include "keybind.h"
 #include "main.h"
 #include "hci.h"
@@ -2625,11 +2626,13 @@ bool clipFeatureOnScreen(FEATURE *psFeature)
 // schreiben keine Tiefe (terrain.cpp), daher sieht man die Asteroiden bis unten; darunter der verschwommene Planetenboden.
 static void displayOrbitAsteroids(const glm::mat4 &viewMatrix)
 {
-	if (modlayermap::viewLayer() != modlayer::ORBIT) { return; }
+	// (01.12. 23:46) auch im Weltraum-Gefecht: Asteroiden unter den Plattformen (modspacemap)
+	const bool space = modbiome::spaceActive() && modlayermap::viewLayer() == modlayer::SURFACE;
+	if (modlayermap::viewLayer() != modlayer::ORBIT && !space) { return; }
 	static std::map<std::string, const iIMDShape *> cache;
 	static unsigned cacheGen = 0;
 	if (modelCacheStale(cacheGen)) { cache.clear(); }   // MOD (18.11.): Modelle wurden neu geladen
-	for (const modlayermap::IslandModel &m : modlayermap::orbitIslandModels())
+	for (const modlayermap::IslandModel &m : (space ? modspacemap::rocks() : modlayermap::orbitIslandModels()))
 	{
 		// (17.11.) kein Entfernungs-Abschnitt: die Plattform-Felder der Insel zeichnet das Gelaende auch in der Ferne - ohne den
 		// Asteroiden darunter sahen ferne Inseln wie flache Flecken aus (es sind nur wenige Modelle)
@@ -5680,7 +5683,8 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 /// damit der weite Boden ausserhalb der Karte nie Inseln oder Leere ueberdeckt.
 bool display3d_surroundingsFirst()
 {
-	return modlayermap::viewLayer() == modlayer::ORBIT;
+	// (01.12. 23:46) Weltraum-Gefecht: Himmelskugel zuerst, die Leere zwischen den Plattformen zeichnet nichts
+	return modlayermap::viewLayer() == modlayer::ORBIT || (modbiome::spaceActive() && modlayermap::viewLayer() == modlayer::SURFACE);
 }
 
 /// Camera height for a given averaged terrain height

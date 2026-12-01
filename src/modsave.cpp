@@ -4,6 +4,7 @@
 
 #include "modsave.h"
 #include "modbiome.h"
+#include "modspacemap.h"
 #include "modguard.h"
 #include "modlava.h"
 #include "modparts.h"
@@ -160,6 +161,7 @@ static nlohmann::json buildJson()
 		nlohmann::json j = nlohmann::json::object();
 		j["version"] = 1;
 		j["biome"] = static_cast<int>(modbiome::active());   // MOD (01.12.): Gelaende-Variante (0 Standard, 1 Gruen, 2 Weltraum)
+		j["spacemap"] = modspacemap::converted();   // (01.12. 23:46) Karte schon zu Asteroiden-Plattformen umgebaut (steht in den Kacheln)
 		std::vector<int> terrain, fuel;
 		std::vector<int64_t> oil;
 		modguard::run("modterrain", [&] { modterrain::saveState(terrain); });
@@ -316,6 +318,7 @@ static void applyJson(const nlohmann::json *j)
 		{
 			const int bv = (j->contains("biome") && (*j)["biome"].is_number_integer()) ? (*j)["biome"].get<int>() : 0;
 			modbiome::setActive(bv == 1 ? modbiome::Biome::Gruen : (bv == 2 ? modbiome::Biome::Weltraum : modbiome::Biome::Standard));   // (01.12.) 2 = Weltraum
+			modspacemap::setConverted(j->contains("spacemap") && (*j)["spacemap"].is_boolean() && (*j)["spacemap"].get<bool>());
 		}
 		modguard::run("modbiome", [&] { modbiome::syncAfterLoad(); });
 		std::vector<int> terrain, fuel;

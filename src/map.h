@@ -332,6 +332,9 @@ extern UBYTE terrainTypes[MAX_TILE_TEXTURES];
 /// 258.. = Plattform der MF-Asteroiden, danach Betonkacheln (mf/concrete.txt)
 #define MOD_TILE_VOID		256
 #define MOD_TILE_ISLAND0	258
+/// MOD (01.12. 23:46): Leere des Weltraum-Gefechts (modspacemap) - gesperrt wie die Orbit-Leere, zeichnet aber GAR NICHTS (dahinter die
+/// Himmelskugel); im Orbit bleibt 256 mit dem Planetenboden tief unten
+#define MOD_TILE_SPACEVOID	257
 #define MOD_TILE_MAX		2048
 /// MOD (Wunsch 30.11. "die Waende auch so wie in MF"): Zusatzkacheln, die als Fels gelten (texpages/modislandfels.txt)
 extern UBYTE modExtCliff[MOD_TILE_MAX - MOD_TILE_VOID];
@@ -340,7 +343,7 @@ static inline unsigned char terrainType(const MAPTILE *tile)
 {
 	const unsigned n = TileNumber_tile(tile->texture);
 	if (n < MAX_TILE_TEXTURES) { return terrainTypes[n]; }
-	if (n == MOD_TILE_VOID) { return TER_CLIFFFACE; }
+	if (n == MOD_TILE_VOID || n == MOD_TILE_SPACEVOID) { return TER_CLIFFFACE; }
 	return (n < MOD_TILE_MAX && modExtCliff[n - MOD_TILE_VOID]) ? TER_CLIFFFACE : TER_SANDYBRUSH;
 }
 

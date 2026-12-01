@@ -172,7 +172,8 @@ static gfx_api::buffer *geometryVBO = nullptr, *geometryIndexVBO = nullptr;
 static bool modOrbitVoidTile(const WorldMapState &mapState, int tx, int ty)
 {
 	if (tx < 0 || ty < 0 || tx >= mapState.width || ty >= mapState.height) { return false; }
-	return TileNumber_tile(mapTile(mapState, tx, ty)->texture) == MOD_TILE_VOID;
+	const unsigned n = TileNumber_tile(mapTile(mapState, tx, ty)->texture);
+	return n == MOD_TILE_VOID || n == MOD_TILE_SPACEVOID;   // (01.12.) auch die Weltraum-Leere
 }
 /// VBOs
 static gfx_api::buffer *waterVBO = nullptr, *waterIndexVBO = nullptr;
@@ -585,7 +586,7 @@ static TileDecalInfo getTileDecalInfo(WorldMapState& mapState, int i, int j)
 		const unsigned ownTile = TileNumber_tile(texValue);
 		const unsigned char ownType = terrainType(tile);
 		const int ownOrient = orient(texValue);
-		const bool ownNone = concreteTex >= 0 || ownTile == MOD_TILE_VOID;
+		const bool ownNone = concreteTex >= 0 || (ownTile == MOD_TILE_VOID || ownTile == MOD_TILE_SPACEVOID);
 		const bool ownRaster = modlayermap::isRasterTile(ownTile);
 		auto hardish = [](unsigned char t) { return t == TER_ROAD || t == TER_CLIFFFACE || t == TER_WATER; };
 		static const int DX[8] = {0, 1, 0, -1, 1, 1, -1, -1};
@@ -601,7 +602,7 @@ static TileDecalInfo getTileDecalInfo(WorldMapState& mapState, int i, int j)
 			if (modconcrete::overrideTexture(mapState, ni, nj, true) >= 0) { continue; }
 			const MAPTILE *nt = mapTile(mapState, ni, nj);
 			const unsigned nTile = TileNumber_tile(nt->texture);
-			if (nTile == MOD_TILE_VOID || nTile >= 510) { continue; }
+			if (nTile == MOD_TILE_VOID || nTile == MOD_TILE_SPACEVOID || nTile >= 510) { continue; }
 			const unsigned char nType = terrainType(nt);
 			if (isOnlyWater(mapState, ni, nj) && nTile == 17)
 			{
@@ -641,7 +642,7 @@ static TileDecalInfo getTileDecalInfo(WorldMapState& mapState, int i, int j)
 			if (ni < 0 || nj < 0 || ni >= mapState.width || nj >= mapState.height) { continue; }
 			const MAPTILE *nt = mapTile(mapState, ni, nj);
 			const bool nDecal = TILE_HAS_DECAL(nt) || modconcrete::overrideTexture(mapState, ni, nj, false) >= 0;
-			const bool otherKind = nDecal && concreteTex < 0 && terrainType(nt) != ownType && TileNumber_tile(nt->texture) != MOD_TILE_VOID;
+			const bool otherKind = nDecal && concreteTex < 0 && terrainType(nt) != ownType && TileNumber_tile(nt->texture) != MOD_TILE_VOID && TileNumber_tile(nt->texture) != MOD_TILE_SPACEVOID;
 			if (!nDecal || otherKind) { flags |= 1 << k; }
 		}
 		info.decalNo |= ((flags & 15) << 24) | ((flags >> 4) << 16);
@@ -1991,7 +1992,7 @@ static void updateLightMap(WorldMapState& mapState, const LightMap& lightmap)
 			// (17.11.: das Inselabstandsfeld in lightmap.a ist mit dem Shader-Fels entfallen - die Inselkacheln liegen unter den
 			// MF-Asteroiden-Modellen. Die Shader setzten dafuer alle Zusatzkacheln auf volle Helligkeit; das liess den Beton unter
 			// Gegner-Gebaeuden durch den Nebel des Krieges leuchten.)
-			if (TileNumber_tile(psTile->texture) == MOD_TILE_VOID)
+			if (TileNumber_tile(psTile->texture) == MOD_TILE_VOID || TileNumber_tile(psTile->texture) == MOD_TILE_SPACEVOID)
 			{
 				level = 0;
 			}

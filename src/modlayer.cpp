@@ -6,6 +6,7 @@
 #include "modapc.h"
 #include "lib/sound/tracklib.h"
 #include "modlayermap.h"
+#include "modspacemap.h"
 #include "modui.h"
 #include "modrosette.h"
 #include "modcombot.h"
@@ -855,6 +856,7 @@ void resetState()
 	s_shaftPos.clear();
 	s_loadObjs.clear(); s_loadDrills.clear(); s_loadPending = false;   // (17.11.) Spielstand
 	modlayermap::reset();
+	modspacemap::reset();   // MOD (01.12. 23:46)
 	s_current = s_target = SURFACE;
 	s_busy = false;
 	pie_SetFogSuppressed(false);

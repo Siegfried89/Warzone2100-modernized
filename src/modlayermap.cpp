@@ -26,6 +26,7 @@
 #include "lib/ivis_opengl/piepalette.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cctype>
 #include <array>
 #include <cstdint>
@@ -1106,6 +1107,62 @@ bool drillTile(int tileX, int tileY, int player, int revealRad)
 const std::vector<int> &drillLog()
 {
 	return s_drillLog;
+}
+
+bool asteroidFor(int x0, int y0, int w, int h, IslandModel &out)
+{
+	const std::vector<IslandShape> &lib = islandLibrary();
+	int best = -1;
+	float bestScore = 1e9f;
+	for (size_t i = 0; i < lib.size(); ++i)
+	{
+		const IslandShape &s = lib[i];
+		if (s.model.empty() || s.w <= 0 || s.h <= 0) { continue; }
+		// aehnliches Seitenverhaeltnis, bevorzugt die MF-Plattformen
+		const float a = static_cast<float>(w) / static_cast<float>(std::max(1, h)), b = static_cast<float>(s.w) / static_cast<float>(s.h);
+		const float score = std::abs(std::log(a / b)) + (s.preferred ? 0.f : 0.4f);
+		if (score < bestScore) { bestScore = score; best = static_cast<int>(i); }
+	}
+	if (best < 0) { return false; }
+	const IslandShape &s = lib[static_cast<size_t>(best)];
+	// eher etwas kleiner als die Plattform (die MF-Asteroiden ragen ueber ihre Plattform hinaus), Mitte auf die Mitte der Plattform
+	const float f = 0.8f * std::min(static_cast<float>(w) / static_cast<float>(s.w), static_cast<float>(h) / static_cast<float>(s.h));
+	const float cx = static_cast<float>(x0) + 0.5f * static_cast<float>(w), cy = static_cast<float>(y0) + 0.5f * static_cast<float>(h);
+	out.model = s.model;
+	out.rot = s.rot;
+	out.scale = s.scale * f;
+	out.worldX = static_cast<int>((cx - (0.5f * static_cast<float>(s.w) - s.ox) * f) * static_cast<float>(TILE_UNITS));
+	out.worldY = static_cast<int>((cy - (0.5f * static_cast<float>(s.h) - s.oy) * f) * static_cast<float>(TILE_UNITS));
+	return true;
+}
+
+int platformTile(int x, int y)
+{
+	static int shapeIdx = -2;
+	const std::vector<IslandShape> &lib = islandLibrary();
+	if (shapeIdx == -2)
+	{
+		shapeIdx = -1;
+		size_t area = 0;
+		for (size_t i = 0; i < lib.size(); ++i)
+		{
+			if (!lib[i].preferred) { continue; }
+			const size_t a = static_cast<size_t>(lib[i].w) * static_cast<size_t>(lib[i].h);
+			if (a > area) { area = a; shapeIdx = static_cast<int>(i); }
+		}
+	}
+	if (shapeIdx < 0 || static_cast<size_t>(shapeIdx) >= lib.size()) { return -1; }
+	const IslandShape &s = lib[static_cast<size_t>(shapeIdx)];
+	auto usable = [&](int v) { return v >= 0 && MOD_TILE_ISLAND0 + v < MOD_TILE_MAX && !modExtCliff[MOD_TILE_ISLAND0 + v - MOD_TILE_VOID]; };
+	// Muster aus dem Inneren der Plattform (Rand-Kacheln haben Kanten): Ausschnitt um die Mitte, gespiegelt fortgesetzt
+	const int iw = std::max(1, s.w / 2), ih = std::max(1, s.h / 2);
+	const int bx = s.w / 4, by = s.h / 4;
+	auto mirror = [](int v, int n) { const int p = v % (2 * n); return p < n ? p : 2 * n - 1 - p; };
+	const int sx = bx + mirror(std::abs(x), iw), sy = by + mirror(std::abs(y), ih);
+	const int v = s.t[static_cast<size_t>(std::min(sx, s.w - 1)) + static_cast<size_t>(std::min(sy, s.h - 1)) * static_cast<size_t>(s.w)];
+	if (usable(v)) { return v; }
+	const int c = s.t[static_cast<size_t>(s.w / 2) + static_cast<size_t>(s.h / 2) * static_cast<size_t>(s.w)];
+	return usable(c) ? c : -1;
 }
 
 const std::vector<IslandModel> &orbitIslandModels()
