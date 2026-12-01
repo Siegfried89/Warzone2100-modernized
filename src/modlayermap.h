@@ -71,6 +71,8 @@ bool drillTile(int tileX, int tileY, int player, int revealRad);
 
 /// (17.11.) gebohrte Felder in Reihenfolge, je vier Werte (x, y, Spieler, Aufdeckradius) - fuer den Spielstand; drillTile() spielt sie wieder ein
 const std::vector<int> &drillLog();
+/// (01.12.) Kachel gehoert zu einem Untergrund-Raster (Boden oder Wand, ein durchgehendes MF-Bild): keine Kachel-Uebergaenge untereinander
+bool isRasterTile(unsigned tile);
 /// alles freigeben (Spielende, neue Karte)
 void reset();
 /// MOD (16.11. 22:58): echte MF-Asteroiden unter den Orbit-Inseln (Weltposition des Modell-Ursprungs = Oberkante der Plattform)

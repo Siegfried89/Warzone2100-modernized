@@ -600,6 +600,7 @@ static TileDecalInfo getTileDecalInfo(WorldMapState& mapState, int i, int j)
 		const unsigned char ownType = terrainType(tile);
 		const int ownOrient = orient(texValue);
 		const bool ownNone = concreteTex >= 0 || ownTile == MOD_TILE_VOID;
+		const bool ownRaster = modlayermap::isRasterTile(ownTile);
 		auto hardish = [](unsigned char t) { return t == TER_ROAD || t == TER_CLIFFFACE || t == TER_WATER; };
 		static const int DX[8] = {0, 1, 0, -1, 1, 1, -1, -1};
 		static const int DY[8] = {-1, 0, 1, 0, -1, 1, 1, -1};
@@ -623,6 +624,9 @@ static TileDecalInfo getTileDecalInfo(WorldMapState& mapState, int i, int j)
 			}
 			const int nOrient = orient(nt->texture);
 			if (nTile == ownTile && nOrient == ownOrient && !classicWaterOnly) { continue; }
+			// MOD (Wunsch 01.12. "Waende GENAU wie in MF"): Untergrund-Raster (Boden, Wand) sind ein durchgehendes MF-Bild - zwischen ihnen
+			// kein Uebergang (der gespiegelte Nachbar stoerte das nahtlose Bild), Boden und Fels stossen hart aneinander wie in MF
+			if (ownRaster && modlayermap::isRasterTile(nTile)) { continue; }
 			const bool narrow = nTile == ownTile || nType == ownType || hardish(nType) || hardish(ownType) || classicWaterOnly;
 			lay[k] = static_cast<int>(nTile);
 			code[k] = nOrient | (narrow ? 8 : 0);
