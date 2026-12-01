@@ -72,6 +72,7 @@
 #include "mapgrid.h"
 #include "modfort.h"
 #include "modterrain.h"
+#include "modgrass.h"
 #include "keybind.h"
 #include "main.h"
 #include "hci.h"
@@ -1573,6 +1574,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayFeatures(viewMatrix, perspectiveViewMatrix);
 	displayOrbitAsteroids(viewMatrix);   // MOD: echte MF-Asteroiden unter den Orbit-Inseln
 	displayCraterPiles(viewMatrix);      // MOD (17.11. 14:14): Erdhaufen am Kraterrand
+	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	if (doWeDrawProximitys())
 	{
