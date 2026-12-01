@@ -81,11 +81,20 @@ void main()
 	float ndotv = clamp(dot(N, V), 0.0, 1.0);
 	// MOD (Wunsch 01.12. 16:20): Pfuetzen und nasse Strassen/Beton (Prepass-Alpha ueber 0; Wasser schreibt 0) spiegeln aus der Draufsicht
 	// kraeftiger als Wasser - sonst saehe man die Spiegelbilder kaum
-	float modF0 = (texture(prepassNormals, nUv).a > 0.02) ? 0.5 : F0;
+	// (17:12) nur echte Treffer (Fahrzeuge, Gebaeude) kraeftig; Fehlschuesse (Himmelsbild) nur schwach, sonst faerbt der Himmel die
+	// Pfuetzen und Strassen blau
+	bool modTerrain = texture(prepassNormals, nUv).a > 0.02;
+	float modHit = smoothstep(0.62, 0.78, ssr.a);
+	float modF0 = modTerrain ? mix(0.03, 0.5, modHit) : F0;
 	float F = modF0 + (1.0 - modF0) * pow(1.0 - ndotv, SCHLICK_EXPONENT);
 	// intensity is Tuning::intensity * overWaterMix (overall gain, not a floor).
 	// ssr is premultiplied; unpremultiply for the mix color, keep a as the weight.
 	vec3 refl = ssr.rgb / max(ssr.a, SSR_WEIGHT_EPSILON);
+	if (modTerrain)
+	{
+		// (Wunsch 17:35 "kein Blau in den Pfuetzen"): der Himmel (Fehlschuss) spiegelt sich grau, Gegenstaende in ihren Farben
+		refl = mix(vec3(dot(refl, vec3(0.299, 0.587, 0.114))), refl, modHit);
+	}
 	float mixAmt = clamp(ssrWeight * F * ssr.a * intensity, 0.0, 1.0);
 	if (linearLighting > 0.5)
 	{

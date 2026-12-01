@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "modui.h"
+#include "modfleetstyle.h"   // MOD (01.12.): Standard-Design
 
 #include "lib/framework/frame.h"
 #include "lib/ivis_opengl/bitimage.h"
@@ -128,15 +129,11 @@ PIELIGHT healthColour(int pct)
 
 void wzPanel(int x0, int y0, int x1, int y1, const char *title, int sizeClass)
 {
-	// wie WZ-Formulare: dunkelblaue Flaeche, heller Aussenrand, dunkler Innenrand
-	PIELIGHT bg = WZCOL_MENU_BACKGROUND;
-	bg.byte.a = 210;
-	pie_UniTransBoxFill(x0, y0, x1, y1, bg);
-	iV_Box(x0, y0, x1 - 1, y1 - 1, WZCOL_MENU_BORDER);
-	iV_Box(x0 + 1, y0 + 1, x1 - 2, y1 - 2, WZCOL_FORM_DARK);
+	// MOD (Wunsch 01.12. 14:01 "alle UIs auf unser Design"): Standard-Fenster im Flotten-Stil (wie alle WZ-Fenster, modfleet::panel)
+	modfleet::panel(x0, y0, x1, y1);
 	if (title != nullptr)
 	{
-		text(title, x0 + 5, y0 + 2, WZCOL_TEXT_MEDIUM, sizeClass);
+		text(title, x0 + 6, y0 + 3, modfleet::COL_LABEL, sizeClass);
 	}
 }
 
@@ -145,11 +142,24 @@ void wzButton(int x0, int y0, int w, int h, const std::string &label, bool activ
 	const int x1 = x0 + w, y1 = y0 + h;
 	// (Wunsch 22.11. 15:47 "Der Hintergrund ist richtig schlecht mit dem grau, der Kontrast ist nicht gut"): statt grauer Flaeche mit
 	// blauer Schrift jetzt dunkles Marineblau (wie die WZ-Formulare) mit heller, fast weisser Schrift; aktiv = kraeftiges Blau
-	PIELIGHT fill = active ? pal_RGBA(34, 62, 150, 240) : pal_RGBA(12, 18, 62, 230);
-	if (hover && !active) { fill = pal_RGBA(24, 38, 104, 238); }
-	if (down) { fill = pal_RGBA(52, 92, 196, 245); }
-	pie_UniTransBoxFill(x0, y0, x1, y1, fill);
-	iV_Box(x0, y0, x1 - 1, y1 - 1, active ? pal_RGBA(150, 200, 255, 255) : (hover ? pal_RGBA(120, 170, 255, 255) : pal_RGBA(58, 84, 172, 255)));
+	// (01.12.) im Flotten-Stil: Verlauf statt Flaeche, aktiv/unter der Maus mit hellem Rahmen und Lichthof
+	if (down)
+	{
+		modfleet::gradientBox(x0, y0, x1, y1, pal_RGBA(70, 110, 190, 245), pal_RGBA(40, 70, 140, 245), 4);
+	}
+	else if (active)
+	{
+		modfleet::gradientBox(x0, y0, x1, y1, pal_RGBA(62, 84, 150, 240), pal_RGBA(30, 44, 100, 240), 4);
+	}
+	else
+	{
+		modfleet::gradientBox(x0, y0, x1, y1, hover ? pal_RGBA(46, 58, 104, 238) : pal_RGBA(30, 38, 74, 230), hover ? pal_RGBA(26, 34, 70, 238) : pal_RGBA(14, 19, 44, 230), 4);
+	}
+	if (active || hover)
+	{
+		iV_Box(x0 - 1, y0 - 1, x1, y1, pal_RGBA(120, 210, 255, active ? 90 : 60));
+	}
+	iV_Box(x0, y0, x1 - 1, y1 - 1, active ? modfleet::COL_ACCENT : (hover ? pal_RGBA(120, 190, 255, 255) : pal_RGBA(66, 104, 164, 255)));
 	if (accent != nullptr)
 	{
 		pie_BoxFill(x0 + 2, y0 + 3, x0 + 5, y1 - 3, *accent);   // kleine Farbmarke (Art des Befehls)
