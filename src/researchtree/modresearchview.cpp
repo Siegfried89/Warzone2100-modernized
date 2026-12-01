@@ -1574,70 +1574,70 @@ void WzModResearchView::Impl::displayAll(int ox, int oy, int W, int H)
 }
 
 // ====================================================================== Widget
-WzModResearchView::WzModResearchView() : m(std::make_unique<Impl>()) {}
+WzModResearchView::WzModResearchView() : m_impl(std::make_unique<Impl>()) {}
 WzModResearchView::~WzModResearchView() = default;
 
 std::shared_ptr<WzModResearchView> WzModResearchView::make(const ResearchTreeContext& context)
 {
 	auto view = std::make_shared<WzModResearchView>();
-	Impl &m = *view->m;
-	m.ctx = context;
+	Impl &im = *view->m_impl;
+	im.ctx = context;
 	resetGoalsIfNewGame();
-	m.build();
-	m.cat = s_lastCat;
-	if (s_lastSelected >= 0 && s_lastSelected < static_cast<int>(m.topics.size()) && m.topics[s_lastSelected].shown)
+	im.build();
+	im.cat = s_lastCat;
+	if (s_lastSelected >= 0 && s_lastSelected < static_cast<int>(im.topics.size()) && im.topics[s_lastSelected].shown)
 	{
-		m.select(s_lastSelected, true);
+		im.select(s_lastSelected, true);
 	}
 	else
 	{
 		// erste laufende, sonst erste moegliche Forschung waehlen
 		int pick = -1;
-		for (const int wantCat : {m.cat, -1})
+		for (const int wantCat : {im.cat, -1})
 		{
 			for (const NodeState want : {NodeState::InProgress, NodeState::Available})
 			{
-				for (size_t i = 0; i < m.topics.size() && pick < 0; ++i)
+				for (size_t i = 0; i < im.topics.size() && pick < 0; ++i)
 				{
-					if (m.topics[i].shown && (wantCat < 0 || m.topics[i].cat == wantCat) && m.stateOf(static_cast<uint16_t>(i)) == want) { pick = static_cast<int>(i); }
+					if (im.topics[i].shown && (wantCat < 0 || im.topics[i].cat == wantCat) && im.stateOf(static_cast<uint16_t>(i)) == want) { pick = static_cast<int>(i); }
 				}
 			}
 		}
-		if (pick >= 0) { m.select(pick, true); }
+		if (pick >= 0) { im.select(pick, true); }
 	}
 
-	m.searchBox = std::make_shared<W_EDITBOX>();
-	view->attach(m.searchBox);
-	m.searchBox->setPlaceholder("z. B. Bunker, Lancer …");
-	m.searchBox->FontID = font_small;
-	m.searchBox->setPlaceholderTextColor(rgba(110, 118, 150));
-	m.searchBox->setBoxColours(rgba(74, 79, 106), rgba(140, 230, 255), rgba(10, 12, 20));
+	im.searchBox = std::make_shared<W_EDITBOX>();
+	view->attach(im.searchBox);
+	im.searchBox->setPlaceholder("z. B. Bunker, Lancer …");
+	im.searchBox->FontID = font_small;
+	im.searchBox->setPlaceholderTextColor(rgba(110, 118, 150));
+	im.searchBox->setBoxColours(rgba(74, 79, 106), rgba(140, 230, 255), rgba(10, 12, 20));
 	std::weak_ptr<WzModResearchView> weak = view;
-	m.searchBox->setOnEscapeHandler([weak](W_EDITBOX &box) {
+	im.searchBox->setOnEscapeHandler([weak](W_EDITBOX &box) {
 		box.setString(WzString());
 		box.stopEditing();
-		if (auto v = weak.lock()) { v->m->escapeHandled = true; v->m->search.clear(); }
+		if (auto v = weak.lock()) { v->m_impl->escapeHandled = true; v->m_impl->search.clear(); }
 	});
-	m.searchBox->setOnReturnHandler([](W_EDITBOX &box) { box.stopEditing(); });
+	im.searchBox->setOnReturnHandler([](W_EDITBOX &box) { box.stopEditing(); });
 	return view;
 }
 
 bool WzModResearchView::backOut()
 {
-	if (m->escapeHandled)
+	if (m_impl->escapeHandled)
 	{
-		m->escapeHandled = false;
+		m_impl->escapeHandled = false;
 		return true;
 	}
-	if (m->searchBox && !m->searchBox->getString().isEmpty())
+	if (m_impl->searchBox && !m_impl->searchBox->getString().isEmpty())
 	{
-		m->searchBox->setString(WzString());
-		m->search.clear();
+		m_impl->searchBox->setString(WzString());
+		m_impl->search.clear();
 		return true;
 	}
-	if (m->filter != Filter::All)
+	if (m_impl->filter != Filter::All)
 	{
-		m->filter = Filter::All;
+		m_impl->filter = Filter::All;
 		return true;
 	}
 	return false;
@@ -1645,42 +1645,42 @@ bool WzModResearchView::backOut()
 
 void WzModResearchView::focusSearch()
 {
-	if (m->searchBox && !m->searchBox->isEditing())
+	if (m_impl->searchBox && !m_impl->searchBox->isEditing())
 	{
 		W_CONTEXT context = W_CONTEXT::ZeroContext();
-		m->searchBox->clicked(&context);
+		m_impl->searchBox->clicked(&context);
 	}
 }
 
 void WzModResearchView::geometryChanged()
 {
-	m->text.clear();
+	m_impl->text.clear();
 }
 
 void WzModResearchView::run(W_CONTEXT *)
 {
-	m->refresh(false);
-	if (m->searchBox)
+	m_impl->refresh(false);
+	if (m_impl->searchBox)
 	{
-		const std::string now = m->searchBox->getString().toLower().toUtf8();
-		if (now != m->search)
+		const std::string now = m_impl->searchBox->getString().toLower().toUtf8();
+		if (now != m_impl->search)
 		{
-			m->search = now;
-			m->scrollY = 0;
+			m_impl->search = now;
+			m_impl->scrollY = 0;
 			// zur ersten Kategorie mit Treffern springen, wenn die aktuelle keine hat
-			if (!m->search.empty())
+			if (!m_impl->search.empty())
 			{
-				const std::set<uint16_t> goals = m->goalSet();
+				const std::set<uint16_t> goals = m_impl->goalSet();
 				auto hits = [&](int c) {
-					for (size_t i = 0; i < m->topics.size(); ++i)
+					for (size_t i = 0; i < m_impl->topics.size(); ++i)
 					{
-						if (m->topics[i].shown && m->topics[i].cat == c && m->passesFilter(static_cast<uint16_t>(i), goals)) { return true; }
+						if (m_impl->topics[i].shown && m_impl->topics[i].cat == c && m_impl->passesFilter(static_cast<uint16_t>(i), goals)) { return true; }
 					}
 					return false;
 				};
-				if (!hits(m->cat))
+				if (!hits(m_impl->cat))
 				{
-					for (int c = 0; c < C_NUM; ++c) { if (hits(c)) { m->cat = c; m->laneFilter = -1; break; } }
+					for (int c = 0; c < C_NUM; ++c) { if (hits(c)) { m_impl->cat = c; m_impl->laneFilter = -1; break; } }
 				}
 			}
 		}
@@ -1689,35 +1689,35 @@ void WzModResearchView::run(W_CONTEXT *)
 
 void WzModResearchView::display(int xOffset, int yOffset)
 {
-	m->displayAll(xOffset + x(), yOffset + y(), width(), height());
+	m_impl->displayAll(xOffset + x(), yOffset + y(), width(), height());
 }
 
 std::shared_ptr<WIDGET> WzModResearchView::findMouseTargetRecursive(W_CONTEXT *psContext, WIDGET_KEY key, bool wasPressed)
 {
 	auto result = WIDGET::findMouseTargetRecursive(psContext, key, wasPressed);
-	m->mouseX = psContext->mx - x();
-	m->mouseY = psContext->my - y();
+	m_impl->mouseX = psContext->mx - x();
+	m_impl->mouseY = psContext->my - y();
 	const uint32_t frame = frameGetFrameNumber();
 	const int wheel = getMouseWheelSpeed().y;
-	if (wheel != 0 && frame != m->lastWheelFrame)
+	if (wheel != 0 && frame != m_impl->lastWheelFrame)
 	{
-		m->lastWheelFrame = frame;
-		if (m->mouseX >= m->viewX0 && m->mouseX < m->viewX1 && m->mouseY >= m->viewY0 && m->mouseY < m->viewY1)
+		m_impl->lastWheelFrame = frame;
+		if (m_impl->mouseX >= m_impl->viewX0 && m_impl->mouseX < m_impl->viewX1 && m_impl->mouseY >= m_impl->viewY0 && m_impl->mouseY < m_impl->viewY1)
 		{
-			const int maxScroll = std::max(0, m->contentH - (m->viewY1 - m->viewY0));
-			int target = m->scrollY;
-			const auto &sn = m->snaps;
+			const int maxScroll = std::max(0, m_impl->contentH - (m_impl->viewY1 - m_impl->viewY0));
+			int target = m_impl->scrollY;
+			const auto &sn = m_impl->snaps;
 			if (wheel < 0)
 			{
-				const auto it = std::upper_bound(sn.begin(), sn.end(), m->scrollY);
+				const auto it = std::upper_bound(sn.begin(), sn.end(), m_impl->scrollY);
 				target = (it != sn.end()) ? *it : maxScroll;
 			}
 			else
 			{
-				const auto it = std::lower_bound(sn.begin(), sn.end(), m->scrollY);
+				const auto it = std::lower_bound(sn.begin(), sn.end(), m_impl->scrollY);
 				target = (it != sn.begin()) ? *std::prev(it) : 0;
 			}
-			m->scrollY = std::clamp(target, 0, maxScroll);
+			m_impl->scrollY = std::clamp(target, 0, maxScroll);
 		}
 	}
 	return result;
@@ -1725,13 +1725,13 @@ std::shared_ptr<WIDGET> WzModResearchView::findMouseTargetRecursive(W_CONTEXT *p
 
 void WzModResearchView::clicked(W_CONTEXT *psContext, WIDGET_KEY key)
 {
-	m->pressedHot = -1;
+	m_impl->pressedHot = -1;
 	if (key != WKEY_PRIMARY) { return; }
 	const int lx = psContext->mx - x(), ly = psContext->my - y();
-	for (int k = static_cast<int>(m->hots.size()) - 1; k >= 0; --k)
+	for (int k = static_cast<int>(m_impl->hots.size()) - 1; k >= 0; --k)
 	{
-		const Hot &h = m->hots[k];
-		if (lx >= h.x0 && lx < h.x1 && ly >= h.y0 && ly < h.y1) { m->pressedHot = h.id; break; }
+		const Hot &h = m_impl->hots[k];
+		if (lx >= h.x0 && lx < h.x1 && ly >= h.y0 && ly < h.y1) { m_impl->pressedHot = h.id; break; }
 	}
 }
 
@@ -1739,17 +1739,17 @@ void WzModResearchView::released(W_CONTEXT *psContext, WIDGET_KEY key)
 {
 	if (key != WKEY_PRIMARY) { return; }
 	const int lx = psContext->mx - x(), ly = psContext->my - y();
-	for (int k = static_cast<int>(m->hots.size()) - 1; k >= 0; --k)
+	for (int k = static_cast<int>(m_impl->hots.size()) - 1; k >= 0; --k)
 	{
-		const Hot h = m->hots[k];   // Kopie: die Handlung kann die Liste ersetzen
+		const Hot h = m_impl->hots[k];   // Kopie: die Handlung kann die Liste ersetzen
 		if (!(lx >= h.x0 && lx < h.x1 && ly >= h.y0 && ly < h.y1)) { continue; }
-		if (m->pressedHot != -1 && m->pressedHot != h.id) { break; }
-		const bool dbl = h.dbl && m->lastClickId == h.id && realTime - m->lastClickTime < 450;
-		m->lastClickId = h.id;
-		m->lastClickTime = realTime;
+		if (m_impl->pressedHot != -1 && m_impl->pressedHot != h.id) { break; }
+		const bool dbl = h.dbl && m_impl->lastClickId == h.id && realTime - m_impl->lastClickTime < 450;
+		m_impl->lastClickId = h.id;
+		m_impl->lastClickTime = realTime;
 		if (dbl)
 		{
-			m->lastClickId = -1;
+			m_impl->lastClickId = -1;
 			h.dbl();
 		}
 		else if (h.click)
@@ -1758,7 +1758,7 @@ void WzModResearchView::released(W_CONTEXT *psContext, WIDGET_KEY key)
 		}
 		break;
 	}
-	m->pressedHot = -1;
+	m_impl->pressedHot = -1;
 }
 
 // ====================================================================== Ziele
