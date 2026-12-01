@@ -79,6 +79,7 @@
 #include "intdisplay.h"
 #include "radar.h"
 #include "display3d.h"
+#include "modbiome.h"
 #include "modguard.h"
 #include "modconcrete.h"
 #include "uiobjectrefs.h"
@@ -3040,6 +3041,27 @@ void	renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::m
 	{
 		/* these cast a shadow */
 		pieFlags = pie_SHADOW;
+	}
+
+	// MOD (01.12.): Gelaende "Gruen" - Wuesten-Baeume und -Buesche werden zu gruenen Aufstellern (Mayday-Baeume),
+	// die immer zur Kamera schauen; der Schatten liegt getrennt flach am Boden und zeigt von der Sonne weg
+	modbiome::GreenTree modTree;
+	if (psFeature->psStats->subType == FEAT_TREE && modbiome::greenTree(psFeature->psStats->id, static_cast<uint32_t>(map_coord(psFeature->pos.x) * 7919 + map_coord(psFeature->pos.y) * 104729 + (psFeature->pos.x & 127) * 31), modTree))
+	{
+		const glm::mat4 base = glm::translate(glm::vec3(dv));
+		if (modTree.shadow != nullptr)
+		{
+			const Vector3f sun = getTheSun();
+			const float sdx = -sun.x, sdz = -sun.z;
+			const float ang = (sdx * sdx + sdz * sdz > 1e-6f) ? std::atan2(-sdz, sdx) : 0.f;
+			pie_Draw3DShape(modTree.shadow, 0, 0, WZCOL_WHITE, pie_PREMULTIPLIED | pie_NODEPTHWRITE, 0,
+			                base * glm::rotate(ang, glm::vec3(0.f, 1.f, 0.f)), viewMatrix);
+		}
+		const glm::mat4 board = base * glm::rotate(UNDEG(-playerPos.r.y), glm::vec3(0.f, 1.f, 0.f))
+		                        * glm::rotate(UNDEG(-playerPos.r.x), glm::vec3(1.f, 0.f, 0.f));
+		pie_Draw3DShape(modTree.sprite, 0, 0, brightness, 0, 0, board, viewMatrix);
+		setScreenDispWithPerspective(&psFeature->sDisplay, perspectiveViewMatrix * board);
+		return;
 	}
 
 	iIMDBaseShape *imd = psFeature->sDisplay.imd;

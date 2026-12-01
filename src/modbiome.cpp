@@ -9,6 +9,11 @@
 #include "multiplay.h"
 #include "terrain.h"
 #include "texture.h"
+#include "lib/framework/wzstring.h"
+#include "lib/ivis_opengl/imd.h"
+#include "lib/ivis_opengl/ivisdef.h"
+
+#include <string>
 
 namespace modbiome
 {
@@ -36,6 +41,33 @@ bool greenTiles()
 }
 
 void noteLoaded(bool green) { s_loadedGreen = green; }
+
+bool greenTree(const WzString &featureId, uint32_t variant, GreenTree &out)
+{
+	if (!greenTiles()) { return false; }
+	// Baeume (arizonatree1..6, Tree1..3) -> einer der 6 gruenen Baeume, Buesche (arizonabush1..4) -> einer der 4 Buesche;
+	// welcher, entscheidet die Lage (gleiche Baumart auf der Karte sieht nicht ueberall gleich aus)
+	const std::string id = featureId.toStdString();
+	int kind = -1;
+	if (id.compare(0, 11, "arizonatree") == 0 || (id.size() == 5 && id.compare(0, 4, "Tree") == 0)) { kind = 0; }
+	else if (id.compare(0, 11, "arizonabush") == 0) { kind = 1; }
+	if (kind < 0) { return false; }
+	const int count = (kind == 0) ? 6 : 4;
+	const int num = 1 + static_cast<int>(variant % static_cast<uint32_t>(count));
+	struct Slot { iIMDBaseShape *sprite = nullptr, *shadow = nullptr; unsigned gen = 0; };
+	static Slot slots[2][7];
+	Slot &sl = slots[kind][num];
+	if (modelCacheStale(sl.gen))
+	{
+		const std::string stem = std::string(kind == 0 ? "gruenbaum" : "gruenbusch") + std::to_string(num);
+		sl.sprite = modelGet(WzString::fromUtf8(stem + ".pie"));
+		sl.shadow = modelGet(WzString::fromUtf8(stem + "_s.pie"));
+	}
+	if (sl.sprite == nullptr) { return false; }
+	out.sprite = sl.sprite->displayModel();
+	out.shadow = sl.shadow ? sl.shadow->displayModel() : nullptr;
+	return out.sprite != nullptr;
+}
 
 void syncAfterLoad()
 {
