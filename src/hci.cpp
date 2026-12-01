@@ -163,6 +163,7 @@
 #include "screens/guidescreen.h"
 #include "screens/researchtreescreen.h"
 #include "researchtree/modresearchview.h"
+#include "modwet.h"
 #include "screens/spectatorgameoverscreen.h"
 #include "hci/quickchat.h"
 #include "hci/replay_controller.h"
@@ -838,6 +839,7 @@ void interfaceShutDown()
 	modsat::reset();         // MOD (17.11. 21:34): Lasersatelliten
 	modconcrete::reset();    // MOD: Betonboden unter Gebaeuden
 	modweather::reset();     // MOD
+	modwet::reset();         // MOD (01.12.): neue Partie / Spielstand: trocken beginnen
 	modinvade::reset();
 	modlava::reset();      // MOD
 	modradio::reset();       // MOD
@@ -1309,6 +1311,7 @@ INT_RETVAL intRunWidgets()
 	modguard::run("modunittest", [&] { modunittest::tick(); });   // MOD (28.11.): Testgelaende (Test-Knopf im Einheiten-Designer)
 	modguard::run("moddesigner", [&] { moddesigner::tick(); });   // MOD: Combot-Designer
 	modguard::run("modhullforge", [&] { modhullforge::tick(); });  // MOD (23.11.): Rumpf-Baukasten + Verfuegbarkeit der Verbundrumpfe
+	modguard::run("modwet", [&] { modwet::applyPending(); });  // MOD (01.12.): echte Spiegelungen der Pfuetzen ein/aus
 	modguard::run("modresearchgoals", [&] { modresearchgoals::tick(); });  // MOD (01.12.): Forschungsziele ("Ganzen Weg erforschen")
 	modguard::run("modfleetdesigner", [&] { modfleetdesigner::tick(); });   // MOD (17.11. 21:48): Einheiteneditor aus dem Flotten-Menue
 

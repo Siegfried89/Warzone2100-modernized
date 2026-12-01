@@ -23,6 +23,8 @@ layout(std140, set = 0, binding = 0) uniform cbuffer {
 	float WZ_MIP_LOAD_BIAS;
 	int bucketDimensionUsed;
 	int linearLighting;
+	vec4 modWet;      // MOD (01.12.): x Naesse, y Pfuetzen, z Zeit (s), w Regenstaerke
+	vec4 modWetSky;   // MOD (01.12.): Himmelsfarbe fuer Spiegelungen (Anzeigewerte), a Staerke
 	// Last because its length follows the grid dimension
 	ivec4 bucketOffsetAndSize[WZ_BUCKET_DIMENSION * WZ_BUCKET_DIMENSION];
 };

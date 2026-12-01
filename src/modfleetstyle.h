@@ -111,6 +111,24 @@ inline void cornerAccents(int x0, int y0, int x1, int y1, int len, PIELIGHT col)
 	}
 }
 
+/// MOD (Wunsch 01.12. 14:01 "das blaue Quadrat um die WZ-Rosette in unser eigenes Design umbauen ... alle UIs, auch das Hauptmenue,
+/// auf dieses Design - es gilt als Standard"): das Standard-Fenster aller WZ-Fenster (RenderWindowFrame) im Flotten-Stil - dunkler
+/// Blau-Verlauf, feine helle Oberkante, leuchtender Rahmen, Eckwinkel. Sparsam: etwa 16 Rechtecke je Fenster.
+inline void panel(int x0, int y0, int x1, int y1)
+{
+	if (x1 - x0 < 4 || y1 - y0 < 4) { return; }
+	gradientBox(x0, y0, x1, y1, pal_RGBA(24, 34, 66, 222), pal_RGBA(9, 13, 30, 232), std::clamp((y1 - y0) / 24, 2, 6));
+	fillBox(x0 + 1, y0 + 1, x1 - 1, y0 + 2, pal_RGBA(140, 215, 255, 70));   // helle Oberkante (Glas)
+	iV_Box(x0 - 1, y0 - 1, x1, y1, pal_RGBA(70, 150, 220, 60));             // Lichthof
+	iV_Box(x0, y0, x1 - 1, y1 - 1, pal_RGBA(78, 150, 214, 235));            // Rahmen
+	const int len = std::clamp(std::min(x1 - x0, y1 - y0) / 5, 4, 16);
+	const PIELIGHT a = COL_ACCENT;
+	fillBox(x0, y0, x0 + len, y0 + 2, a);           fillBox(x0, y0, x0 + 2, y0 + len, a);
+	fillBox(x1 - len, y0, x1, y0 + 2, a);           fillBox(x1 - 2, y0, x1, y0 + len, a);
+	fillBox(x0, y1 - 2, x0 + len, y1, a);           fillBox(x0, y1 - len, x0 + 2, y1, a);
+	fillBox(x1 - len, y1 - 2, x1, y1, a);           fillBox(x1 - 2, y1 - len, x1, y1, a);
+}
+
 /// Text in einem Rechteck (links oder mittig), senkrecht zentriert
 inline void drawText(WzText &t, int x, int y, int w, int h, PIELIGHT col, bool centre)
 {

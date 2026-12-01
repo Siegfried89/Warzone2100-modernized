@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: Atomkraftwerk; Uran kommt von den Harvestern (modlava) - siehe modnuke.h
 #include "modnuke.h"
+#include "modtempo.h"   // MOD (01.12.): schnelles Gefechts-Tempo
 
 #include <algorithm>
 #include <map>
@@ -161,7 +162,7 @@ void tick()
 				continue;
 			}
 			it->second--;
-			gain += (twoTowers(s->pStructureType) ? INCOME_2 : INCOME_1) * modoil::INCOME_MULT;   // (24.11. 15:19) alle Einnahmen x3
+			gain += modtempo::income((twoTowers(s->pStructureType) ? INCOME_2 : INCOME_1) * modoil::INCOME_MULT);   // (24.11. 15:19) alle Einnahmen x3, (01.12.) Gefechts-Tempo
 		}
 		if (gain > 0)
 		{

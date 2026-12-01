@@ -2,6 +2,7 @@
 // MOD: Oelkreislauf, siehe modoil.h
 
 #include "modoil.h"
+#include "modtempo.h"   // MOD (01.12.): schnelles Gefechts-Tempo
 #include "modshockwave.h"
 #include "modcontrol.h"   // (21.11.) Spieler-Befehl unterbricht den Autopiloten kurz
 #include "action.h"
@@ -717,7 +718,7 @@ EconomyView economyView(int p)
 		v.tankers++; v.tankerCap += cap; v.pickups++; v.pickupCap += cap;
 		if (raw) { v.pickupBarrels += n; } else { v.tankerBarrels += n; }
 	}
-	v.pipeRatePerMin = static_cast<int>(pipeRateNum * INCOME_MULT / 10000);   // (24.11.) x3
+	v.pipeRatePerMin = modtempo::income(static_cast<int>(pipeRateNum * INCOME_MULT / 10000));   // (24.11.) x3, (01.12.) Gefechts-Tempo
 	v.power = getPower(static_cast<unsigned>(p));
 	v.powerMax = getPowerMaxStorage(static_cast<unsigned>(p));
 	v.incomeLastMinute = static_cast<int>(s_lastIncome[p]);
@@ -1347,7 +1348,7 @@ int barrelEnergy(const STRUCTURE *gen, bool fromStore)
 	e = e * getPowerModifier(static_cast<int>(gen->player)) / 100;
 	if (fromStore) { e = e * (100 + STORE_BONUS) / 100; }
 	e *= INCOME_MULT;   // (24.11. 15:19) alle Energieeinnahmen x3
-	return static_cast<int>(std::max<int64_t>(1, e));
+	return modtempo::income(static_cast<int>(std::max<int64_t>(1, e)));   // (01.12.) Gefechts-Tempo
 }
 
 int genRoom(const STRUCTURE *gen)

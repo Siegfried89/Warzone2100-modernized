@@ -67,6 +67,7 @@
 #include "terrain.h"
 #include "lib/framework/wzparallel.h"
 #include "modterrain.h"
+#include "modwet.h"   // MOD (01.12.): Naesse und Pfuetzen bei Regen
 #include "terrain_surface.h"
 #include "terrain_bake.h"
 #include "map.h"
@@ -85,6 +86,7 @@
 #include "game_world.h"
 
 #include <algorithm>
+#include <type_traits>
 #include <cstdint>
 
 // TODO: Fix and remove after merging terrain rendering changes
@@ -1910,6 +1912,7 @@ bool initTerrain(WorldMapState& mapState)
 	lightmap_texture = gfx_api::context::get().create_texture(1, lightmapPixmap->width(), lightmapPixmap->height(), lightmapFormat, "mem::lightmap");
 
 	lightmap_texture->upload(0, *(lightmapPixmap.get()));
+	modwet::init(mapState, lightmapPixmap->width(), lightmapPixmap->height());   // MOD (01.12.): Pfuetzenkarte in Lightmap-Lage
 	terrainInitialised = true;
 	debug(LOG_TERRAIN, "initTerrain took %u ms", wzGetTicks() - initStartTime);
 
@@ -1947,6 +1950,7 @@ void shutdownTerrain()
 	delete lightmap_texture;
 	lightmap_texture = nullptr;
 	lightmapPixmap = nullptr;
+	modwet::shutdown();
 
 	delete groundTexArr; groundTexArr = nullptr;
 	delete groundNormalArr; groundNormalArr = nullptr;
@@ -2247,7 +2251,8 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 		lightmap_texture,
 		groundTexArr, groundNormalArr, groundSpecularArr, groundHeightArr,
 		decalTexArr, decalNormalArr, decalSpecularArr, decalHeightArr,
-		shadowMap);
+		shadowMap,
+		modwet::texture() ? modwet::texture() : lightmap_texture);   // MOD (01.12.): Pfuetzenkarte
 	PSO::get().bind_vertex_buffers(terrainDecalVBO);
 	gfx_api::context::get().bind_index_buffer(*terrainDecalIndexVBO, gfx_api::index_type::u32);
 	glm::mat4 groundScale = glm::mat4(0);
@@ -2264,6 +2269,7 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 		terrainShaderQuality, static_cast<int>(dimension.first), static_cast<int>(dimension.second), 0.f, gfx_api::context::get().getSceneMipLodBias(),
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0,
+		modwet::uniform(), modwet::sky(),
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::TerrainCombinedUniforms>());
@@ -2316,6 +2322,7 @@ static void drawTerrainCombinedTessImpl(const glm::mat4 &ModelViewProjection, co
 		terrainShaderQuality, static_cast<int>(dimension.first), static_cast<int>(dimension.second), terrainTessMaxLevel(), gfx_api::context::get().getSceneMipLodBias(),
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0,
+		modwet::uniform(), modwet::sky(),
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::TerrainCombinedUniforms>());
@@ -2470,8 +2477,12 @@ static void drawTerrainScenePrepassImpl(const glm::mat4& modelViewProjection, co
 
 	gfx_api::context::get().set_polygon_offset(depthBiasFactor, depthBiasUnits);
 	PSO::get().bind();
+	if constexpr (std::is_same<PSO, gfx_api::TerrainDepthPrepass>::value)
+	{
+		PSO::get().bind_textures(modwet::texture() ? modwet::texture() : lightmap_texture);   // MOD (01.12.): Pfuetzen als Spiegel-Maske
+	}
 	PSO::get().bind_vertex_buffers(geometryVBO);
-	const gfx_api::constant_buffer_type<SHADER_TERRAIN_DEPTH_PREPASS> uniforms { mvp, view };
+	const gfx_api::constant_buffer_type<SHADER_TERRAIN_DEPTH_PREPASS> uniforms { mvp, view, lightmapValues.ModelUVLightmap, modwet::uniform() };
 	PSO::get().template set_uniforms_at<0>(uniforms);
 	gfx_api::context::get().bind_index_buffer(*geometryIndexVBO, gfx_api::index_type::u32);
 

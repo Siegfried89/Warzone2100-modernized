@@ -46,6 +46,7 @@
 #include "modbridge.h"
 #include "modruin.h"
 #include "modbuild.h"
+#include "modtempo.h"   // MOD (01.12.): schnelles Gefechts-Tempo
 #include "modicbm.h"
 #include "modupgrade.h"
 #include "modlava.h"
@@ -3890,7 +3891,7 @@ static void aiUpdateStructure(STRUCTURE *psStructure, GameWorld& world)
 			{
 				RESEARCH *pResearch = (RESEARCH *)pSubject;
 
-				unsigned pointsToAdd = gameTimeAdjustedAverage(getBuildingResearchPoints(psStructure));
+				unsigned pointsToAdd = gameTimeAdjustedAverage(modtempo::research(getBuildingResearchPoints(psStructure)));   // MOD (01.12.): Gefechts-Tempo
 				pointsToAdd = MIN(pointsToAdd, pResearch->researchPoints - pPlayerRes->currentPoints);
 
 				unsigned shareProgress = pPlayerRes->currentPoints;  // Share old research progress instead of new one, so it doesn't get sped up by multiple players researching.
@@ -4004,7 +4005,7 @@ static void aiUpdateStructure(STRUCTURE *psStructure, GameWorld& world)
 
 			if (psFactory->buildPointsRemaining > 0)
 			{
-				int progress = gameTimeAdjustedAverage(getBuildingProductionPoints(psStructure) * modaidiff::productionPercent(psStructure->player) / 100);   // MOD: KI-Schwierigkeit (Produktionstempo)
+				int progress = gameTimeAdjustedAverage(modtempo::production(getBuildingProductionPoints(psStructure)) * modaidiff::productionPercent(psStructure->player) / 100);   // MOD: KI-Schwierigkeit (Produktionstempo), Gefechts-Tempo (01.12.)
 				if ((unsigned)psFactory->buildPointsRemaining == calcTemplateBuild(psFactory->psSubject) && progress > 0)
 				{
 					// We're just starting to build, check for power.

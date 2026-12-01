@@ -242,7 +242,8 @@ static void atmosAddParticle(const Vector3f &pos, AP_TYPE type)
 		break;
 	case AP_RAIN:
 		asAtmosParts[freeParticle].imd = getImdFromIndex(MI_RAIN);
-		asAtmosParts[freeParticle].size = (modStyle == AS_STORM_RAIN) ? 62 : 50;
+		// MOD (01.12. 14:22): Regen = weiche graue Schlieren (effects/mirain.pie im Mod, 2,6 x 78) in voller Groesse statt des blauen Strichs
+		asAtmosParts[freeParticle].size = (modStyle == AS_STORM_RAIN) ? 112 : 100;
 		break;
 	case AP_SAND:
 		if (modelCacheStale(modSandTried)) { modSandImd = modelGet(WzString("misand.pie")); }
@@ -314,7 +315,7 @@ void atmosUpdateSystem(WorldMapState& mapState)
 		double gameTimeModVal = gameTimeGetMod().asDouble();
 		if (!std::isnan(gameTimeModVal))
 		{
-			double rate = (weather == WT_SNOWING) ? 2.0 : 4.0;
+			double rate = (weather == WT_SNOWING) ? 2.0 : 9.0;   // MOD (01.12.): Regen dichter, dafuer jede Schliere zart
 			if (modActive)
 			{
 				rate *= modIntensity;
@@ -442,6 +443,16 @@ void atmosSetWeatherType(WT_CLASS type)
 	modIntensity = 1.f;
 	modWindX = modWindZ = 0.f;
 	atmosApplyType(type);
+}
+
+// MOD (01.12.): Regenstaerke fuer Naesse/Pfuetzen (modwet) - 0 ohne Regen, sonst die Dichte der aktiven Erscheinung
+float atmosRainIntensity()
+{
+	if (weather != WT_RAINING || !weatherEnabled)
+	{
+		return 0.f;
+	}
+	return modActive ? modIntensity : 1.f;
 }
 
 WT_CLASS atmosGetBaseWeatherType()

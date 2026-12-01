@@ -106,6 +106,19 @@ float pie_GetAdditiveCoreBoost()
 	return additiveCoreBoost;
 }
 
+// MOD (01.12.): Naesse der Modelle bei Regen (src/modwet.cpp setzt sie je Bild)
+static float modelWetness = 0.f;
+
+void pie_SetModelWetness(float wet)
+{
+	modelWetness = wet;
+}
+
+float pie_GetModelWetness()
+{
+	return modelWetness;
+}
+
 bool pie_GetFogStatus()
 {
 	return rendStates.fog;

@@ -24,7 +24,7 @@ layout(std140, set = 0, binding = 0) uniform globaluniforms
 	float WZ_MIP_LOAD_BIAS;
 	int bucketDimensionUsed;
 	float additiveCoreBoost; // gain on additive effects' bright cores (0 = none)
-	float pad2;
+	float modWet; // MOD (01.12.): Naesse 0..1 (Regen, src/modwet.cpp)
 	// Last because its length follows the grid dimension
 	ivec4 bucketOffsetAndSize[WZ_BUCKET_DIMENSION * WZ_BUCKET_DIMENSION];
 };

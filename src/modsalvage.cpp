@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: Forschung durch erbeutete Teile, siehe modsalvage.h
 #include "modsalvage.h"
+#include "modtempo.h"   // MOD (01.12.): schnelles Gefechts-Tempo
 #include "modoil.h"
 
 #include "lib/framework/frame.h"
@@ -189,7 +190,7 @@ bool onPickup(const FEATURE *psFeature, int player)
 	if (st == AVAILABLE || st == FOUND)
 	{
 		// schon bekannt: Schrott bringt etwas Energie
-		const int scrap = static_cast<int>(c->scrap) * modoil::INCOME_MULT;   // (24.11. 15:19) alle Einnahmen x3
+		const int scrap = modtempo::income(static_cast<int>(c->scrap) * modoil::INCOME_MULT);   // (24.11. 15:19) alle Einnahmen x3, (01.12.) Gefechts-Tempo
 		addPower(player, scrap);
 		modoil::noteIncome(static_cast<int>(player), modoil::INC_SALVAGE, scrap);
 		say(player, "Salvaged scrap from " + c->name + ": +" + std::to_string(scrap) + " power");

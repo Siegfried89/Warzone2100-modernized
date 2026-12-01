@@ -4,6 +4,7 @@
 #include "modcontrol.h"
 #include "modcrates.h"
 #include "modrecover.h"
+#include "modtempo.h"   // MOD (01.12.): schnelles Gefechts-Tempo
 #include "modclock.h"
 #include "modwreck.h"
 #include "modbuild.h"   // (27.11.) Bagger raeumen Wracks
@@ -488,7 +489,7 @@ void tick()
 				Vector3i p(at.x + (k - 1) * 18, at.y, at.z + ((k * 7) % 3 - 1) * 14);
 				addEffect(&p, EFFECT_SMOKE, SMOKE_TYPE_DRIFTING_HIGH, false, nullptr, 0, gameTime - deltaGameTime + 1);
 			}
-			const int power = scrap * modoil::INCOME_MULT;   // (24.11. 15:19) alle Einnahmen x3
+			const int power = modtempo::income(scrap * modoil::INCOME_MULT);   // (24.11. 15:19) alle Einnahmen x3, (01.12.) Gefechts-Tempo
 			addPower(static_cast<int>(pl), power);
 			modoil::noteIncome(static_cast<int>(pl), modoil::INC_SALVAGE, power);
 			if (pl == selectedPlayer)

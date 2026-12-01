@@ -31,6 +31,7 @@
 #include "moddesigner.h"
 #include "modgrid.h"
 #include "modoil.h"
+#include "modtempo.h"   // MOD (01.12.): schnelles Gefechts-Tempo
 #include "modui.h"
 #include "modunitstats.h"
 #include "modwzhd.h"
@@ -251,7 +252,7 @@ std::vector<Tile> tilesFor(const modoil::EconomyView &v)
 	{
 		const int sp = modgrid::solarPanelsConnected(static_cast<int>(selectedPlayer));
 		const Lamp l = sp > 0 ? L_OK : L_OFF;
-		const std::string tip = "Solar: " + (sp == 0 ? std::string("keine Paneele am Netz (Mast in der N\xC3\xA4he? Umspannwerk im Netz?)") : std::to_string(sp) + " Paneele am Netz | +" + std::to_string(sp * 6 * modoil::INCOME_MULT) + "/min (tags\xC3\xBC" "ber)");
+		const std::string tip = "Solar: " + (sp == 0 ? std::string("keine Paneele am Netz (Mast in der N\xC3\xA4he? Umspannwerk im Netz?)") : std::to_string(sp) + " Paneele am Netz | +" + std::to_string(modtempo::income(sp * 6 * modoil::INCOME_MULT)) + "/min (tags\xC3\xBC" "ber)");
 		t.push_back({l, OI_SOLAR, std::to_string(sp), tip, "", 99});
 	}
 	{

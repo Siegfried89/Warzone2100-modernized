@@ -58,6 +58,7 @@
 #include "moddrama.h"
 #include "modvoice.h"
 #include "modbuild.h"
+#include "modtempo.h"   // MOD (01.12.): schnelles Gefechts-Tempo
 #include "modwreck.h"
 #include "modparts.h"
 #include "modmorale.h"
@@ -1437,7 +1438,7 @@ bool droidUpdateBuild(DROID *psDroid)
 		return false;
 	}
 
-	unsigned constructPoints = modbuild::craneBoost(psDroid, constructorPoints(*psDroid->getConstructStats(), psDroid->player));   // MOD: Baukran-Bonus
+	unsigned constructPoints = modtempo::build(modbuild::craneBoost(psDroid, constructorPoints(*psDroid->getConstructStats(), psDroid->player)));   // MOD: Baukran-Bonus, Gefechts-Tempo (01.12.)
 
 	unsigned pointsToAdd = constructPoints * (gameTime - psDroid->actionStarted) / GAME_TICKS_PER_SEC;
 	int buildPointsToAdd = pointsToAdd - psDroid->actionPoints;

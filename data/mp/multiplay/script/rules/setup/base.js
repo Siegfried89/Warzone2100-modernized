@@ -1,20 +1,21 @@
 function setupBase(player)	// inside hackNetOff()
 {
+	// MOD (Wunsch 01.12. "alles viel schneller, eher wie Supreme Commander"): Startkasse etwa verdoppelt (vorher 1300 / 2500)
 	if (baseType === CAMP_CLEAN)
 	{
-		setPower(1300, player);
+		setPower(3000, player);
 		completeResearchOnTime(cleanTech, player);
 		removeBaseStructures(player);
 	}
 	else if (baseType === CAMP_BASE)
 	{
-		setPower(2500, player);
+		setPower(5000, player);
 		completeResearchOnTime(timeBaseTech, player);
 		removeBaseStructures(player);
 	}
 	else // CAMP_WALLS
 	{
-		setPower(2500, player);
+		setPower(5000, player);
 		completeResearchOnTime(timeAdvancedBaseTech, player);
 	}
 }
