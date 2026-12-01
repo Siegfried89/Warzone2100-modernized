@@ -231,12 +231,21 @@ static bool readUndergroundTiles(const char *file, bool wall, UndergroundTiles &
 	return out.gridN > 0 || !out.ids.empty();
 }
 
+/// (Wunsch 01.12. "Waende GENAU wie in MF") Kachelbereiche der Untergrund-Raster (Boden, Wand) des zuletzt gelesenen Kartensatzes:
+/// ein durchgehendes MF-Bild - der Gelaende-Aufbau gibt ihnen untereinander keine Kachel-Uebergaenge (terrain.cpp)
+static std::pair<unsigned, unsigned> s_rasterRange[2] = {{0u, 0u}, {0u, 0u}};
+
 static bool modUndergroundFloor(Palette &p)
 {
+	s_rasterRange[0] = s_rasterRange[1] = {0u, 0u};
 	UndergroundTiles wall;
 	if (readUndergroundTiles("texpages/modundergroundwand.txt", true, wall))
 	{
-		if (wall.gridN > 0) { p.rockGridN = wall.gridN; p.rockGridBase = static_cast<uint16_t>(wall.gridBase); p.rock.assign(1, p.rockGridBase); }
+		if (wall.gridN > 0)
+		{
+			p.rockGridN = wall.gridN; p.rockGridBase = static_cast<uint16_t>(wall.gridBase); p.rock.assign(1, p.rockGridBase);
+			s_rasterRange[1] = {static_cast<unsigned>(wall.gridBase), static_cast<unsigned>(wall.gridBase + wall.gridN * wall.gridN)};
+		}
 		else { p.rock = wall.ids; }
 	}
 	UndergroundTiles floor;
@@ -245,6 +254,7 @@ static bool modUndergroundFloor(Palette &p)
 	{
 		p.gridN = floor.gridN;
 		p.gridBase = static_cast<uint16_t>(floor.gridBase);
+		s_rasterRange[0] = {static_cast<unsigned>(floor.gridBase), static_cast<unsigned>(floor.gridBase + floor.gridN * floor.gridN)};
 		p.floor.assign(1, p.gridBase);
 		p.floorRotates.assign(1, 0);
 		return true;
@@ -770,6 +780,15 @@ void freeSlots()
 }
 
 } // namespace
+
+bool isRasterTile(unsigned tile)
+{
+	for (const auto &r : s_rasterRange)
+	{
+		if (tile >= r.first && tile < r.second) { return true; }
+	}
+	return false;
+}
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Oeffentliche Schnittstelle
