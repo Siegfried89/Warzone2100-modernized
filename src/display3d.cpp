@@ -72,6 +72,7 @@
 #include "mapgrid.h"
 #include "modfort.h"
 #include "modterrain.h"
+#include "modgrass.h"
 #include "keybind.h"
 #include "main.h"
 #include "hci.h"
@@ -1573,6 +1574,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayFeatures(viewMatrix, perspectiveViewMatrix);
 	displayOrbitAsteroids(viewMatrix);   // MOD: echte MF-Asteroiden unter den Orbit-Inseln
 	displayCraterPiles(viewMatrix);      // MOD (17.11. 14:14): Erdhaufen am Kraterrand
+	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	if (doWeDrawProximitys())
 	{
@@ -5559,6 +5561,13 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 	// MOD (16.11. 18:20): im Untergrund gibt es keinen Himmel - dort bleibt es oben dunkel (Hoehlendecke)
 	if (modlayermap::viewLayer() == modlayer::UNDERGROUND)
 	{
+		return;
+	}
+	// MOD (Wunsch 01.12. 18:53/18:57): Gefecht im tiefen Weltraum - Himmelskugel mit Sternen und farbigen Nebeln rundum (auch unter der
+	// Karte), dreht sich kaum merklich
+	if (modbiome::spaceActive())
+	{
+		pie_DrawSkySphere("texpages/page-1473-spacesky.png", skybox_scale, projectionMatrix, skyboxViewMatrix * glm::rotate(RADIANS(wind * 0.1f), glm::vec3(0.f, 1.f, 0.f)));
 		return;
 	}
 	// MOD (16.11.): Orbit - Himmel mit Dunst und tiefer Planetenboden rundum (keine schwarzen Raender, weicher Uebergang)

@@ -313,7 +313,10 @@ static void applyJson(const nlohmann::json *j)
 	try
 	{
 		// MOD (01.12.): Gelaende-Variante zuerst - aeltere Spielstaende ohne Eintrag sind Standard
-		modbiome::setActive((j->contains("biome") && (*j)["biome"].is_number_integer() && (*j)["biome"].get<int>() == 1) ? modbiome::Biome::Gruen : modbiome::Biome::Standard);
+		{
+			const int bv = (j->contains("biome") && (*j)["biome"].is_number_integer()) ? (*j)["biome"].get<int>() : 0;
+			modbiome::setActive(bv == 1 ? modbiome::Biome::Gruen : (bv == 2 ? modbiome::Biome::Weltraum : modbiome::Biome::Standard));   // (01.12.) 2 = Weltraum
+		}
 		modguard::run("modbiome", [&] { modbiome::syncAfterLoad(); });
 		std::vector<int> terrain, fuel;
 		std::vector<int64_t> oil;

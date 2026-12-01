@@ -20,7 +20,16 @@ enum class Biome : uint8_t
 {
 	Standard = 0,
 	Gruen = 1,
+	Weltraum = 2,   ///< (Wunsch 01.12. 18:53 "Nur Weltraum"): Gefecht im tiefen Raum - Himmelskugel, verwaschener Weltraum als Boden
 };
+
+/// (Wunsch 01.12. 18:46 "Ebene: Normal / Nur Orbit / Nur Untergrund / Nur Weltraum"): Auswahl "Ebene" im Gefechtsmenue (0 Normal, 3 Weltraum)
+int chosenLevel();
+void chooseLevel(int level);
+/// laufende Partie im tiefen Weltraum? (Gefecht mit Ebene "Weltraum")
+bool spaceActive();
+/// Bodenkachel-Satz, der jetzt gilt: 0 Standard, 1 gruen, 2 Weltraum
+int tileVariant();
 
 /// Auswahl im Gefechtsmenue (gilt fuer das naechste Gefecht)
 Biome chosen();
@@ -46,7 +55,7 @@ struct GreenTree
 bool greenTree(const WzString &featureId, uint32_t variant, GreenTree &out);
 
 /// texLoad meldet, womit geladen wurde; nach dem Laden eines Spielstands wird bei Abweichung neu geladen
-void noteLoaded(bool green);
+void noteLoaded(int variant);
 void syncAfterLoad();
 }
 

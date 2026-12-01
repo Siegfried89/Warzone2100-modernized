@@ -163,9 +163,13 @@ bool texLoad(const char *fileName)
 	free(buffer);
 
 	// MOD (01.12.): Gelaende-Variante "Gruen" (nur Gefecht auf Wuestenkarten): eigene Radarfarben und Bodenkacheln
-	const bool modGreen = modbiome::greenTiles();
-	modbiome::noteLoaded(modGreen);
-	if (modGreen && PHYSFS_exists("texpages/gruen.radar") && loadFile("texpages/gruen.radar", &buffer, &size))
+	// (01.12. 18:53) bzw. "Weltraum": verwaschener Weltraum als Boden fuer jede Kachelnummer (w/spacesky.py)
+	const int modVariant = modbiome::tileVariant();
+	const bool modGreen = modVariant != 0;
+	const char *modVarDir = modVariant == 2 ? "weltraum" : "gruen";
+	modbiome::noteLoaded(modVariant);
+	const std::string modVarRadar = astringf("texpages/%s.radar", modVarDir);
+	if (modGreen && PHYSFS_exists(modVarRadar.c_str()) && loadFile(modVarRadar.c_str(), &buffer, &size))
 	{
 		unsigned int gi = 0, gj = 0, gk = 0;
 		do
@@ -307,8 +311,8 @@ bool texLoad(const char *fileName)
 			if (modGreen)
 			{
 				// MOD (01.12.): gruene Kachel gleicher Nummer, falls vorhanden (eigene Groesse, sonst 128er - wird beim Laden skaliert)
-				std::string greenPath = astringf("texpages/gruen-%d/tile-%02d.png", maxTileTexSize, k);
-				if (!PHYSFS_exists(greenPath.c_str())) { greenPath = astringf("texpages/gruen-128/tile-%02d.png", k); }
+				std::string greenPath = astringf("texpages/%s-%d/tile-%02d.png", modVarDir, maxTileTexSize, k);
+				if (!PHYSFS_exists(greenPath.c_str())) { greenPath = astringf("texpages/%s-128/tile-%02d.png", modVarDir, k); }
 				if (PHYSFS_exists(greenPath.c_str()))
 				{
 					tile_base_filepaths.push_back(gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(greenPath)));

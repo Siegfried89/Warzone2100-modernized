@@ -389,6 +389,8 @@ void classify(BodyInfo &b, const std::string &cls, const std::string &model)
 	{
 		if (id == w.id) { b.source = w.faction; b.sourceRank = w.rank; b.group = w.faction; b.groupRank = 0; return; }
 	}
+	// (Wunsch 01.12. 18:46) Anbauteile (Duesentriebwerke, w/jetengine.py) ganz oben in der Liste
+	if (startsWith(id, "ModPart")) { b.source = "Anbauteile"; b.sourceRank = 0; b.group = "Triebwerke"; b.groupRank = 0; return; }
 	if (startsWith(id, "B3MF"))
 	{
 		b.source = "Metal Fatigue"; b.sourceRank = 7;

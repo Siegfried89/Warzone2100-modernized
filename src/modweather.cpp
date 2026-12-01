@@ -369,7 +369,8 @@ void tick()
 		startIdle(now);
 		s_phaseLen = rndRange(60000, 240000);          // erste Unwetterphase nicht erst nach Ewigkeiten
 	}
-	const bool layerOk = (modlayer::current() == modlayer::SURFACE);
+	// (01.12. 18:53) im tiefen Weltraum gibt es weder Wetter noch Tag/Nacht
+	const bool layerOk = (modlayer::current() == modlayer::SURFACE) && !modbiome::spaceActive();
 	// (20:36) Tag/Nacht-Wechsel nach der Spielzeit (auf allen Rechnern gleich; Solarpaneele richten sich danach). Licht nur an der
 	// Oberflaeche; (20:44) im Orbit klarer Sternenhimmel (die Inseln bleiben in der Sonne, der Planet darunter wird dunkel - modlayermap)
 	const float nk = nightFactor(graphicsTime);
