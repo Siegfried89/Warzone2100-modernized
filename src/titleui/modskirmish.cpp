@@ -40,6 +40,7 @@
 #include "../multiint.h"
 #include "../multiplay.h"
 #include "../warzoneconfig.h"
+#include "../modfleetstyle.h"
 
 #include <algorithm>
 #include <cmath>
@@ -54,59 +55,7 @@ constexpr unsigned ID_ROOT = 4598000;
 std::weak_ptr<WzMultiplayerOptionsTitleUI> s_ui;
 bool s_built = false;
 
-// ---------------------------------------------------------------- Farben (wie der Flotten-Designer)
-const PIELIGHT COL_TITLE = pal_RGBA(200, 239, 243, 255);
-const PIELIGHT COL_SUB = pal_RGBA(143, 184, 220, 255);
-const PIELIGHT COL_GOLD = pal_RGBA(240, 192, 80, 255);
-const PIELIGHT COL_TEXT = pal_RGBA(200, 212, 240, 255);
-const PIELIGHT COL_LABEL = pal_RGBA(143, 211, 255, 255);
-const PIELIGHT COL_ACCENT = pal_RGBA(170, 235, 255, 255);
-
-float pulse(unsigned periodMs)
-{
-	return 0.5f + 0.5f * std::sin(static_cast<float>(realTime % periodMs) / static_cast<float>(periodMs) * 6.2831853f);
-}
-
-void fillBox(int x0, int y0, int x1, int y1, PIELIGHT c)
-{
-	if (x1 <= x0 || y1 <= y0) { return; }
-	pie_UniTransBoxFill(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x1), static_cast<float>(y1), c);
-}
-
-void gradientBox(int x0, int y0, int x1, int y1, PIELIGHT top, PIELIGHT bottom, int steps = 12)
-{
-	const int h = std::max(1, y1 - y0);
-	for (int i = 0; i < steps; ++i)
-	{
-		const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(steps);
-		PIELIGHT c;
-		c.byte.r = static_cast<uint8_t>(top.byte.r + (bottom.byte.r - top.byte.r) * t);
-		c.byte.g = static_cast<uint8_t>(top.byte.g + (bottom.byte.g - top.byte.g) * t);
-		c.byte.b = static_cast<uint8_t>(top.byte.b + (bottom.byte.b - top.byte.b) * t);
-		c.byte.a = static_cast<uint8_t>(top.byte.a + (bottom.byte.a - top.byte.a) * t);
-		fillBox(x0, y0 + h * i / steps, x1, y0 + h * (i + 1) / steps, c);
-	}
-}
-
-void glowFrame(int x0, int y0, int x1, int y1, PIELIGHT col, int glow, float strength)
-{
-	for (int g = glow; g >= 1; --g)
-	{
-		PIELIGHT c = col;
-		c.byte.a = static_cast<uint8_t>(std::clamp(strength * 110.f * (1.f - static_cast<float>(g - 1) / static_cast<float>(glow)), 0.f, 255.f));
-		iV_Box(x0 - g, y0 - g, x1 + g, y1 + g, c);
-	}
-	PIELIGHT c = col; c.byte.a = 255;
-	iV_Box(x0, y0, x1, y1, c);
-}
-
-/// Text in einem Rechteck (links oder mittig), senkrecht zentriert
-void drawText(WzText &t, int x, int y, int w, int h, PIELIGHT col, bool centre)
-{
-	const int tx = centre ? x + (w - t.width()) / 2 : x;
-	const int ty = y + (h - t.lineSize()) / 2 - t.aboveBase();
-	t.render(static_cast<float>(tx), static_cast<float>(ty), col, 0.f, centre ? -1 : w);
-}
+using namespace modfleet;
 
 // ---------------------------------------------------------------- Bausteine
 /// Knopf im Flotten-Stil: Verlauf, Rand, gewaehlt mit Lichthof; Text mittig

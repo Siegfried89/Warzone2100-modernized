@@ -162,6 +162,7 @@
 #include "screens/chatscreen.h"
 #include "screens/guidescreen.h"
 #include "screens/researchtreescreen.h"
+#include "researchtree/modresearchview.h"
 #include "screens/spectatorgameoverscreen.h"
 #include "hci/quickchat.h"
 #include "hci/replay_controller.h"
@@ -1308,6 +1309,7 @@ INT_RETVAL intRunWidgets()
 	modguard::run("modunittest", [&] { modunittest::tick(); });   // MOD (28.11.): Testgelaende (Test-Knopf im Einheiten-Designer)
 	modguard::run("moddesigner", [&] { moddesigner::tick(); });   // MOD: Combot-Designer
 	modguard::run("modhullforge", [&] { modhullforge::tick(); });  // MOD (23.11.): Rumpf-Baukasten + Verfuegbarkeit der Verbundrumpfe
+	modguard::run("modresearchgoals", [&] { modresearchgoals::tick(); });  // MOD (01.12.): Forschungsziele ("Ganzen Weg erforschen")
 	modguard::run("modfleetdesigner", [&] { modfleetdesigner::tick(); });   // MOD (17.11. 21:48): Einheiteneditor aus dem Flotten-Menue
 
 	if (quitToMainMenuRequested)
