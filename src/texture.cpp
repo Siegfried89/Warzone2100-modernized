@@ -45,6 +45,7 @@
 
 #include "display3ddef.h"
 #include "texture.h"
+#include "modbiome.h"
 #include "radar.h"
 #include "map.h"
 
@@ -160,6 +161,25 @@ bool texLoad(const char *fileName)
 	}
 	while (k >= 3 && j + 6 < size && i < MAX_TILES);
 	free(buffer);
+
+	// MOD (01.12.): Gelaende-Variante "Gruen" (nur Gefecht auf Wuestenkarten): eigene Radarfarben und Bodenkacheln
+	const bool modGreen = modbiome::greenTiles();
+	modbiome::noteLoaded(modGreen);
+	if (modGreen && PHYSFS_exists("texpages/gruen.radar") && loadFile("texpages/gruen.radar", &buffer, &size))
+	{
+		unsigned int gi = 0, gj = 0, gk = 0;
+		do
+		{
+			unsigned int r, g, b;
+			int cnt = 0;
+			gk = sscanf(buffer + gj, "%2x%2x%2x%n", &r, &g, &b, &cnt);
+			gj += cnt;
+			if (gk >= 3) { radarColour(gi, r, g, b); }
+			gi++;
+		}
+		while (gk >= 3 && gj + 6 < size && gi < MAX_TILES);
+		free(buffer);
+	}
 
 	// MOD: Zusatzkacheln (MF-Inseln) - Anzahl + Radarfarben aus texpages/modisland.txt
 	modExtTileCount = 0;
@@ -284,6 +304,20 @@ bool texLoad(const char *fileName)
 		std::vector<WzString> usedFilenames_tmp;
 		for (k = 0; k <= maxTileNo; ++k)
 		{
+			if (modGreen)
+			{
+				// MOD (01.12.): gruene Kachel gleicher Nummer, falls vorhanden (eigene Groesse, sonst 128er - wird beim Laden skaliert)
+				std::string greenPath = astringf("texpages/gruen-%d/tile-%02d.png", maxTileTexSize, k);
+				if (!PHYSFS_exists(greenPath.c_str())) { greenPath = astringf("texpages/gruen-128/tile-%02d.png", k); }
+				if (PHYSFS_exists(greenPath.c_str()))
+				{
+					tile_base_filepaths.push_back(gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(greenPath)));
+					if (has_nm && has_auxillary_texture_info) { tile_nm_filepaths.push_back(WzString()); }
+					if (has_sm && has_auxillary_texture_info) { tile_sm_filepaths.push_back(WzString()); }
+					if (has_hm && has_auxillary_texture_info) { tile_hm_filepaths.push_back(WzString()); }
+					continue;
+				}
+			}
 			auto fullPath_base = gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(astringf("%s/tile-%02d.png", partialPath, k)));
 			if (!PHYSFS_exists(fullPath_base) && modOtherSizeTiles.count(k) != 0)
 			{

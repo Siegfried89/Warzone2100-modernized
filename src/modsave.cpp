@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp> // Must come before WZ includes
 
 #include "modsave.h"
+#include "modbiome.h"
 #include "modguard.h"
 #include "modlava.h"
 #include "modparts.h"
@@ -158,6 +159,7 @@ static nlohmann::json buildJson()
 {
 		nlohmann::json j = nlohmann::json::object();
 		j["version"] = 1;
+		j["biome"] = static_cast<int>(modbiome::active());   // MOD (01.12.): Gelaende-Variante (0 Standard, 1 Gruen)
 		std::vector<int> terrain, fuel;
 		std::vector<int64_t> oil;
 		modguard::run("modterrain", [&] { modterrain::saveState(terrain); });
@@ -296,6 +298,8 @@ void applyPending()
 	if (!PHYSFS_exists(path.c_str()))
 	{
 		debug(LOG_INFO, "MOD: kein Mod-Zustand im Spielstand (%s) - Mod-Werte starten frisch", path.c_str());
+		modbiome::setActive(modbiome::Biome::Standard);
+		modguard::run("modbiome", [&] { modbiome::syncAfterLoad(); });
 		return;
 	}
 	const auto j = parseJsonFile(path.c_str());
@@ -308,6 +312,9 @@ static void applyJson(const nlohmann::json *j)
 {
 	try
 	{
+		// MOD (01.12.): Gelaende-Variante zuerst - aeltere Spielstaende ohne Eintrag sind Standard
+		modbiome::setActive((j->contains("biome") && (*j)["biome"].is_number_integer() && (*j)["biome"].get<int>() == 1) ? modbiome::Biome::Gruen : modbiome::Biome::Standard);
+		modguard::run("modbiome", [&] { modbiome::syncAfterLoad(); });
 		std::vector<int> terrain, fuel;
 		std::vector<int64_t> oil;
 		readArray(*j, "craters", terrain);

@@ -110,6 +110,7 @@
 #include "multiplay.h"
 #include "multiint.h"
 #include "titleui/modskirmish.h"   // MOD (01.12.): Gefechts-Menue im Flotten-Stil
+#include "modbiome.h"   // MOD (01.12.): Gelaende-Variante
 #include "multijoin.h"
 #include "multistat.h"
 #include "multirecv.h"
@@ -5202,6 +5203,7 @@ void startMultiplayerGame()
 		return (tag.rfind(SLOTTYPE_TAG_PREFIX, 0) == 0);
 	});
 
+	modbiome::startGame(modskirmishui::enabled());       // MOD (01.12.): Gelaende-Variante aus dem Gefechtsmenue (sonst Standard)
 	decideWRF();										// set up swrf & game.map
 	bMultiPlayer = true;
 	bMultiMessages = true;
