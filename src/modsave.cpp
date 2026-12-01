@@ -159,7 +159,7 @@ static nlohmann::json buildJson()
 {
 		nlohmann::json j = nlohmann::json::object();
 		j["version"] = 1;
-		j["biome"] = static_cast<int>(modbiome::active());   // MOD (01.12.): Gelaende-Variante (0 Standard, 1 Gruen)
+		j["biome"] = static_cast<int>(modbiome::active());   // MOD (01.12.): Gelaende-Variante (0 Standard, 1 Gruen, 2 Weltraum)
 		std::vector<int> terrain, fuel;
 		std::vector<int64_t> oil;
 		modguard::run("modterrain", [&] { modterrain::saveState(terrain); });
