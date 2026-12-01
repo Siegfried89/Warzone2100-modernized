@@ -727,6 +727,7 @@ static void CheckStartWallDrag()
 				buildRotateDrag = false;
 				buildRotateAnchorX = mousePos.x;
 				buildRotateAnchorY = mousePos.y;
+				buildRotateAnchorFresh = !mouseReleased(MOUSE_LMB);   // Klick in einem Bild (gedrueckt + losgelassen) ist kein Zug
 			}
 		}
 		else if (intBuildSelectMode())//if we were in build select mode
@@ -747,6 +748,24 @@ static bool CheckFinishedFindPosition()
 	/* Do not let the player position buildings 'under' the radar */
 	// MOD: Bauen mit gehaltener Umschalttaste (Strg/Shift): auch die rechte Maustaste setzt das Gebaeude - loslassen der Taste beendet die Kette
 	const bool chainRightClick = ctrlShiftDown() && mouseReleased(MOUSE_RMB) && !rotActive && !panActive && (buildState == BUILD3D_VALID);
+	// MOD (Wunsch 01.12. 20:24 "Richtungs-Zieh-Platzierung pruefen - Scav-Moerser-Grube klappt manchmal nicht"): ein schneller Zug
+	// (druecken, ziehen, loslassen, bevor das Ziehen im Bild erkannt wurde - bei wenigen Bildern je Sekunde leicht) setzte das Gebaeude
+	// ungedreht an den Loslass-Punkt. Jetzt dreht auch so ein Zug und gebaut wird am Druckpunkt.
+	if (mouseReleased(MOUSE_LMB) && !OverRadar && buildRotateAnchorFresh && !buildRotateDrag && (buildState == BUILD3D_POS || buildState == BUILD3D_VALID)
+	    && sBuildDetails.psStats->hasType(STAT_STRUCTURE) && !canLineBuild())
+	{
+		const int wdx = mousePos.x - buildRotateAnchorX, wdy = mousePos.y - buildRotateAnchorY;
+		if (wdx * wdx + wdy * wdy > 48 * 48)
+		{
+			sBuildDetails.directionShift = (uint16_t)(iAtan2(wdx, wdy) - playerPos.r.y);   // Cast wrapping intended.
+			buildRotateDrag = true;
+			buildState = modBuildValidAtAnchor() ? BUILD3D_VALID : BUILD3D_POS;
+		}
+	}
+	if (mouseReleased(MOUSE_LMB))
+	{
+		buildRotateAnchorFresh = false;
+	}
 	if ((mouseReleased(MOUSE_LMB) || chainRightClick) && !OverRadar)
 	{
 
@@ -1000,7 +1019,9 @@ void processMouseClickInput()
 	// cannot flip the click semantics between press and release
 	if (!mouseDown(MOUSE_LMB) && !mouseDown(MOUSE_RMB))
 	{
-		bEffectiveRightClickOrders = bRightClickOrders || isGamepadActiveInput();
+		// MOD (Wunsch 01.12. 20:24 "Rechtsklick im WASD-Modus waehlt nicht mehr ab - er soll als Bewegungs- bzw. Angriffsbefehl dienen; bis jetzt
+		// ist man jedes Mal wieder rausgesprungen"): in der Verfolgerkamera gilt immer "Rechtsklick = Befehl" (links waehlt, rechts befiehlt)
+		bEffectiveRightClickOrders = bRightClickOrders || isGamepadActiveInput() || getWarCamStatus();
 	}
 	selection = establishSelection(selectedPlayer);
 	ASSERT(selection <= POSSIBLE_SELECTIONS, "Weirdy selection!");
@@ -3106,6 +3127,10 @@ static void dealWithRMB()
 		{
 			// MOD: Sammelpunkt - Rechtsklick auf freien Boden mit angewaehlter Fabrik (klassische Belegung)
 			audio_PlayTrack(ID_SOUND_SELECT);
+		}
+		else if (getWarCamStatus())
+		{
+			// MOD (20:24): in der Verfolgerkamera waehlt ein Klick ins Leere nicht ab - sonst springt man aus dem WASD-Modus heraus
 		}
 		else
 		{

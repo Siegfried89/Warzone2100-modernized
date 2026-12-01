@@ -119,6 +119,24 @@ void InputManager::resetMappings(bool bForceDefaults, const KeyFunctionConfigura
 	/* Files saved before the gamepad slot existed get the default gamepad mappings seeded in once */
 	const bool bSeedGamepadDefaults = !bForceDefaults && keyMappings.loadedFileVersion() < KEYMAP_FORMAT_VERSION;
 
+	/* MOD (01.12.): new assignable functions (e.g. the indirect fire key) are missing from key maps saved earlier - give them their
+	 * default key, but only where that key is still free (never take a key away from a mapping the player has) */
+	if (!bForceDefaults)
+	{
+		for (const KeyFunctionInfo& info : keyFuncConfig.allKeyFunctionEntries())
+		{
+			if (info.type != KeyMappingType::ASSIGNABLE) { continue; }
+			for (const auto& mapping : info.defaultMappings)
+			{
+				if (mapping.first != KeyMappingSlot::PRIMARY || keyMappings.get(info, KeyMappingSlot::PRIMARY).has_value()) { continue; }
+				if (keyMappings.findConflicting(mapping.second.meta, mapping.second.input, info.context, contextManager).empty())
+				{
+					keyMappings.add(mapping.second, info, KeyMappingSlot::PRIMARY);
+				}
+			}
+		}
+	}
+
 	/* Add in the default mappings if we are forcing defaults (e.g. "reset to defaults" button was pressed from the UI) or loading key map failed. */
 	for (const KeyFunctionInfo& info : keyFuncConfig.allKeyFunctionEntries())
 	{

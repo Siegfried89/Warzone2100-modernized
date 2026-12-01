@@ -61,6 +61,13 @@ int sinkAtCorner(const WorldMapState &mapState, int x, int y);
 /// genau einem Feld, die Nachbarfelder bleiben eben
 int centerSink(const WorldMapState &mapState, int x, int y);
 
+/// (Wunsch 01.12. 19:32) Gelaendesatz fuer Krater-Modelle und -Kruemel: "_urban", "_rockies", "_green" oder "" (Wueste)
+const char *craterSetSuffix();
+
+/// (Wunsch 01.12. 20:24) Krater bremsen statt sperren: Prozent der Geschwindigkeit auf einem Kraterfeld (Raeder stark, Ketten kaum,
+/// Infanterie etwas, Flieger gar nicht); 100 ausserhalb von Kratern
+int craterSpeedPercent(const DROID *psDroid);
+
 /// MOD (Wunsch 24.11. 15:33 "Die Graeben sind keine, und die tiefen Graeben versinken nicht richtig"): Graben-Bauwerke senken das
 /// Gelaende nicht mehr als ganze Kachel (Kasten, in dem das schmale Grabenmodell schwebte), sondern nur entlang ihres Grabens: eine Rinne
 /// durch die Feldmitte zu jeder offenen Seite (Graben an Graben durchgehend, zu einem Feld ohne Graben steigt die Rinne bis zur Feldkante
