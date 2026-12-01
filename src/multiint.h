@@ -124,18 +124,11 @@ struct MultiplayOptionsLocked
 	}
 };
 const MultiplayOptionsLocked& getLockedOptions();
-bool updateLockedOptionsOnHost(const MultiplayOptionsLocked& newOpts);
 bool updateLockedOptionsFromHost(const MultiplayOptionsLocked& newOpts);
 
-const char* getDifficultyListStr(size_t idx);
-size_t getDifficultyListCount();
-int difficultyIcon(int difficulty);
 
-std::set<uint32_t> validPlayerIdxTargetsForPlayerPositionMove(uint32_t player);
 
-bool isHostOrAdmin();
 bool isPlayerHostOrAdmin(uint32_t playerIdx);
-bool isSpectatorOnlySlot(UDWORD playerIdx);
 
 void printBlindModeHelpMessagesToConsole();
 
@@ -159,15 +152,12 @@ bool sendReadyRequest(UBYTE player, bool bReady);
  */
 void updateStructureDisabledFlags();
 
-void intDisplayFeBox(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
-void intDisplayFeBox_Spectator(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);
 
 std::shared_ptr<W_BUTTON> addMultiBut(WIDGET &parent, UDWORD id, UDWORD x, UDWORD y, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, unsigned tc = MAX_PLAYERS, uint8_t alpha = 255);
 /**
  * @deprecated use `addMultiBut(WIDGET &parent, UDWORD id, UDWORD x, UDWORD y, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, unsigned tc = MAX_PLAYERS, uint8_t alpha = 255)` instead
  **/
 std::shared_ptr<W_BUTTON> addMultiBut(const std::shared_ptr<W_SCREEN> &screen, UDWORD formid, UDWORD id, UDWORD x, UDWORD y, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, unsigned tc = MAX_PLAYERS, uint8_t alpha = 255);
-std::shared_ptr<WzMultiButton> makeMultiBut(UDWORD id, UDWORD width, UDWORD height, const char *tipres, UDWORD norm, UDWORD down, UDWORD hi, unsigned tc, uint8_t alpha = 255);
 
 AtlasImage mpwidgetGetFrontHighlightImage(AtlasImage image);
 bool changeColour(unsigned player, int col, uint32_t responsibleIdx);
@@ -177,12 +167,10 @@ extern char sPlayer[128];
 extern bool multiintDisableLobbyRefresh; // gamefind
 extern std::string defaultSkirmishAI;
 
-void frontendCycleAIs();
 void setDefaultSkirmishAI(const std::string& name);
 std::string getDefaultSkirmishAI(const bool& displayNameOnly=false);
 
 void kickPlayer(uint32_t player_id, const char *reason, LOBBY_ERROR_TYPES type, bool banPlayer = false);
-void displayKickReasonPopup(const std::string &reason);
 
 struct Sha256;
 class ResourceLoadingController;
@@ -191,77 +179,39 @@ LoadingTask<> mapPreviewLoadTask(ResourceLoadingController &controller, bool hid
 LoadingTask<> mapPreviewLoadTask(ResourceLoadingController &controller, bool hideInterface, std::string mapName, Sha256 mapHash);
 
 bool changeReadyStatus(UBYTE player, bool bReady);
-WzString formatGameName(WzString name);
 void sendRoomSystemMessage(char const *text);
-void sendRoomNotifyMessage(char const *text);
 void sendRoomSystemMessageToSingleReceiver(char const *text, uint32_t receiver, bool skipLocalDisplay = false);
 void displayRoomSystemMessage(char const *text);
 void displayRoomNotifyMessage(char const *text);
 
 void multiLobbyHandleHostOptionsChanges(const std::array<bool, MAX_CONNECTED_PLAYERS>& priorHostChatPermissions);
 
-void multiLobbyRandomizeOptions();
 
-bool SendColourRequest(UBYTE player, UBYTE col);
-bool SendFactionRequest(UBYTE player, UBYTE faction);
 
-void handleAutoReadyRequest();
 
 void multiClearHostRequestMoveToPlayer(uint32_t playerIdx);
 void lobbyRequestRateLimitsNotifyIndexSwap(uint32_t playerIndexA, uint32_t playerIndexB);
 void lobbyRequestRateLimitsReset(uint32_t playerIndex);
-bool lobbyNameChangeRequestAllowed(uint32_t sender);
 
 // ////////////////////////////////////////////////////////////////
 // CONNECTION SCREEN
 
-#define CON_TYPESID_START	10105
-#define CON_TYPESID_END		10128
 
-#define CON_SETTINGS		10130
-#define CON_SETTINGS_LABEL	10131
-#define CON_SETTINGSX		220 + D_W
-#define	CON_SETTINGSY		190 + D_H
-#define CON_SETTINGSWIDTH	200
-#define CON_SETTINGSHEIGHT	100
 
-#define CON_OK				10101
-#define CON_OKX				CON_SETTINGSWIDTH-MULTIOP_OKW*2-13
-#define CON_OKY				CON_SETTINGSHEIGHT-MULTIOP_OKH-3
 
 #define CON_CANCEL			10102
 
-#define CON_PHONE			10132
-#define CON_PHONEX			20
 
-#define CON_IP				10133
-#define CON_IPX				20
-#define CON_IPY				45
 
-#define CON_IP_CANCEL		10134
 
-#define CON_SPECTATOR_BOX	10135
 
 //for clients
-#define CON_PASSWORD		10139
-#define CON_PASSWORDYES		10141
-#define CON_PASSWORDNO		10142
 
 
 // ////////////////////////////////////////////////////////////////
 // GAME FIND SCREEN
 
-#define GAMES_GAMEHEADER	10200
-#define GAMES_GAMELIST		10201
-#define GAMES_MAX           100
-#define GAMES_GAMEWIDTH		525
-#define GAMES_GAMEHEIGHT	28
 // We can have a max of 4 icons for status, current icon size if 36x25.
-#define GAMES_STATUS_START 378
-#define GAMES_GAMENAME_START 2
-#define GAMES_MAPNAME_START 168
-#define GAMES_MODNAME_START 168 + 6		// indent a bit
-#define GAMES_PLAYERS_START 342
 
 // ////////////////////////////////////////////////////////////////
 // GAME OPTIONS SCREEN
@@ -269,132 +219,60 @@ bool lobbyNameChangeRequestAllowed(uint32_t sender);
 #define MULTIOP_PLAYERS			10231
 #define MULTIOP_PLAYERSX		315
 #define MULTIOP_PLAYERSY		1
-#define MULTIOP_PLAYER_START	102350		//list of players
-#define MULTIOP_PLAYER_END		102381
 #define MULTIOP_PLAYERSW		298
-#define MULTIOP_PLAYERS_TABS	10232
 #define MULTIOP_PLAYERS_TABS_H	24
 #define MULTIOP_PLAYERSH		(384 + MULTIOP_PLAYERS_TABS_H + 1)
 
-#define MULTIOP_ROW_WIDTH		298
 
 //Team chooser
-#define MULTIOP_TEAMS_START		102310			//List of teams
-#define MULTIOP_TEAMS_END		102341
-#define MULTIOP_TEAMSWIDTH		28
-#define	MULTIOP_TEAMSHEIGHT		38
 
-#define MULTIOP_TEAMCHOOSER_FORM		102800
-#define MULTIOP_TEAMCHOOSER				102810
-#define MULTIOP_TEAMCHOOSER_END     	102841
-#define MULTIOP_TEAMCHOOSER_KICK		10289
-#define MULTIOP_TEAMCHOOSER_SPECTATOR	10288
-#define MULTIOP_TEAMCHOOSER_BAN			10287
 
-#define MULTIOP_INLINE_OVERLAY_ROOT_FRM	10286
 
 // 'Ready' button
-#define MULTIOP_READY_FORM_ID		102900
-#define MULTIOP_READY_START         (MULTIOP_READY_FORM_ID + MAX_CONNECTED_PLAYERS + 1)
-#define	MULTIOP_READY_END           (MULTIOP_READY_START + MAX_CONNECTED_PLAYERS - 1)
 #define MULTIOP_READY_WIDTH			41
-#define MULTIOP_READY_HEIGHT		38
 
-#define MULTIOP_PLAYERWIDTH		282
-#define	MULTIOP_PLAYERHEIGHT	38
 
 #define MULTIOP_OPTIONS			10250
 #define MULTIOP_OPTIONSX		32
-#define MULTIOP_OPTIONSY		1
-#define MULTIOP_OPTIONSW		284
-#define MULTIOP_OPTIONSH		MULTIOP_PLAYERSH
 
-#define MULTIOP_EDITBOXW		201
-#define	MULTIOP_EDITBOXH		30
 
 #define MULTIOP_SEARCHBOXH		15
 
-#define	MULTIOP_BLUEFORMW		231
 
-#define	MROW1					6
 
-#define MCOL0					45
-#define MCOL1					(MCOL0+26+10)	// rem 10 for 4 lines.
-#define MCOL2					(MCOL1+38)
-#define MCOL3					(MCOL2+38)
-#define MCOL4					(MCOL3+38)
 
-#define MULTIOP_PNAME_ICON		10252
-#define MULTIOP_PNAME			10253
 #define MULTIOP_MAP				10259
 
 #define MULTIOP_REFRESH			10275
 
 #define MULTIOP_FILTER_TOGGLE   30277
 
-#define MULTIOP_STRUCTLIMITS	21277	// we are using 10277 already
 
-#define MULTIOP_CANCELX			6
-#define MULTIOP_CANCELY			6
 
 #define MULTIOP_CHATBOX			10278
 #define MULTIOP_CHATBOXX		MULTIOP_OPTIONSX
 #define MULTIOP_CHATBOXY		MULTIOP_PLAYERSH
 #define MULTIOP_CHATBOXW		((MULTIOP_PLAYERSX+MULTIOP_PLAYERSW) - MULTIOP_OPTIONSX)
 
-#define MULTIOP_CONSOLEBOX		0x1A001		// TODO: these should be enums!
-#define MULTIOP_CONSOLEBOXX		MULTIOP_OPTIONSX
-#define MULTIOP_CONSOLEBOXY		422
-#define MULTIOP_CONSOLEBOXW		((MULTIOP_PLAYERSX + MULTIOP_PLAYERSW) - MULTIOP_OPTIONSX)
-#define MULTIOP_CONSOLEBOXH		64
 
 #define MULTIOP_CHATEDIT		10279
-#define MULTIOP_CHATEDITX		4
 #define MULTIOP_CHATEDITH		20
-#define	MULTIOP_CHATEDITW		(MULTIOP_CHATBOXW - 8)
 
-#define MULTIOP_COLCHOOSER_FORM         10280
-#define MULTIOP_COLCHOOSER              102711 //10281
-#define MULTIOP_COLCHOOSER_END          102742 //10288
 
-#define MULTIOP_COLOUR_START		10332
-#define MULTIOP_COLOUR_END		(MULTIOP_COLOUR_START + MAX_PLAYERS)
-#define MULTIOP_COLOUR_WIDTH		29
 
-#define MULTIOP_AI_FORM			(MULTIOP_COLOUR_END + 1)
-#define MULTIOP_AI_START		(MULTIOP_AI_FORM + 1)
-#define MULTIOP_AI_END			(MULTIOP_AI_START * MAX_PLAYERS)
-#define MULTIOP_AI_OPEN			(MULTIOP_AI_END + 1)
-#define MULTIOP_AI_CLOSED		(MULTIOP_AI_END + 2)
-#define MULTIOP_AI_SPECTATOR	(MULTIOP_AI_END + 3)
 
-#define MULTIOP_DIFFICULTY_INIT_START	(MULTIOP_AI_END + 4)
-#define	MULTIOP_DIFFICULTY_INIT_END	(MULTIOP_DIFFICULTY_INIT_START + MAX_PLAYERS)
 
-#define MULTIOP_DIFFICULTY_CHOOSE_START	(MULTIOP_DIFFICULTY_INIT_END + 1)
-#define MULTIOP_DIFFICULTY_CHOOSE_END	(MULTIOP_DIFFICULTY_CHOOSE_START + MAX_PLAYERS)
 
-#define MULTIOP_ADD_SPECTATOR_SLOTS	(MULTIOP_DIFFICULTY_CHOOSE_END + 1)
 
-#define MULTIOP_FACTION_START		(MULTIOP_ADD_SPECTATOR_SLOTS + 100000)
-#define MULTIOP_FACTION_END		(MULTIOP_FACTION_START + MAX_PLAYERS)
-#define MULTIOP_FACTION_WIDTH		31
-#define MULTIOP_FACCHOOSER		(MULTIOP_FACTION_END + 1)
-#define MULTIOP_FACCHOOSER_END		(MULTIOP_FACCHOOSER + NUM_FACTIONS)
-#define MULTIOP_FACCHOOSER_FORM		(MULTIOP_FACCHOOSER_END+1)
 
 
 // ///////////////////////////////
 // Many Button Variations..
 
-#define	CON_NAMEBOXWIDTH		CON_SETTINGSWIDTH-CON_PHONEX
-#define	CON_NAMEBOXHEIGHT		15
 
 #define MULTIOP_OKW			37
 #define MULTIOP_OKH			24
 
-#define MULTIOP_BUTW			35
-#define MULTIOP_BUTH			24
 
 
 // MOD (01.12.): Gefechts-Menue im Flotten-Stil (titleui/modskirmish.cpp) - dieselben Wege wie der bisherige Lobby-Bildschirm

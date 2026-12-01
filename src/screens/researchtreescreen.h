@@ -17,13 +17,13 @@
 	Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
 /** @file
- *  Full screen host for the research tree canvas.
+ *  Full screen host for the research tree (WzModResearchView).
  */
 
 #ifndef __INCLUDED_SRC_SCREENS_RESEARCHTREESCREEN_H__
 #define __INCLUDED_SRC_SCREENS_RESEARCHTREESCREEN_H__
 
-#include "../researchtree/researchtreelayout.h"
+#include "../researchtree/researchgraph.h"
 
 #include <functional>
 #include <memory>
@@ -44,10 +44,6 @@ bool researchTreeScreenIsUp();
 // Driven by the research tree key mappings, which are only live while the view
 // is open. Each does nothing when it is not.
 void researchTreeScreenBack();			// give up one thing, closing once there is nothing left
-void researchTreeScreenTracePath();
 void researchTreeScreenFocusSearch();
-void researchTreeScreenToggleNames();
-void researchTreeScreenStepSelection(int delta);
-void researchTreeScreenCyclePerspective(int delta);	// whose research is on show
 
 #endif // __INCLUDED_SRC_SCREENS_RESEARCHTREESCREEN_H__

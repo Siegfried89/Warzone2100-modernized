@@ -12,7 +12,6 @@ class WzMultiplayerOptionsTitleUI;
 namespace modskirmishui
 {
 /// neues Menue benutzen (immer, ausser bei Herausforderungen - die behalten ihren eigenen Bildschirm)
-bool enabled();
 /// aufbauen (statt Spielerkasten, Optionsliste und Chat)
 void build(const std::shared_ptr<WzMultiplayerOptionsTitleUI> &ui);
 /// nach jeder Aenderung (Spieler, Karte, Optionen): Werte neu zeigen

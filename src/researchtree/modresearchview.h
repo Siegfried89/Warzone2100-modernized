@@ -8,7 +8,7 @@
 #define __INCLUDED_SRC_RESEARCHTREE_MODRESEARCHVIEW_H__
 
 #include "lib/widget/widget.h"
-#include "researchtreelayout.h"
+#include "researchgraph.h"
 
 #include <memory>
 

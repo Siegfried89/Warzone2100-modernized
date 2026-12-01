@@ -60,8 +60,6 @@ int sinkAtCorner(const WorldMapState &mapState, int x, int y);
 /// (17.11.) zusaetzliche Absenkung des Feldmittelpunkts (Klassik-Netz ohne Unterteilung): Krater/Schuetzenloch als Trichter in
 /// genau einem Feld, die Nachbarfelder bleiben eben
 int centerSink(const WorldMapState &mapState, int x, int y);
-/// (17.11.) Krater/Schuetzenloch auf diesem Feld: fuer alle Fahrzeuge (Raeder, Ketten, Halbketten, Luftkissen) unbefahrbar
-bool blocksVehicles(const WorldMapState &mapState, int x, int y);
 
 /// MOD (Wunsch 24.11. 15:33 "Die Graeben sind keine, und die tiefen Graeben versinken nicht richtig"): Graben-Bauwerke senken das
 /// Gelaende nicht mehr als ganze Kachel (Kasten, in dem das schmale Grabenmodell schwebte), sondern nur entlang ihres Grabens: eine Rinne
