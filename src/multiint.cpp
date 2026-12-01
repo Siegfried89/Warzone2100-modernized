@@ -4115,6 +4115,11 @@ void WzMultiplayerOptionsTitleUI::start()
 	requestMapPreviewLoad(false);
 
 	const bool hostOrSingle = ingame.side == InGameSide::HOST_OR_SINGLEPLAYER;
+	// MOD (E3): gemerkte Aufstellung beim ersten Oeffnen wieder einstellen (nur Einzelspieler-Gefecht, keine Herausforderung/Testgelaende)
+	if (!bReenter && !challengeActive && !NetPlay.bComms && hostOrSingle && getHostLaunch() == HostLaunch::Normal && !headlessGameMode())
+	{
+		modskirmishapi::loadSetup();
+	}
 	// MOD (01.12.): Gefechts-Menue im Flotten-Stil, auch fuer Herausforderungen (dort nur ansehen und starten)
 	modskirmishui::build(std::dynamic_pointer_cast<WzMultiplayerOptionsTitleUI>(shared_from_this()));
 	if (hostOrSingle)
@@ -5201,6 +5206,83 @@ int tileset()
 }
 
 void touch() { netPlayersUpdated = true; }
+
+static const char *SETUP_FILE = "modskirmish.json";
+
+void saveSetup()
+{
+	nlohmann::json j;
+	j["version"] = 1;
+	j["map"] = std::string(game.map);
+	j["base"] = static_cast<int>(game.base);
+	j["power"] = static_cast<int>(game.power);
+	j["tech"] = static_cast<int>(game.techLevel);
+	j["scavengers"] = static_cast<int>(game.scavengers);
+	j["alliance"] = static_cast<int>(game.alliance);
+	j["timeLimit"] = static_cast<int>(game.gameTimeLimitMinutes);
+	j["biome"] = static_cast<int>(modbiome::chosen());
+	nlohmann::json slots = nlohmann::json::array();
+	for (unsigned p = 0; p < game.maxPlayers && p < MAX_PLAYERS; ++p)
+	{
+		const PLAYER &pl = NetPlay.players[p];
+		nlohmann::json sl;
+		sl["human"] = isHumanPlayer(static_cast<int>(p));
+		sl["ai"] = (pl.ai >= 0 && pl.ai < static_cast<int>(aidata.size())) ? std::string(aidata[static_cast<size_t>(pl.ai)].js) : std::string();
+		sl["difficulty"] = static_cast<int>(pl.difficulty);
+		sl["team"] = pl.team;
+		sl["faction"] = static_cast<int>(pl.faction);
+		slots.push_back(sl);
+	}
+	j["slots"] = slots;
+	const std::string out = j.dump(1);
+	saveFile(SETUP_FILE, out.c_str(), static_cast<UDWORD>(out.size()));
+}
+
+bool loadSetup()
+{
+	if (!PHYSFS_exists(SETUP_FILE)) { return false; }
+	std::vector<char> buf;
+	if (!loadFileToBufferVector(SETUP_FILE, buf, false, true)) { return false; }
+	nlohmann::json j = nlohmann::json::parse(buf.data(), nullptr, false);
+	if (j.is_discarded() || !j.is_object()) { return false; }
+	LEVEL_DATASET *lev = levFindDataSet(j.value("map", std::string()).c_str());
+	if (lev == nullptr) { return false; }   // Karte gibt es nicht mehr: Standard lassen
+	updateMapSettings(lev);
+	requestMapPreviewLoad(false);
+	loadMapChallengeAndPlayerSettings();
+	setBase(j.value("base", static_cast<int>(game.base)));
+	setPower(j.value("power", static_cast<int>(game.power)));
+	setTech(j.value("tech", static_cast<int>(game.techLevel)));
+	setScavengers(j.value("scavengers", static_cast<int>(game.scavengers)));
+	setAlliance(j.value("alliance", static_cast<int>(game.alliance)));
+	setTimeLimit(j.value("timeLimit", 0));
+	modbiome::choose(j.value("biome", 0) == static_cast<int>(modbiome::Biome::Gruen) ? modbiome::Biome::Gruen : modbiome::Biome::Standard);
+	const nlohmann::json slots = j.value("slots", nlohmann::json::array());
+	for (unsigned p = 0; p < game.maxPlayers && p < MAX_PLAYERS && p < slots.size(); ++p)
+	{
+		const nlohmann::json &sl = slots[p];
+		if (!sl.is_object()) { continue; }
+		const FactionID fac = static_cast<FactionID>(std::clamp(sl.value("faction", 0), 0, static_cast<int>(NUM_FACTIONS) - 1));
+		if (isHumanPlayer(static_cast<int>(p)))
+		{
+			setTeam(p, static_cast<unsigned>(std::max(0, sl.value("team", 0))));
+			changeFaction(p, fac, realSelectedPlayer);
+			continue;
+		}
+		const std::string js = sl.value("ai", std::string());
+		int ai = AI_CLOSED;
+		for (size_t i = 0; i < aidata.size() && !js.empty(); ++i) { if (js == aidata[i].js) { ai = static_cast<int>(i); break; } }
+		setAI(p, ai);
+		if (ai >= 0)
+		{
+			NetPlay.players[p].difficulty = static_cast<AIDifficulty>(sl.value("difficulty", static_cast<int>(AIDifficulty::MEDIUM)));
+			setTeam(p, static_cast<unsigned>(std::max(0, sl.value("team", 1))));
+			changeFaction(p, fac, realSelectedPlayer);
+		}
+	}
+	netPlayersUpdated = true;
+	return true;
+}
 
 void startGame()
 {
