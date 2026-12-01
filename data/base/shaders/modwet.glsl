@@ -64,25 +64,52 @@ float modwPuddle(vec4 wm, vec3 P, out float wetAmt, out float rim, out float dee
 	}
 	return puddle;
 }
-// Himmel in der Pfuetze: Nebel-/Himmelsfarbe mit ziehenden Wolken (zwei Rauschwerte auf der Himmelsebene in Spiegelrichtung R)
-vec3 modwSkyReflection(vec3 R, vec3 skyCol, float t)
+// Himmel in der Pfuetze: grauer Regenhimmel (nur die Helligkeit der Nebelfarbe - sonst wirken Pfuetzen wie blaue Farbe), zum Horizont hin
+// heller, mit ziehenden Wolken (zwei Rauschwerte auf der Himmelsebene in Spiegelrichtung R)
+vec3 modwSkyReflection(vec3 R, vec3 P, vec3 skyCol, float t)
 {
 	float up = clamp(R.y, 0.0, 1.0);
-	vec2 s = R.xz / (up + 0.15);
+	vec2 s = R.xz / (up + 0.15) + P.xz / 700.0;   // Wolkenbild wandert mit dem Ort (sonst ist eine Pfuetze gleichmaessig gefaerbt)
 	float c = modwNoise(s * 1.6 + vec2(t * 0.03, t * 0.011)) * 0.65 + modwNoise(s * 4.1 - vec2(t * 0.02, 0.0)) * 0.35;
-	vec3 col = skyCol * (0.75 + 0.5 * (1.0 - up));
-	return col * mix(0.72, 1.28, c);
+	float g = dot(skyCol, vec3(0.299, 0.587, 0.114));
+	// Regenhimmel ist viel heller als der Boden (sonst saehe man aus der Draufsicht keine Spiegelung)
+	// (Wunsch 17:35 "das Blau bei den Pfuetzen ganz raus, besser grau transparent"): reines Grau
+	vec3 col = vec3(g) * (2.0 + 1.2 * (1.0 - up));
+	return col * mix(0.6, 1.4, c);
 }
-// (Wunsch 01.12. 16:20 "richtiges Glitzern, wie nasse Erde eben"): der Wasserfilm auf nasser Erde besteht aus vielen winzigen,
-// verschieden geneigten Flaechen (je Zelle von 2,5 Welteinheiten eine eigene Neigung). Jede blitzt hell auf, wenn sie das Licht L genau
-// zum Betrachter spiegelt - so funkelt der Boden, und das Funkeln wandert, wenn sich Kamera oder Licht bewegen. density: Anteil der Zellen.
+// (Wunsch 01.12. 16:20 "richtiges Glitzern, wie nasse Erde eben"; 17:12/17:16 "das sieht nicht wie Glitzern aus, sondern einfach wie
+// weisse Pixel"): ein Funkeln ist kein harter Bildpunkt, sondern ein weicher Lichtpunkt mit feinem Strahlenkreuz, der aufleuchtet und
+// wieder vergeht. Der Wasserfilm besteht aus vielen leicht geneigten Flaechen (Zellen); eine Zelle leuchtet nur, wenn sie das Licht L
+// fast genau zum Betrachter spiegelt - deshalb funkelt es nur in der Zone, in der sich die Lichtquelle im Boden spiegelt, und das
+// Funkeln wandert mit Kamera und Licht. Die Zellen sind etwa 7 Bildpunkte gross (zwei weltfeste Stufen, beim Zoomen weich
+// ineinander), damit jeder Lichtpunkt gross genug fuer einen weichen Rand und das Kreuz ist.
+float modwSpark(vec2 w, float s, vec3 V, vec3 L, float density, float t)
+{
+	vec2 q = w / s;
+	vec2 c = floor(q);
+	if (modwHash(c + 41.9) > density) { return 0.0; }
+	// Neigungen meist klein, wenige stark (Produkt zweier Zufallszahlen): dichtes Funkeln in der Spiegelzone der Lichtquelle,
+	// vereinzeltes daneben
+	float k = 1.5 * modwHash(c + 23.7);
+	vec3 n = normalize(vec3((modwHash(c) - 0.5) * k, 1.0, (modwHash(c + 17.3) - 0.5) * k));
+	float a = pow(max(dot(n, normalize(L + V)), 0.0), 300.0);
+	if (a < 0.002) { return 0.0; }
+	vec2 d = (q - (c + 0.25 + 0.5 * vec2(modwHash(c + 3.1), modwHash(c + 7.7)))) * s;   // Abstand zur Mitte (Weltmass)
+	float r = s * 0.2;
+	float blob = exp(-dot(d, d) / (r * r));
+	vec2 ad = abs(d) / r;
+	float rays = exp(-ad.x * 3.0 - ad.y * 0.45) + exp(-ad.y * 3.0 - ad.x * 0.45);
+	float tw = 0.6 + 0.4 * sin(t * (1.5 + 2.5 * modwHash(c + 9.3)) + 6.2832 * modwHash(c + 5.5));
+	return a * tw * (blob + 0.3 * rays);
+}
 float modwGlitter(vec3 P, vec3 V, vec3 L, float density)
 {
-	vec2 c = floor(P.xz / 2.5);
-	if (modwHash(c + 41.9) > density) { return 0.0; }
-	// stark gestreute Neigungen (bis ca. 45 Grad): bei jeder Lage von Sonne und Kamera blitzen irgendwo einzelne Facetten auf
-	vec3 n = normalize(vec3((modwHash(c) - 0.5) * 2.0, 1.0, (modwHash(c + 17.3) - 0.5) * 2.0));
-	return pow(max(dot(n, normalize(L + V)), 0.0), 220.0);
+	vec2 w = P.xz;
+	float px = max(length(dFdx(w)), length(dFdy(w)));   // Welteinheiten je Bildpunkt
+	float lv = log2(max(px * 7.0, 1.0));
+	float l0 = floor(lv);
+	float s0 = exp2(l0);
+	return mix(modwSpark(w, s0, V, L, density, modWet.z), modwSpark(w + 0.37 * s0, s0 * 2.0, V, L, density, modWet.z), lv - l0);
 }
 // Wasseroberflaeche (Modellraum, y oben): eben, bei Regen mit Ringen
 vec3 modwWaterNormal(vec3 P)

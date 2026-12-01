@@ -312,8 +312,18 @@ bool texLoad(const char *fileName)
 				if (PHYSFS_exists(greenPath.c_str()))
 				{
 					tile_base_filepaths.push_back(gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(greenPath)));
-					if (has_nm && has_auxillary_texture_info) { tile_nm_filepaths.push_back(WzString()); }
-					if (has_sm && has_auxillary_texture_info) { tile_sm_filepaths.push_back(WzString()); }
+					if (has_nm && has_auxillary_texture_info)
+					{
+						// MOD (Wunsch 01.12. 17:22 "immer eine Normalmap"): Normalenkarte der gruenen Kachel, falls vorhanden
+						const std::string greenNm = greenPath.substr(0, greenPath.size() - 4) + "_nm.png";
+						tile_nm_filepaths.push_back(PHYSFS_exists(greenNm.c_str()) ? gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(greenNm)) : WzString());
+					}
+					if (has_sm && has_auxillary_texture_info)
+					{
+						// MOD (Wunsch 01.12. 17:45, Glanzkarte wie in Warcraft 3)
+						const std::string greenSm = greenPath.substr(0, greenPath.size() - 4) + "_sm.png";
+						tile_sm_filepaths.push_back(PHYSFS_exists(greenSm.c_str()) ? gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(greenSm)) : WzString());
+					}
 					if (has_hm && has_auxillary_texture_info) { tile_hm_filepaths.push_back(WzString()); }
 					continue;
 				}
@@ -408,8 +418,18 @@ bool texLoad(const char *fileName)
 					if (PHYSFS_exists(altPath.c_str())) { extPath = altPath; }
 				}
 				tile_base_filepaths.push_back(gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(extPath)));
-				if (has_nm && has_auxillary_texture_info) { tile_nm_filepaths.push_back(WzString()); }
-				if (has_sm && has_auxillary_texture_info) { tile_sm_filepaths.push_back(WzString()); }
+				if (has_nm && has_auxillary_texture_info)
+				{
+					// MOD (01.12. 17:22): Normalenkarte der Insel-/Untergrundkachel, falls vorhanden
+					const std::string extNm = extPath.substr(0, extPath.size() - 4) + "_nm.png";
+					tile_nm_filepaths.push_back(PHYSFS_exists(extNm.c_str()) ? gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(extNm)) : WzString());
+				}
+				if (has_sm && has_auxillary_texture_info)
+				{
+					// MOD (01.12. 17:45): Glanzkarte der Insel-/Untergrundkachel, falls vorhanden
+					const std::string extSm = extPath.substr(0, extPath.size() - 4) + "_sm.png";
+					tile_sm_filepaths.push_back(PHYSFS_exists(extSm.c_str()) ? gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(extSm)) : WzString());
+				}
 				if (has_hm && has_auxillary_texture_info) { tile_hm_filepaths.push_back(WzString()); }
 			}
 		}
