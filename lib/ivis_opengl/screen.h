@@ -65,6 +65,9 @@ void screenDoDumpToDiskIfRequired();
 
 void screen_enableMapPreview(int width, int height, Vector2i *playerpositions);
 void screen_disableMapPreview();
+/// MOD (Gefechtsmenue im Flotten-Stil, 01.12.): Kartenvorschau in dieses Rechteck einpassen (Bildschirmpixel) statt bildschirmfuellend;
+/// w <= 0 schaltet zurueck. Startplaetze werden dann ab 1 gezaehlt.
+void screen_setMapPreviewRect(int x, int y, int w, int h);
 
 void screen_updateGeometry();
 

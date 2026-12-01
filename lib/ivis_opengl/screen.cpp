@@ -46,6 +46,7 @@
 #include "lib/framework/wzapp.h"
 
 #include <time.h>
+#include <algorithm>
 #include <vector>
 #include <algorithm>
 #include <physfs.h>
@@ -79,6 +80,23 @@ static PERF_POINT queryActive = PERF_COUNT;
 
 static int preview_width = 0, preview_height = 0;
 static Vector2i player_pos[MAX_PLAYERS];
+static int previewRectX = 0, previewRectY = 0, previewRectW = 0, previewRectH = 0;   // MOD: Zielrechteck der Kartenvorschau (w <= 0: aus)
+
+/// MOD: Lage der Kartenvorschau (x0, y0, Massstab) - eingepasst ins Zielrechteck oder wie bisher bildschirmmittig mit ganzzahligem Massstab
+static void previewPlacement(float &x0, float &y0, float &scale)
+{
+	if (previewRectW > 0 && previewRectH > 0 && preview_width > 0 && preview_height > 0)
+	{
+		scale = std::min(previewRectW / static_cast<float>(preview_width), previewRectH / static_cast<float>(preview_height));
+		x0 = previewRectX + (previewRectW - preview_width * scale) * 0.5f;
+		y0 = previewRectY + (previewRectH - preview_height * scale) * 0.5f;
+		return;
+	}
+	const int s1 = screenWidth / std::max(1, preview_width), s2 = screenHeight / std::max(1, preview_height);
+	scale = static_cast<float>(MIN(s1, s2));
+	x0 = screenWidth / 2 - preview_width * scale / 2;
+	y0 = screenHeight / 2 - preview_height * scale / 2;
+}
 static WzText player_Text[MAX_PLAYERS];
 static bool mappreview = false;
 
@@ -319,11 +337,9 @@ void screen_Display()
 
 	if (mappreview)
 	{
-		int s1 = screenWidth / preview_width;
-		int s2 = screenHeight / preview_height;
-		int scale = MIN(s1, s2);
-		int w = preview_width * scale;
-		int h = preview_height * scale;
+		float px0 = 0, py0 = 0, scale = 1;
+		previewPlacement(px0, py0, scale);
+		const bool inRect = previewRectW > 0;
 		WzString text;
 
 		for (int i = 0; i < MAX_PLAYERS; i++)
@@ -336,10 +352,20 @@ void screen_Display()
 				continue;
 			}
 
-			x = screenWidth / 2 - w / 2 + x * scale;
-			y = screenHeight / 2 - h / 2 + y * scale;
-			text = WzString::number(i);
+			x = static_cast<int>(px0 + x * scale);
+			y = static_cast<int>(py0 + y * scale);
+			text = WzString::number(inRect ? i + 1 : i);
 			player_Text[i].setText(text, font_large);
+			if (inRect)
+			{
+				// zentriert auf den Startplatz und immer ganz innerhalb der Vorschau
+				const int tw = player_Text[i].width(), th = player_Text[i].lineSize();
+				const int ab = -player_Text[i].aboveBase();
+				const int minX = static_cast<int>(px0) + 2, maxX = static_cast<int>(px0 + preview_width * scale) - tw - 2;
+				const int minY = static_cast<int>(py0) + ab + 2, maxY = static_cast<int>(py0 + preview_height * scale) - (th - ab) - 2;
+				x = std::max(minX, std::min(x - tw / 2, maxX));
+				y = std::max(minY, std::min(y + ab / 2, maxY));
+			}
 			player_Text[i].render(x - 1, y - 1, WZCOL_BLACK);
 			player_Text[i].render(x + 1, y - 1, WZCOL_BLACK);
 			player_Text[i].render(x - 1, y + 1, WZCOL_BLACK);
@@ -358,7 +384,6 @@ static void screen_GenerateCoordinatesAndVBOs()
 
 	gfx_api::gfxFloat x1 = 0, x2 = screenWidth, y1 = 0, y2 = screenHeight;
 	gfx_api::gfxFloat tx = 1, ty = 1;
-	int scale = 0, w = 0, h = 0;
 	const float aspect = screenWidth / (float)screenHeight, backdropAspect = 4 / (float)3;
 
 	if (aspect < backdropAspect)
@@ -376,16 +401,12 @@ static void screen_GenerateCoordinatesAndVBOs()
 
 	if (backdropIsMapPreview) // preview
 	{
-		int s1 = screenWidth / preview_width;
-		int s2 = screenHeight / preview_height;
-		scale = MIN(s1, s2);
-
-		w = preview_width * scale;
-		h = preview_height * scale;
-		x1 = screenWidth / 2 - w / 2;
-		x2 = screenWidth / 2 + w / 2;
-		y1 = screenHeight / 2 - h / 2;
-		y2 = screenHeight / 2 + h / 2;
+		float px0 = 0, py0 = 0, fscale = 1;
+		previewPlacement(px0, py0, fscale);
+		x1 = px0;
+		x2 = px0 + preview_width * fscale;
+		y1 = py0;
+		y2 = py0 + preview_height * fscale;
 
 		tx = preview_width / (float)BACKDROP_HACK_WIDTH;
 		ty = preview_height / (float)BACKDROP_HACK_HEIGHT;
@@ -461,6 +482,13 @@ void screen_enableMapPreview(int width, int height, Vector2i *playerpositions)
 void screen_disableMapPreview()
 {
 	mappreview = false;
+}
+
+void screen_setMapPreviewRect(int x, int y, int w, int h)
+{
+	if (previewRectX == x && previewRectY == y && previewRectW == w && previewRectH == h) { return; }
+	previewRectX = x; previewRectY = y; previewRectW = w; previewRectH = h;
+	if (backdropGfx != nullptr) { screen_GenerateCoordinatesAndVBOs(); }
 }
 
 // Screenshot code goes below this

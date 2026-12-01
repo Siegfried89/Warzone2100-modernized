@@ -396,4 +396,26 @@ bool lobbyNameChangeRequestAllowed(uint32_t sender);
 #define MULTIOP_BUTW			35
 #define MULTIOP_BUTH			24
 
+
+// MOD (01.12.): Gefechts-Menue im Flotten-Stil (titleui/modskirmish.cpp) - dieselben Wege wie der bisherige Lobby-Bildschirm
+namespace modskirmishapi
+{
+bool challenge();                              ///< Herausforderung aktiv (die behaelt ihren eigenen Bildschirm)
+int defaultAI();                               ///< Index der Standard-KI in getAIData()
+bool setTeam(unsigned player, unsigned team);
+bool setPosition(unsigned player, unsigned position);
+void setDifficulty(unsigned player, int level);   ///< 0 Leicht, 1 Mittel, 2 Schwer, 3 Brutal
+void setAI(unsigned player, int ai);           ///< KI-Index oder AI_CLOSED
+void setBase(int v);
+void setPower(int v);
+void setTech(int v);
+void setScavengers(int v);
+void setAlliance(int v);
+void setTimeLimit(int minutes);                ///< 0 = aus
+void randomMap();                              ///< zufaellige Karte mit derselben Spielerzahl
+int tileset();                                 ///< Kartensatz der aktuellen Karte (0 Wueste, 1 Stadt, 2 Gebirge), -1 unbekannt
+void touch();                                  ///< Spielerliste neu zeigen
+void startGame();
+}
+
 #endif // __INCLUDED_SRC_MULTIINT_H__
