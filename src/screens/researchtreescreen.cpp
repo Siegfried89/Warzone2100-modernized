@@ -30,6 +30,7 @@
 #include "lib/ivis_opengl/piepalette.h"
 
 #include "../researchtree/researchtreeview.h"
+#include "../researchtree/modresearchview.h"
 #include "../hci.h"
 #include "../intdisplay.h"
 #include "../multiplay.h"
@@ -50,6 +51,7 @@
 // holding its cached label textures past graphics shutdown
 static std::weak_ptr<W_SCREEN> researchTreeOverlay;
 static std::weak_ptr<WzResearchTreeView> researchTreeView;
+static std::weak_ptr<WzModResearchView> modResearchView;   // MOD: Forschungsbaum im Flotten-Stil
 
 // The same numbers the in-game options screen lays its own title bar out with. The
 // frame padding is a single pixel there, and anything more shows the frame's fill
@@ -92,6 +94,7 @@ public:
 	}
 
 	void setView(const std::shared_ptr<WzResearchTreeView>& view) { m_view = view; }
+	void setModView(const std::shared_ptr<WzModResearchView>& view) { m_modView = view; }
 
 	void run(W_CONTEXT *) override
 	{
@@ -100,7 +103,8 @@ public:
 			// One press gives up one thing, so thinking better of a search or a traced path
 			// does not also shut the view
 			auto view = m_view.lock();
-			const bool closing = (view == nullptr || !view->backOut());
+			auto modView = m_modView.lock();
+			const bool closing = modView ? !modView->backOut() : (view == nullptr || !view->backOut());
 			if (closing)
 			{
 				closeResearchTreeScreen();
@@ -128,6 +132,7 @@ public:
 
 private:
 	std::weak_ptr<WzResearchTreeView> m_view;
+	std::weak_ptr<WzModResearchView> m_modView;
 };
 
 // The close button at the right of the title bar. Drawn the way the in-game options
@@ -384,11 +389,17 @@ void closeResearchTreeScreen()
 	}
 	researchTreeOverlay.reset();
 	researchTreeView.reset();
+	modResearchView.reset();
 	unpauseAfterResearchTree();
 }
 
 void researchTreeScreenBack()
 {
+	if (auto modView = modResearchView.lock())
+	{
+		if (!modView->backOut()) { closeResearchTreeScreen(); }
+		return;
+	}
 	auto view = researchTreeView.lock();
 	if (view == nullptr || !view->backOut())
 	{
@@ -406,6 +417,11 @@ void researchTreeScreenTracePath()
 
 void researchTreeScreenFocusSearch()
 {
+	if (auto modView = modResearchView.lock())
+	{
+		modView->focusSearch();
+		return;
+	}
 	if (auto view = researchTreeView.lock())
 	{
 		view->focusSearch();
@@ -487,11 +503,11 @@ void showResearchTreeScreen(const ResearchTreeContext& context, const std::share
 	auto root = WzResearchTreeRootForm::make();
 	screen->psForm->attach(root);
 
-	auto view = WzResearchTreeView::make(context);
-	auto window = WzResearchTreeWindow::make(view);
-	root->attach(window);
-	root->setView(view);
-	researchTreeView = view;
+	// MOD (01.12.): Forschungsbaum im Flotten-Stil (Entwurf "Forschung") statt der Punkt-Grafik
+	auto view = WzModResearchView::make(context);
+	root->attach(view);
+	root->setModView(view);
+	modResearchView = view;
 	pauseForResearchTree();
 
 	// A full screen view over the game has no business letting the game act on the same
@@ -499,8 +515,8 @@ void showResearchTreeScreen(const ResearchTreeContext& context, const std::share
 	gInputManager.contexts().pushState();
 	gInputManager.contexts().makeAllInactive();
 	gInputManager.contexts().set(InputContext::RESEARCH_TREE, InputContext::State::PRIORITIZED);
-	window->setCalcLayout([](WIDGET *widget) {
-		const int inset = 16;
+	view->setCalcLayout([](WIDGET *widget) {
+		const int inset = 12;
 		widget->setGeometry(inset, inset, screenWidth - inset * 2, screenHeight - inset * 2);
 	});
 
