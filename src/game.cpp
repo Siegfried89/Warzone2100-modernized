@@ -5696,7 +5696,7 @@ static bool loadWzMapDroidInit(WzMap::Map &wzMap, std::unordered_map<UDWORD, UDW
 
 		// HACK!!
 		Vector2i startpos = getPlayerStartPosition(player);
-		if (psDroid->droidType == DROID_CONSTRUCT && startpos.x == 0 && startpos.y == 0)
+		if ((psDroid->droidType == DROID_CONSTRUCT || psDroid->droidType == DROID_CYBORG_CONSTRUCT) && startpos.x == 0 && startpos.y == 0)   // MOD (02.12.): Weltraumkarten starten mit Cyborg-Baumeistern
 		{
 			scriptSetStartPos(psDroid->player, psDroid->pos.x, psDroid->pos.y);	// set map start position, FIXME - save properly elsewhere!
 		}
@@ -6432,7 +6432,7 @@ static bool loadSaveDroid(const char *pFileName, GameWorld& world, PerPlayerDroi
 
 		// HACK!!
 		Vector2i startpos = getPlayerStartPosition(player);
-		if (psDroid->droidType == DROID_CONSTRUCT && startpos.x == 0 && startpos.y == 0)
+		if ((psDroid->droidType == DROID_CONSTRUCT || psDroid->droidType == DROID_CYBORG_CONSTRUCT) && startpos.x == 0 && startpos.y == 0)   // MOD (02.12.): Weltraumkarten starten mit Cyborg-Baumeistern
 		{
 			scriptSetStartPos(psDroid->player, psDroid->pos.x, psDroid->pos.y);	// set map start position, FIXME - save properly elsewhere!
 		}

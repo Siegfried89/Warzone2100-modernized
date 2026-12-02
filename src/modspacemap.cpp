@@ -17,6 +17,10 @@
 #include "lighting.h"
 #include "map.h"
 #include "multiplay.h"
+#include "research.h"
+#include "structure.h"
+#include "structuredef.h"
+#include "template.h"
 #include "terrain.h"
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
@@ -33,6 +37,7 @@ bool s_active = false;
 const MAPTILE *s_keyTiles = nullptr;   // fuer welche Karte s_active gilt (Ebenenwechsel tauscht die aktive Karte)
 int s_keyW = 0, s_keyH = 0;
 bool s_rocksBuilt = false;
+bool s_rulesDone = false;
 std::vector<modlayermap::IslandModel> s_rocks;
 
 unsigned tileOf(const WorldMapState &m, int x, int y) { return TileNumber_tile(mapTile(m, x, y)->texture); }
@@ -93,6 +98,40 @@ void buildRocks()
 	}
 	debug(LOG_INFO, "MOD Weltraum: %zu Asteroiden unter den Plattformen", s_rocks.size());
 }
+}
+
+bool allowedInSpace(const DROID_TEMPLATE *t)
+{
+	if (t == nullptr) { return false; }
+	switch (t->droidType)
+	{
+	case DROID_CYBORG: case DROID_CYBORG_SUPER: case DROID_CYBORG_CONSTRUCT: case DROID_CYBORG_REPAIR: return true;
+	default: return false;
+	}
+}
+
+bool structureAllowed(const STRUCTURE_STATS *s)
+{
+	if (s == nullptr || !active()) { return true; }
+	return s->type != REF_FACTORY && s->type != REF_VTOL_FACTORY;
+}
+
+void tick()
+{
+	if (s_rulesDone || !active()) { return; }
+	s_rulesDone = true;
+	// Forschung "Cyborgfabrik" (Bauwerk + Cyborg-Koerper/-Beine) und MG-Cyborg fuer alle: im Weltraum gibt es keine andere Fabrik -
+	// so hat man dort ab Start, was man auf Planeten mit Fabrik und MG-Fahrzeug hat
+	for (const char *name : {"R-Struc-Factory-Cyborg", "R-Cyborg-Wpn-MG"})
+	{
+		RESEARCH *r = getResearch(name);
+		if (r == nullptr || r->index >= asResearch.size()) { continue; }
+		for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+		{
+			if (!IsResearchCompleted(&asPlayerResList[p][r->index])) { researchResult(r->index, static_cast<UBYTE>(p), false, nullptr, false); }
+		}
+	}
+	debug(LOG_INFO, "MOD Weltraum: Cyborgfabrik und MG-Cyborg ab Start");
 }
 
 bool isSpaceLevel(const std::string &levelName)
@@ -172,6 +211,7 @@ void reset()
 	s_active = false;
 	s_keyTiles = nullptr; s_keyW = s_keyH = 0;
 	s_rocksBuilt = false;
+	s_rulesDone = false;
 	s_rocks.clear();
 }
 }
