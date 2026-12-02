@@ -142,9 +142,9 @@ void convertIfNeeded()
 	{
 		if (f->died || f->psStats == nullptr || f->psStats->subType != FEAT_OIL_RESOURCE) { continue; }
 		const int fx = map_coord(f->pos.x), fy = map_coord(f->pos.y);
-		const bool near = keep[static_cast<size_t>(std::clamp(fx, 0, W - 1)) + static_cast<size_t>(std::clamp(fy, 0, H - 1)) * W] != 0;
+		const bool covered = keep[static_cast<size_t>(std::clamp(fx, 0, W - 1)) + static_cast<size_t>(std::clamp(fy, 0, H - 1)) * W] != 0;
 		disc(fx, fy, OIL_R);
-		if (!near) { hubs.push_back({fx, fy}); }
+		if (!covered) { hubs.push_back({fx, fy}); }
 	}
 	if (hubs.empty()) { s_converted = false; return; }
 	plat = keep;
