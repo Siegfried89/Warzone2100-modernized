@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: Computer-Spieler benutzen die Mod-Systeme - siehe modai.h
 #include "modai.h"
+#include "modspacemap.h"   // (02.12.) Weltraumkarten
 
 #include "lib/framework/frame.h"
 #include "lib/framework/fixedpoint.h"
@@ -137,6 +138,38 @@ bool hasStructure(GameWorld &w, unsigned p, STRUCTURE_TYPE t, const char *exclud
 	return false;
 }
 
+/// (02.12.) Weltraumkarten: dort gibt es keine Panzerfabriken (modspacemap) - die KI baut Cyborgfabriken (1, ab 6 Bohrtuermen 2, ab 12 3)
+bool trySpaceFactory(GameWorld &w, unsigned p, const Vector2i &base)
+{
+	if (!modspacemap::active()) { return false; }
+	int have = 0, derricks = 0;
+	for (const STRUCTURE *s : w.objects.structures[p])
+	{
+		if (s->died) { continue; }
+		if (s->pStructureType->type == REF_CYBORG_FACTORY) { have++; }
+		else if (s->pStructureType->type == REF_RESOURCE_EXTRACTOR) { derricks++; }
+	}
+	const int want = 1 + (derricks >= 6 ? 1 : 0) + (derricks >= 12 ? 1 : 0);
+	if (have >= want) { return false; }
+	STRUCTURE_STATS *st = available(p, "A0CyborgFactory");
+	if (st == nullptr) { st = availableOfType(p, REF_CYBORG_FACTORY); }
+	if (st == nullptr || getPower(p) < static_cast<int>(st->powerToBuild)) { return false; }
+	DROID *t = idleTruck(w, p);
+	// ohne Fabrik gibt es keine Einheiten: dann einen Baumeister von seiner Arbeit abziehen (am liebsten einen, der gerade nicht baut)
+	if (t == nullptr && have == 0)
+	{
+		for (DROID *d : w.objects.droids[p])
+		{
+			if (d->died || !d->isConstructionDroid() || modbuild::isInfantryBuilder(d)) { continue; }
+			if (t == nullptr || (t->action == DACTION_BUILD && d->action != DACTION_BUILD)) { t = d; }
+		}
+	}
+	Vector2i at;
+	if (t == nullptr || !findSpot(w, p, st, base, 3, 12, at)) { return false; }
+	orderDroidStatsLocDir(t, DORDER_BUILD, st, at.x, at.y, 0, ModeImmediate);
+	return true;
+}
+
 bool tryFuelStation(GameWorld &w, unsigned p, const Vector2i &base)
 {
 	if (hasStructure(w, p, REF_REPAIR_FACILITY, "Gantry")) { return false; }
@@ -208,6 +241,45 @@ DROID_TEMPLATE *findTemplate(unsigned p, const char *id)
 		return true;
 	});
 	return found;
+}
+
+/// (02.12.) Weltraumkarten: untaetige Cyborgfabriken der KI bauen Baumeister (bis 4) bzw. den staerksten erforschten Kampf-Cyborg - die
+/// Skript-KIs bauen Baueinheiten nur in der Panzerfabrik, und die gibt es im Weltraum nicht
+bool trySpaceUnits(GameWorld &w, unsigned p)
+{
+	if (!modspacemap::active()) { return false; }
+	int builders = 0;
+	for (const DROID *d : w.objects.droids[p]) { if (!d->died && d->droidType == DROID_CYBORG_CONSTRUCT) { builders++; } }
+	bool any = false;
+	for (STRUCTURE *s : w.objects.structures[p])
+	{
+		if (s->died || s->status != SS_BUILT || s->pStructureType->type != REF_CYBORG_FACTORY || !s->isIdle()) { continue; }
+		DROID_TEMPLATE *pick = nullptr;
+		if (builders < 4)
+		{
+			pick = findTemplate(p, "Cyb-ComEng");
+			if (pick != nullptr && !(researchedTemplate(pick, static_cast<int>(p), true) && validTemplateForFactory(pick, s, false))) { pick = nullptr; }
+		}
+		if (pick == nullptr)
+		{
+			unsigned best = 0;
+			enumerateTemplates(static_cast<int>(p), [&](DROID_TEMPLATE *t) {
+				if ((t->droidType == DROID_CYBORG || t->droidType == DROID_CYBORG_SUPER) && researchedTemplate(t, static_cast<int>(p), true) && validTemplateForFactory(t, s, false))
+				{
+					const unsigned c = calcTemplatePower(t);
+					if (pick == nullptr || c > best) { pick = t; best = c; }
+				}
+				return true;
+			});
+		}
+		if (pick == nullptr || getPower(p) < static_cast<int>(calcTemplatePower(pick))) { continue; }
+		if (structSetManufacture(s, pick, ModeImmediate))
+		{
+			any = true;
+			if (pick->droidType == DROID_CYBORG_CONSTRUCT) { builders++; }
+		}
+	}
+	return any;
 }
 
 bool tryCorpUnits(GameWorld &w, unsigned p)
@@ -891,11 +963,12 @@ void tick(GameWorld &world)
 		s_next[p] = gameTime + CYCLE_MS;
 		Vector2i base;
 		if (!baseCenter(world, p, base)) { continue; }
-		if (!tryFuelStation(world, p, base))
+		if (!trySpaceFactory(world, p, base) && !tryFuelStation(world, p, base))
 		{
 			if (!tryFortify(world, p, base)) { tryOutpost(world, p, base); }
 		}
 		orbitStrike(world, p);
+		trySpaceUnits(world, p);
 		tryCorpUnits(world, p);
 		// Stufe 3: je Runde hoechstens ein Bauauftrag fuer Kraftwerke/Ebenen
 		if (!tryHydro(world, p, base) && !tryNuclear(world, p, base) && !tryUnderground(world, p, base)) { tryOrbitBase(world, p, base); }

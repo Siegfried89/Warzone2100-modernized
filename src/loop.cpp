@@ -45,6 +45,7 @@
 #include "loop.h"
 #include "modguard.h"
 #include "modmines.h"
+#include "modspacemap.h"   // MOD (02.12.): Weltraumkarten
 #include "modai.h"
 #include "modfactech.h"
 #include "modoutpost.h"
@@ -602,6 +603,7 @@ static void gameStateUpdate()
 	// Actually send pending droid orders.
 	sendQueuedDroidInfo();
 
+	modguard::run("modspacemap", [&] { modspacemap::tick(); });   // MOD (02.12.): Startregeln der Weltraumkarten
 	modguard::run("modlayermap", [&] { modlayermap::ensureWorlds(); });   // MOD: Ebenen - Untergrund-/Orbit-Karte aus der Kartenkennung erzeugen (einmal, auf jedem Rechner gleich)
 	modguard::run("modlayer", [&] { modlayer::applyLoadedState(); });  // MOD (17.11.): Ebenen aus dem Spielstand (Felder nachbohren, Objekte in die Karte ihrer Ebene umtragen)
 

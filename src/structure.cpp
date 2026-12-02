@@ -28,6 +28,7 @@
 #include <string.h>
 #include <algorithm>
 #include <cctype>
+#include "modspacemap.h"   // MOD (02.12.): Weltraumkarten
 #include "modvariant.h"
 
 #include "lib/framework/frame.h"
@@ -4686,6 +4687,11 @@ std::vector<STRUCTURE_STATS *> fillStructureList(const WorldObjectState& objStat
 				{
 					continue;
 				}
+				// MOD (02.12.): auf Weltraumkarten keine Panzer-/VTOL-Fabriken
+				if (!modspacemap::structureAllowed(psBuilding))
+				{
+					continue;
+				}
 
 				// MOD: Original-Duplikate der Kampagnen-Gegner ("-Orig"), die klobigen Project-Betonfestungen und -Stellungen (Sechseck-Sockel) nie im Baumenue anbieten
 				// (19.11. 17:34 "Es gibt noch einige sinnlose Eintraege im UI"): der Fabrik-Kern der fahrenden Fabrik (Fatboy, "Kosten: 0") gehoert
@@ -4909,6 +4915,12 @@ bool validLocation(GameWorld& world, BASE_STATS *psStats, Vector2i pos, uint16_t
 	ASSERT_OR_RETURN(false, player < MAX_PLAYERS, "player (%u) >= MAX_PLAYERS", player);
 
 	StructureBounds b = getStructureBounds(psStats, pos, direction);
+
+	// MOD (02.12.): auf Weltraumkarten keine Panzer-/VTOL-Fabriken (auch nicht fuer die KI)
+	if (psStats->hasType(STAT_STRUCTURE) && !modspacemap::structureAllowed(static_cast<STRUCTURE_STATS *>(psStats)))
+	{
+		return false;
+	}
 
 	//make sure we are not too near map edge and not going to go over it
 	if (b.map.x < world.map.scroll.minX + TOO_NEAR_EDGE || b.map.x + b.size.x > world.map.scroll.maxX - TOO_NEAR_EDGE ||
@@ -6428,6 +6440,13 @@ bool validTemplateForFactory(const DROID_TEMPLATE *psTemplate, STRUCTURE *psFact
 	if (!bMultiPlayer && isTransporter(psTemplate))
 	{
 		debug(level, "Cannot build transporter in campaign.");
+		return false;
+	}
+
+	// MOD (02.12.): auf Weltraumkarten nur Weltraumtaugliches (Cyborgs; Fahrzeuge/Raumschiffe folgen)
+	if (modspacemap::active() && !modspacemap::allowedInSpace(psTemplate))
+	{
+		debug(level, "Only space-capable units can be built on a space map.");
 		return false;
 	}
 
