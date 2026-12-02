@@ -1430,7 +1430,8 @@ LoadingTask<> mapLoadFromWzMapData(ResourceLoadingController& controller, std::s
 		if (upsample) { src = static_cast<int>(fx / SPLIT + (fy / SPLIT) * loadedMap->width); }
 #endif
 		ASSERT(loadedMap->mMapTiles[src].height <= TILE_MAX_HEIGHT, "Tile height (%" PRIu16 ") exceeds TILE_MAX_HEIGHT (%zu)", loadedMap->mMapTiles[src].height, static_cast<size_t>(TILE_MAX_HEIGHT));
-		if (TileNumber_tile(loadedMap->mMapTiles[src].texture) >= MAX_TILE_TEXTURES)
+		const unsigned tileNo = TileNumber_tile(loadedMap->mMapTiles[src].texture);
+		if (tileNo >= MAX_TILE_TEXTURES && !(tileNo >= MOD_TILE_VOID && tileNo < MOD_TILE_MAX))   // MOD (02.12.): Weltraumkarten (Leere, Plattformen, Stege)
 		{
 			debug(LOG_ERROR, "Tile %d has texture number %u, which exceeds the maximum (%d)", src, (unsigned)TileNumber_tile(loadedMap->mMapTiles[src].texture), MAX_TILE_TEXTURES - 1);
 			co_return mapLoadFail(mapState);

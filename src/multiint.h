@@ -290,7 +290,9 @@ void setTech(int v);
 void setScavengers(int v);
 void setAlliance(int v);
 void setTimeLimit(int minutes);                ///< 0 = aus
-void randomMap();                              ///< zufaellige Karte mit derselben Spielerzahl
+void randomMap();                              ///< zufaellige Karte mit derselben Spielerzahl (und derselben Spielwelt)
+bool spaceWorld();                             ///< (02.12.) Spielwelt der aktuellen Karte: Weltraum (true) oder Planet
+void setSpaceWorld(bool space);                ///< Spielwelt wechseln: waehlt eine Karte der anderen Welt (moeglichst gleiche Spielerzahl)
 int tileset();                                 ///< Kartensatz der aktuellen Karte (0 Wueste, 1 Stadt, 2 Gebirge), -1 unbekannt
 void touch();                                  ///< Spielerliste neu zeigen
 void startGame();

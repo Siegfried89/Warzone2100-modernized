@@ -3,6 +3,7 @@
 
 #include "modweather.h"
 #include "modbiome.h"
+#include "modspacemap.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/physfs_ext.h"
@@ -370,7 +371,7 @@ void tick()
 		s_phaseLen = rndRange(60000, 240000);          // erste Unwetterphase nicht erst nach Ewigkeiten
 	}
 	// (01.12. 18:53) im tiefen Weltraum gibt es weder Wetter noch Tag/Nacht
-	const bool layerOk = (modlayer::current() == modlayer::SURFACE) && !modbiome::spaceActive();
+	const bool layerOk = (modlayer::current() == modlayer::SURFACE) && !modspacemap::active();
 	// (20:36) Tag/Nacht-Wechsel nach der Spielzeit (auf allen Rechnern gleich; Solarpaneele richten sich danach). Licht nur an der
 	// Oberflaeche; (20:44) im Orbit klarer Sternenhimmel (die Inseln bleiben in der Sonne, der Planet darunter wird dunkel - modlayermap)
 	const float nk = nightFactor(graphicsTime);

@@ -4269,10 +4269,10 @@ static void readMapTerrain(WorldMapState &map, const nlohmann::ordered_json &j, 
 	for (size_t i = 0; i < n; ++i)
 	{
 		const uint16_t texture = readU16le(&tex[i * 2]);
-		// terrainType() reads terrainTypes[TileNumber_tile(texture)], and that table has MAX_TILE_TEXTURES
-		// entries, so reject a tile whose texture number would index past it (TILE_NUMMASK allows a larger
-		// range than the table).
-		if (TileNumber_tile(texture) >= MAX_TILE_TEXTURES)
+		// terrainType() reads terrainTypes[TileNumber_tile(texture)] for numbers below MAX_TILE_TEXTURES; the mod
+		// tiles MOD_TILE_VOID..MOD_TILE_MAX-1 (space maps: void, platforms, bridges) it answers itself. Reject anything else.
+		const unsigned tileNo = TileNumber_tile(texture);
+		if (tileNo >= MAX_TILE_TEXTURES && !(tileNo >= MOD_TILE_VOID && tileNo < MOD_TILE_MAX))
 		{
 			throw StateError("map terrain tile texture number out of range");
 		}

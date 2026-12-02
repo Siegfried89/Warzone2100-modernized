@@ -336,7 +336,7 @@ const char *tilesetName()
 {
 	switch (modskirmishapi::tileset())
 	{
-	case 0: return modbiome::chosen() == modbiome::Biome::Gruen ? "Grün" : "Wüste";
+	case 0: return modskirmishapi::spaceWorld() ? "Weltraum" : (modbiome::chosen() == modbiome::Biome::Gruen ? "Grün" : "Wüste");
 	case 1: return "Stadt";
 	case 2: return "Gebirge";
 	default: return "";
@@ -486,7 +486,19 @@ void buildAll()
 		addChip(f, mbx, mby, mbw, 28, "Karte wählen", [wui] { if (auto u = wui.lock()) { u->openMapChooser(); } })->font = font_small;
 		addChip(f, mbx + mbw + 6, mby, mbw, 28, "Zufallskarte", [] { modskirmishapi::randomMap(); }, {}, "Wählt eine zufällige Karte mit derselben Spielerzahl")->font = font_small;
 	}
-	const int mapTop = (mapBtnsOwnRow ? mby + 36 : top + 36);
+	int mapTop = (mapBtnsOwnRow ? mby + 36 : top + 36);
+	// (Wunsch 02.12. 02:09 "Mach das bitte eher als eigenen Modus"): Spielwelt Planet / Weltraum - Weltraum zeigt nur Weltraumkarten
+	// (Kartenliste und Zufallskarte), der Wechsel waehlt gleich eine passende Karte der anderen Welt
+	if (!s_locked)
+	{
+		addText(f, ax, mapTop + 4, 92, 22, "Spielwelt", font_regular_bold, COL_LABEL);
+		const int ww = (aw - 96 - 6) / 2;
+		addChip(f, ax + 96, mapTop, ww, 28, "Planet", [] { modskirmishapi::setSpaceWorld(false); }, [] { return !modskirmishapi::spaceWorld(); },
+		        "Karten auf einem Planeten (Erde) - mit Untergrund und Orbit")->font = font_small;
+		addChip(f, ax + 96 + ww + 6, mapTop, ww, 28, "Weltraum", [] { modskirmishapi::setSpaceWorld(true); }, [] { return modskirmishapi::spaceWorld(); },
+		        "Weltraumkarten: freischwebende Asteroiden-Plattformen mit Gitter-Stegen")->font = font_small;
+		mapTop += 34;
+	}
 	panel->mapX = ax; panel->mapY = mapTop; panel->mapW = aw; panel->mapH = std::clamp(PH - L.footH - mapTop - 76, 110, static_cast<int>(aw * 0.80f));
 	s_mapCaption = addText(f, ax + 6, panel->mapY + panel->mapH + 6, aw - 12, 20, "", font_regular_bold, COL_TITLE);
 	s_mapInfo = addText(f, ax + 6, panel->mapY + panel->mapH + 28, aw - 12, 18, "", fSmall, COL_SUB);
@@ -591,18 +603,11 @@ void buildAll()
 		{"Bündnisse", {{"Keine", NO_ALLIANCES}, {"Erlaubt", ALLIANCES}, {"Fest", ALLIANCES_TEAMS}}, [] { return static_cast<int>(game.alliance); }, [](int v) { modskirmishapi::setAlliance(v); }},
 		{"Zeitlimit (min)", {{"Aus", 0}, {"30", 30}, {"60", 60}, {"90", 90}}, [] { return static_cast<int>(game.gameTimeLimitMinutes); }, [](int v) { modskirmishapi::setTimeLimit(v); }},
 	};
-	// (Wunsch 01.12. 18:46 "Ebene: Normal / Nur Orbit / Nur Untergrund / Nur Weltraum"): erst Normal und Weltraum (tiefer Raum mit
-	// Himmelskugel und verwaschenem Weltraum-Boden); Orbit/Untergrund folgen. Auf Wuestenkarten zusammen mit der Gelaende-Variante in
-	// EINER Zeile (Wueste / Gruen / Weltraum) - sonst passt die Spalte nicht mehr auf den Bildschirm
-	if (modskirmishapi::tileset() == 0)
+	// (01.12.) Gelaende-Variante der Wuestenkarten (Weltraumkarten haben keinen Boden)
+	if (modskirmishapi::tileset() == 0 && !modskirmishapi::spaceWorld())
 	{
-		rules.push_back({"Gelände / Ebene", {{"Wüste", 0}, {"Grün", 1}, {"Weltraum", 3}},
-			[] { return modbiome::chosenLevel() == 3 ? 3 : static_cast<int>(modbiome::chosen()); },
-			[](int v) { modbiome::chooseLevel(v == 3 ? 3 : 0); if (v != 3) { modbiome::choose(v == 1 ? modbiome::Biome::Gruen : modbiome::Biome::Standard); } }});
-	}
-	else
-	{
-		rules.push_back({"Ebene", {{"Normal", 0}, {"Weltraum", 3}}, [] { return modbiome::chosenLevel(); }, [](int v) { modbiome::chooseLevel(v); }});
+		rules.push_back({"Gelände", {{"Wüste", 0}, {"Grün", 1}}, [] { return static_cast<int>(modbiome::chosen()); },
+			[](int v) { modbiome::choose(v == 1 ? modbiome::Biome::Gruen : modbiome::Biome::Standard); }});
 	}
 	const int rulesTop = top + 32, rulesBottom = PH - L.footH - 44;
 	const int groupH = std::clamp((rulesBottom - rulesTop) / static_cast<int>(rules.size()), 32, 62);

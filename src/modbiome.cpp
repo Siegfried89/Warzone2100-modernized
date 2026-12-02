@@ -25,7 +25,6 @@ namespace
 Biome s_chosen = Biome::Standard;
 Biome s_active = Biome::Standard;
 int s_loadedVariant = 0;
-int s_chosenLevel = 0;
 }
 
 Biome chosen() { return s_chosen; }
@@ -33,20 +32,12 @@ void choose(Biome b) { s_chosen = b; }
 
 void startGame(bool fromSkirmishMenu)
 {
-	s_active = fromSkirmishMenu ? (s_chosenLevel == 3 ? Biome::Weltraum : s_chosen) : Biome::Standard;
-}
-
-int chosenLevel() { return s_chosenLevel; }
-void chooseLevel(int level) { s_chosenLevel = level; }
-
-bool spaceActive()
-{
-	return s_active == Biome::Weltraum && bMultiPlayer;
+	s_active = fromSkirmishMenu ? s_chosen : Biome::Standard;
 }
 
 int tileVariant()
 {
-	return greenTiles() ? 1 : 0;   // (01.12. 23:46) Weltraum hat keinen eigenen Boden mehr - dort sind es Asteroiden-Plattformen (modspacemap)
+	return greenTiles() ? 1 : 0;
 }
 
 Biome active() { return s_active; }

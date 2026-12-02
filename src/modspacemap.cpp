@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// MOD (Wunsch 01.12. 23:46): Weltraum-Gefecht auf freischwebenden Asteroiden-Plattformen - siehe modspacemap.h
+// MOD: Weltraumkarten (eigene Spielwelt, freischwebende Asteroiden-Plattformen) - siehe modspacemap.h
 #include "modspacemap.h"
 
 #include <algorithm>
@@ -13,13 +13,10 @@
 #include "lib/ivis_opengl/piedef.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "display3d.h"
-#include "feature.h"
-#include "featuredef.h"
 #include "game_world.h"
+#include "lighting.h"
 #include "map.h"
-#include "modbiome.h"
-#include "objmem.h"
-#include "structure.h"
+#include "multiplay.h"
 #include "terrain.h"
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
@@ -32,55 +29,40 @@ namespace modspacemap
 {
 namespace
 {
-bool s_converted = false;
+bool s_active = false;
+const MAPTILE *s_keyTiles = nullptr;   // fuer welche Karte s_active gilt (Ebenenwechsel tauscht die aktive Karte)
+int s_keyW = 0, s_keyH = 0;
 bool s_rocksBuilt = false;
 std::vector<modlayermap::IslandModel> s_rocks;
 
-constexpr int S = DIST_TILE / TILE_UNITS;      // Feinraster: Felder je Original-Kachel
-constexpr int BASE_R = 10 * S;                  // Plattform um eine Startbasis (Radius)
-constexpr int OIL_R = 3 * S;                    // Plattform um ein Oelfeld
-constexpr int BRIDGE_HALF = 1 * S + S / 2;      // Steg: halbe Breite (3 Original-Felder)
-constexpr int EDGE = 3;                         // Kartenrand bleibt leer
+unsigned tileOf(const WorldMapState &m, int x, int y) { return TileNumber_tile(mapTile(m, x, y)->texture); }
 
-bool isVoid(const WorldMapState &m, int x, int y)
-{
-	return TileNumber_tile(mapTile(m, x, y)->texture) == MOD_TILE_SPACEVOID;
-}
-
-/// Asteroiden unter den Plattformen aus den Kacheln bestimmen (zusammenhaengende Plattform-Gebiete; Stege bekommen keinen Asteroiden)
+/// Asteroiden unter den Plattformen: je zusammenhaengendes Plattform-Gebiet (ohne Stege und Leere) ein MF-Asteroid in passender Form
 void buildRocks()
 {
 	s_rocks.clear();
 	s_rocksBuilt = true;
 	const WorldMapState &m = gameWorld.map;
 	const int W = m.width, H = m.height;
-	if (W <= 0 || H <= 0) { return; }
-	// Stege ausblenden: nur Felder mit vielen Plattform-Nachbarn zaehlen (Kern der Plattform)
-	std::vector<uint8_t> core(static_cast<size_t>(W) * H, 0);
-	const int R = BRIDGE_HALF + 1;
-	for (int y = R; y < H - R; ++y)
-	{
-		for (int x = R; x < W - R; ++x)
-		{
-			bool all = true;
-			for (int dy = -R; dy <= R && all; dy += R) { for (int dx = -R; dx <= R && all; dx += R) { all = !isVoid(m, x + dx, y + dy); } }
-			core[static_cast<size_t>(x) + static_cast<size_t>(y) * W] = all ? 1 : 0;
-		}
-	}
-	std::vector<int> stack;
-	std::vector<uint8_t> seen(core.size(), 0);
+	if (W <= 0 || H <= 0 || m.tiles == nullptr) { return; }
+	constexpr int S = DIST_TILE / TILE_UNITS;   // Feinraster: Felder je Original-Kachel
+	auto plat = [&](int x, int y) { const unsigned t = tileOf(m, x, y); return t != MOD_TILE_SPACEVOID && t != MOD_TILE_SPACEBRIDGE; };
+	std::vector<uint8_t> seen(static_cast<size_t>(W) * H, 0);
+	std::vector<int> stack, members;
 	for (int y = 0; y < H; ++y)
 	{
 		for (int x = 0; x < W; ++x)
 		{
 			const size_t i0 = static_cast<size_t>(x) + static_cast<size_t>(y) * W;
-			if (!core[i0] || seen[i0]) { continue; }
+			if (seen[i0] || !plat(x, y)) { continue; }
 			int x0 = x, y0 = y, x1 = x, y1 = y, n = 0;
 			stack.assign(1, static_cast<int>(i0));
+			members.clear();
 			seen[i0] = 1;
 			while (!stack.empty())
 			{
 				const int i = stack.back(); stack.pop_back();
+				members.push_back(i);
 				const int cx = i % W, cy = i / W;
 				x0 = std::min(x0, cx); y0 = std::min(y0, cy); x1 = std::max(x1, cx); y1 = std::max(y1, cy); ++n;
 				const int nb[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
@@ -89,141 +71,60 @@ void buildRocks()
 					const int nx = cx + d[0], ny = cy + d[1];
 					if (nx < 0 || ny < 0 || nx >= W || ny >= H) { continue; }
 					const size_t j = static_cast<size_t>(nx) + static_cast<size_t>(ny) * W;
-					if (core[j] && !seen[j]) { seen[j] = 1; stack.push_back(static_cast<int>(j)); }
+					if (!seen[j] && plat(nx, ny)) { seen[j] = 1; stack.push_back(static_cast<int>(j)); }
 				}
 			}
 			if (n < 9 * S * S) { continue; }
+			const int bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+			std::vector<uint8_t> cells(static_cast<size_t>(bw) * static_cast<size_t>(bh), 0);
+			for (const int i : members) { cells[static_cast<size_t>(i % W - x0) + static_cast<size_t>(i / W - y0) * static_cast<size_t>(bw)] = 1; }
 			modlayermap::IslandModel rm;
-			if (modlayermap::asteroidFor(x0 - R, y0 - R, x1 - x0 + 1 + 2 * R, y1 - y0 + 1 + 2 * R, rm)) { s_rocks.push_back(rm); }
+			if (modlayermap::asteroidForCells(x0, y0, bw, bh, cells, rm))
+			{
+				// (Wunsch 02.12. 03:02) eigene scharfe Asteroiden-Texturen nur im Weltraum: mfasteroidN.pie -> mfspaceasteroidN.pie
+				if (rm.model.rfind("mfasteroid", 0) == 0)
+				{
+					const std::string sp = "mfspace" + rm.model.substr(2);
+					if (modelGet(WzString::fromUtf8(sp)) != nullptr) { rm.model = sp; }
+				}
+				s_rocks.push_back(rm);
+			}
 		}
 	}
+	debug(LOG_INFO, "MOD Weltraum: %zu Asteroiden unter den Plattformen", s_rocks.size());
 }
 }
 
-void convertIfNeeded()
+bool isSpaceLevel(const std::string &levelName)
 {
-	if (s_converted || !modbiome::spaceActive()) { return; }
-	s_converted = true;
-	s_rocksBuilt = false;
-	WorldMapState &m = gameWorld.map;
-	const int W = m.width, H = m.height;
-	if (W < 2 * EDGE + 8 || H < 2 * EDGE + 8) { return; }
-	std::vector<uint8_t> keep(static_cast<size_t>(W) * H, 0);
-	auto inside = [&](int x, int y) { return x >= EDGE && y >= EDGE && x < W - EDGE && y < H - EDGE; };
-	auto disc = [&](int cx, int cy, int r) {
-		for (int y = cy - r; y <= cy + r; ++y)
+	return levelName.rfind("Sk-Weltraum-", 0) == 0;
+}
+
+bool active()
+{
+	const WorldMapState &m = gameWorld.map;
+	if (!bMultiPlayer || m.tiles == nullptr || m.width <= 0 || m.height <= 0) { return false; }
+	if (m.tiles.get() != s_keyTiles || m.width != s_keyW || m.height != s_keyH)
+	{
+		s_keyTiles = m.tiles.get(); s_keyW = m.width; s_keyH = m.height;
+		size_t voids = 0;
+		const size_t n = static_cast<size_t>(m.width) * static_cast<size_t>(m.height);
+		for (size_t i = 0; i < n; ++i) { if (TileNumber_tile(m.tiles[i].texture) == MOD_TILE_SPACEVOID) { ++voids; } }
+		const bool was = s_active;
+		s_active = voids * 20 >= n;   // mindestens 5 % Leere
+		s_rocksBuilt = false;
+		if (s_active && !was)
 		{
-			for (int x = cx - r; x <= cx + r; ++x)
-			{
-				if (!inside(x, y)) { continue; }
-				const int dx = x - cx, dy = y - cy;
-				if (dx * dx + dy * dy <= r * r) { keep[static_cast<size_t>(x) + static_cast<size_t>(y) * W] = 1; }
-			}
-		}
-	};
-	std::vector<uint8_t> plat;   // Plattform-Felder vor den Stegen (alles Weitere, was die Stege dazugeben, wird Gitter-Steg)
-	struct Hub { int x, y; };
-	std::vector<Hub> hubs;
-	// Startbasen: Plattform um den Schwerpunkt aller Objekte des Spielers, dazu jedes Objekt mit Rand
-	for (int p = 0; p < MAX_PLAYERS; ++p)
-	{
-		int64_t sx = 0, sy = 0, n = 0;
-		for (const STRUCTURE *s : gameWorld.objects.structures[p]) { sx += map_coord(s->pos.x); sy += map_coord(s->pos.y); ++n; }
-		for (const DROID *d : gameWorld.objects.droids[p]) { sx += map_coord(d->pos.x); sy += map_coord(d->pos.y); ++n; }
-		if (n == 0) { continue; }
-		const int cx = static_cast<int>(sx / n), cy = static_cast<int>(sy / n);
-		disc(cx, cy, BASE_R);
-		hubs.push_back({cx, cy});
-		for (const STRUCTURE *s : gameWorld.objects.structures[p]) { disc(map_coord(s->pos.x), map_coord(s->pos.y), 2 * S); }
-		for (const DROID *d : gameWorld.objects.droids[p]) { disc(map_coord(d->pos.x), map_coord(d->pos.y), S); }
-	}
-	// Oelfelder
-	for (const FEATURE *f : gameWorld.objects.features[0])
-	{
-		if (f->died || f->psStats == nullptr || f->psStats->subType != FEAT_OIL_RESOURCE) { continue; }
-		const int fx = map_coord(f->pos.x), fy = map_coord(f->pos.y);
-		const bool covered = keep[static_cast<size_t>(std::clamp(fx, 0, W - 1)) + static_cast<size_t>(std::clamp(fy, 0, H - 1)) * W] != 0;
-		disc(fx, fy, OIL_R);
-		if (!covered) { hubs.push_back({fx, fy}); }
-	}
-	if (hubs.empty()) { s_converted = false; return; }
-	plat = keep;
-	// Stege: minimaler Spannbaum ueber alle Plattformen (Prim, feste Reihenfolge)
-	{
-		const size_t n = hubs.size();
-		std::vector<uint8_t> in(n, 0);
-		std::vector<int64_t> dist(n, INT64_MAX);
-		std::vector<int> from(n, -1);
-		dist[0] = 0;
-		for (size_t it = 0; it < n; ++it)
-		{
-			int u = -1;
-			for (size_t i = 0; i < n; ++i) { if (!in[i] && (u < 0 || dist[i] < dist[static_cast<size_t>(u)])) { u = static_cast<int>(i); } }
-			if (u < 0) { break; }
-			in[static_cast<size_t>(u)] = 1;
-			if (from[static_cast<size_t>(u)] >= 0)
-			{
-				const Hub a = hubs[static_cast<size_t>(from[static_cast<size_t>(u)])], b = hubs[static_cast<size_t>(u)];
-				const int steps = std::max(std::abs(b.x - a.x), std::abs(b.y - a.y));
-				for (int k = 0; k <= steps; ++k)
-				{
-					const int x = a.x + (steps ? (b.x - a.x) * k / steps : 0), y = a.y + (steps ? (b.y - a.y) * k / steps : 0);
-					disc(x, y, BRIDGE_HALF);
-				}
-			}
-			for (size_t i = 0; i < n; ++i)
-			{
-				if (in[i]) { continue; }
-				const int64_t dx = hubs[i].x - hubs[static_cast<size_t>(u)].x, dy = hubs[i].y - hubs[static_cast<size_t>(u)].y;
-				const int64_t d = dx * dx + dy * dy;
-				if (d < dist[i]) { dist[i] = d; from[i] = u; }
-			}
+			debug(LOG_INFO, "MOD Weltraum: Weltraumkarte erkannt (%zu von %zu Feldern Leere)", voids, n);
+			setDefaultFogColour();   // dunkler Weltraum-Dunst (falls die Ansicht vor dem Laden der Karte eingerichtet wurde)
 		}
 	}
-	// Merkmale in der Leere (Baeume, Steine, Ruinen) verschwinden
-	std::vector<FEATURE *> drop;
-	for (FEATURE *f : gameWorld.objects.features[0])
-	{
-		if (f->died) { continue; }
-		const int fx = std::clamp(map_coord(f->pos.x), 0, W - 1), fy = std::clamp(map_coord(f->pos.y), 0, H - 1);
-		if (!keep[static_cast<size_t>(fx) + static_cast<size_t>(fy) * W]) { drop.push_back(f); }
-	}
-	for (FEATURE *f : drop) { removeFeature(f, gameWorld); }
-	// Kacheln: Plattform (MF-Asteroiden-Kacheln) bzw. Leere; Sperren wie Fels
-	int platforms = 0;
-	for (int y = 0; y < H; ++y)
-	{
-		for (int x = 0; x < W; ++x)
-		{
-			MAPTILE *t = mapTile(m, x, y);
-			if (keep[static_cast<size_t>(x) + static_cast<size_t>(y) * W])
-			{
-				const unsigned char before = terrainType(t);
-				const int v = modlayermap::platformTile(x, y);
-				const bool bridge = !plat[static_cast<size_t>(x) + static_cast<size_t>(y) * W] && !TileHasStructure(t);
-				t->texture = static_cast<uint16_t>(bridge ? MOD_TILE_SPACEBRIDGE : MOD_TILE_ISLAND0 + std::max(0, v));
-				// Wasser/Fels wird befahrbare Plattform; Sperren durch Bauwerke/Merkmale auf dem Feld bleiben
-				if (before == TER_WATER) { auxClearBlocking(m, x, y, WATER_BLOCKED); auxSetBlocking(m, x, y, LAND_BLOCKED); }
-				if (before == TER_CLIFFFACE && !TileHasStructure(t) && !TileHasFeature(t)) { auxClearBlocking(m, x, y, FEATURE_BLOCKED); }
-				++platforms;
-			}
-			else
-			{
-				t->texture = static_cast<uint16_t>(MOD_TILE_SPACEVOID);
-				auxSetBlocking(m, x, y, LAND_BLOCKED | FEATURE_BLOCKED);
-				auxClearBlocking(m, x, y, WATER_BLOCKED);
-			}
-		}
-	}
-	mapFloodFillContinents(m);
-	m.corridors.reset();
-	dirtyAllSectors();
-	debug(LOG_INFO, "MOD Weltraum: Karte zu %zu Plattformen umgebaut (%d Plattform-Felder, %zu Merkmale entfernt)", hubs.size(), platforms, drop.size());
+	return s_active;
 }
 
 void drawGrates(const glm::mat4 &viewMatrix)
 {
-	if (!s_converted || selectedPlayer >= MAX_PLAYERS) { return; }
+	if (!active() || selectedPlayer >= MAX_PLAYERS) { return; }
 	static const iIMDShape *grate = nullptr, *rail = nullptr;
 	static unsigned gen = 0;
 	if (modelCacheStale(gen))
@@ -262,16 +163,14 @@ void drawGrates(const glm::mat4 &viewMatrix)
 
 const std::vector<modlayermap::IslandModel> &rocks()
 {
-	if (!s_rocksBuilt && s_converted) { buildRocks(); }
+	if (active() && !s_rocksBuilt) { buildRocks(); }
 	return s_rocks;
 }
 
-bool converted() { return s_converted; }
-void setConverted(bool done) { s_converted = done; s_rocksBuilt = false; }
-
 void reset()
 {
-	s_converted = false;
+	s_active = false;
+	s_keyTiles = nullptr; s_keyW = s_keyH = 0;
 	s_rocksBuilt = false;
 	s_rocks.clear();
 }

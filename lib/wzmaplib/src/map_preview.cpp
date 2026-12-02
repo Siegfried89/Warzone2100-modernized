@@ -324,6 +324,17 @@ std::unique_ptr<MapPreviewImage> generate2DMapPreview(Map& wzMap, const MapPrevi
 				uint8_t *const p = imageData.data() + (3 * (y * mapData->width + x));
 				uint32_t col = WTile->height / ELEVATION_SCALE;
 
+				// MOD (02.12.): Weltraumkarten - Leere (257) fast schwarz, Gitter-Stege (2047) stahlblau, Asteroiden-Plattformen (ab 258) grau
+				const unsigned modTile = TileNumber_tile(WTile->texture);
+				if (modTile == 257 || modTile == 2047 || (modTile >= 258 && modTile < 2048))
+				{
+					const uint8_t c[3][3] = { {8, 9, 22}, {92, 118, 150}, {138, 136, 132} };
+					const int k = modTile == 257 ? 0 : (modTile == 2047 ? 1 : 2);
+					p[0] = c[k][0]; p[1] = c[k][1]; p[2] = c[k][2];
+					WTile += 1;
+					continue;
+				}
+
 				switch (terrainTypeWzMap(*WTile, *mapTerrainTypes))
 				{
 				case TER_CLIFFFACE:

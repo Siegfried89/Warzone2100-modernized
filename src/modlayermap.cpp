@@ -24,6 +24,7 @@
 #include "component.h"
 #include "lib/gamelib/gtime.h"
 #include "lib/ivis_opengl/piepalette.h"
+#include "modspacemap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -886,6 +887,13 @@ bool ensureWorlds()
 	if (s_failed || !modcombot::ready()) { return false; }
 	if (gameWorld.map.tiles == nullptr || gameWorld.map.width < 24 || gameWorld.map.height < 24) { return false; }
 	if (s_resident != modlayer::SURFACE) { return false; }
+	if (modspacemap::active())
+	{
+		// (02.12.) Weltraumkarten sind selbst der Weltraum: kein Untergrund, kein Wolken-Orbit
+		debug(LOG_INFO, "modlayermap: Weltraumkarte - keine Untergrund-/Orbit-Ebene");
+		s_failed = true;
+		return false;
+	}
 
 	s_w = gameWorld.map.width;
 	s_h = gameWorld.map.height;
@@ -1175,10 +1183,56 @@ bool asteroidFor(int x0, int y0, int w, int h, IslandModel &out)
 	const float cx = static_cast<float>(x0) + 0.5f * static_cast<float>(w), cy = static_cast<float>(y0) + 0.5f * static_cast<float>(h);
 	out.model = s.model;
 	out.rot = s.rot;
-	out.scale = s.scale * f;
+	out.scale = s.scale * f * static_cast<float>(TILE_UNITS) / static_cast<float>(DIST_TILE);   // Massstab gilt je Original-Kachel
 	out.worldX = static_cast<int>((cx - (0.5f * static_cast<float>(s.w) - s.ox) * f) * static_cast<float>(TILE_UNITS));
 	out.worldY = static_cast<int>((cy - (0.5f * static_cast<float>(s.h) - s.oy) * f) * static_cast<float>(TILE_UNITS));
 	return true;
+}
+
+bool asteroidForCells(int x0, int y0, int w, int h, const std::vector<uint8_t> &cells, IslandModel &out)
+{
+	const std::vector<IslandShape> &lib = islandLibrary();
+	if (cells.size() == static_cast<size_t>(w) * static_cast<size_t>(h))
+	{
+		for (const IslandShape &s : lib)
+		{
+			if (s.model.empty() || s.w <= 0 || s.h <= 0) { continue; }
+			// Felder der Form ohne leeren Rand (die Formen in mf/islands.txt haben einen Rand aus Leere)
+			int sx0 = s.w, sy0 = s.h, sx1 = -1, sy1 = -1;
+			for (int y = 0; y < s.h; ++y)
+			{
+				for (int x = 0; x < s.w; ++x)
+				{
+					if (s.t[static_cast<size_t>(x) + static_cast<size_t>(y) * static_cast<size_t>(s.w)] < 0) { continue; }
+					sx0 = std::min(sx0, x); sy0 = std::min(sy0, y); sx1 = std::max(sx1, x); sy1 = std::max(sy1, y);
+				}
+			}
+			if (sx1 < 0) { continue; }
+			const int tw = sx1 - sx0 + 1, th = sy1 - sy0 + 1;
+			if (w % tw != 0 || h % th != 0 || w / tw != h / th) { continue; }
+			const int k = w / tw;
+			if (k < 1 || k > 8) { continue; }
+			bool same = true;
+			for (int y = 0; y < h && same; ++y)
+			{
+				for (int x = 0; x < w && same; ++x)
+				{
+					const bool want = s.t[static_cast<size_t>(sx0 + x / k) + static_cast<size_t>(sy0 + y / k) * static_cast<size_t>(s.w)] >= 0;
+					same = (cells[static_cast<size_t>(x) + static_cast<size_t>(y) * static_cast<size_t>(w)] != 0) == want;
+				}
+			}
+			if (!same) { continue; }
+			// wie im Orbit (Modell, Drehung, Lage zur Form), nur k-fach gross
+			out.model = s.model;
+			out.rot = s.rot;
+			out.scale = s.scale * static_cast<float>(k) * static_cast<float>(TILE_UNITS) / static_cast<float>(DIST_TILE);   // Massstab gilt je Original-Kachel
+			out.worldX = static_cast<int>((static_cast<float>(x0) + (s.ox - static_cast<float>(sx0)) * static_cast<float>(k)) * static_cast<float>(TILE_UNITS));
+			out.worldY = static_cast<int>((static_cast<float>(y0) + (s.oy - static_cast<float>(sy0)) * static_cast<float>(k)) * static_cast<float>(TILE_UNITS));
+			return true;
+		}
+	}
+	debug(LOG_INFO, "MOD Weltraum: Plattform %d,%d %dx%d ohne passende MF-Form", x0, y0, w, h);
+	return asteroidFor(x0, y0, w, h, out);
 }
 
 int platformTile(int x, int y)
