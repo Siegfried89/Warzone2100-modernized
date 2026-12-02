@@ -13,12 +13,16 @@
 #pragma once
 
 #include <vector>
+#include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
+#include <glm/fwd.hpp>
 #include "modlayermap.h"
 
 namespace modspacemap
 {
 /// aus der Spielschleife (vor modlayermap::ensureWorlds): baut die Karte einmal je Partie um (nur im Weltraum-Gefecht)
 void convertIfNeeded();
+/// Gitter-Stege mit Gelaender auf den Steg-Feldern zeichnen (Anzeige, aus display3d)
+void drawGrates(const glm::mat4 &viewMatrix);
 /// Asteroiden-Modelle unter den Plattformen (Anzeige)
 const std::vector<modlayermap::IslandModel> &rocks();
 /// Spielstand

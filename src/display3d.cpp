@@ -1574,6 +1574,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayStaticObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	displayFeatures(viewMatrix, perspectiveViewMatrix);
 	displayOrbitAsteroids(viewMatrix);   // MOD: echte MF-Asteroiden unter den Orbit-Inseln
+	if (modbiome::spaceActive()) { modguard::run("modspacemap", [&] { modspacemap::drawGrates(viewMatrix); }); }   // MOD (02.12.): Gitter-Stege im Weltraum
 	displayCraterPiles(viewMatrix);      // MOD (17.11. 14:14): Erdhaufen am Kraterrand
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
@@ -4125,14 +4126,55 @@ static bool modWallShear(const STRUCTURE *psStructure, float &outY, glm::mat4 &s
 		outStretch = outY - hMin;
 		return true;
 	}
-	outY = hc;
+	// (Wunsch 02.12. 00:42 "das Ende der Mauer sinkt ab - an beiden Enden"): eine Mulde/ein Graben UNTER einem Mauerstueck (z. B. Felder
+	// auf Hoehe 0 neben dem Tor) zog die Krone bisher mit hinunter. Jetzt laeuft die Krone nur entlang der Mauer und jedes Ende steht auf dem
+	// HOECHSTEN Bodenpunkt seiner Feldkante - der Nachbar teilt diese Kante, die Krone bleibt also durchgehend; quer zur Mauer keine
+	// Neigung (sie ist schmal). Kreuzungen/Ecken/Einzelstuecke: eben auf dem hoechsten Punkt. Die Unterkante reicht bis zum Boden.
+	auto wallLike = [](int wx, int wy) {
+		if (wx < 0 || wy < 0 || wx >= world_coord(gameWorld.map.width) || wy >= world_coord(gameWorld.map.height)) { return false; }
+		const STRUCTURE *n = getTileStructure(gameWorld.map, map_coord(wx), map_coord(wy));
+		if (n == nullptr || n->pStructureType == nullptr) { return false; }
+		const STRUCTURE_TYPE t = n->pStructureType->type;
+		return t == REF_WALL || t == REF_WALLCORNER || t == REF_GATE || n->pStructureType->combinesWithWall;
+	};
+	const bool alongX = wallLike(psStructure->pos.x - TILE_UNITS, psStructure->pos.y) || wallLike(psStructure->pos.x + TILE_UNITS, psStructure->pos.y);
+	const bool alongY = wallLike(psStructure->pos.x, psStructure->pos.y - TILE_UNITS) || wallLike(psStructure->pos.x, psStructure->pos.y + TILE_UNITS);
+	// Kantenhoehe quer zur Mauer (hoechster der beiden Eckpunkte); schmale Graeben/Mulden (bis 3 Felder) ueberbrueckt die Krone wie eine
+	// Bruecke: eine Kante steht mindestens so hoch wie die niedrigere der beiden Seiten daneben. Die Rechnung haengt nur von der Lage der
+	// Kante ab - beide Nachbarstuecke kommen an ihrer gemeinsamen Kante auf dieselbe Hoehe.
+	const int W = world_coord(gameWorld.map.width) - 1, Hh = world_coord(gameWorld.map.height) - 1;
+	auto edgeX = [&](int ex) { ex = std::clamp(ex, 0, W); return static_cast<float>(std::max(map_Height(gameWorld.map, ex, y0), map_Height(gameWorld.map, ex, y1))); };
+	auto edgeY = [&](int ey) { ey = std::clamp(ey, 0, Hh); return static_cast<float>(std::max(map_Height(gameWorld.map, x0, ey), map_Height(gameWorld.map, x1, ey))); };
+	auto bridged = [](const std::function<float(int)> &e, int k) {
+		const float before = std::max(e(k - TILE_UNITS), e(k - 2 * TILE_UNITS)), after = std::max(e(k + TILE_UNITS), e(k + 2 * TILE_UNITS));
+		return std::max(e(k), std::min(before, after));
+	};
+	float sx = 0.f, sy = 0.f;
+	if (alongX && !alongY)
+	{
+		const float eA = bridged(edgeX, x0), eB = bridged(edgeX, x1);   // westliche / oestliche Kante
+		outY = 0.5f * (eA + eB);
+		sx = (eB - eA) / static_cast<float>(TILE_UNITS);
+	}
+	else if (alongY && !alongX)
+	{
+		const float eA = bridged(edgeY, y0), eB = bridged(edgeY, y1);   // noerdliche / suedliche Kante
+		outY = 0.5f * (eA + eB);
+		sy = (eB - eA) / static_cast<float>(TILE_UNITS);
+	}
+	else
+	{
+		// Kreuzung/Ecke/Einzelstueck: eben auf dem hoechsten Punkt - auch ueberbrueckt in beiden Richtungen (passt zu den Nachbarn)
+		outY = std::max({h00, h10, h01, h11, bridged(edgeX, x0), bridged(edgeX, x1), bridged(edgeY, y0), bridged(edgeY, y1)});
+	}
+	(void)hc;
 	shear = glm::mat4(1.f);
-	shear[0][1] = gx;    // Anzeige-x hebt y
-	shear[2][1] = -gy;   // Anzeige-z = -Karten-y
-	// wo der verdrehte Boden unter der Ebene liegt, die Unterkante bis dorthin ziehen (kein Schweben)
+	shear[0][1] = sx;    // Anzeige-x hebt y
+	shear[2][1] = -sy;   // Anzeige-z = -Karten-y
+	// wo der Boden unter der Krone liegt, die Unterkante bis dorthin ziehen (kein Schweben)
 	const float d = static_cast<float>(half);
-	const float r00 = (hc - gx * d - gy * d) - h00, r10 = (hc + gx * d - gy * d) - h10;
-	const float r01 = (hc - gx * d + gy * d) - h01, r11 = (hc + gx * d + gy * d) - h11;
+	const float r00 = (outY - sx * d - sy * d) - h00, r10 = (outY + sx * d - sy * d) - h10;
+	const float r01 = (outY - sx * d + sy * d) - h01, r11 = (outY + sx * d + sy * d) - h11;
 	outStretch = std::max({0.f, r00, r10, r01, r11}) + 2.f;
 	return true;
 }

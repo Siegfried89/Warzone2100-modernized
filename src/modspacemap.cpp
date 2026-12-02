@@ -8,6 +8,11 @@
 
 #include "lib/framework/frame.h"
 #include "lib/gamelib/gtime.h"
+#include "lib/ivis_opengl/imd.h"
+#include "lib/ivis_opengl/ivisdef.h"
+#include "lib/ivis_opengl/piedef.h"
+#include "lib/ivis_opengl/piepalette.h"
+#include "display3d.h"
 #include "feature.h"
 #include "featuredef.h"
 #include "game_world.h"
@@ -16,6 +21,12 @@
 #include "objmem.h"
 #include "structure.h"
 #include "terrain.h"
+
+#ifndef GLM_ENABLE_EXPERIMENTAL
+	#define GLM_ENABLE_EXPERIMENTAL
+#endif
+#include <glm/glm.hpp>
+#include <glm/gtx/transform.hpp>
 
 namespace modspacemap
 {
@@ -110,6 +121,7 @@ void convertIfNeeded()
 			}
 		}
 	};
+	std::vector<uint8_t> plat;   // Plattform-Felder vor den Stegen (alles Weitere, was die Stege dazugeben, wird Gitter-Steg)
 	struct Hub { int x, y; };
 	std::vector<Hub> hubs;
 	// Startbasen: Plattform um den Schwerpunkt aller Objekte des Spielers, dazu jedes Objekt mit Rand
@@ -135,6 +147,7 @@ void convertIfNeeded()
 		if (!near) { hubs.push_back({fx, fy}); }
 	}
 	if (hubs.empty()) { s_converted = false; return; }
+	plat = keep;
 	// Stege: minimaler Spannbaum ueber alle Plattformen (Prim, feste Reihenfolge)
 	{
 		const size_t n = hubs.size();
@@ -187,7 +200,8 @@ void convertIfNeeded()
 			{
 				const unsigned char before = terrainType(t);
 				const int v = modlayermap::platformTile(x, y);
-				t->texture = static_cast<uint16_t>(MOD_TILE_ISLAND0 + std::max(0, v));
+				const bool bridge = !plat[static_cast<size_t>(x) + static_cast<size_t>(y) * W] && !TileHasStructure(t);
+				t->texture = static_cast<uint16_t>(bridge ? MOD_TILE_SPACEBRIDGE : MOD_TILE_ISLAND0 + std::max(0, v));
 				// Wasser/Fels wird befahrbare Plattform; Sperren durch Bauwerke/Merkmale auf dem Feld bleiben
 				if (before == TER_WATER) { auxClearBlocking(m, x, y, WATER_BLOCKED); auxSetBlocking(m, x, y, LAND_BLOCKED); }
 				if (before == TER_CLIFFFACE && !TileHasStructure(t) && !TileHasFeature(t)) { auxClearBlocking(m, x, y, FEATURE_BLOCKED); }
@@ -205,6 +219,45 @@ void convertIfNeeded()
 	m.corridors.reset();
 	dirtyAllSectors();
 	debug(LOG_INFO, "MOD Weltraum: Karte zu %zu Plattformen umgebaut (%d Plattform-Felder, %zu Merkmale entfernt)", hubs.size(), platforms, drop.size());
+}
+
+void drawGrates(const glm::mat4 &viewMatrix)
+{
+	if (!s_converted || selectedPlayer >= MAX_PLAYERS) { return; }
+	static const iIMDShape *grate = nullptr, *rail = nullptr;
+	static unsigned gen = 0;
+	if (modelCacheStale(gen))
+	{
+		const iIMDBaseShape *g = modelGet("modgrate.pie"), *r = modelGet("modgraterail.pie");
+		grate = g != nullptr ? g->displayModel() : nullptr;
+		rail = r != nullptr ? r->displayModel() : nullptr;
+	}
+	if (grate == nullptr) { return; }
+	WorldMapState &m = gameWorld.map;
+	const int cx = map_coord(playerPos.p.x), cy = map_coord(playerPos.p.z);
+	const int rx = visibleTiles.x / 2 + 2, ry = visibleTiles.y / 2 + 2;
+	const float sc = static_cast<float>(TILE_UNITS) / 128.f;
+	for (int y = std::max(1, cy - ry); y <= std::min(m.height - 2, cy + ry); ++y)
+	{
+		for (int x = std::max(1, cx - rx); x <= std::min(m.width - 2, cx + rx); ++x)
+		{
+			MAPTILE *t = mapTile(m, x, y);
+			if (TileNumber_tile(t->texture) != MOD_TILE_SPACEBRIDGE) { continue; }
+			// unerkundet: dunkel wie der Boden im Nebel des Krieges (der Steg ist trotzdem als Umriss zu sehen)
+			const PIELIGHT col = TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t) ? WZCOL_WHITE : pal_RGBA(34, 34, 40, 255);
+			const float h = 0.25f * static_cast<float>(map_TileHeight(m, x, y) + map_TileHeight(m, x + 1, y) + map_TileHeight(m, x, y + 1) + map_TileHeight(m, x + 1, y + 1));
+			const glm::mat4 base = glm::translate(glm::vec3(static_cast<float>(world_coord(x) + TILE_UNITS / 2), h, -static_cast<float>(world_coord(y) + TILE_UNITS / 2)));
+			pie_Draw3DShape(grate, 0, 0, col, 0, 0, base * glm::scale(glm::vec3(sc)), viewMatrix);
+			if (rail == nullptr) { continue; }
+			// Gelaender zur Leere hin: +x 0 Grad, -y (Modell +z) -90, -x 180, +y (Modell -z) +90
+			const int nb[4][3] = { {1, 0, 0}, {0, 1, 90}, {-1, 0, 180}, {0, -1, -90} };
+			for (const auto &d : nb)
+			{
+				if (TileNumber_tile(mapTile(m, x + d[0], y + d[1])->texture) != MOD_TILE_SPACEVOID) { continue; }
+				pie_Draw3DShape(rail, 0, 0, col, 0, 0, base * glm::rotate(glm::radians(static_cast<float>(d[2])), glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(sc)), viewMatrix);
+			}
+		}
+	}
 }
 
 const std::vector<modlayermap::IslandModel> &rocks()

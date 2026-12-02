@@ -173,7 +173,7 @@ static bool modOrbitVoidTile(const WorldMapState &mapState, int tx, int ty)
 {
 	if (tx < 0 || ty < 0 || tx >= mapState.width || ty >= mapState.height) { return false; }
 	const unsigned n = TileNumber_tile(mapTile(mapState, tx, ty)->texture);
-	return n == MOD_TILE_VOID || n == MOD_TILE_SPACEVOID;   // (01.12.) auch die Weltraum-Leere
+	return n == MOD_TILE_VOID || n == MOD_TILE_SPACEVOID || n == MOD_TILE_SPACEBRIDGE;   // (01.12.) auch Weltraum-Leere und Gitter-Stege
 }
 /// VBOs
 static gfx_api::buffer *waterVBO = nullptr, *waterIndexVBO = nullptr;
