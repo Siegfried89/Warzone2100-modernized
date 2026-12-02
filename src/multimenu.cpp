@@ -70,6 +70,7 @@
 #include "frontend.h"
 #include "hci/teamstrategy.h"
 #include "multivote.h"
+#include "modspacemap.h"   // MOD (02.12.): Spielwelt Weltraum
 
 // ////////////////////////////////////////////////////////////////////////////
 // defines
@@ -498,6 +499,11 @@ void addMultiRequest(const char *searchDir, const char *fileExtension, UDWORD mo
 		});
 
 		LEVEL_LIST levels = enumerateMultiMaps(game.techLevel, numPlayers);
+		// MOD (02.12.): nur Karten der gewaehlten Spielwelt (Weltraumkarten bzw. Planetenkarten)
+		{
+			const bool space = modspacemap::isSpaceLevel(game.map);
+			levels.erase(std::remove_if(levels.begin(), levels.end(), [space](LEVEL_DATASET *l) { return l == nullptr || modspacemap::isSpaceLevel(l->pName) != space; }), levels.end());
+		}
 		using Pair = std::pair<int, std::shared_ptr<W_BUTTON>>;
 		std::vector<Pair> buttons;
 

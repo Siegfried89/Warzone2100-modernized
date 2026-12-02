@@ -88,6 +88,9 @@ const std::vector<IslandModel> &orbitIslandModels();
 /// MOD (01.12. 23:46, Weltraum-Gefecht modspacemap): passendes MF-Asteroiden-Modell fuer eine Plattform (Rechteck x0,y0 w x h Felder);
 /// false = keine MF-Asteroiden-Daten
 bool asteroidFor(int x0, int y0, int w, int h, IslandModel &out);
+/// MOD (02.12., Weltraumkarten): Plattform genau in der Form einer MF-Insel (je Formfeld k x k Felder) -> deren eigener Asteroid in
+/// k-facher Groesse (wie im Orbit). cells: w*h Felder des Rechtecks x0,y0 (1 = Plattform). Sonst asteroidFor
+bool asteroidForCells(int x0, int y0, int w, int h, const std::vector<uint8_t> &cells, IslandModel &out);
 /// Plattform-Kachel (Nummer relativ zu MOD_TILE_ISLAND0) fuer Feld x,y: Muster der groessten MF-Plattform, nie Fels; -1 = keine Daten
 int platformTile(int x, int y);
 /// MOD (17.11.): Farbe des Planetenbodens unter dem Orbit (Oberflaechenkarte, je Feld, mit Relief). true, wenn gerade die

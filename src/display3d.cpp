@@ -1574,7 +1574,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayStaticObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	displayFeatures(viewMatrix, perspectiveViewMatrix);
 	displayOrbitAsteroids(viewMatrix);   // MOD: echte MF-Asteroiden unter den Orbit-Inseln
-	if (modbiome::spaceActive()) { modguard::run("modspacemap", [&] { modspacemap::drawGrates(viewMatrix); }); }   // MOD (02.12.): Gitter-Stege im Weltraum
+	if (modspacemap::active()) { modguard::run("modspacemap", [&] { modspacemap::drawGrates(viewMatrix); }); }   // MOD (02.12.): Gitter-Stege im Weltraum
 	displayCraterPiles(viewMatrix);      // MOD (17.11. 14:14): Erdhaufen am Kraterrand
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
@@ -2628,7 +2628,7 @@ bool clipFeatureOnScreen(FEATURE *psFeature)
 static void displayOrbitAsteroids(const glm::mat4 &viewMatrix)
 {
 	// (01.12. 23:46) auch im Weltraum-Gefecht: Asteroiden unter den Plattformen (modspacemap)
-	const bool space = modbiome::spaceActive() && modlayermap::viewLayer() == modlayer::SURFACE;
+	const bool space = modspacemap::active() && modlayermap::viewLayer() == modlayer::SURFACE;
 	if (modlayermap::viewLayer() != modlayer::ORBIT && !space) { return; }
 	static std::map<std::string, const iIMDShape *> cache;
 	static unsigned cacheGen = 0;
@@ -5610,7 +5610,7 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 	}
 	// MOD (Wunsch 01.12. 18:53/18:57): Gefecht im tiefen Weltraum - Himmelskugel mit Sternen und farbigen Nebeln rundum (auch unter der
 	// Karte), dreht sich kaum merklich
-	if (modbiome::spaceActive())
+	if (modspacemap::active())
 	{
 		pie_DrawSkySphere("texpages/page-1473-spacesky.png", skybox_scale, projectionMatrix, skyboxViewMatrix * glm::rotate(RADIANS(wind * 0.1f), glm::vec3(0.f, 1.f, 0.f)));
 		return;
@@ -5726,7 +5726,7 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 bool display3d_surroundingsFirst()
 {
 	// (01.12. 23:46) Weltraum-Gefecht: Himmelskugel zuerst, die Leere zwischen den Plattformen zeichnet nichts
-	return modlayermap::viewLayer() == modlayer::ORBIT || (modbiome::spaceActive() && modlayermap::viewLayer() == modlayer::SURFACE);
+	return modlayermap::viewLayer() == modlayer::ORBIT || (modspacemap::active() && modlayermap::viewLayer() == modlayer::SURFACE);
 }
 
 /// Camera height for a given averaged terrain height

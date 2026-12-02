@@ -111,6 +111,7 @@
 #include "multiint.h"
 #include "titleui/modskirmish.h"   // MOD (01.12.): Gefechts-Menue im Flotten-Stil
 #include "modbiome.h"   // MOD (01.12.): Gelaende-Variante
+#include "modspacemap.h"   // MOD (02.12.): Spielwelt Weltraum
 #include "multijoin.h"
 #include "multistat.h"
 #include "multirecv.h"
@@ -5174,13 +5175,9 @@ void setScavengers(int v) { game.scavengers = static_cast<uint8_t>(v); resetRead
 void setAlliance(int v) { game.alliance = static_cast<uint8_t>(v); resetReadyStatus(false); netPlayersUpdated = true; }
 void setTimeLimit(int minutes) { game.gameTimeLimitMinutes = static_cast<uint32_t>(std::max(0, minutes)); resetReadyStatus(false); }
 
-void randomMap()
+/// Kartenwechsel im Gefechtsmenue; die Spieler-Aufstellung (KI, Staerke, Team, Fraktion) bleibt
+static void switchMapKeepSlots(LEVEL_DATASET *pick)
 {
-	LEVEL_LIST maps = enumerateMultiMaps(static_cast<int>(game.techLevel), game.maxPlayers);
-	maps.erase(std::remove_if(maps.begin(), maps.end(), [](LEVEL_DATASET *l) { return l == nullptr || l->pName == game.map; }), maps.end());
-	if (maps.empty()) { return; }
-	LEVEL_DATASET *pick = maps[static_cast<size_t>(rand()) % maps.size()];
-	// Spieler-Aufstellung (KI, Stärke, Team, Fraktion) über den Kartenwechsel retten
 	struct Slot { int8_t ai; AIDifficulty diff; int32_t team; FactionID faction; };
 	std::array<Slot, MAX_PLAYERS> keep;
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p) { keep[p] = {NetPlay.players[p].ai, NetPlay.players[p].difficulty, NetPlay.players[p].team, NetPlay.players[p].faction}; }
@@ -5197,6 +5194,37 @@ void randomMap()
 		if (keep[p].ai < 0) { NetPlay.players[p].allocated = false; }
 	}
 	netPlayersUpdated = true;
+}
+
+void randomMap()
+{
+	// (02.12.) nur Karten derselben Spielwelt (Planet bzw. Weltraum)
+	const bool space = spaceWorld();
+	LEVEL_LIST maps = enumerateMultiMaps(static_cast<int>(game.techLevel), game.maxPlayers);
+	maps.erase(std::remove_if(maps.begin(), maps.end(), [space](LEVEL_DATASET *l) { return l == nullptr || l->pName == game.map || modspacemap::isSpaceLevel(l->pName) != space; }), maps.end());
+	if (maps.empty()) { return; }
+	switchMapKeepSlots(maps[static_cast<size_t>(rand()) % maps.size()]);
+}
+
+bool spaceWorld() { return modspacemap::isSpaceLevel(game.map); }
+
+void setSpaceWorld(bool space)
+{
+	if (spaceWorld() == space) { return; }
+	LEVEL_LIST maps = enumerateMultiMaps(static_cast<int>(game.techLevel), 0);
+	maps.erase(std::remove_if(maps.begin(), maps.end(), [space](LEVEL_DATASET *l) { return l == nullptr || modspacemap::isSpaceLevel(l->pName) != space; }), maps.end());
+	if (maps.empty()) { return; }
+	// gleiche Spielerzahl bevorzugt (zufaellig), sonst die naechstgroessere Karte, sonst die groesste
+	LEVEL_LIST same;
+	for (LEVEL_DATASET *l : maps) { if (l->players == game.maxPlayers) { same.push_back(l); } }
+	LEVEL_DATASET *pick = nullptr;
+	if (!same.empty()) { pick = same[static_cast<size_t>(rand()) % same.size()]; }
+	else
+	{
+		for (LEVEL_DATASET *l : maps) { if (l->players > game.maxPlayers && (pick == nullptr || l->players < pick->players)) { pick = l; } }
+		if (pick == nullptr) { for (LEVEL_DATASET *l : maps) { if (pick == nullptr || l->players > pick->players) { pick = l; } } }
+	}
+	switchMapKeepSlots(pick);
 }
 
 int tileset()
@@ -5221,7 +5249,6 @@ void saveSetup()
 	j["alliance"] = static_cast<int>(game.alliance);
 	j["timeLimit"] = static_cast<int>(game.gameTimeLimitMinutes);
 	j["biome"] = static_cast<int>(modbiome::chosen());
-	j["ebene"] = modbiome::chosenLevel();
 	nlohmann::json slots = nlohmann::json::array();
 	for (unsigned p = 0; p < game.maxPlayers && p < MAX_PLAYERS; ++p)
 	{
@@ -5258,7 +5285,6 @@ bool loadSetup()
 	setAlliance(j.value("alliance", static_cast<int>(game.alliance)));
 	setTimeLimit(j.value("timeLimit", 0));
 	modbiome::choose(j.value("biome", 0) == static_cast<int>(modbiome::Biome::Gruen) ? modbiome::Biome::Gruen : modbiome::Biome::Standard);
-	modbiome::chooseLevel(j.value("ebene", 0) == 3 ? 3 : 0);
 	const nlohmann::json slots = j.value("slots", nlohmann::json::array());
 	for (unsigned p = 0; p < game.maxPlayers && p < MAX_PLAYERS && p < slots.size(); ++p)
 	{

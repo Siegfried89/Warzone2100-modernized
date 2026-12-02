@@ -856,7 +856,7 @@ void resetState()
 	s_shaftPos.clear();
 	s_loadObjs.clear(); s_loadDrills.clear(); s_loadPending = false;   // (17.11.) Spielstand
 	modlayermap::reset();
-	modspacemap::reset();   // MOD (01.12. 23:46)
+	modspacemap::reset();   // MOD: Weltraumkarte (Erkennung, Asteroiden)
 	s_current = s_target = SURFACE;
 	s_busy = false;
 	pie_SetFogSuppressed(false);

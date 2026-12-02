@@ -21,6 +21,7 @@
 #include "modlayer.h"
 #include "modlayerdig.h"
 #include "modlayermap.h"
+#include "modspacemap.h"
 #include "modnuke.h"
 #include "modoil.h"
 #include "modgrid.h"
@@ -436,7 +437,8 @@ void tick(GameWorld &world)
 	if (!s_landfill && gameTime >= 3000)
 	{
 		s_landfill = true;
-		if (game.type != LEVEL_TYPE::CAMPAIGN) { placeLandfills(world); placeIntroDeco(world); }
+		// Weltraumkarten: keine Muellhalden und Schlachtfeld-Deko auf den Asteroiden-Plattformen (02.12.)
+		if (game.type != LEVEL_TYPE::CAMPAIGN && !modspacemap::active()) { placeLandfills(world); placeIntroDeco(world); }
 	}
 
 	// (16.11. 19:28) "Lass die Lava komplett draussen" (Oberflaeche) - (19.11.) "Als Uranquelle werden wir die MF Lavafelder im Untergrund
