@@ -832,6 +832,7 @@ bool loadStructureStats(WzConfig &ini)
 		psStats->requiresPower = ini.value("requiresPower", false).toBool();   // MOD
 		psStats->barracks = ini.value("barracks", false).toBool();   // MOD (20.11. 19:06): Kaserne
 		psStats->trainDepot = ini.value("trainDepot", false).toBool();   // MOD (21.11.): Lokschuppen
+		psStats->shipyard = ini.value("shipyard", false).toBool();   // MOD (02.12.): Raumschiff-Werft
 		psStats->mobileCore = ini.value("mobileFactoryCore", false).toBool();   // MOD (18.11.): Fabrik-Kern einer fahrenden Fabrik
 		psStats->storageProvide = std::max(0, ini.value("storageProvide", 0).toInt());   // MOD: Energie-Obergrenze
 		psStats->incomeProvide = std::max(0, ini.value("incomeProvide", 0).toInt());   // MOD: Energie je Sekunde
@@ -6456,6 +6457,16 @@ bool validTemplateForFactory(const DROID_TEMPLATE *psTemplate, STRUCTURE *psFact
 	{
 		debug(level, "Only space-capable units can be built on a space map.");
 		return false;
+	}
+
+	// MOD (02.12.): Raumschiffe nur aus der Raumschiff-Werft, die Werft baut nichts anderes
+	{
+		const bool ship = psTemplate->asParts[COMP_PROPULSION] && psTemplate->getPropulsionStats()->spaceDrive;
+		if (ship != psFactory->pStructureType->shipyard)
+		{
+			debug(level, "Space ships are built in the shipyard only, and the shipyard builds nothing else.");
+			return false;
+		}
 	}
 
 	// MOD (18.11.): eine fahrende Fabrik (Fatboy) baut keine weiteren fahrenden Fabriken (wie in Supreme Commander: keine Experimentellen)

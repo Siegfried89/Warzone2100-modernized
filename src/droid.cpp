@@ -3372,7 +3372,8 @@ bool DROID::isFlightBasedTransporter() const
 bool DROID::isVtol() const
 {
 	return getPropulsionStats()->propulsionType == PROPULSION_TYPE_LIFT
-		   && !isTransporter();
+		   && !isTransporter()
+		   && !getPropulsionStats()->spaceDrive;   // MOD (02.12.): Raumschiffe fliegen, sind aber keine VTOLs
 }
 
 /* returns true if the droid has lift propulsion and is moving */

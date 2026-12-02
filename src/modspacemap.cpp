@@ -18,6 +18,7 @@
 #include "map.h"
 #include "multiplay.h"
 #include "research.h"
+#include "stats.h"
 #include "structure.h"
 #include "structuredef.h"
 #include "template.h"
@@ -106,13 +107,15 @@ bool allowedInSpace(const DROID_TEMPLATE *t)
 	switch (t->droidType)
 	{
 	case DROID_CYBORG: case DROID_CYBORG_SUPER: case DROID_CYBORG_CONSTRUCT: case DROID_CYBORG_REPAIR: return true;
-	default: return false;
+	default: return t->asParts[COMP_PROPULSION] && t->getPropulsionStats()->spaceDrive;   // Raumschiffe
 	}
 }
 
 bool structureAllowed(const STRUCTURE_STATS *s)
 {
-	if (s == nullptr || !active()) { return true; }
+	if (s == nullptr) { return true; }
+	if (!active()) { return !s->shipyard; }   // die Raumschiff-Werft steht nur im Weltraum
+	if (s->shipyard) { return true; }
 	return s->type != REF_FACTORY && s->type != REF_VTOL_FACTORY;
 }
 
@@ -131,7 +134,20 @@ void tick()
 			if (!IsResearchCompleted(&asPlayerResList[p][r->index])) { researchResult(r->index, static_cast<UBYTE>(p), false, nullptr, false); }
 		}
 	}
-	debug(LOG_INFO, "MOD Weltraum: Cyborgfabrik und MG-Cyborg ab Start");
+	// Raumschiff-Werft und Raumschiff-Antrieb ab Start (die Raumschiffe selbst baut man in der Hull Forge)
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		for (unsigned i = 0; i < numStructureStats; ++i)
+		{
+			if (asStructureStats[i].shipyard && apStructTypeLists[p] != nullptr) { apStructTypeLists[p][i] = AVAILABLE; }
+		}
+		if (apCompLists[p][COMP_PROPULSION] == nullptr) { continue; }
+		for (size_t i = 0; i < asPropulsionStats.size(); ++i)
+		{
+			if (asPropulsionStats[i].spaceDrive) { apCompLists[p][COMP_PROPULSION][i] = AVAILABLE; }
+		}
+	}
+	debug(LOG_INFO, "MOD Weltraum: Cyborgfabrik, MG-Cyborg, Raumschiff-Werft und -Antrieb ab Start");
 }
 
 bool isSpaceLevel(const std::string &levelName)

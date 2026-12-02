@@ -140,6 +140,7 @@ struct STRUCTURE_STATS : public BASE_STATS
 	bool passable = false;			// MOD (17.11.): blockiert das Feld nicht - alle Einheiten fahren darueber (Minen)
 	bool requiresPower = false;		// MOD: arbeitet nur im Versorgungsbereich eines gespeisten Strommastes (siehe modgrid)
 	bool trainDepot = false;		// MOD (21.11.): Lokschuppen - Fabrik, die nur Schienenfahrzeuge baut (modrail)
+	bool shipyard = false;			// MOD (02.12.): Raumschiff-Werft - baut nur Raumschiffe (Antrieb spaceDrive), steht nur im Weltraum
 	bool barracks = false;			// MOD (20.11. 19:06): Kaserne (Cyborg-Fabrik-Typ) - bildet die Infanterie aus (Personen und Cyborgs), die Fabrik nicht mehr
 	bool mobileCore = false;		// MOD (18.11.): Fabrik-Kern einer fahrenden Fabrik (Fatboy, modmobilefactory) - liegt auf keinem Feld, unsichtbar, faehrt mit
 	int storageProvide = 0;			// MOD (MF): erhoeht die Energie-Obergrenze um so viel MJ (Energiebank 1000, Matter Converter 1750), siehe modlava
