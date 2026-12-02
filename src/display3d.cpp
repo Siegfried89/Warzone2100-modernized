@@ -4108,14 +4108,14 @@ static bool modCornerWallShape(const STRUCTURE *s, iIMDBaseShape *&imdOut, uint1
 // ganze 32er-Stufen gerundet) statt einer steilen Schraege.
 static bool modWallShear(const STRUCTURE *psStructure, float &outY, glm::mat4 &shear, float &outStretch)
 {
-	const int half = TILE_UNITS / 2;
+	const int half = DIST_TILE / 2;   // (02.12.) ein Mauerstueck = eine Original-Kachel (Zweig viertel: 2 x 2 Feinfelder)
 	const int x0 = psStructure->pos.x - half, x1 = psStructure->pos.x + half;
 	const int y0 = psStructure->pos.y - half, y1 = psStructure->pos.y + half;
 	if (x0 < 0 || y0 < 0 || x1 >= world_coord(gameWorld.map.width) || y1 >= world_coord(gameWorld.map.height)) { return false; }
 	const float h00 = static_cast<float>(map_Height(gameWorld.map, x0, y0)), h10 = static_cast<float>(map_Height(gameWorld.map, x1, y0));
 	const float h01 = static_cast<float>(map_Height(gameWorld.map, x0, y1)), h11 = static_cast<float>(map_Height(gameWorld.map, x1, y1));
-	const float gx = ((h10 + h11) - (h00 + h01)) / (2.f * TILE_UNITS);   // Anstieg je Welteinheit in x
-	const float gy = ((h01 + h11) - (h00 + h10)) / (2.f * TILE_UNITS);   // ... in Karten-y (Anzeige-z = -y)
+	const float gx = ((h10 + h11) - (h00 + h01)) / (2.f * DIST_TILE);   // Anstieg je Welteinheit in x
+	const float gy = ((h01 + h11) - (h00 + h10)) / (2.f * DIST_TILE);   // ... in Karten-y (Anzeige-z = -y)
 	const float hc = (h00 + h10 + h01 + h11) * 0.25f;
 	constexpr float MAX_SLOPE = 0.466f;   // tan(25 Grad)
 	if (std::max(std::fabs(gx), std::fabs(gy)) > MAX_SLOPE)
@@ -4137,8 +4137,8 @@ static bool modWallShear(const STRUCTURE *psStructure, float &outY, glm::mat4 &s
 		const STRUCTURE_TYPE t = n->pStructureType->type;
 		return t == REF_WALL || t == REF_WALLCORNER || t == REF_GATE || n->pStructureType->combinesWithWall;
 	};
-	const bool alongX = wallLike(psStructure->pos.x - TILE_UNITS, psStructure->pos.y) || wallLike(psStructure->pos.x + TILE_UNITS, psStructure->pos.y);
-	const bool alongY = wallLike(psStructure->pos.x, psStructure->pos.y - TILE_UNITS) || wallLike(psStructure->pos.x, psStructure->pos.y + TILE_UNITS);
+	const bool alongX = wallLike(psStructure->pos.x - DIST_TILE, psStructure->pos.y) || wallLike(psStructure->pos.x + DIST_TILE, psStructure->pos.y);
+	const bool alongY = wallLike(psStructure->pos.x, psStructure->pos.y - DIST_TILE) || wallLike(psStructure->pos.x, psStructure->pos.y + DIST_TILE);
 	// Kantenhoehe quer zur Mauer (hoechster der beiden Eckpunkte); schmale Graeben/Mulden (bis 3 Felder) ueberbrueckt die Krone wie eine
 	// Bruecke: eine Kante steht mindestens so hoch wie die niedrigere der beiden Seiten daneben. Die Rechnung haengt nur von der Lage der
 	// Kante ab - beide Nachbarstuecke kommen an ihrer gemeinsamen Kante auf dieselbe Hoehe.
@@ -4146,7 +4146,7 @@ static bool modWallShear(const STRUCTURE *psStructure, float &outY, glm::mat4 &s
 	auto edgeX = [&](int ex) { ex = std::clamp(ex, 0, W); return static_cast<float>(std::max(map_Height(gameWorld.map, ex, y0), map_Height(gameWorld.map, ex, y1))); };
 	auto edgeY = [&](int ey) { ey = std::clamp(ey, 0, Hh); return static_cast<float>(std::max(map_Height(gameWorld.map, x0, ey), map_Height(gameWorld.map, x1, ey))); };
 	auto bridged = [](const std::function<float(int)> &e, int k) {
-		const float before = std::max(e(k - TILE_UNITS), e(k - 2 * TILE_UNITS)), after = std::max(e(k + TILE_UNITS), e(k + 2 * TILE_UNITS));
+		const float before = std::max(e(k - DIST_TILE), e(k - 2 * DIST_TILE)), after = std::max(e(k + DIST_TILE), e(k + 2 * DIST_TILE));
 		return std::max(e(k), std::min(before, after));
 	};
 	float sx = 0.f, sy = 0.f;
@@ -4154,13 +4154,13 @@ static bool modWallShear(const STRUCTURE *psStructure, float &outY, glm::mat4 &s
 	{
 		const float eA = bridged(edgeX, x0), eB = bridged(edgeX, x1);   // westliche / oestliche Kante
 		outY = 0.5f * (eA + eB);
-		sx = (eB - eA) / static_cast<float>(TILE_UNITS);
+		sx = (eB - eA) / static_cast<float>(DIST_TILE);
 	}
 	else if (alongY && !alongX)
 	{
 		const float eA = bridged(edgeY, y0), eB = bridged(edgeY, y1);   // noerdliche / suedliche Kante
 		outY = 0.5f * (eA + eB);
-		sy = (eB - eA) / static_cast<float>(TILE_UNITS);
+		sy = (eB - eA) / static_cast<float>(DIST_TILE);
 	}
 	else
 	{
