@@ -557,7 +557,7 @@ vec4 modGrade(vec4 c)
 void main()
 {
 #ifdef NEWGL
-	if (tile == MODV_TILE + 1) { discard; }   // MOD (01.12. 23:46): Weltraum-Leere - nichts zeichnen, dahinter die Himmelskugel
+	if (tile == MODV_TILE + 1 || tile == 2047) { discard; }   // MOD (01.12. 23:46): Weltraum-Leere und Gitter-Steg - nichts zeichnen (Himmelskugel / Steg-Modell)
 	vec4 fragColor = (tile == MODV_TILE) ? vec4(modvColor(posModelSpace), 1.0) : modGrade(main_classic());   // MOD: Orbit-Leere
 #else
 	vec4 fragColor = modGrade(main_classic());

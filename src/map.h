@@ -335,6 +335,9 @@ extern UBYTE terrainTypes[MAX_TILE_TEXTURES];
 /// MOD (01.12. 23:46): Leere des Weltraum-Gefechts (modspacemap) - gesperrt wie die Orbit-Leere, zeichnet aber GAR NICHTS (dahinter die
 /// Himmelskugel); im Orbit bleibt 256 mit dem Planetenboden tief unten
 #define MOD_TILE_SPACEVOID	257
+/// MOD (01.12. 23:46 "Strukturen mit Transparenz und Loechern wie die Spacemaps von StarCraft"): Steg-Feld im Weltraum - befahrbar, das
+/// Gelaende zeichnet es nicht; darauf liegt ein Gitter-Steg (modspacemap::drawGrates)
+#define MOD_TILE_SPACEBRIDGE	2047
 #define MOD_TILE_MAX		2048
 /// MOD (Wunsch 30.11. "die Waende auch so wie in MF"): Zusatzkacheln, die als Fels gelten (texpages/modislandfels.txt)
 extern UBYTE modExtCliff[MOD_TILE_MAX - MOD_TILE_VOID];
