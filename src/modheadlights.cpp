@@ -51,7 +51,7 @@ bool armsCyborg(const DROID *d)
 	return !asWeaponStats[d->asWeaps[0].nStat].armsRig.isEmpty();
 }
 
-constexpr float ARMS_LAMP[3] = {3.5f, 8.6f, -3.75f};   // rechte Lampe im Oberkoerper (cyarm_torso.pie: Glas der Kegellampe vorn)
+constexpr float ARMS_LAMP[3] = {3.5f, 8.4f, -4.05f};   // rechte Lampe im Oberkoerper (cyarm_torso.pie: Glas der Kegellampe vorn)
 
 bool eligible(const DROID *d)
 {
