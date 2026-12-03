@@ -491,6 +491,28 @@ static void queueStructureHealth(STRUCTURE *psStruct, BatchedMultiRectRenderer& 
 static void queueStructureBuildProgress(STRUCTURE *psStruct, BatchedMultiRectRenderer& batchedMultiRectRenderer, size_t rectGroup);
 static void drawStructureTargetOriginIcon(STRUCTURE *psStruct, int weapon_slot);
 
+// MOD (Nutzer 03.12. 15:23 "Jede freundliche oder feindliche Einheit, die gerade Leben verliert oder hinzugewinnt, zeigt den Lebensbalken
+// solange fuer kurze Zeit an"): nur Anzeige - je sichtbarem Objekt die zuletzt gesehenen Lebenspunkte und wann sie sich zuletzt geaendert
+// haben; der Balken bleibt danach noch MOD_HEALTH_SHOW_MS sichtbar
+static constexpr uint32_t MOD_HEALTH_SHOW_MS = 3000;
+struct ModHealthSeen { uint32_t body = 0; uint32_t changed = 0; uint32_t seen = 0; bool init = false; };
+static std::unordered_map<uint32_t, ModHealthSeen> s_modHealthSeen;
+static uint32_t s_modHealthPrune = 0;
+
+static bool modHealthRecentlyChanged(const BASE_OBJECT *o, uint32_t body)
+{
+	ModHealthSeen &h = s_modHealthSeen[o->id];
+	if (!h.init) { h.init = true; h.body = body; h.changed = 0; }
+	else if (h.body != body) { h.body = body; h.changed = graphicsTime == 0 ? 1 : graphicsTime; }
+	h.seen = graphicsTime;
+	if (graphicsTime - s_modHealthPrune > 10000)   // ab und zu Objekte vergessen, die laenger nicht zu sehen waren
+	{
+		s_modHealthPrune = graphicsTime;
+		for (auto it = s_modHealthSeen.begin(); it != s_modHealthSeen.end();) { it = (graphicsTime - it->second.seen > 20000) ? s_modHealthSeen.erase(it) : std::next(it); }
+	}
+	return h.changed != 0 && graphicsTime - h.changed < MOD_HEALTH_SHOW_MS;
+}
+
 class BatchedObjectStatusRenderer
 {
 public:
@@ -507,7 +529,8 @@ public:
 				if (bDrawAll ||
 					eitherSelected(psDroid) ||
 					(bMouseOverOwnDroid && psDroid == (DROID *) psClickedOn) ||
-					droidUnderRepair(psDroid)
+					droidUnderRepair(psDroid) ||
+					modHealthRecentlyChanged(psDroid, psDroid->body)
 					)
 				{
 					queueDroidPowerBarsRects(psDroid, psDroid->selected, batchedMultiRectRenderer, 0);
@@ -545,9 +568,11 @@ public:
 			if (psStruct->sDisplay.frameNumber == currentGameFrame)
 			{
 				/* If it's selected */
+				const bool wallLike = psStruct->pStructureType->type == REF_WALL || psStruct->pStructureType->type == REF_WALLCORNER;
 				if (psStruct->selected ||
-					(barMode == BAR_DROIDS_AND_STRUCTURES && psStruct->pStructureType->type != REF_WALL && psStruct->pStructureType->type != REF_WALLCORNER) ||
-					(bMouseOverOwnStructure && psStruct == (STRUCTURE *)psClickedOn)
+					(barMode == BAR_DROIDS_AND_STRUCTURES && !wallLike) ||
+					(bMouseOverOwnStructure && psStruct == (STRUCTURE *)psClickedOn) ||
+					(!wallLike && psStruct->status == SS_BUILT && modHealthRecentlyChanged(psStruct, psStruct->body))
 				   )
 				{
 					queueStructureHealth(psStruct, batchedMultiRectRenderer, 2);
@@ -4651,6 +4676,21 @@ static void	drawStructureSelections()
 
 	batchedObjectStatusRenderer.addStructureTargetingGfxToRender();
 
+	// MOD (03.12.): fremde Bauwerke (ohne Mauern), die gerade Leben verlieren oder gewinnen, zeigen kurz ihren Lebensbalken
+	for (unsigned player = 0; player < MAX_PLAYERS; ++player)
+	{
+		if (player == selectedPlayer) { continue; }
+		for (STRUCTURE *psS : gameWorld.objects.structures[player])
+		{
+			if (psS->died || psS->sDisplay.frameNumber != currentGameFrame || psS->status != SS_BUILT || psS == psClickedOn
+			    || psS->pStructureType->type == REF_WALL || psS->pStructureType->type == REF_WALLCORNER || psS->visibleForLocalDisplay() != UBYTE_MAX)
+			{
+				continue;
+			}
+			if (modHealthRecentlyChanged(psS, psS->body)) { batchedObjectStatusRenderer.addEnemyStructureHealthToRender(psS); }
+		}
+	}
+
 	if (bMouseOverStructure && !bMouseOverOwnStructure)
 	{
 		if (mouseDown(getRightClickOrders() ? MOUSE_LMB : MOUSE_RMB))
@@ -5095,6 +5135,20 @@ static void	drawDroidSelections()
 	pie_SetFogStatus(false);
 
 	batchedObjectStatusRenderer.addDroidSelectionsToRender(selectedPlayer, psClickedOn, bMouseOverDroid);
+
+	// MOD (03.12.): fremde Einheiten, die gerade Leben verlieren oder gewinnen, zeigen kurz ihren Lebensbalken
+	for (unsigned player = 0; player < MAX_PLAYERS; ++player)
+	{
+		if (player == selectedPlayer) { continue; }
+		for (DROID *psDroid : gameWorld.objects.droids[player])
+		{
+			if (!psDroid->died && psDroid->sDisplay.frameNumber == currentGameFrame && psDroid->visibleForLocalDisplay() == UBYTE_MAX
+			    && modHealthRecentlyChanged(psDroid, psDroid->body) && psDroid != psClickedOn)
+			{
+				batchedObjectStatusRenderer.addEnemyDroidHealthToRender(psDroid);
+			}
+		}
+	}
 
 	/* Are we over an enemy droid */
 	if (bMouseOverDroid && !bMouseOverOwnDroid)

@@ -22,7 +22,12 @@ float pointLightConeFactor(vec3 toFragment, vec4 directionAndCos)
 	float cosOuter = directionAndCos.w;
 	float cosInner = mix(cosOuter, 1.f, coneSoftness);
 	float alignment = dot(toFragment, directionAndCos.xyz);
-	return smoothstep(cosOuter, cosInner, alignment);
+	// MOD (Nutzer 03.12. "Scheinwerfer nur leicht softer - keine ultrascharfe Kante, aber noch Kante"): der Rand laeuft ein Stueck
+	// ausserhalb des Kegels aus (ein Viertel mehr Winkel), und der Uebergang wird weich ausgerundet - helle Kegel (HDR) zeigen sonst
+	// eine harte Saettigungskante
+	float cosOuterSoft = cosOuter - (1.f - cosOuter) * 0.25f;
+	float t = smoothstep(cosOuterSoft, cosInner, alignment);
+	return t * t * (3.f - 2.f * t);
 }
 
 vec4 processPointLight(vec3 WorldFragPos, vec3 fragNormal, vec3 surfaceNormal, vec3 viewVector, vec4 albedo, float gloss, vec3 pointLightWorldPosition, float pointLightEnergy, vec3 pointLightColor, float pointLightIntensity, vec4 pointLightDirectionAndCos)
