@@ -63,33 +63,47 @@ constexpr int BTN_H = ICON;
 constexpr int BTN_GAP = 3;
 constexpr int PAD = 3;
 constexpr int TOTAL_W = BTN_W + 2 * PAD;
-constexpr int TOTAL_H = 3 * BTN_H + 2 * BTN_GAP + 2 * PAD;
+// (03.12.) vier Ebenen-Arten (Hochorbit, Orbit, Oberflaeche, Untergrund - nur die eingeschalteten) und darunter die Planeten-Knoepfe
+constexpr int PLANET_BTN = 18;
+int s_kindCount = 3;
+int s_planetRows = 0;
+int totalH() { return s_kindCount * BTN_H + std::max(0, s_kindCount - 1) * BTN_GAP + 2 * PAD + (s_planetRows > 0 ? s_planetRows * (PLANET_BTN + BTN_GAP) + BTN_GAP : 0); }
 constexpr UDWORD FADE_TOTAL_MS = 160;   // erste Haelfte ausblenden, in der Mitte umschalten, zweite Haelfte einblenden (03.12.: "instant", vorher 700)
 
 std::shared_ptr<W_SCREEN> s_screen;
 std::shared_ptr<W_CLICKFORM> s_root;
 std::vector<std::shared_ptr<W_BUTTON>> s_buttons;
+std::vector<std::shared_ptr<W_BUTTON>> s_planetButtons;
 bool s_suppressed = false;
 
-Layer s_current = SURFACE;   // was gerade angezeigt wird
-Layer s_target = SURFACE;    // wohin gewechselt wird
+Layer s_current = HOME;   // was gerade angezeigt wird
+Layer s_target = HOME;    // wohin gewechselt wird
+
+// (03.12.) Welt-Aufbau
+WorldConfig s_chosen;            // Gefechtsmenue
+WorldConfig s_config;            // laufende Partie
+const WorldConfig kCampaignConfig = { 1, true, true, false };
+bool s_extrasPlaced = true;
+std::unordered_map<uint32_t, Layer> s_preload;   // (03.12.) aus dem Spielstand, schon vor dem Laden der Objekte
 bool s_busy = false;
 UDWORD s_start = 0;
 
-const char *layerName(Layer l)
+const char *layerName(Kind k)
 {
-	switch (l)
+	switch (k)
 	{
+	case HIGHORBIT: return "HIGH ORBIT";
 	case ORBIT: return "ORBIT";
 	case SURFACE: return "SURFACE";
 	default: return "UNDERGROUND";
 	}
 }
 
-const char *layerTip(Layer l)
+const char *layerTip(Kind k)
 {
-	switch (l)
+	switch (k)
 	{
+	case HIGHORBIT: return "High orbit (space): asteroid platforms between the planets. Spaceships and air transports go here: select them and press this button; with spaceships selected, a planet button below jumps to that planet";
 	case ORBIT: return "Orbit layer: floating asteroids and solar panels, only fliers go here: select Hoverjets (or VTOLs) and press this button to climb, press Surface to descend";
 	case SURFACE: return "Surface layer: the battlefield";
 	default: return "Underground layer: units that drive into a Shaft (build one with a truck) travel here unseen; right-click a Shaft to enter or leave";
@@ -98,8 +112,9 @@ const char *layerTip(Layer l)
 
 PIELIGHT veilColour(Layer l, unsigned char a)
 {
-	switch (l)
+	switch (l.kind())
 	{
+	case HIGHORBIT: return pal_RGBA(0, 0, 6, a);
 	case ORBIT: return pal_RGBA(2, 8, 28, a);
 	case UNDERGROUND: return pal_RGBA(24, 10, 2, a);
 	default: return pal_RGBA(0, 0, 0, a);
@@ -151,7 +166,7 @@ bool isShaft(const STRUCTURE_STATS *st)
 Layer layerOfId(uint32_t id)
 {
 	const auto it = s_layerOf.find(id);
-	return it == s_layerOf.end() ? SURFACE : it->second;
+	return it == s_layerOf.end() ? HOME : it->second;
 }
 
 std::unordered_map<uint32_t, Layer> s_flyReq;   // Flieger -> Ebene, in die sie auf Knopfdruck wechseln sollen (wird im Spielschritt abgearbeitet)
@@ -162,7 +177,7 @@ std::unordered_map<uint32_t, Layer> s_flyReq;   // Flieger -> Ebene, in die sie 
 // Zeitpunkt des Wechsels (gameTime, deterministisch); Hoehe nur Anzeige.
 constexpr UDWORD TRANS_A_MS = 900;
 constexpr UDWORD TRANS_B_MS = 1600;
-struct Transition { Layer to; UDWORD start; };
+struct Transition { Layer to; UDWORD start; Layer from; };
 std::unordered_map<uint32_t, Transition> s_trans;
 
 // beim Umschalten der Anzeige: ausgewaehlte Einheiten, die in der neuen Ebene nicht sichtbar sind, abwaehlen
@@ -189,13 +204,13 @@ void applyLayer(DROID *d, Layer next)
 		modlayermap::Scope sc(prev);
 		visRemoveVisibility(d, gameWorld.map);
 	}
-	if (next == SURFACE) { s_layerOf.erase(d->id); } else { s_layerOf[d->id] = next; }
+	if (next == HOME) { s_layerOf.erase(d->id); } else { s_layerOf[d->id] = next; }
 	{
 		modlayermap::Scope sc(next);
 		d->pos.z = map_Height(gameWorld.map, d->pos.x, d->pos.y);
 		visTilesUpdate(d, gameWorld.map);
 	}
-	syncDebug("modlayer: droid %u -> layer %d", d->id, static_cast<int>(next));
+	syncDebug("modlayer: droid %u -> layer %d", d->id, next.index());
 }
 
 /// Flieger: Knopfdruck-Wuensche abarbeiten; im Orbit kehren Flieger mit Rueckkehrbefehl oder leere VTOLs zur Oberflaeche zurueck
@@ -209,9 +224,8 @@ void flierTick()
 			{
 				const auto rq = s_flyReq.find(d->id);
 				if (rq == s_flyReq.end() || d->died != 0) { continue; }
-				if (layerOfId(d->id) == UNDERGROUND || layerOfId(d->id) == rq->second || s_trans.count(d->id)) { continue; }
-				if (rq->second == ORBIT && d->droidType == DROID_CYBORG_CONSTRUCT) { continue; }   // (20:59) hinauf nur mit der Rakete
-				s_trans[d->id] = Transition{rq->second, gameTime};
+				if (!canTransit(d, layerOfId(d->id), rq->second) || s_trans.count(d->id)) { continue; }
+				s_trans[d->id] = Transition{rq->second, gameTime, layerOfId(d->id)};
 				orderDroid(d, DORDER_STOP, ModeImmediate);
 				const unsigned it = gameTime - deltaGameTime / 2 + 1;
 				for (int i = 0; i < 3; i++)
@@ -258,16 +272,17 @@ void flierTick()
 	{
 		for (DROID *d : gameWorld.objects.droids[p])
 		{
-			if (d->died != 0 || layerOfId(d->id) != ORBIT) { continue; }
+			if (d->died != 0 || layerOfId(d->id) != ORBIT || d->getPropulsionStats()->spaceDrive) { continue; }   // Raumschiffe bleiben oben
 			const auto ot = d->order.type;
 			const bool homeward = ot == DORDER_RTR || ot == DORDER_RTB || ot == DORDER_RTR_SPECIFIED || ot == DORDER_REARM
 			                      || d->action == DACTION_MOVETOREARM || d->action == DACTION_WAITFORREARM || d->action == DACTION_MOVETOREARMPOINT
 			                      || d->action == DACTION_WAITDURINGREARM;
 			if (homeward || (d->isVtol() && vtolEmpty(d)))
 			{
-				applyLayer(d, SURFACE);            // Heimat, Reparatur- und Landeplaetze liegen auf der Oberflaeche; der Befehl bleibt bestehen
+				const Layer home = layerOfId(d->id).with(SURFACE);
+				applyLayer(d, home);               // Heimat, Reparatur- und Landeplaetze liegen auf der Oberflaeche; der Befehl bleibt bestehen
 				if (ot == DORDER_RTR || ot == DORDER_RTB || ot == DORDER_REARM) { orderDroid(d, ot, ModeImmediate); }
-				if (static_cast<unsigned>(d->player) == selectedPlayer && d->selected) { request(SURFACE); }
+				if (static_cast<unsigned>(d->player) == selectedPlayer && d->selected) { request(home); }
 			}
 		}
 	}
@@ -292,7 +307,7 @@ void update()
 void drawVeil()
 {
 	const int w = static_cast<int>(screenWidth), h = static_cast<int>(screenHeight);
-	if (s_current == ORBIT) { pie_BoxFill_alpha(0, 0, w, h, pal_RGBA(10, 30, 90, 50)); }
+	if (s_current == ORBIT) { pie_BoxFill_alpha(0, 0, w, h, pal_RGBA(10, 30, 90, 50)); }   // Hochorbit: kein Schleier (schwarzer Weltraum)
 	else if (s_current == UNDERGROUND) { pie_BoxFill_alpha(0, 0, w, h, pal_RGBA(40, 16, 0, 55)); }
 	if (s_busy)
 	{
@@ -309,13 +324,13 @@ void drawRoot(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	const int x0 = static_cast<int>(xOffset) + psWidget->x();
 	const int y0 = static_cast<int>(yOffset) + psWidget->y();
 	const float s = modui::uiScale();
-	modui::wzPanel(x0, y0, x0 + static_cast<int>(TOTAL_W * s), y0 + static_cast<int>(TOTAL_H * s));   // MOD: WZ-Stil
+	modui::wzPanel(x0, y0, x0 + static_cast<int>(TOTAL_W * s), y0 + static_cast<int>(totalH() * s));   // MOD: WZ-Stil
 }
 
 void drawButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 {
 	const float s = modui::uiScale();
-	const Layer l = static_cast<Layer>(psWidget->UserData);
+	const Kind l = static_cast<Kind>(psWidget->UserData);
 	const int x0 = static_cast<int>(xOffset) + psWidget->x();
 	const int y0 = static_cast<int>(yOffset) + psWidget->y();
 	const int w = static_cast<int>(BTN_W * s), h = static_cast<int>(BTN_H * s);
@@ -324,7 +339,7 @@ void drawButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	const bool down = (b->getState() & WBUT_DOWN) != 0;
 	const bool hl = (b->getState() & WBUT_HIGHLIGHT) != 0;
 
-	const modui::Img img = (l == ORBIT) ? (active ? modui::L_ORBIT_ON : modui::L_ORBIT)
+	const modui::Img img = (l == ORBIT || l == HIGHORBIT) ? (active ? modui::L_ORBIT_ON : modui::L_ORBIT)
 	                       : ((l == UNDERGROUND) ? (active ? modui::L_UNDER_ON : modui::L_UNDER) : (active ? modui::L_SURFACE_ON : modui::L_SURFACE));
 	if (!modui::has(img))
 	{
@@ -332,9 +347,47 @@ void drawButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 		return;
 	}
 	const int o = down ? 1 : 0;
-	modui::drawSized(img, x0 + o, y0 + o, w, h, 255);
+	if (l == HIGHORBIT)
+	{
+		// Hochorbit: das Orbit-Symbol abgedunkelt auf Schwarz mit ein paar farbigen Sternen (Weltraum)
+		pie_BoxFill(x0 + o, y0 + o, x0 + o + w, y0 + o + h, pal_RGBA(0, 0, 0, 255));
+		modui::drawSized(img, x0 + o, y0 + o, w, h, 110);
+		static const int star[9][2] = { {5, 6}, {31, 4}, {18, 11}, {35, 20}, {8, 27}, {27, 33}, {14, 35}, {23, 22}, {3, 17} };
+		static const uint8_t sc[9][3] = { {255, 255, 255}, {200, 220, 255}, {255, 255, 255}, {255, 200, 140}, {255, 255, 255}, {255, 140, 120}, {170, 190, 255}, {255, 255, 255}, {255, 240, 200} };
+		for (int k = 0; k < 9; ++k)
+		{
+			const int sx = x0 + o + static_cast<int>(star[k][0] * w / 40), sy = y0 + o + static_cast<int>(star[k][1] * h / 40);
+			const int sz = std::max(1, static_cast<int>(s + 0.5f)) + (k % 3 == 0 ? 1 : 0);
+			pie_BoxFill(sx, sy, sx + sz, sy + sz, pal_RGBA(sc[k][0], sc[k][1], sc[k][2], 255));
+		}
+	}
+	else
+	{
+		modui::drawSized(img, x0 + o, y0 + o, w, h, 255);
+	}
 	if (hl) { iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, pal_RGBA(255, 255, 255, 220)); }
 	if (active) { iV_Box(x0 - 1, y0 - 1, x0 + w, y0 + h, pal_RGBA(255, 190, 70, 255)); }
+}
+
+void drawPlanetButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
+{
+	const float s = modui::uiScale();
+	const int planet = static_cast<int>(psWidget->UserData);
+	const int x0 = static_cast<int>(xOffset) + psWidget->x();
+	const int y0 = static_cast<int>(yOffset) + psWidget->y();
+	const W_BUTTON *b = static_cast<const W_BUTTON *>(psWidget);
+	const bool active = (s_busy ? s_target : s_current).planet() == planet;
+	const std::string label = std::to_string(planet + 1);
+	modui::wzButton(x0, y0, psWidget->width(), psWidget->height(), label.c_str(), active, (b->getState() & WBUT_HIGHLIGHT) != 0,
+	                (b->getState() & WBUT_DOWN) != 0, modui::sizeClassFor(s * 0.7f));
+}
+
+/// Ebenen-Knopf (Art) bzw. Planeten-Knopf gedrueckt: ausgewaehlte Flieger/Raumschiffe dorthin schicken (wenn sie duerfen), Anzeige wechseln
+void pressLayer(Layer target)
+{
+	if (!exists(target)) { return; }
+	sendSelectedFliers(target);
+	request(target);
 }
 
 void ensureScreen()
@@ -346,18 +399,39 @@ void ensureScreen()
 	screen->psForm->attach(root);
 	root->displayFunction = drawRoot;
 	s_buttons.clear();
-	// von oben nach unten: Orbit, Oberflaeche, Untergrund
-	const Layer order[3] = { ORBIT, SURFACE, UNDERGROUND };
-	for (const Layer l : order)
+	s_planetButtons.clear();
+	// von oben nach unten: Hochorbit, Orbit, Oberflaeche, Untergrund (nur die eingeschalteten Arten), darunter die Planeten
+	const Kind order[4] = { HIGHORBIT, ORBIT, SURFACE, UNDERGROUND };
+	for (const Kind k : order)
 	{
+		if (!kindEnabled(k)) { continue; }
 		auto b = std::make_shared<W_BUTTON>();
 		root->attach(b);
 		b->displayFunction = drawButton;
-		b->UserData = static_cast<UDWORD>(l);
-		b->setTip(layerTip(l));
-		b->addOnClickHandler([l](W_BUTTON &) { widgScheduleTask([l]() { sendSelectedFliers(l); request(l); }); });
+		b->UserData = static_cast<UDWORD>(k);
+		b->setTip(layerTip(k));
+		b->addOnClickHandler([k](W_BUTTON &) { widgScheduleTask([k]() { pressLayer(s_current.with(k)); }); });
 		s_buttons.push_back(b);
 	}
+	s_kindCount = static_cast<int>(s_buttons.size());
+	if (s_config.planets > 1)
+	{
+		for (int planet = 0; planet < s_config.planets; ++planet)
+		{
+			auto b = std::make_shared<W_BUTTON>();
+			root->attach(b);
+			b->displayFunction = drawPlanetButton;
+			b->UserData = static_cast<UDWORD>(planet);
+			b->setTip("Planet " + std::to_string(planet + 1) + ": show the same layer on this planet. Selected spaceships in high orbit jump there");
+			b->addOnClickHandler([planet](W_BUTTON &) { widgScheduleTask([planet]() {
+				Layer t = Layer::of(planet, s_current.kind());
+				if (!exists(t)) { t = Layer::of(planet, SURFACE); }
+				pressLayer(t);
+			}); });
+			s_planetButtons.push_back(b);
+		}
+	}
+	s_planetRows = s_planetButtons.empty() ? 0 : static_cast<int>((s_planetButtons.size() + 1) / 2);
 	widgRegisterOverlayScreenOnTopOfScreen(screen, psWScreen);
 	s_screen = screen;
 	s_root = root;
@@ -366,7 +440,7 @@ void ensureScreen()
 void layout()
 {
 	const float s = modui::uiScale();
-	const int w = static_cast<int>(TOTAL_W * s), h = static_cast<int>(TOTAL_H * s);
+	const int w = static_cast<int>(TOTAL_W * s), h = static_cast<int>(totalH() * s);
 	// (18.11. 12:10 "die Menues ueberlappen sich immer noch extrem") unter dem Zahnrad (Spieloptionen) oben rechts, nicht darauf
 	int y = 44;
 	if (WIDGET *opt = widgGetFromID(psWScreen, IDRET_OPTIONS))
@@ -379,9 +453,77 @@ void layout()
 		s_buttons[i]->setGeometry(static_cast<int>(PAD * s), static_cast<int>((PAD + static_cast<int>(i) * (BTN_H + BTN_GAP)) * s),
 		                          static_cast<int>(BTN_W * s), static_cast<int>(BTN_H * s));
 	}
+	// Planeten: zwei Spalten unter den Ebenen-Knoepfen
+	const int py0 = PAD + s_kindCount * (BTN_H + BTN_GAP) + BTN_GAP;
+	const int pw = (BTN_W - BTN_GAP) / 2;
+	for (size_t i = 0; i < s_planetButtons.size(); ++i)
+	{
+		const int col = static_cast<int>(i % 2), row = static_cast<int>(i / 2);
+		s_planetButtons[i]->setGeometry(static_cast<int>((PAD + col * (pw + BTN_GAP)) * s), static_cast<int>((py0 + row * (PLANET_BTN + BTN_GAP)) * s),
+		                                static_cast<int>(pw * s), static_cast<int>(PLANET_BTN * s));
+	}
 }
 
 } // namespace
+
+WorldConfig chosenConfig() { return s_chosen; }
+
+void chooseConfig(const WorldConfig &c)
+{
+	s_chosen = c;
+	s_chosen.planets = std::clamp(s_chosen.planets, 1, MAX_PLANETS);
+}
+
+void startGame(bool fromSkirmishMenu)
+{
+	setConfig(fromSkirmishMenu ? s_chosen : kCampaignConfig);
+	s_extrasPlaced = false;
+	s_preload.clear();   // neue Partie: Rohstoffe auf weiteren Planeten / im Hochorbit setzen (modlayermap::placeExtras)
+}
+
+const WorldConfig &config() { return s_config; }
+
+void setConfig(const WorldConfig &c)
+{
+	s_config = c;
+	s_config.planets = std::clamp(s_config.planets, 1, MAX_PLANETS);
+	// Knoepfe passend zur neuen Welt neu anlegen
+	if (s_screen)
+	{
+		widgRemoveOverlayScreen(s_screen);
+		s_screen = nullptr;
+		s_root = nullptr;
+		s_buttons.clear();
+		s_planetButtons.clear();
+	}
+}
+
+bool extrasPlaced() { return s_extrasPlaced; }
+void setExtrasPlaced(bool placed) { s_extrasPlaced = placed; }
+
+bool kindEnabled(Kind k)
+{
+	switch (k)
+	{
+	case SURFACE: return true;
+	case UNDERGROUND: return s_config.underground;
+	case ORBIT: return s_config.orbit;
+	case HIGHORBIT: return s_config.highOrbit;
+	}
+	return false;
+}
+
+bool exists(Layer l)
+{
+	return l.planet() < s_config.planets && kindEnabled(l.kind());
+}
+
+std::string displayName(Layer l)
+{
+	static const char *const names[KINDS] = { "Underground", "Surface", "Orbit", "High orbit" };
+	const std::string n = names[l.kind()];
+	return s_config.planets > 1 ? "Planet " + std::to_string(l.planet() + 1) + " " + n : n;
+}
 
 Layer current()
 {
@@ -402,7 +544,7 @@ bool screenRect(int &x0, int &y0, int &x1, int &y1)
 
 void request(Layer target)
 {
-	if (s_busy || target == s_current) { return; }
+	if (s_busy || target == s_current || !exists(target)) { return; }
 	s_target = target;
 	s_start = realTime;
 	s_busy = true;
@@ -446,14 +588,14 @@ void tick()
 
 Layer layerOf(const SIMPLE_OBJECT *obj)
 {
-	if (s_layerOf.empty() || obj == nullptr) { return SURFACE; }
+	if (s_layerOf.empty() || obj == nullptr) { return HOME; }
 	return layerOfId(obj->id);
 }
 
 void assignLayer(const SIMPLE_OBJECT *obj, Layer l)
 {
 	if (obj == nullptr) { return; }
-	if (l == SURFACE) { s_layerOf.erase(obj->id); } else { s_layerOf[obj->id] = l; }
+	if (l == HOME) { s_layerOf.erase(obj->id); } else { s_layerOf[obj->id] = l; }
 }
 
 bool active()
@@ -471,7 +613,12 @@ bool canInteract(const SIMPLE_OBJECT *a, const SIMPLE_OBJECT *b)
 bool projectileCanHit(const PROJECTILE *proj, const SIMPLE_OBJECT *target)
 {
 	// Ebenen-Sonderwaffe: wirkt nur in ihrer Zielebene (auch wenn sonst nichts ausserhalb der Oberflaeche existiert)
-	if (proj != nullptr && proj->psWStats != nullptr && proj->psWStats->crossLayer >= 0) { return static_cast<int>(layerOf(target)) == proj->psWStats->crossLayer; }
+	if (proj != nullptr && proj->psWStats != nullptr && proj->psWStats->crossLayer >= 0)
+	{
+		// Zielebene = diese Art auf dem Planeten der Quelle
+		const int planet = proj->psSource != nullptr ? layerOf(proj->psSource).planet() : 0;
+		return layerOf(target) == Layer::of(planet, static_cast<Kind>(proj->psWStats->crossLayer % KINDS));
+	}
 	if (modapc::aboard(target)) { return false; }
 	if (s_layerOf.empty() || proj == nullptr) { return true; }
 	const SIMPLE_OBJECT *ref = proj->psSource != nullptr ? static_cast<const SIMPLE_OBJECT *>(proj->psSource)
@@ -482,11 +629,15 @@ bool projectileCanHit(const PROJECTILE *proj, const SIMPLE_OBJECT *target)
 
 Layer projectileLayer(const PROJECTILE *proj)
 {
-	if (proj != nullptr && proj->psWStats != nullptr && proj->psWStats->crossLayer >= 0) { return static_cast<Layer>(proj->psWStats->crossLayer); }
-	if (s_layerOf.empty() || proj == nullptr) { return SURFACE; }
+	if (proj != nullptr && proj->psWStats != nullptr && proj->psWStats->crossLayer >= 0)
+	{
+		const int planet = proj->psSource != nullptr ? layerOf(proj->psSource).planet() : 0;
+		return Layer::of(planet, static_cast<Kind>(proj->psWStats->crossLayer % KINDS));
+	}
+	if (s_layerOf.empty() || proj == nullptr) { return HOME; }
 	const SIMPLE_OBJECT *ref = proj->psSource != nullptr ? static_cast<const SIMPLE_OBJECT *>(proj->psSource)
 	                           : (proj->psDest != nullptr ? static_cast<const SIMPLE_OBJECT *>(proj->psDest) : nullptr);
-	return ref != nullptr ? layerOf(ref) : SURFACE;
+	return ref != nullptr ? layerOf(ref) : HOME;
 }
 
 bool hiddenInView(const BASE_OBJECT *obj)
@@ -495,12 +646,16 @@ bool hiddenInView(const BASE_OBJECT *obj)
 	if (obj == nullptr || !modlayermap::worldsExist()) { return false; }
 	if (obj->type == OBJ_DROID && modrocket::aboard(static_cast<const DROID *>(obj))) { return true; }   // (17.11. 20:56) sitzt in der Rakete
 	// Oberflaechen-Ansicht und nichts ausserhalb der Oberflaeche: nichts zu verbergen
-	if (s_current == SURFACE && s_layerOf.empty()) { return false; }
+	if (s_current == HOME && s_layerOf.empty()) { return false; }
 	// (Wunsch 30.11. "man kann im Untergrund zwar bauen, aber man sieht beim Platzieren keine gruene Vorschau"): Bauvorschauen sind
 	// Schein-Bauwerke ohne eigene Ebene - sie gehoeren immer zur angezeigten Ebene (die Plaene anderer Baufahrzeuge filtert display3d)
 	if (obj->type == OBJ_STRUCTURE && static_cast<const STRUCTURE *>(obj)->status >= SS_BLUEPRINT_VALID) { return false; }
 	// Schaechte verbinden Oberflaeche und Untergrund: in beiden sichtbar, im Orbit nicht (30.11.: vorher auch dort)
-	if (obj->type == OBJ_STRUCTURE && isShaft(static_cast<const STRUCTURE *>(obj)->pStructureType)) { return s_current == ORBIT; }
+	if (obj->type == OBJ_STRUCTURE && isShaft(static_cast<const STRUCTURE *>(obj)->pStructureType))
+	{
+		const Layer sl = layerOf(obj);
+		return !(s_current.planet() == sl.planet() && (s_current == SURFACE || s_current == UNDERGROUND));
+	}
 	return layerOf(obj) != s_current;
 }
 
@@ -549,7 +704,8 @@ bool isUsableShaft(const BASE_OBJECT *obj, int player)
 
 bool canUseShaft(const DROID *d)
 {
-	return d != nullptr && !d->isVtol() && !d->isTransporter() && !modoil::isCargo(d->id) && layerOfId(d->id) != ORBIT;
+	const Layer l = d != nullptr ? layerOfId(d->id) : HOME;
+	return d != nullptr && !d->isVtol() && !d->isTransporter() && !modoil::isCargo(d->id) && (l == SURFACE || l == UNDERGROUND);
 }
 
 void noteOrder(const DROID *d, int orderType, const Vector2i &pos)
@@ -593,7 +749,7 @@ void gameTick()
 	{
 		if (s_openedShafts.insert(s->id).second)
 		{
-			modlayermap::openSite(map_coord(s->pos.x), map_coord(s->pos.y), s->player, 1 * TILE_SPLIT, 3 * TILE_SPLIT);   // (Kachel-Viertelung: in Feinfeldern)
+			modlayermap::openSite(layerOf(s).with(UNDERGROUND), map_coord(s->pos.x), map_coord(s->pos.y), s->player, 1 * TILE_SPLIT, 3 * TILE_SPLIT);   // (Kachel-Viertelung: in Feinfeldern)
 		}
 	}
 
@@ -618,20 +774,22 @@ void gameTick()
 				target = rq->second.pos;
 				reach = layerOfId(d->id) == SURFACE ? PORTAL_QUEUE_REACH : PORTAL_REACH;   // unten ist die Kammer klein - dort ohnehin nah dran
 			}
-			if (d->isVtol() || d->isTransporter() || modoil::isCargo(d->id) || layerOfId(d->id) == ORBIT) { continue; }   // Orbit: Schaechte sind nur Oberflaeche <-> Untergrund
+			if (d->isVtol() || d->isTransporter() || modoil::isCargo(d->id) || layerOfId(d->id) == ORBIT || layerOfId(d->id) == HIGHORBIT) { continue; }   // Schaechte sind nur Oberflaeche <-> Untergrund
 			const auto cool = s_cool.find(d->id);
 			if (cool != s_cool.end())
 			{
 				if (gameTime < cool->second) { continue; }
 				s_cool.erase(cool);
 			}
+			const Layer dl = layerOfId(d->id);
 			for (const STRUCTURE *s : shafts)
 			{
-				if (!aiCheckAlliances(s->player, d->player)) { continue; }
+				if (!aiCheckAlliances(s->player, d->player) || layerOf(s).planet() != dl.planet()) { continue; }
 				if (iHypot(target - s->pos.xy()) > PORTAL_ORDER_RANGE) { continue; }
 				const int dist = iHypot(d->pos.xy() - s->pos.xy());
 				if (dist > reach) { continue; }
-				const Layer next = layerOfId(d->id) == SURFACE ? UNDERGROUND : SURFACE;
+				const Layer next = dl.with(dl == SURFACE ? UNDERGROUND : SURFACE);   // Schacht: Oberflaeche <-> Untergrund desselben Planeten
+				if (!exists(next)) { continue; }
 				// (26.11.) aus der Warteschlange vor dem Schacht: unten erst in der Aufzugskammer am Schacht wieder auftauchen
 				if (next == UNDERGROUND && dist > 160)
 				{
@@ -660,7 +818,28 @@ void gameTick()
 
 void moveToLayer(DROID *d, Layer next)
 {
-	if (d != nullptr) { applyLayer(d, next); }
+	if (d != nullptr && exists(next)) { applyLayer(d, next); }
+}
+
+void moveToLayer(DROID *d, Kind next)
+{
+	if (d != nullptr) { moveToLayer(d, layerOfId(d->id).with(next)); }
+}
+
+bool canTransit(const DROID *d, Layer from, Layer to)
+{
+	if (d == nullptr || from == to || !exists(to) || !isFlier(d) || from == UNDERGROUND || to == UNDERGROUND) { return false; }
+	const bool ship = d->getPropulsionStats()->spaceDrive;
+	const bool transport = d->isFlightBasedTransporter();
+	if (from.planet() != to.planet())
+	{
+		// (Nutzer 03.12.) zwischen den Planeten nur ueber den Hochorbit - Raumschiffe und Transporter (die ihre Fracht mitnehmen)
+		return (ship || transport) && from == HIGHORBIT && to == HIGHORBIT;
+	}
+	if (ship) { return (from == HIGHORBIT && to == ORBIT) || (from == ORBIT && to == HIGHORBIT); }   // Raumschiffe nur im Weltraum (und zum Angriff im Orbit)
+	if (to == HIGHORBIT || from == HIGHORBIT) { return transport; }   // (02.12.) der Transporter fliegt in den Hochorbit und entlaedt dort
+	if (to == ORBIT && d->droidType == DROID_CYBORG_CONSTRUCT) { return false; }   // (20:59) Cyborg-Pioniere kommen nur mit der Rakete hinauf
+	return true;   // Oberflaeche <-> Orbit
 }
 
 bool isFlier(const DROID *psDroid)
@@ -690,7 +869,8 @@ FlightPose transitionPose(const DROID *d, UDWORD time)
 	if (d == nullptr || s_trans.empty()) { return fp; }
 	const auto it = s_trans.find(d->id);
 	if (it == s_trans.end()) { return fp; }
-	const bool up = it->second.to == ORBIT;
+	// hinauf: in eine hoehere Art (Oberflaeche -> Orbit -> Hochorbit) oder (Hochorbit) zu einem anderen Planeten
+	const bool up = it->second.to.kind() > it->second.from.kind() || it->second.to.planet() != it->second.from.planet();
 	const int age = static_cast<int>(time - it->second.start);
 	constexpr float HIGH = 2200.f;   // so hoch steigt er aus dem Bild (bzw. kommt von dort)
 	constexpr float DEEP = 700.f;    // so tief liegt die verschwommene Untertextur unter den Inseln
@@ -726,11 +906,15 @@ float transitionOffset(const DROID *d, UDWORD time)
 
 void requestLayer(DROID *d, Layer target)
 {
-	if (d == nullptr || d->died || target == UNDERGROUND || !modlayermap::worldsExist() || !isFlier(d)) { return; }
-	if (layerOfId(d->id) == target || layerOfId(d->id) == UNDERGROUND || s_trans.count(d->id)) { return; }
-	if (target == ORBIT && d->droidType == DROID_CYBORG_CONSTRUCT) { return; }   // (20:59) Cyborg-Pioniere kommen nur mit der Rakete hinauf
-	s_trans[d->id] = Transition{target, gameTime};
+	if (d == nullptr || d->died || !modlayermap::worldsExist() || s_trans.count(d->id)) { return; }
+	if (!canTransit(d, layerOfId(d->id), target)) { return; }
+	s_trans[d->id] = Transition{target, gameTime, layerOfId(d->id)};
 	orderDroid(d, DORDER_STOP, ModeImmediate);
+}
+
+void requestLayer(DROID *d, Kind target)
+{
+	if (d != nullptr) { requestLayer(d, layerOfId(d->id).with(target)); }
 }
 
 bool inTransition(const DROID *d)
@@ -743,7 +927,7 @@ void sendSelectedFliers(Layer target)
 	if (target == UNDERGROUND || selectedPlayer >= MAX_PLAYERS || !modlayermap::worldsExist()) { return; }
 	for (DROID *d : gameWorld.objects.droids[selectedPlayer])
 	{
-		if (d->died != 0 || !d->selected || !isFlier(d) || layerOfId(d->id) == target) { continue; }
+		if (d->died != 0 || !d->selected || !canTransit(d, layerOfId(d->id), target)) { continue; }
 		s_flyReq[d->id] = target;
 	}
 }
@@ -771,12 +955,12 @@ void onUnderAttack(const BASE_OBJECT *victim)
 	if (victim == nullptr || s_layerOf.empty() || victim->player != static_cast<int>(selectedPlayer)) { return; }
 	const Layer l = layerOf(victim);
 	if (l == s_current) { return; }
-	static unsigned s_lastWarn[3] = { 0, 0, 0 };
+	static unsigned s_lastWarn[MAX_LAYERS] = {};
 	const unsigned now = realTime;
-	if (s_lastWarn[l] != 0 && now >= s_lastWarn[l] && now - s_lastWarn[l] < 8000) { return; }
-	s_lastWarn[l] = now;
-	const char *name = l == ORBIT ? "Orbit" : (l == UNDERGROUND ? "Underground" : "Surface");
-	addConsoleMessage((std::string("Under attack: ") + name).c_str(), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+	unsigned &last = s_lastWarn[l.index()];
+	if (last != 0 && now >= last && now - last < 8000) { return; }
+	last = now;
+	addConsoleMessage((std::string("Under attack: ") + displayName(l)).c_str(), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
 	audio_QueueTrack(victim->type == OBJ_STRUCTURE ? ID_SOUND_STRUCTURE_UNDER_ATTACK : ID_SOUND_UNIT_UNDER_ATTACK);
 }
 
@@ -792,8 +976,23 @@ void saveState(std::vector<int64_t> &objs, std::vector<int> &drills)
 	objs.clear();
 	std::vector<std::pair<uint32_t, Layer>> v(s_layerOf.begin(), s_layerOf.end());
 	std::sort(v.begin(), v.end(), [](const std::pair<uint32_t, Layer> &a, const std::pair<uint32_t, Layer> &b) { return a.first < b.first; });
-	for (const auto &e : v) { objs.push_back(e.first); objs.push_back(static_cast<int64_t>(e.second)); }
+	for (const auto &e : v) { objs.push_back(e.first); objs.push_back(static_cast<int64_t>(e.second.index())); }
 	drills = modlayermap::drillLog();
+}
+
+void preloadObjectLayers(const std::vector<int64_t> &objs)
+{
+	s_preload.clear();
+	for (size_t i = 0; i + 1 < objs.size(); i += 2)
+	{
+		const Layer l = Layer::fromIndex(static_cast<int>(objs[i + 1]));
+		if (l != HOME) { s_preload[static_cast<uint32_t>(objs[i])] = l; }
+	}
+}
+
+bool loadElsewhere(uint32_t id)
+{
+	return !s_preload.empty() && s_preload.count(id) != 0;
 }
 
 void loadState(const std::vector<int64_t> &objs, const std::vector<int> &drills)
@@ -809,20 +1008,22 @@ void applyLoadedState()
 	s_loadPending = false;
 	for (size_t i = 0; i + 3 < s_loadDrills.size(); i += 4)
 	{
-		modlayermap::drillTile(s_loadDrills[i], s_loadDrills[i + 1], s_loadDrills[i + 2], s_loadDrills[i + 3]);
+		const int planet = s_loadDrills[i + 2] / 1000;   // (03.12.) Spieler + 1000 x Planet
+		modlayermap::drillTile(Layer::of(std::clamp(planet, 0, MAX_PLANETS - 1), UNDERGROUND), s_loadDrills[i], s_loadDrills[i + 1], s_loadDrills[i + 2] % 1000, s_loadDrills[i + 3]);
 	}
 	size_t moved = 0;
 	for (size_t i = 0; i + 1 < s_loadObjs.size(); i += 2)
 	{
 		const uint32_t id = static_cast<uint32_t>(s_loadObjs[i]);
-		const int l = static_cast<int>(s_loadObjs[i + 1]);
-		if (l != UNDERGROUND && l != ORBIT) { continue; }
+		const Layer ll = Layer::fromIndex(static_cast<int>(s_loadObjs[i + 1]));
+		const int l = ll.index();
+		if (ll == HOME || !exists(ll)) { continue; }
 		bool done = false;
 		for (int p = 0; p < MAX_PLAYERS && !done; p++)
 		{
 			for (DROID *d : gameWorld.objects.droids[p])
 			{
-				if (d->id == id && !d->died) { applyLayer(d, static_cast<Layer>(l)); done = true; break; }
+				if (d->id == id && !d->died) { applyLayer(d, ll); done = true; break; }
 			}
 			if (done) { break; }
 			for (STRUCTURE *s : gameWorld.objects.structures[p])
@@ -834,12 +1035,13 @@ void applyLoadedState()
 		{
 			for (FEATURE *f : gameWorld.objects.features[0])
 			{
-				if (f->id == id && !f->died) { assignLayer(f, static_cast<Layer>(l)); done = true; break; }
+				if (f->id == id && !f->died) { modMoveFeatureToLayerMap(f, ll); done = true; break; }
 			}
 		}
 		moved += done ? 1 : 0;
 	}
 	debug(LOG_INFO, "MOD Ebenen aus dem Spielstand: %zu Objekte, %zu gebohrte Felder", moved, s_loadDrills.size() / 4);
+	s_preload.clear();
 	s_loadObjs.clear();
 	s_loadDrills.clear();
 }
@@ -856,8 +1058,8 @@ void resetState()
 	s_shaftPos.clear();
 	s_loadObjs.clear(); s_loadDrills.clear(); s_loadPending = false;   // (17.11.) Spielstand
 	modlayermap::reset();
-	modspacemap::reset();   // MOD: Weltraumkarte (Erkennung, Asteroiden)
-	s_current = s_target = SURFACE;
+	modspacemap::reset();   // MOD: Hochorbit (Erkennung, Asteroiden)
+	s_current = s_target = HOME;
 	s_busy = false;
 	pie_SetFogSuppressed(false);
 }
@@ -872,7 +1074,8 @@ void shutdown()
 	}
 	s_root = nullptr;
 	s_buttons.clear();
-	s_current = s_target = SURFACE;
+	s_planetButtons.clear();
+	s_current = s_target = HOME;
 	s_busy = false;
 }
 

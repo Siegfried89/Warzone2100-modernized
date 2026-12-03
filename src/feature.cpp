@@ -58,6 +58,9 @@
 #include "game_world.h"
 #include "modrecover.h"
 #include "modgarrison.h"
+#include "modlayer.h"      // MOD (03.12.)
+#include "modlayermap.h"
+#include <functional>
 
 /* The statistics for the features */
 std::vector<FEATURE_STATS> asFeatureStats;
@@ -339,7 +342,7 @@ FEATURE *buildFeature(GameWorld& world, FEATURE_STATS *psStats, UDWORD x, UDWORD
 
 			if (modWreck) { continue; }
 
-			if (width != psStats->baseWidth && breadth != psStats->baseBreadth)
+			if (width != psStats->baseWidth && breadth != psStats->baseBreadth && !(FromSave && &world == &gameWorld && modlayer::loadElsewhere(psFeature->id)))   // MOD (03.12.): liegt in einer anderen Ebene
 			{
 				if (TileHasFeature(psTile))
 				{
@@ -699,4 +702,35 @@ FeatureContainer& GlobalFeatureContainer()
 {
 	static FeatureContainer instance;
 	return instance;
+}
+
+
+// MOD (03.12.): Spielstand - ein Objekt aus einer anderen Ebene (weitere Planeten, Hochorbit) wurde in die Heimatkarte geladen:
+// aus deren Kacheln nehmen und in die Karte seiner Ebene eintragen
+void modMoveFeatureToLayerMap(FEATURE *psFeature, modlayer::Layer l)
+{
+	if (psFeature == nullptr || psFeature->died || l == modlayer::HOME || modlayer::layerOf(psFeature) == l) { return; }
+	const StructureBounds b = getStructureBounds(psFeature);
+	auto forTiles = [&](const std::function<void(int, int, MAPTILE *)> &fn) {
+		for (int breadth = 0; breadth < b.size.y; ++breadth)
+		{
+			for (int width = 0; width < b.size.x; ++width)
+			{
+				const int x = b.map.x + width, y = b.map.y + breadth;
+				if (tileOnMap(gameWorld.map, x, y)) { fn(x, y, mapTile(gameWorld.map, x, y)); }
+			}
+		}
+	};
+	forTiles([&](int x, int y, MAPTILE *t) {
+		if (t->psObject == psFeature) { t->psObject = nullptr; auxClearBlocking(gameWorld.map, x, y, FEATURE_BLOCKED | AIR_BLOCKED); }
+	});
+	modlayer::assignLayer(psFeature, l);
+	modlayermap::Scope sc(l);
+	forTiles([&](int x, int y, MAPTILE *t) {
+		if (t->psObject != nullptr) { return; }
+		t->psObject = psFeature;
+		if (psFeature->sDisplay.imd != nullptr && psFeature->sDisplay.imd->max.y > TALLOBJECT_YMAX) { auxSetBlocking(gameWorld.map, x, y, AIR_BLOCKED); }
+		if (psFeature->psStats->subType != FEAT_GEN_ARTE && psFeature->psStats->subType != FEAT_OIL_DRUM) { auxSetBlocking(gameWorld.map, x, y, FEATURE_BLOCKED); }
+	});
+	psFeature->pos.z = map_Height(gameWorld.map, psFeature->pos.x, psFeature->pos.y);
 }

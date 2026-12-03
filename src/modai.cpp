@@ -402,7 +402,7 @@ int countOwn(GameWorld &w, unsigned p, const char *prefix, bool builtOnly = fals
 	for (const STRUCTURE *s : w.objects.structures[p])
 	{
 		if (s->died || !idIs(s, prefix) || (builtOnly && s->status != SS_BUILT)) { continue; }
-		if (layer >= 0 && static_cast<int>(modlayer::layerOf(s)) != layer) { continue; }
+		if (layer >= 0 && modlayer::layerOf(s).index() != layer) { continue; }
 		n++;
 	}
 	return n;

@@ -136,7 +136,7 @@ FEATURE *markerAt(const Vector2i &pos, unsigned player, int layer)
 	if (st == nullptr || player >= MAX_PLAYERS || !worldOnMap(gameWorld.map, pos)) { return nullptr; }
 	for (FEATURE *f : gameWorld.objects.features[0])
 	{
-		if (f != nullptr && !f->died && f->psStats == st && static_cast<int>(modlayer::layerOf(f)) == layer
+		if (f != nullptr && !f->died && f->psStats == st && modlayer::layerOf(f).index() == layer
 		    && std::abs(f->pos.x - pos.x) <= REUSE_DIST && std::abs(f->pos.y - pos.y) <= REUSE_DIST)
 		{
 			f->visible[player] = UBYTE_MAX;
@@ -147,7 +147,7 @@ FEATURE *markerAt(const Vector2i &pos, unsigned player, int layer)
 	if (f == nullptr) { return nullptr; }
 	f->pos.z = map_Height(gameWorld.map, pos.x, pos.y);
 	f->visible[player] = UBYTE_MAX;
-	if (layer != modlayer::SURFACE) { modlayer::assignLayer(f, static_cast<modlayer::Layer>(layer)); }   // Zielpunkt in der Ebene der Einheit (Marker sind nicht an Kacheln gebunden)
+	if (layer != modlayer::SURFACE) { modlayer::assignLayer(f, modlayer::Layer::fromIndex(layer)); }   // Zielpunkt in der Ebene der Einheit (Marker sind nicht an Kacheln gebunden)
 	return f;
 }
 
@@ -207,7 +207,7 @@ bool canStructureFireOnGround(const STRUCTURE *psStruct)
 void structureFireAt(STRUCTURE *psStruct, const Vector2i &pos)
 {
 	if (!canStructureFireOnGround(psStruct)) { return; }
-	FEATURE *m = markerAt(pos, psStruct->player, static_cast<int>(modlayer::layerOf(psStruct)));
+	FEATURE *m = markerAt(pos, psStruct->player, modlayer::layerOf(psStruct).index());
 	if (m == nullptr) { return; }
 	s_structGround.erase(std::remove_if(s_structGround.begin(), s_structGround.end(), [psStruct](const StructGround &g) { return g.structId == psStruct->id; }), s_structGround.end());
 	StructGround g;
@@ -243,7 +243,7 @@ bool orderSelected(unsigned player, int worldX, int worldY)
 		// als die eigene (Orbitalbombe aus dem Orbit auf die Oberflaeche, Torpedo von der Oberflaeche in den Untergrund)
 		const WEAPON_STATS *ws = d->getWeaponStats(0);
 		const bool special = ws != nullptr && ws->crossLayer >= 0;
-		if (special && static_cast<int>(modlayer::layerOf(d)) == ws->crossLayer) { continue; }
+		if (special && modlayer::layerOf(d).index() == ws->crossLayer) { continue; }
 		if (!special && modlayer::layerOf(d) != view) { continue; }
 		DroidOrder sOrder(DORDER_ATTACKGROUND, Vector2i(worldX, worldY));
 		sendDroidInfo(d, sOrder, false, currentOrderSource());

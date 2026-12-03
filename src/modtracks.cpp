@@ -149,7 +149,7 @@ void emit(const DROID *d, float x0, float y0, float x1, float y1, uint8_t phase)
 	// Spurbreite: Kette/Halbkette wie das Laufwerk (die WZ-Abdruck-Textur hat links und rechts einen schmalen leeren Rand, der sichtbare
 	// Abdruck ist damit gut 85 % des Laufwerks), Reifen etwas schmaler als das Rad-Modell (Profil, nicht Felge)
 	const float k = kind == TYRE ? 0.85f : 1.0f;
-	const uint8_t layer = static_cast<uint8_t>(modlayer::layerOf(d));
+	const uint8_t layer = static_cast<uint8_t>(modlayer::layerOf(d).index());
 	for (const auto &side : { std::make_pair(lc, lw), std::make_pair(rc, rw) })
 	{
 		const float off = side.first, w = std::max(2.f, side.second * k);
@@ -246,7 +246,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 	if (s_marks.empty()) { return; }
 	const uint32_t now = graphicsTime;
 	const glm::vec3 cam = glm::vec3(glm::inverse(viewMatrix)[3]);
-	const uint8_t layer = static_cast<uint8_t>(modlayer::current());
+	const uint8_t layer = static_cast<uint8_t>(modlayer::current().index());
 	for (const Mark &m : s_marks)
 	{
 		const uint32_t life = LIFE_MS[m.kind];

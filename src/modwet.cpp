@@ -262,7 +262,7 @@ void tick(const WorldMapState &mapState)
 	const bool under = modlayer::current() == modlayer::UNDERGROUND;
 	if (!s_reflWanted && !under && (s_puddle > 0.06f || s_wet > 0.4f)) { s_reflWanted = true; }
 	else if (s_reflWanted && (under || (s_puddle < 0.02f && s_wet < 0.2f))) { s_reflWanted = false; }
-	const int layer = static_cast<int>(modlayer::current());
+	const int layer = modlayer::current().index();
 	if (layer != s_layer)
 	{
 		s_layer = layer;

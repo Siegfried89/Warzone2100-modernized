@@ -1957,11 +1957,14 @@ STRUCTURE *buildStructureDir(GameWorld& world, STRUCTURE_STATS *pStructureType, 
 		// Emplace the structure being built in the global storage to obtain stable address.
 		STRUCTURE& stableBuilding = GlobalStructContainer().emplace(std::move(building));
 		psBuilding = &stableBuilding;
-		if (&world == &gameWorld && modlayermap::resident() != modlayer::SURFACE)
+		if (&world == &gameWorld && modlayermap::resident() != modlayer::HOME)
 		{
 			modlayer::assignLayer(psBuilding, modlayermap::resident());   // MOD: Ebenen - das Bauwerk gehoert zur Ebene, in deren Karte es gerade eingetragen wird
 		}
-		for (int tileY = map.y; tileY < map.y + size.y && !mobileCore; ++tileY)
+		// MOD (03.12.): Spielstand - liegt das Bauwerk in einer anderen Ebene, wird es erst in deren Karte eingetragen (modlayer::applyLoadedState);
+		// die Heimatkarte bleibt unberuehrt (keine Kacheln, Sperren, kein Einebnen)
+		const bool elsewhere = FromSave && &world == &gameWorld && modlayer::loadElsewhere(id);
+		for (int tileY = map.y; tileY < map.y + size.y && !mobileCore && !elsewhere; ++tileY)
 		{
 			for (int tileX = map.x; tileX < map.x + size.x; ++tileX)
 			{
@@ -1976,7 +1979,7 @@ STRUCTURE *buildStructureDir(GameWorld& world, STRUCTURE_STATS *pStructureType, 
 				}
 			}
 		}
-		if (&world == &gameWorld && !mobileCore)
+		if (&world == &gameWorld && !mobileCore && !elsewhere)
 		{
 			modconcrete::footprintChanged(psBuilding, map.x, map.y, size.x, size.y);   // MOD: Betonboden
 			// MOD (18.11. 12:18 "beim Gebaeudebau erscheinen ein oder zwei unserer Erdhaufen daneben"): Krater unter dem Bauplatz werden
@@ -1992,7 +1995,7 @@ STRUCTURE *buildStructureDir(GameWorld& world, STRUCTURE_STATS *pStructureType, 
 		case REF_REARM_PAD:
 			break;  // Not blocking.
 		default:
-			if (!pStructureType->passable && !mobileCore)   // MOD (17.11.): Minen blockieren nicht; Fabrik-Kern liegt auf keinem Feld
+			if (!pStructureType->passable && !mobileCore && !elsewhere)   // MOD (17.11.): Minen blockieren nicht; Fabrik-Kern liegt auf keinem Feld
 			{
 				auxStructureBlocking(psBuilding, world.map);
 			}
@@ -2016,7 +2019,7 @@ STRUCTURE *buildStructureDir(GameWorld& world, STRUCTURE_STATS *pStructureType, 
 		psBuilding->status = SS_BEING_BUILT;
 		psBuilding->currentBuildPts = 0;
 
-		if (mobileCore)
+		if (mobileCore || elsewhere)
 		{
 			psBuilding->pos.z = map_Height(world.map, psBuilding->pos.x, psBuilding->pos.y);   // MOD: Kern ebnet den Boden nicht ein
 			psBuilding->foundationDepth = psBuilding->pos.z;
@@ -3100,7 +3103,7 @@ static bool structPlaceDroid(STRUCTURE *psStructure, DROID_TEMPLATE *psTempl, DR
 			*ppsDroid = nullptr;
 			return false;
 		}
-		if (modlayermap::resident() != modlayer::SURFACE)
+		if (modlayermap::resident() != modlayer::HOME)
 		{
 			modlayer::assignLayer(psNewDroid, modlayermap::resident());   // MOD: Ebenen - Einheiten aus einer Fabrik in einer anderen Ebene entstehen dort
 		}
@@ -5250,12 +5253,16 @@ bool validLocation(GameWorld& world, BASE_STATS *psStats, Vector2i pos, uint16_t
 
 void modMoveStructureToLayerMap(STRUCTURE *psStruct, int layer)
 {
-	if (psStruct == nullptr || psStruct->died || (layer != modlayer::UNDERGROUND && layer != modlayer::ORBIT)) { return; }
-	if (modlayer::layerOf(psStruct) == static_cast<modlayer::Layer>(layer)) { return; }
-	visRemoveVisibility(psStruct, gameWorld.map);
-	removeStructFromMap(psStruct, gameWorld.map);
-	modlayer::assignLayer(psStruct, static_cast<modlayer::Layer>(layer));
-	modlayermap::Scope sc(static_cast<modlayer::Layer>(layer));
+	const modlayer::Layer l = modlayer::Layer::fromIndex(layer);
+	if (psStruct == nullptr || psStruct->died || l == modlayer::HOME || !modlayer::exists(l)) { return; }
+	if (modlayer::layerOf(psStruct) == l) { return; }
+	if (!modlayer::loadElsewhere(psStruct->id))   // (03.12.) beim Laden gar nicht erst in die Heimatkarte eingetragen
+	{
+		visRemoveVisibility(psStruct, gameWorld.map);
+		removeStructFromMap(psStruct, gameWorld.map);
+	}
+	modlayer::assignLayer(psStruct, l);
+	modlayermap::Scope sc(l);
 	const StructureBounds b = getStructureBounds(psStruct);
 	for (int tileY = b.map.y; tileY < b.map.y + b.size.y; ++tileY)
 	{
@@ -5314,7 +5321,7 @@ bool removeStruct(STRUCTURE *psDel, bool bDestroy, GameWorld& world)
 
 	ASSERT_OR_RETURN(false, psDel != nullptr, "Invalid structure pointer");
 
-	modlayermap::Scope removeLayerScope(&world == &gameWorld ? modlayer::layerOf(psDel) : modlayer::SURFACE);   // MOD: Ebenen - Kacheln der Ebene des Bauwerks freigeben
+	modlayermap::Scope removeLayerScope(&world == &gameWorld ? modlayer::layerOf(psDel) : modlayer::HOME);   // MOD: Ebenen - Kacheln der Ebene des Bauwerks freigeben
 
 	int prevResearchState = intGetResearchState();
 
@@ -5461,7 +5468,7 @@ bool destroyStruct(STRUCTURE *psDel, unsigned impactTime, GameWorld& world)
 	CHECK_STRUCTURE(psDel);
 	ASSERT(gameTime - deltaGameTime <= impactTime, "Expected %u <= %u, gameTime = %u, bad impactTime", gameTime - deltaGameTime, impactTime, gameTime);
 
-	modlayermap::Scope destroyLayerScope(&world == &gameWorld ? modlayer::layerOf(psDel) : modlayer::SURFACE);   // MOD: Ebenen - Gelaende/Truemmer in der Karte der Ebene des Bauwerks
+	modlayermap::Scope destroyLayerScope(&world == &gameWorld ? modlayer::layerOf(psDel) : modlayer::HOME);   // MOD: Ebenen - Gelaende/Truemmer in der Karte der Ebene des Bauwerks
 
 	if (psDel->status == SS_BUILT) { modsound::structureDestroyed(psDel); }   // MOD: MF-Einsturzklang (Gebaeude mit MF-Modell)
 	modoil::onStructureDestroyed(psDel);   // MOD: Pipeline-Bruch, Oelturm-Explosion

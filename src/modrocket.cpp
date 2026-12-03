@@ -72,7 +72,23 @@ struct Silo
 	bool unloaded = false;
 	int arrX = 0, arrY = 0;   // Ankunftspunkt im Orbit (neben der Insel, ueber der Leere)
 	int landX = 0, landY = 0; // erster Landeplatz auf der Insel
+	modlayer::Layer dest = modlayer::Layer(modlayer::ORBIT);   // (03.12.) Ziel: Orbit oder Hochorbit des Planeten des Silos
 };
+
+/// (Nutzer 02.12. "Rakete mit Ziel Orbit oder Weltraum/Hochorbit"): Pioniere fliegen in den Orbit; steht dort schon ein eigenes Bauwerk (die
+/// Orbit-Basis ist gegruendet) oder gibt es keinen Orbit, fliegt die naechste Rakete in den Hochorbit. Satelliten immer in den Orbit.
+modlayer::Layer pickDest(const STRUCTURE *silo, bool sat)
+{
+	const modlayer::Layer here = modlayer::layerOf(silo);
+	const modlayer::Layer orbit = here.with(modlayer::ORBIT), high = here.with(modlayer::HIGHORBIT);
+	if (sat || !modlayer::exists(high)) { return orbit; }
+	if (!modlayer::exists(orbit)) { return high; }
+	for (const STRUCTURE *o : gameWorld.objects.structures[silo->player])
+	{
+		if (!o->died && modlayer::layerOf(o) == orbit) { return high; }
+	}
+	return orbit;
+}
 std::map<uint32_t, Silo> s_silo;
 std::map<uint32_t, uint32_t> s_aboard;    // Einheit -> Silo
 
@@ -83,7 +99,7 @@ DROID *findDroid(unsigned player, uint32_t id)
 }
 
 /// Ankunftspunkt: ein Feld der Leere (kein Inselboden) 2-6 Felder neben dem Landeplatz, moeglichst nah
-Vector2i arrivalPoint(const Vector2i &land)
+Vector2i arrivalPoint(const Vector2i &land, modlayer::Layer dest)
 {
 	const int tx = map_coord(land.x), ty = map_coord(land.y);
 	for (int r = 2; r <= 6; ++r)
@@ -96,7 +112,7 @@ Vector2i arrivalPoint(const Vector2i &land)
 				if (std::max(std::abs(dx), std::abs(dy)) != r) { continue; }
 				const int x = tx + dx, y = ty + dy;
 				if (x < 1 || y < 1 || x >= gameWorld.map.width - 1 || y >= gameWorld.map.height - 1) { continue; }
-				if (!modlayermap::isSolid(modlayer::ORBIT, x, y)) { continue; }
+				if (!modlayermap::isSolid(dest, x, y)) { continue; }
 				const int d2 = dx * dx + dy * dy;
 				if (best < 0 || d2 < best) { best = d2; bx = x; by = y; }
 			}
@@ -107,10 +123,10 @@ Vector2i arrivalPoint(const Vector2i &land)
 }
 
 /// Landeplatz im Orbit nahe (x, y): naechstes begehbares freies Feld der Orbit-Karte
-bool pickLanding(int wx, int wy, Vector2i &out)
+bool pickLanding(int wx, int wy, Vector2i &out, modlayer::Layer dest)
 {
-	if (!modlayermap::worldsExist()) { return false; }
-	modlayermap::Scope sc(modlayer::ORBIT);
+	if (!modlayermap::worldsExist() || !modlayer::exists(dest)) { return false; }
+	modlayermap::Scope sc(dest);
 	UDWORD tx = static_cast<UDWORD>(map_coord(wx)), ty = static_cast<UDWORD>(map_coord(wy));
 	if (!pickATileGen(gameWorld, &tx, &ty, LOOK_FOR_EMPTY_TILE, zonedPAT)) { return false; }
 	out = Vector2i(world_coord(static_cast<int>(tx)) + TILE_UNITS / 2, world_coord(static_cast<int>(ty)) + TILE_UNITS / 2);
@@ -136,7 +152,7 @@ void landCrew(Silo &S, unsigned player)
 	}
 	if (player == selectedPlayer && !S.crew.empty())
 	{
-		addConsoleMessage(_("Rocket: the engineers have landed on an orbit island"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+		addConsoleMessage(S.dest == modlayer::HIGHORBIT ? _("Rocket: the engineers have landed on a platform in high orbit") : _("Rocket: the engineers have landed on an orbit island"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
 	}
 	S.crew.clear();
 }
@@ -206,26 +222,28 @@ void tick()
 					s->capacity = 0;
 					if (!s->pStructureType->pIMD.empty()) { s->sDisplay.imd = s->pStructureType->pIMD[0]; }
 					Vector2i land;
-					if (pickLanding(s->pos.x, s->pos.y, land)) { S.landX = land.x; S.landY = land.y; const Vector2i a = arrivalPoint(land); S.arrX = a.x; S.arrY = a.y; }
+					S.dest = pickDest(s, true);
+					if (pickLanding(s->pos.x, s->pos.y, land, S.dest)) { S.landX = land.x; S.landY = land.y; const Vector2i a = arrivalPoint(land, S.dest); S.arrX = a.x; S.arrY = a.y; }
 					if (p == selectedPlayer) { addConsoleMessage(_("Rocket silo: NASDA satellite loaded - countdown"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE); }
 				}
 				// Einsteigen: Cyborg-Pioniere am Silo (ohne anderen Auftrag oder mit dem Silo als Ziel)
 				for (DROID *d : gameWorld.objects.droids[p])
 				{
 					if (S.sat || S.crew.size() >= CAPACITY) { break; }
-					if (d->died || d->droidType != DROID_CYBORG_CONSTRUCT || aboard(d) || modlayer::layerOf(d) != modlayer::SURFACE || modlayer::inTransition(d)) { continue; }
+					if (d->died || d->droidType != DROID_CYBORG_CONSTRUCT || aboard(d) || modlayer::layerOf(d) != modlayer::layerOf(s) || modlayer::inTransition(d)) { continue; }
 					if (iHypot(d->pos.xy() - s->pos.xy()) > BOARD_R) { continue; }
 					const bool idle = d->order.type == DORDER_NONE;
 					const bool toSilo = (d->order.type == DORDER_MOVE || d->order.type == DORDER_SCOUT) && iHypot(d->order.pos - s->pos.xy()) <= BOARD_R;
 					if (!idle && !toSilo) { continue; }
 					Vector2i land;
-					if (!pickLanding(s->pos.x + static_cast<int>(S.crew.size()) * TILE_UNITS, s->pos.y, land)) { continue; }
-					if (S.crew.empty()) { S.landX = land.x; S.landY = land.y; const Vector2i a = arrivalPoint(land); S.arrX = a.x; S.arrY = a.y; }
+					if (S.crew.empty()) { S.dest = pickDest(s, false); }
+					if (!pickLanding(s->pos.x + static_cast<int>(S.crew.size()) * TILE_UNITS, s->pos.y, land, S.dest)) { continue; }
+					if (S.crew.empty()) { S.landX = land.x; S.landY = land.y; const Vector2i a = arrivalPoint(land, S.dest); S.arrX = a.x; S.arrY = a.y; }
 					orderDroid(d, DORDER_STOP, ModeImmediate);
 					d->selected = false;
 					d->pos.x = land.x;
 					d->pos.y = land.y;
-					modlayer::moveToLayer(d, modlayer::ORBIT);
+					modlayer::moveToLayer(d, S.dest);
 					initDroidMovement(d);
 					s_aboard[d->id] = s->id;
 					S.crew.push_back(d->id);
@@ -304,11 +322,11 @@ void drawArrivals(const glm::mat4 &viewMatrix)
 			const auto it = s_silo.find(s->id);
 			if (it == s_silo.end()) { continue; }
 			const Silo &S = it->second;
-			if (S.stage != ST_LAUNCH || (S.arrX == 0 && S.arrY == 0)) { continue; }
+			if (S.stage != ST_LAUNCH || (S.arrX == 0 && S.arrY == 0) || S.dest != modlayer::current()) { continue; }
 			const int tt = static_cast<int>(graphicsTime) - static_cast<int>(S.t0 + ARRIVE_START_MS);
 			if (tt < 0 || tt > static_cast<int>(LAUNCH_MS - ARRIVE_START_MS)) { continue; }
 			const float t = static_cast<float>(tt) / 1000.f;
-			const float ground = static_cast<float>(modlayermap::heightAt(modlayer::ORBIT, S.landX, S.landY));
+			const float ground = static_cast<float>(modlayermap::heightAt(S.dest, S.landX, S.landY));
 			const float bStart = ground - 1100.f, bSep = ground - 800.f, bFinal = ground + 10.f - 252.f;
 			const float tEm = EMERGE_MS / 1000.f, tGl = GLIDE_MS / 1000.f, tNo = NOSE_MS / 1000.f, tEx = EXIT_MS / 1000.f;
 			float b;
@@ -375,7 +393,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 		s_satModel = modelGet(WzString::fromUtf8("modsatellite.pie"));
 	}
 	if (s_rocket == nullptr) { return; }
-	if (modlayer::current() == modlayer::ORBIT) { drawArrivals(viewMatrix); return; }
+	if (modlayer::current() == modlayer::ORBIT || modlayer::current() == modlayer::HIGHORBIT) { drawArrivals(viewMatrix); return; }
 	if (modlayer::current() != modlayer::SURFACE) { return; }
 	static std::map<uint32_t, unsigned> s_nextPuff;
 	const glm::mat4 bill(glm::transpose(glm::mat3(viewMatrix)));
@@ -383,7 +401,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 	{
 		for (const STRUCTURE *s : gameWorld.objects.structures[p])
 		{
-			if (s->died || s->status != SS_BUILT || !isSilo(s->pStructureType) || !s->visibleForLocalDisplay()) { continue; }
+			if (s->died || s->status != SS_BUILT || !isSilo(s->pStructureType) || !s->visibleForLocalDisplay() || modlayer::layerOf(s) != modlayer::current()) { continue; }
 			const auto it = s_silo.find(s->id);
 			if (it == s_silo.end()) { continue; }
 			const Silo &S = it->second;

@@ -374,7 +374,7 @@ bool combFire(WEAPON *psWeap, BASE_OBJECT *psAttacker, BASE_OBJECT *psTarget, in
 		predict = Vector3i(hitPoint.x, hitPoint.y, 0);
 		CLIP(predict.x, 0, world_coord(gameWorld.map.width - 1));
 		CLIP(predict.y, 0, world_coord(gameWorld.map.height - 1));
-		predict.z = psStats->crossLayer >= 0 ? modlayermap::heightAt(static_cast<modlayer::Layer>(psStats->crossLayer), predict.x, predict.y)   // MOD: Ebenen-Sonderwaffe trifft das Gelaende der Zielebene
+		predict.z = psStats->crossLayer >= 0 ? modlayermap::heightAt(modlayermap::resident().with(static_cast<modlayer::Kind>((psStats->crossLayer) % modlayer::KINDS)), predict.x, predict.y)   // MOD: Ebenen-Sonderwaffe trifft das Gelaende der Zielebene
 		                                     : map_Height(gameWorld.map, predict.xy());
 		psTarget = nullptr;   // kein Zielobjekt: das Geschoss schlaegt im Gelaende ein
 		bVisibleAnyway = psAttacker->player == selectedPlayer;

@@ -157,20 +157,20 @@ bool rockBlock(const WorldMapState &m, int tx, int ty, int w, int h)
 	return true;
 }
 
-FEATURE *fieldInPocket(GameWorld &world, int tx, int ty, int player, int reveal)
+FEATURE *fieldInPocket(GameWorld &world, int tx, int ty, int player, int reveal, modlayer::Layer under = modlayer::Layer(modlayer::UNDERGROUND))
 {
 	FEATURE_STATS *fs = lavaStats();
 	if (fs == nullptr) { return nullptr; }
 	for (int y = ty - 1; y <= ty + 2; y++)
 	{
-		for (int x = tx - 1; x <= tx + 2; x++) { modlayermap::drillTile(x, y, player, reveal); }
+		for (int x = tx - 1; x <= tx + 2; x++) { modlayermap::drillTile(under, x, y, player, reveal); }
 	}
 	FEATURE *f = nullptr;
 	{
-		modlayermap::Scope sc(modlayer::UNDERGROUND);
+		modlayermap::Scope sc(under);
 		f = buildFeature(world, fs, static_cast<UDWORD>(world_coord(tx + 1)), static_cast<UDWORD>(world_coord(ty + 1)), false);
 	}
-	if (f != nullptr) { modlayer::assignLayer(f, modlayer::UNDERGROUND); }
+	if (f != nullptr) { modlayer::assignLayer(f, under); }
 	return f;
 }
 
@@ -209,9 +209,9 @@ void starterField(GameWorld &world, const STRUCTURE *shaft)
 		{
 			const int x = sx + (ex - sx) * k / std::max(1, steps);
 			const int y = sy + (ey - sy) * k / std::max(1, steps);
-			modlayermap::drillTile(x, y, shaft->player, 1);
+			modlayermap::drillTile(modlayer::layerOf(shaft).with(modlayer::UNDERGROUND), x, y, shaft->player, 1);
 		}
-		fieldInPocket(world, tx, ty, shaft->player, 2);
+		fieldInPocket(world, tx, ty, shaft->player, 2, modlayer::layerOf(shaft).with(modlayer::UNDERGROUND));
 		return;
 	}
 }

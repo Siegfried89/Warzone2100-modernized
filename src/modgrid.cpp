@@ -195,7 +195,7 @@ void update()
 		for (const STRUCTURE *s : gameWorld.objects.structures[p])
 		{
 			if (s->status != SS_BUILT) { continue; }
-			const int nodeLayer = static_cast<int>(modlayer::layerOf(s));
+			const int nodeLayer = modlayer::layerOf(s).index();
 			const STRUCTURE_STATS *st = s->pStructureType;
 			if (isPole(st)) { poles.push_back({s->id, s->pos.x, s->pos.y, s->pos.z}); poles.back().layer = nodeLayer; }
 			else if (isSubstation(st)) { subs.push_back({s->id, s->pos.x, s->pos.y, s->pos.z}); subs.back().layer = nodeLayer; s_hasSub[p] = true; }
@@ -649,7 +649,7 @@ void drawOverlay(const glm::mat4 &m)
 {
 	if (s_cables.empty() && s_markers.empty()) { return; }
 	std::vector<glm::ivec4> black, grey;
-	const int view = static_cast<int>(modlayer::current());
+	const int view = modlayer::current().index();
 	for (const Cable &c : s_cables)
 	{
 		if (c.layer != view) { continue; }   // (30.11.) Kabel nur in ihrer Ebene (vorher auch im Untergrund und im Orbit)
@@ -696,7 +696,7 @@ void supplyRings(std::vector<glm::vec3> &powered, std::vector<glm::vec3> &unpowe
 {
 	for (const Marker &mk : s_markers)
 	{
-		if (!mk.isPole || mk.player != static_cast<int>(selectedPlayer) || mk.layer != static_cast<int>(modlayer::current())) { continue; }
+		if (!mk.isPole || mk.player != static_cast<int>(selectedPlayer) || mk.layer != modlayer::current().index()) { continue; }
 		(mk.powered ? powered : unpowered).emplace_back(static_cast<float>(mk.x), static_cast<float>(mk.y), static_cast<float>(mk.range));
 	}
 }

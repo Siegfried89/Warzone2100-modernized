@@ -60,6 +60,7 @@
 #include "stats.h"
 
 #include <vector>
+#include "modbeam.h"
 
 namespace modsave
 {
@@ -159,7 +160,13 @@ static nlohmann::json buildJson()
 {
 		nlohmann::json j = nlohmann::json::object();
 		j["version"] = 1;
-		j["biome"] = static_cast<int>(modbiome::active());   // MOD (01.12.): Gelaende-Variante (0 Standard, 1 Gruen); Weltraum steht in den Kacheln
+		j["biome"] = static_cast<int>(modbiome::active());   // MOD (01.12.): Gelaende-Variante (0 Standard, 1 Gruen)
+		{
+			// MOD (03.12.): Welt-Aufbau (Planeten, Ebenen an/aus) und ob die Rohstoffe der weiteren Planeten schon gesetzt sind
+			const modlayer::WorldConfig &wc = modlayer::config();
+			j["world"] = nlohmann::json{ {"planets", wc.planets}, {"underground", wc.underground}, {"orbit", wc.orbit}, {"highOrbit", wc.highOrbit} };
+			j["worldExtras"] = modlayer::extrasPlaced();
+		}
 		std::vector<int> terrain, fuel;
 		std::vector<int64_t> oil;
 		modguard::run("modterrain", [&] { modterrain::saveState(terrain); });
@@ -286,6 +293,15 @@ void setPending(const std::string &folder)
 	if (f.size() > 4 && f.compare(f.size() - 4, 4, ".gam") == 0) { f.resize(f.size() - 4); }
 	while (!f.empty() && f.back() == '/') { f.pop_back(); }
 	s_pending = f;
+	// (03.12.) Ebene je Objekt schon jetzt (vor dem Laden der Objekte): Objekte anderer Ebenen nicht in die Heimatkarte eintragen
+	const std::string path = f + "/modstate.json";
+	std::vector<int64_t> lobjs;
+	if (PHYSFS_exists(path.c_str()))
+	{
+		const auto j = parseJsonFile(path.c_str());
+		if (j.has_value() && j->is_object()) { readArray(*j, "layerObjs", lobjs); }
+	}
+	modlayer::preloadObjectLayers(lobjs);
 }
 
 static void applyJson(const nlohmann::json *j);
@@ -298,6 +314,8 @@ void applyPending()
 	if (!PHYSFS_exists(path.c_str()))
 	{
 		debug(LOG_INFO, "MOD: kein Mod-Zustand im Spielstand (%s) - Mod-Werte starten frisch", path.c_str());
+		modlayer::setConfig(modlayer::WorldConfig{ 1, true, true, false });   // aeltere Spielstaende: Untergrund + Orbit
+		modlayer::setExtrasPlaced(true);
 		modbiome::setActive(modbiome::Biome::Standard);
 		modguard::run("modbiome", [&] { modbiome::syncAfterLoad(); });
 		return;
@@ -318,6 +336,19 @@ static void applyJson(const nlohmann::json *j)
 			modbiome::setActive(bv == 1 ? modbiome::Biome::Gruen : modbiome::Biome::Standard);
 		}
 		modguard::run("modbiome", [&] { modbiome::syncAfterLoad(); });
+		{
+			modlayer::WorldConfig wc{ 1, true, true, false };   // aeltere Spielstaende: Untergrund + Orbit, ein Planet
+			if (j->contains("world") && (*j)["world"].is_object())
+			{
+				const nlohmann::json &w = (*j)["world"];
+				wc.planets = w.value("planets", 1);
+				wc.underground = w.value("underground", true);
+				wc.orbit = w.value("orbit", true);
+				wc.highOrbit = w.value("highOrbit", false);
+			}
+			modlayer::setConfig(wc);
+			modlayer::setExtrasPlaced(!(j->contains("worldExtras") && (*j)["worldExtras"].is_boolean()) || (*j)["worldExtras"].get<bool>());
+		}
 		std::vector<int> terrain, fuel;
 		std::vector<int64_t> oil;
 		readArray(*j, "craters", terrain);
@@ -437,7 +468,7 @@ static void resetSimState()
 	modfort::reset(); modbuild::reset(); modhelp::reset(); modammo::reset(); modtankguns::reset(); modinertia::reset();
 	modmines::reset(); modfuel::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();
 	modgdiart::reset(); modarty::reset(); modapc::reset(); modrail::reset(); modroad::reset(); modnuke::reset(); modicbm::reset();
-	modsat::reset(); modinvade::reset(); modlava::reset(); modsalvage::reset(); modlayerdig::reset(); modduel::reset();
+	modsat::reset(); modbeam::reset(); modinvade::reset(); modlava::reset(); modsalvage::reset(); modlayerdig::reset(); modduel::reset();
 	modcombot::resetState(); modMoveClearState();
 }
 

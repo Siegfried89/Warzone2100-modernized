@@ -93,6 +93,7 @@
 
 #include <list>
 #include <cmath>
+#include "modlayer.h"   // MOD (03.12.)
 
 
 /// Assert for scripts that give useful backtraces and other info.
@@ -1308,6 +1309,7 @@ std::vector<const FEATURE *> wzapi::enumFeature(WZAPI_PARAMS(int playerFilter, o
 	{
 		if ((playerFilter == ALL_PLAYERS || psFeat->visible[playerFilter])
 		    && !psFeat->died
+		    && modlayer::layerOf(psFeat) == modlayer::HOME   // MOD (03.12.): Objekte anderer Ebenen (weitere Planeten, Hochorbit) sieht die Skript-KI nicht
 		    && (featureName.isEmpty() || featureName.compare(psFeat->psStats->id) == 0))
 		{
 			matches.push_back(psFeat);
