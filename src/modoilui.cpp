@@ -125,7 +125,7 @@ std::shared_ptr<W_SCREEN> s_screen;
 std::shared_ptr<W_CLICKFORM> s_panel;
 std::shared_ptr<W_BUTTON> s_toggle;
 std::vector<std::shared_ptr<W_BUTTON>> s_tiles;   // nur fuer die Tooltips (gezeichnet wird im Fenster)
-bool s_on = true;   // Standard: ein
+bool s_on = false;   // (Nutzer 03.12. 18:51) bei Spielbeginn immer eingeklappt
 
 // MOD (20.11.): Bildliste mit der Werteleiste teilen (modunitstats laedt und gibt frei) - kein zweites Laden derselben Datei
 IMAGEFILE *images()
@@ -531,6 +531,7 @@ void shutdown()
 {
 	if (s_screen) { widgRemoveOverlayScreen(s_screen); }
 	s_screen = nullptr; s_panel = nullptr; s_toggle = nullptr; s_tiles.clear();
+	s_on = false;   // naechste Partie beginnt wieder eingeklappt
 	if (s_oilImg != nullptr) { iV_FreeImageFile(s_oilImg); s_oilImg = nullptr; }
 	s_oilTried = false;
 }

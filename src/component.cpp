@@ -688,7 +688,13 @@ struct ModGaitP { int stride = 0, runStride = 0, blends = 1; };
 static ModGaitP modGaitOfBody(const BODY_STATS *body)
 {
 	ModGaitP p;
-	if (body != nullptr) { p.stride = body->gaitStride; p.runStride = body->gaitRunStride; p.blends = body->gaitBlends; }
+	if (body != nullptr)
+	{
+		// (03.12.) groesser gezeichneter Rumpf: groessere Schritte, sonst rutschen die Fuesse
+		p.stride = static_cast<int>(std::lround(body->gaitStride * body->drawScale));
+		p.runStride = static_cast<int>(std::lround(body->gaitRunStride * body->drawScale));
+		p.blends = body->gaitBlends;
+	}
 	return p;
 }
 static ModGaitP modGaitOfProp(const PROPULSION_STATS *prop)
@@ -2055,6 +2061,11 @@ void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const g
 	if (psDroid->timeLastHit - graphicsTime < ELEC_DAMAGE_DURATION && psDroid->lastHitWeapon == WSC_ELECTRONIC)
 	{
 		modelMatrix *= objectShimmy((BASE_OBJECT *) psDroid);
+	}
+	// MOD (03.12. "Den Madcat Mech um 50 % groesser machen"): Rumpf mit drawScale (body.json) - die ganze Einheit groesser zeichnen
+	if (const BODY_STATS *bs = psDroid->getBodyStats(); bs != nullptr && bs->drawScale != 1.f)
+	{
+		modelMatrix *= glm::scale(glm::vec3(bs->drawScale));
 	}
 
 	// now check if the projected circle is within the screen boundaries

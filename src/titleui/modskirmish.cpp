@@ -488,10 +488,12 @@ void buildAll()
 		addChip(f, mbx + mbw + 6, mby, mbw, 28, "Zufallskarte", [] { modskirmishapi::randomMap(); }, {}, "Wählt eine zufällige Karte mit derselben Spielerzahl")->font = font_small;
 	}
 	int mapTop = (mapBtnsOwnRow ? mby + 36 : top + 36);
-	panel->mapX = ax; panel->mapY = mapTop; panel->mapW = aw; panel->mapH = std::clamp(PH - L.footH - mapTop - 76, 110, static_cast<int>(aw * 0.80f));
+	panel->mapX = ax; panel->mapY = mapTop; panel->mapW = aw; panel->mapH = std::clamp(PH - L.footH - mapTop - 76 - (s_locked ? 0 : 36), 110, static_cast<int>(aw * 0.80f));
 	s_mapCaption = addText(f, ax + 6, panel->mapY + panel->mapH + 6, aw - 12, 20, "", font_regular_bold, COL_TITLE);
 	s_mapInfo = addText(f, ax + 6, panel->mapY + panel->mapH + 28, aw - 12, 18, "", fSmall, COL_SUB);
 	addText(f, ax + 6, panel->mapY + panel->mapH + 48, aw - 12, 20, "Zahlen = Startplätze", font_small, COL_SUB);
+	// (03.12.) "Bau-Grenzen" unter der Karte (vorher unten in der Regel-Spalte - die lief darunter)
+	if (!s_locked) addChip(f, ax, PH - L.footH - 36, aw, 28, "Bau-Grenzen …", [wui] { if (auto u = wui.lock()) { modskirmishui::shutdown(); changeTitleUI(std::make_shared<WzMultiLimitTitleUI>(u)); } })->font = font_small;
 
 	// ---- Mitte: Spieler (Breiten aus der Spaltenbreite: Name bekommt den Rest)
 	const int bx = L.colA + 16, bwid = L.colB - 16 - bx;
@@ -583,7 +585,8 @@ void buildAll()
 	// ---- rechts: Regeln (Hoehen aus dem verfuegbaren Platz)
 	const int cx = L.colB + 16, cw = PW - 22 - cx;
 	addText(f, cx, top, 120, 26, "Regeln", font_medium_bold, COL_GOLD);
-	struct Opt { const char *label; std::vector<std::pair<const char *, int>> opts; std::function<int()> get; std::function<void(int)> set; };
+	// on: gesetzt = jede Schaltflaeche schaltet einzeln an/aus (set schaltet um), sonst genau eine Wahl je Zeile
+	struct Opt { const char *label; std::vector<std::pair<const char *, int>> opts; std::function<int()> get; std::function<void(int)> set; std::function<bool(int)> on = nullptr; };
 	std::vector<Opt> rules = {
 		{"Startbasis", {{"Keine", CAMP_CLEAN}, {"Basis", CAMP_BASE}, {"Ausgebaut", CAMP_WALLS}}, [] { return static_cast<int>(game.base); }, [](int v) { modskirmishapi::setBase(v); }},
 		{"Energie", {{"Wenig", LEV_LOW}, {"Mittel", LEV_MED}, {"Viel", LEV_HI}}, [] { return static_cast<int>(game.power); }, [](int v) { modskirmishapi::setPower(v); }},
@@ -602,15 +605,14 @@ void buildAll()
 	// Jeder Planet hat dieselben Ebenen; die Heimatkarte ist Planet 1, die weiteren Planeten entstehen aus ihr (eigene Landschaft, Rohstoffe).
 	rules.push_back({"Planeten", {{"1", 1}, {"2", 2}, {"3", 3}, {"4", 4}}, [] { return modlayer::chosenConfig().planets; },
 		[](int v) { modlayer::WorldConfig c = modlayer::chosenConfig(); c.planets = v; modlayer::chooseConfig(c); }});
-	rules.push_back({"Untergrund", {{"Aus", 0}, {"An", 1}}, [] { return modlayer::chosenConfig().underground ? 1 : 0; },
-		[](int v) { modlayer::WorldConfig c = modlayer::chosenConfig(); c.underground = v != 0; modlayer::chooseConfig(c); }});
-	rules.push_back({"Orbit", {{"Aus", 0}, {"An", 1}}, [] { return modlayer::chosenConfig().orbit ? 1 : 0; },
-		[](int v) { modlayer::WorldConfig c = modlayer::chosenConfig(); c.orbit = v != 0; modlayer::chooseConfig(c); }});
-	rules.push_back({"Hochorbit", {{"Aus", 0}, {"An", 1}}, [] { return modlayer::chosenConfig().highOrbit ? 1 : 0; },
-		[](int v) { modlayer::WorldConfig c = modlayer::chosenConfig(); c.highOrbit = v != 0; modlayer::chooseConfig(c); }});
-	const int rulesTop = top + 32, rulesBottom = PH - L.footH - 44;
-	const int groupH = std::clamp((rulesBottom - rulesTop) / static_cast<int>(rules.size()), 32, 62);
-	const int labH = groupH < 40 ? 14 : 16, optH = std::clamp(groupH - labH - 6, 16, 30);
+	// (03.12.) die drei Zusatz-Ebenen in einer Zeile, jede einzeln an/aus (vorher drei Zeilen - die Spalte lief unter "Bau-Grenzen")
+	auto layerFlag = [](modlayer::WorldConfig &c, int v) -> bool & { return v == 0 ? c.underground : (v == 1 ? c.orbit : c.highOrbit); };
+	rules.push_back({"Ebenen (je Planet)", {{"Untergrund", 0}, {"Orbit", 1}, {"Hochorbit", 2}}, [] { return 0; },
+		[layerFlag](int v) { modlayer::WorldConfig c = modlayer::chosenConfig(); bool &b = layerFlag(c, v); b = !b; modlayer::chooseConfig(c); },
+		[layerFlag](int v) { modlayer::WorldConfig c = modlayer::chosenConfig(); return layerFlag(c, v); }});
+	const int rulesTop = top + 30, rulesBottom = PH - L.footH - 6;   // (03.12.) "Bau-Grenzen" sitzt jetzt unter der Karte - mehr Platz fuer die Regeln
+	const int groupH = std::clamp((rulesBottom - rulesTop) / static_cast<int>(rules.size()), 28, 62);
+	const int labH = groupH < 48 ? 14 : 16, optH = std::clamp(groupH - labH - 5, 16, 30);   // Luft, damit die Ueberschrift nicht an der Zeile darueber klebt
 	y = rulesTop;
 	for (const Opt &o : rules)
 	{
@@ -621,13 +623,13 @@ void buildAll()
 		for (const auto &op : o.opts)
 		{
 			const int v = op.second;
-			auto get = o.get; auto set = o.set;
-						addChip(f, x, y + labH + 2, w, optH, std::string(op.first), [set, v] { set(v); }, [get, v] { return get() == v; })->font = font_small;
+			auto get = o.get; auto set = o.set; auto on = o.on;
+			addChip(f, x, y + labH + 1, w, optH, std::string(op.first), [set, v] { set(v); },
+			        [get, on, v] { return on ? on(v) : get() == v; })->font = font_small;
 			x += w + 4;
 		}
 		y += groupH;
 	}
-	if (!s_locked) addChip(f, cx, PH - L.footH - 38, cw, 28, "Bau-Grenzen …", [wui] { if (auto u = wui.lock()) { modskirmishui::shutdown(); changeTitleUI(std::make_shared<WzMultiLimitTitleUI>(u)); } })->font = font_small;
 
 	// ---- Fuss
 	const int fy = PH - L.footH + 10;
