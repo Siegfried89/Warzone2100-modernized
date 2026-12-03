@@ -74,6 +74,8 @@ void displayResearchButton(const BASE_STATS *Stat, const Vector3i *Rotation, con
 void displayComponentButtonTemplate(const DROID_TEMPLATE *psTemplate, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayComponentButtonObject(const DROID *psDroid, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
+/// MOD (03.12.): geladene Einheit an vorgegebener Lage zeichnen (SupCom-Lufttransport, nur Anzeige)
+void displayCarriedDroid(const DROID *psDroid, const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix);
 
 void compPersonToBits(DROID *psDroid, Vector3f &velocity);
 

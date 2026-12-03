@@ -99,6 +99,7 @@ nlohmann::json toJson(const Def &d)
 	j["id"] = d.id;
 	j["name"] = d.name;
 	j["version"] = 1;
+	if (d.transportSlots > 0) { j["transportSlots"] = d.transportSlots; }   // (03.12.)
 	nlohmann::json parts = nlohmann::json::array();
 	for (const Part &p : d.parts)
 	{
@@ -184,6 +185,7 @@ bool fromJson(const nlohmann::json &j, Def &d)
 	d.id = j.value("id", std::string());
 	d.name = j.value("name", d.id);
 	d.deleted = j.value("deleted", false);
+	d.transportSlots = std::clamp(j.value("transportSlots", 0), 0, 64);   // (03.12.) Lufttransport-Plaetze
 	d.parts.clear(); d.mounts.clear(); d.drives.clear();
 	for (const auto &e : j["parts"])
 	{
@@ -1114,6 +1116,7 @@ void applyStats(BODY_STATS &out, const Def &d, size_t slotIdx)
 	out.variantRoll = false;
 	out.hasHeadlight = false;
 	out.gaitStride = 0; out.gaitRunStride = 0; out.gaitBlends = 1;
+	if (d.transportSlots > 0) { out.transportSlots = d.transportSlots; }   // (03.12.) sonst wie das Fahrgestell
 	const Totals t = totals(d);
 	out.base.hitpoints = t.hp;
 	out.base.armour = t.armour;

@@ -46,6 +46,7 @@
 #include "modsound.h"
 #include "modlayer.h"
 #include "modpaint.h"
+#include "modairlift.h"
 #include "modfacing.h"
 #include "modbigmap.h"
 #include "modlayerdig.h"
@@ -1039,6 +1040,12 @@ void processMouseClickInput()
 		if (!gestureActive && modpaint::processMouse(overUi, mousePos))   // MOD: "Frei malen" (Schlachtplan) - die Maus gehoert dem Zeichnen
 		{
 			return;
+		}
+		// MOD (03.12., SupCom-Lufttransport): Faehre - der naechste Klick auf den Boden setzt das Ziel, Rechtsklick bricht ab
+		if (!gestureActive && !overUi && modairlift::ferryPicking())
+		{
+			if (mousePressed(MOUSE_LMB)) { modairlift::ferryClick(mousePos); return; }
+			if (mousePressed(MOUSE_RMB)) { modairlift::cancelFerryPick(); return; }
 		}
 		// MOD (Wunsch 27.11.): Verfolgerkamera - linke Maustaste halten und ziehen = nach links/rechts schauen
 		if (!gestureActive && modfacing::processLook(overUi))

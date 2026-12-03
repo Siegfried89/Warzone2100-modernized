@@ -36,6 +36,7 @@
 #include "intdisplay.h"
 #include "objmem.h"
 #include "transporter.h"
+#include "modairlift.h"
 #include "modlayer.h"
 #include "modlayermap.h"
 #include "uiobjectrefs.h"
@@ -414,7 +415,7 @@ bool intAddTransporterLaunch(DROID *psDroid)
 	//when full flash the transporter button
 	if (psCurrTransporter && psCurrTransporter->psGroup)
 	{
-		capacity = TRANSPORTER_CAPACITY;
+		capacity = modairlift::capacity(psCurrTransporter);   // MOD (03.12.): Plaetze je Transporter
 		for (const DROID* psCurr : psCurrTransporter->psGroup->psList)
 		{
 			if (psCurr != psCurrTransporter)
@@ -687,7 +688,7 @@ bool intAddDroidsAvailForm()
 up different amount depending on their body size - currently all are set to one!*/
 int calcRemainingCapacity(const DROID *psTransporter)
 {
-	int capacity = TRANSPORTER_CAPACITY;
+	int capacity = modairlift::capacity(psTransporter);   // MOD (03.12.): Plaetze je Transporter (body.json transportSlots)
 
 	// If it's dead then just return 0.
 	if (isDead((const BASE_OBJECT *)psTransporter))
@@ -738,10 +739,11 @@ static void intSetTransCapacityLabel(W_LABEL &Label)
 		int capacity = calcRemainingCapacity(psCurrTransporter);
 
 		//change round the way the remaining capacity is displayed - show 0/10 when empty now
-		capacity = TRANSPORTER_CAPACITY - capacity;
+		const int cap = modairlift::capacity(psCurrTransporter);   // MOD (03.12.)
+		capacity = cap - capacity;
 
 		char tmp[40];
-		ssprintf(tmp, "%02d/10", capacity);
+		ssprintf(tmp, "%02d/%02d", capacity, cap);
 		Label.setString(WzString::fromUtf8(tmp));
 	}
 }
@@ -1159,7 +1161,7 @@ bool checkTransporterSpace(DROID const *psTransporter, DROID const *psAssigned, 
 	ASSERT_OR_RETURN(false, psTransporter->psGroup != nullptr, "transporter doesn't have a group");
 
 	//work out how much space is currently left
-	capacity = TRANSPORTER_CAPACITY;
+	capacity = modairlift::capacity(psTransporter);   // MOD (03.12.)
 	for (DROID* psDroid : psTransporter->psGroup->psList)
 	{
 		if (psDroid == psTransporter)
@@ -1194,9 +1196,8 @@ bool modMayBoardSmallTransport(const DROID *psDroid)
 
 int transporterSpaceRequired(const DROID *psDroid)
 {
-	// all droids are the same weight for campaign games.
-	// TODO - move this into a droid flag
-	return bMultiPlayer ? psDroid->getBodyStats()->size + 1 : 1;
+	// MOD (03.12., SupCom-Lufttransport): Gefecht - Cyborg/Infanterie/leicht 1, mittel 2, schwer 4; Kampagne jede Einheit 1
+	return modairlift::spaceOf(psDroid);
 }
 
 /*sets which list of droids to use for the transporter interface*/

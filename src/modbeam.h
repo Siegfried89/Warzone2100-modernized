@@ -22,5 +22,7 @@ bool isBeamWeapon(const WEAPON_STATS *psStats);
 void onFired(const PROJECTILE *psProj, const WEAPON_STATS *psStats, const SIMPLE_OBJECT *psAttacker, const BASE_OBJECT *psTarget);
 /// Strahlen zeichnen (display3d, nach den Geschossen)
 void draw(const glm::mat4 &viewMatrix);
+/// (03.12.) Traktorstrahl des Lufttransports von top nach bottom (k = Staerke 0..1)
+void drawTractor(const glm::vec3 &top, const glm::vec3 &bottom, float radius, float k, uint32_t key, const glm::mat4 &viewMatrix);
 void reset();
 }

@@ -30,7 +30,7 @@
 #include "modai.h"
 #include "modrail.h"
 #include "modmobilefactory.h"
-#include "modferry.h"
+#include "modairlift.h"
 #include "modcombot.h"
 #include "modcrates.h"
 #include "modapc.h"
@@ -225,7 +225,7 @@ static nlohmann::json buildJson()
 		{ std::vector<int64_t> st_modai; modguard::run("modai", [&] { modai::saveFull(st_modai); }); j["aiplanner"] = st_modai; }   // Computer-Spieler (Mod-Systeme): Zeitgeber und Zug-Phasen je Spieler
 		{ std::vector<int64_t> st_modrail; modguard::run("modrail", [&] { modrail::saveFull(st_modrail); }); j["trains"] = st_modrail; }   // Zuege: Strecke, Lage, Tempo, gekuppelte Waggons
 		{ std::vector<int64_t> st_modmobilefactory; modguard::run("modmobilefactory", [&] { modmobilefactory::saveFull(st_modmobilefactory); }); j["mobilefactory"] = st_modmobilefactory; }   // fahrende Fabrik: mitgefuehrter Sammelpunkt
-		{ std::vector<int64_t> st_modferry; modguard::run("modferry", [&] { modferry::saveFull(st_modferry); }); j["ferry"] = st_modferry; }   // Transport-Dauerschleife: Phase je Transporter
+		{ std::vector<int64_t> st_air; modguard::run("modairlift", [&] { modairlift::saveFull(st_air); }); j["airlift"] = st_air; }   // (03.12.) SupCom-Lufttransport: Faehren, Abholen, Evakuierung
 		{ std::vector<int64_t> st_modcombot; modguard::run("modcombot", [&] { modcombot::saveFull(st_modcombot); }); j["combots"] = st_modcombot; }   // Combots: abgetrennte Teile, Teil-Trefferpunkte, Waffenmodus
 		{ std::vector<int64_t> st_modcrates; modguard::run("modcrates", [&] { modcrates::saveFull(st_modcrates); }); j["crates"] = st_modcrates; }   // Munitionskisten: Lkw-Auftraege, Vorraete, Fabrik-Haufen
 		{ std::vector<int64_t> st_modapc; modguard::run("modapc", [&] { modapc::saveFull(st_modapc); }); j["apc"] = st_modapc; }   // Insassen der Schuetzenpanzer/Truppenwaggons
@@ -403,7 +403,7 @@ static void applyJson(const nlohmann::json *j)
 		modguard::run("modai", [&] { std::vector<int64_t> st_modai; readArray(*j, "aiplanner", st_modai); modai::loadFull(st_modai); });
 		modguard::run("modrail", [&] { std::vector<int64_t> st_modrail; readArray(*j, "trains", st_modrail); modrail::loadFull(st_modrail); });
 		modguard::run("modmobilefactory", [&] { std::vector<int64_t> st_modmobilefactory; readArray(*j, "mobilefactory", st_modmobilefactory); modmobilefactory::loadFull(st_modmobilefactory); });
-		modguard::run("modferry", [&] { std::vector<int64_t> st_modferry; readArray(*j, "ferry", st_modferry); modferry::loadFull(st_modferry); });
+		modguard::run("modairlift", [&] { std::vector<int64_t> st_air; readArray(*j, "airlift", st_air); modairlift::loadFull(st_air); });
 		modguard::run("modcombot", [&] { std::vector<int64_t> st_modcombot; readArray(*j, "combots", st_modcombot); modcombot::loadFull(st_modcombot); });
 		modguard::run("modcrates", [&] { std::vector<int64_t> st_modcrates; readArray(*j, "crates", st_modcrates); modcrates::loadFull(st_modcrates); });
 		modguard::run("modapc", [&] { std::vector<int64_t> st_modapc; readArray(*j, "apc", st_modapc); modapc::loadFull(st_modapc); });
@@ -465,7 +465,7 @@ static void applyJson(const nlohmann::json *j)
 static void resetSimState()
 {
 	modoil::reset(); modwreck::reset(); modparts::reset(); modmorale::reset(); modincoming::reset(); modrecover::reset();
-	modnestcrew::reset(); modcrates::reset(); modcontrol::reset(); modferry::reset(); modtunnel::reset(); modterrain::reset();
+	modnestcrew::reset(); modcrates::reset(); modcontrol::reset(); modairlift::reset(); modtunnel::reset(); modterrain::reset();
 	modfort::reset(); modbuild::reset(); modhelp::reset(); modammo::reset(); modtankguns::reset(); modinertia::reset();
 	modmines::reset(); modfuel::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();
 	modgdiart::reset(); modarty::reset(); modapc::reset(); modrail::reset(); modroad::reset(); modnuke::reset(); modicbm::reset();
