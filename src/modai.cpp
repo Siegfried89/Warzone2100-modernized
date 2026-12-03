@@ -150,9 +150,21 @@ bool trySpaceFactory(GameWorld &w, unsigned p, const Vector2i &base)
 		else if (s->pStructureType->type == REF_RESOURCE_EXTRACTOR) { derricks++; }
 	}
 	const int want = 1 + (derricks >= 6 ? 1 : 0) + (derricks >= 12 ? 1 : 0);
-	if (have >= want) { return false; }
-	STRUCTURE_STATS *st = available(p, "A0CyborgFactory");
-	if (st == nullptr) { st = availableOfType(p, REF_CYBORG_FACTORY); }
+	STRUCTURE_STATS *st = nullptr;
+	if (have >= want)
+	{
+		// (03.12.) danach eine Raumschiff-Werft (ab 4 Bohrtuermen)
+		bool yard = false;
+		for (const STRUCTURE *s : w.objects.structures[p]) { if (!s->died && s->pStructureType->shipyard) { yard = true; break; } }
+		if (yard || derricks < 4) { return false; }
+		st = available(p, "A0SpaceYard");
+		if (st == nullptr) { return false; }
+	}
+	else
+	{
+		st = available(p, "A0CyborgFactory");
+		if (st == nullptr) { st = availableOfType(p, REF_CYBORG_FACTORY); }
+	}
 	if (st == nullptr || getPower(p) < static_cast<int>(st->powerToBuild)) { return false; }
 	DROID *t = idleTruck(w, p);
 	// ohne Fabrik gibt es keine Einheiten: dann einen Baumeister von seiner Arbeit abziehen (am liebsten einen, der gerade nicht baut)
@@ -253,14 +265,29 @@ bool trySpaceUnits(GameWorld &w, unsigned p)
 	bool any = false;
 	for (STRUCTURE *s : w.objects.structures[p])
 	{
-		if (s->died || s->status != SS_BUILT || s->pStructureType->type != REF_CYBORG_FACTORY || !s->isIdle()) { continue; }
+		if (s->died || s->status != SS_BUILT || !s->isIdle()) { continue; }
+		const bool yard = s->pStructureType->shipyard;
+		if (!yard && s->pStructureType->type != REF_CYBORG_FACTORY) { continue; }
 		DROID_TEMPLATE *pick = nullptr;
-		if (builders < 4)
+		if (yard)
+		{
+			// Raumschiff-Werft: das staerkste baubare Raumschiff
+			unsigned best = 0;
+			enumerateTemplates(static_cast<int>(p), [&](DROID_TEMPLATE *t) {
+				if (t->asParts[COMP_PROPULSION] && t->getPropulsionStats()->spaceDrive && researchedTemplate(t, static_cast<int>(p), true) && validTemplateForFactory(t, s, false))
+				{
+					const unsigned c = calcTemplatePower(t);
+					if (pick == nullptr || c > best) { pick = t; best = c; }
+				}
+				return true;
+			});
+		}
+		else if (builders < 4)
 		{
 			pick = findTemplate(p, "Cyb-ComEng");
 			if (pick != nullptr && !(researchedTemplate(pick, static_cast<int>(p), true) && validTemplateForFactory(pick, s, false))) { pick = nullptr; }
 		}
-		if (pick == nullptr)
+		if (pick == nullptr && !yard)
 		{
 			unsigned best = 0;
 			enumerateTemplates(static_cast<int>(p), [&](DROID_TEMPLATE *t) {
