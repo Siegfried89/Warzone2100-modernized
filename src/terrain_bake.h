@@ -35,6 +35,14 @@ namespace gfx_api { struct texture; }
 
 namespace terrainBake
 {
+	/// MOD (03.12., sofortiger Ebenenwechsel): gebackene Felder einer Karte mit den aktiven tauschen (je Ebene eigene)
+	struct BakeSet
+	{
+		gfx_api::texture *height = nullptr, *offset = nullptr, *normal = nullptr;
+		int w = 0, h = 0;
+	};
+	void swapState(BakeSet &other);
+	void freeSet(BakeSet &set);
 	/// Bake-grid density. Must match WZ_BAKE_SAMPLES_PER_TILE in the
 	/// terrain_tess.glsl shaders. TILE_UNITS must be divisible by this.
 	constexpr int BAKE_SAMPLES_PER_TILE = 8;

@@ -63,6 +63,11 @@ bool s_built = false;
 bool s_failed = false;      // Erzeugen nicht moeglich (z.B. keine Felswand-Kachel im Tileset): nicht jedes Mal neu versuchen
 bool s_parked = false;      // Gefahrenkarten-Thread angehalten (solange die Oberflaeche nicht aktiv ist)
 bool s_dirtyView = false;   // Gelaende der angezeigten Ebene neu aufbauen
+// MOD (Nutzer 03.12. "Die Ladezeit zwischen den Ebenen muss ... instant gehen"): jede Ebene behaelt ihren aufgebauten Gelaende-Zustand
+TerrainRenderStatePtr s_terrain[NL];
+bool s_stale[NL] = {};                               // Karte der Ebene wurde umgebaut, waehrend sie nicht angezeigt war: neu aufbauen
+std::vector<std::pair<int, int>> s_pendingDirty[NL]; // einzelne geaenderte Felder einer nicht angezeigten Ebene (beim Einsetzen nachholen)
+constexpr size_t MAX_PENDING_DIRTY = 4096;
 int s_scopeDepth = 0;
 int s_w = 0;
 int s_h = 0;
@@ -103,6 +108,34 @@ void rebuildDisplay()
 	{
 		debug(LOG_ERROR, "modlayermap: Gelaende der Ebene %d konnte nicht aufgebaut werden", static_cast<int>(s_resident));
 	}
+}
+
+/// Gelaende der angezeigten Ebene einsetzen: der aufgehobene Zustand, sonst neu aufbauen
+void showView()
+{
+	const int v = static_cast<int>(s_view);
+	if (s_terrain[v] && !s_stale[v] && !s_dirtyView)
+	{
+		getCurrentLightmapData().reset(static_cast<size_t>(gameWorld.map.width), static_cast<size_t>(gameWorld.map.height));
+		if (terrainPutState(std::move(s_terrain[v]), gameWorld.map))
+		{
+			std::vector<std::pair<int, int>> pend;
+			pend.swap(s_pendingDirty[v]);
+			for (const auto &t : pend) { markTileDirty(t.first, t.second); }
+			return;
+		}
+	}
+	s_terrain[v].reset();
+	s_stale[v] = false;
+	s_pendingDirty[v].clear();
+	rebuildDisplay();
+}
+
+/// Karte einer Ebene wurde umgebaut (Untergrund: Kammern, Bohrungen)
+void markLayerDirty(Layer l)
+{
+	if (l == s_view) { s_dirtyView = true; }
+	else { s_stale[static_cast<int>(l)] = true; s_pendingDirty[static_cast<int>(l)].clear(); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -939,9 +972,35 @@ void setView(Layer l)
 	}
 	if (s_scopeDepth > 0) { return; }   // nicht innerhalb der Spielschleife umbauen
 	if (l == s_view && l == s_resident) { return; }
+	// (03.12.) Gelaende der bisher angezeigten Ebene aufheben (statt beim Zurueckwechseln neu aufzubauen)
+	if (s_resident == s_view)
+	{
+		TerrainRenderStatePtr st = terrainTakeState(gameWorld.map);
+		if (st && !s_dirtyView) { s_terrain[static_cast<int>(s_view)] = std::move(st); }
+	}
 	s_view = l;
 	bring(l);
-	rebuildDisplay();
+	showView();
+}
+
+bool interceptTileDirty(int tileX, int tileY)
+{
+	if (!s_built || s_resident == s_view) { return false; }
+	const int r = static_cast<int>(s_resident);
+	if (!s_stale[r])
+	{
+		if (s_pendingDirty[r].size() >= MAX_PENDING_DIRTY) { s_stale[r] = true; s_pendingDirty[r].clear(); }
+		else { s_pendingDirty[r].emplace_back(tileX, tileY); }
+	}
+	return true;
+}
+
+bool interceptAllDirty()
+{
+	if (!s_built || s_resident == s_view) { return false; }
+	s_stale[static_cast<int>(s_resident)] = true;
+	s_pendingDirty[static_cast<int>(s_resident)].clear();
+	return true;
 }
 
 void tick()
@@ -1040,7 +1099,7 @@ void openSite(int tileX, int tileY, int player, int rad, int revealRad)
 		initLighting(m, 0, 0, static_cast<UDWORD>(W), static_cast<UDWORD>(H));
 		shadeUnderground(m, 0, 0, W, H);
 	}
-	if (s_view == modlayer::UNDERGROUND) { s_dirtyView = true; }
+	markLayerDirty(modlayer::UNDERGROUND);
 }
 
 std::vector<int> s_drillLog;   // MOD (17.11.): gebohrte Untergrund-Felder in Reihenfolge (x, y, Spieler, Aufdeckradius) - Spielstand
@@ -1107,7 +1166,7 @@ bool drillTile(int tileX, int tileY, int player, int revealRad)
 	initLighting(m, static_cast<UDWORD>(std::max(0, tileX - 3)), static_cast<UDWORD>(std::max(0, tileY - 3)),
 	             static_cast<UDWORD>(std::min(W, tileX + 5)), static_cast<UDWORD>(std::min(H, tileY + 5)));
 	shadeUnderground(m, tileX - 3, tileY - 3, tileX + 5, tileY + 5);
-	if (s_view == modlayer::UNDERGROUND) { s_dirtyView = true; }
+	markLayerDirty(modlayer::UNDERGROUND);
 	s_drillLog.insert(s_drillLog.end(), {tileX, tileY, player, revealRad});   // MOD (17.11.): fuer den Spielstand
 	return true;
 }
@@ -1258,6 +1317,7 @@ void reset()
 	s_resident = modlayer::SURFACE;
 	s_view = modlayer::SURFACE;
 	s_dirtyView = false;
+	for (int i = 0; i < NL; ++i) { s_terrain[i].reset(); s_stale[i] = false; s_pendingDirty[i].clear(); }
 	s_scopeDepth = 0;
 	s_w = s_h = 0;
 	s_mapName.clear();

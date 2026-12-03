@@ -105,12 +105,6 @@ static float computeCornerSharpness(const WorldMapState& mapState, int x, int y)
 // strictly read-only during evaluation - which keeps evaluation safe for the
 // parallel bake workers. Out-of-range corners (the map border ring) fall back
 // to direct computation.
-struct PlateauRange
-{
-	float lo;
-	float hi;
-};
-
 static std::vector<float> sharpnessCache;
 static std::vector<float> waterLatticeCache;
 // 1.0 within one corner ring of real water, 0.0 elsewhere (bilinearly
@@ -224,6 +218,17 @@ void rebuildSurfaceCachesRegion(const WorldMapState& mapState, int minCornerX, i
 			computeCornerPlateauRange(mapState, x, y, HeightMode::Surface, plateauSurfaceCache[idx].lo, plateauSurfaceCache[idx].hi);
 		}
 	}
+}
+
+void swapSurfaceCaches(SurfaceCacheSet &o)
+{
+	sharpnessCache.swap(o.sharpness);
+	waterLatticeCache.swap(o.waterLattice);
+	shoreWeightCache.swap(o.shoreWeight);
+	plateauGroundCache.swap(o.plateauGround);
+	plateauSurfaceCache.swap(o.plateauSurface);
+	std::swap(surfaceCacheCornersX, o.cornersX);
+	std::swap(surfaceCacheCornersY, o.cornersY);
 }
 
 void clearSurfaceCaches()

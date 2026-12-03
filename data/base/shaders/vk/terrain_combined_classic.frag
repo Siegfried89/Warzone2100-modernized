@@ -437,6 +437,14 @@ vec4 main_classic() {
 	vec4 lightmap_vec4 = texture(lightmap_tex, frag.uvLightmap);
 
 	float tileBrightness = lightmap_vec4.a; // tile brightness / ambient occlusion
+	{
+		// MOD (Nutzer 03.12. "nur leicht softer - keine ultrascharfe Kante, aber noch Kante"): Rand von Sicht/Licht (Lichtkarte, ein Texel je
+		// Feld) ueber gut ein Feld weich - sonst zeichnet die Lichtkarte Treppenstufen
+		vec2 pxB = 0.9 / vec2(textureSize(lightmap_tex, 0));
+		float aB = texture(lightmap_tex, frag.uvLightmap + vec2( 0.8,  0.3) * pxB).a + texture(lightmap_tex, frag.uvLightmap + vec2(-0.8, -0.3) * pxB).a
+		         + texture(lightmap_tex, frag.uvLightmap + vec2(-0.3,  0.8) * pxB).a + texture(lightmap_tex, frag.uvLightmap + vec2( 0.3, -0.8) * pxB).a;
+		tileBrightness = tileBrightness * 0.36 + aB * 0.16;
+	}
 	if (linearLighting != 0)
 	{
 		// The tier's lighting was tuned for display values, so it is evaluated in display space

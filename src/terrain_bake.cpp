@@ -288,6 +288,21 @@ void terrainBake::rebakeTileRegion(WorldMapState& mapState, int minTileX, int mi
 		  minTileX, minTileY, maxTileX, maxTileY, gx0, gy0, gx1, gy1);
 }
 
+void terrainBake::swapState(BakeSet &o)
+{
+	std::swap(heightTex, o.height);
+	std::swap(offsetTex, o.offset);
+	std::swap(normalTex, o.normal);
+	std::swap(bakedTexWidth, o.w);
+	std::swap(bakedTexHeight, o.h);
+}
+
+void terrainBake::freeSet(BakeSet &s)
+{
+	delete s.height; delete s.offset; delete s.normal;
+	s = BakeSet();
+}
+
 void terrainBake::shutdown()
 {
 	delete heightTex;
