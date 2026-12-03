@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
+#include <string>
 
 #include "lib/framework/frame.h"
 #include "lib/gamelib/gtime.h"
@@ -76,21 +77,29 @@ float twinkle(uint32_t a, uint32_t b)
 }
 
 const iIMDShape *s_spark = nullptr;
+const iIMDShape *s_grain[4] = {};   // (03.12. 18:22) Koernchen-Baender (beamfx.py)
+const iIMDShape *s_glow = nullptr;
+const iIMDShape *s_core = nullptr;
 
-const iIMDShape *beamShape()
+/// Strahl-Grafik (beamfx.py) geladen?
+bool beamReady()
 {
-	static const iIMDShape *shape = nullptr;
 	static unsigned gen = 0;
 	if (modelCacheStale(gen))
 	{
-		// (03.12.) eigene weisse Strahl-Vorlage (beamfx.py); aeltere Pakete: der Satelliten-Strahl
-		const iIMDBaseShape *b = modelGet("modbeamx.pie");
-		if (b == nullptr) { b = modelGet("modlaserbeam.pie"); }
-		shape = b != nullptr ? b->displayModel() : nullptr;
 		const iIMDBaseShape *sp = modelGet("modbeamspark.pie");
 		s_spark = sp != nullptr ? sp->displayModel() : nullptr;
+		for (int k = 0; k < 4; ++k)
+		{
+			const iIMDBaseShape *g = modelGet(WzString::fromUtf8("modbeamr" + std::to_string(k) + ".pie"));
+			s_grain[k] = g != nullptr ? g->displayModel() : nullptr;
+		}
+		const iIMDBaseShape *gl = modelGet("modbeamglow.pie");
+		s_glow = gl != nullptr ? gl->displayModel() : nullptr;
+		const iIMDBaseShape *co = modelGet("modbeamcore.pie");
+		s_core = co != nullptr ? co->displayModel() : nullptr;
 	}
-	return shape;
+	return s_grain[0] != nullptr && s_grain[1] != nullptr && s_grain[2] != nullptr && s_grain[3] != nullptr && s_glow != nullptr && s_core != nullptr;
 }
 
 void drawSpark(const glm::vec3 &c, float size, PIELIGHT colour, int alpha, const glm::mat4 &viewMatrix)
@@ -102,73 +111,70 @@ void drawSpark(const glm::vec3 &c, float size, PIELIGHT colour, int alpha, const
 // Zeichenkoordinaten (x, Hoehe, -y)
 glm::vec3 toRender(const Vector3i &p) { return glm::vec3(static_cast<float>(p.x), static_cast<float>(p.z), -static_cast<float>(p.y)); }
 
-void drawSegment(const iIMDShape *shape, const glm::vec3 &a, const glm::vec3 &b, float radius, PIELIGHT colour, int alpha, const glm::mat4 &viewMatrix,
-                 int flag = pie_ADDITIVE);
-
 PIELIGHT mixWhite(PIELIGHT c, float w)
 {
 	return pal_RGBA(static_cast<uint8_t>(c.byte.r + (255 - c.byte.r) * w), static_cast<uint8_t>(c.byte.g + (255 - c.byte.g) * w),
 	                static_cast<uint8_t>(c.byte.b + (255 - c.byte.b) * w), 255);
 }
 
-/// (Nutzer 03.12. 18:10, Bild MechWarrior-5-Strahl: "so flimmerig") - flimmernder Strahl: flackernder heller Kern, farbiger Schein,
-/// viele winzige funkelnde Punkte entlang des Strahls (jedes Bild neu verteilt) und ein Funkenball an der Muendung. key: fester Wert je Strahl.
-void drawFlickerBeam(const iIMDShape *shape, const glm::vec3 &A, const glm::vec3 &Z, float radius, PIELIGHT colour, float k, uint32_t key,
-                     const glm::mat4 &viewMatrix, bool muzzleBall)
+glm::vec3 s_camPos(0.f);
+
+/// flaches Band von a nach b, Breite 2*halfWidth, immer zur Kamera gedreht (Modell: x quer -1..1, y laengs 0..1). lift: Lage Richtung
+/// Kamera, damit uebereinanderliegende Baender sich nicht streifig gegenseitig verdecken (Tiefenpuffer)
+void drawRibbon(const iIMDShape *shape, const glm::vec3 &a, const glm::vec3 &b, float halfWidth, PIELIGHT colour, int alpha, const glm::mat4 &viewMatrix,
+                float lift)
+{
+	if (shape == nullptr || alpha <= 0) { return; }
+	const glm::vec3 d = b - a;
+	const float len = glm::length(d);
+	if (len < 0.5f) { return; }
+	const glm::vec3 y = d / len;
+	glm::vec3 toCam = s_camPos - (a + b) * 0.5f;
+	glm::vec3 x = glm::cross(y, toCam);
+	if (glm::length(x) < 1e-3f) { x = glm::cross(y, glm::vec3(0.f, 1.f, 0.f)); }
+	x = glm::normalize(x);
+	const glm::vec3 z = glm::cross(x, y);
+	const glm::mat4 basis(glm::vec4(x * halfWidth, 0.f), glm::vec4(y * len, 0.f), glm::vec4(z, 0.f), glm::vec4(a + z * lift, 1.f));
+	pie_Draw3DShape(shape, 0, 0, colour, pie_ADDITIVE, alpha, basis, viewMatrix, 0.f, true);
+}
+
+/// (Nutzer 03.12. 18:22 Bilder MechWarrior 5, 18:42 "Die strahlen sollen eigentlich duenn sein ... das Flimmermuster viel schaerfer und
+/// weniger verschwommen"): duenner Strahl aus harten, pixelgenauen Funkel-Koernchen (Textur etwa 1:1 im Bild), schmaler Schein, harter
+/// heller Kern. Das Muster wechselt jedes Bild je Abschnitt (Flimmern).
+void drawGrainBeam(const glm::vec3 &A, const glm::vec3 &Z, float radius, PIELIGHT colour, float k, uint32_t key, const glm::mat4 &viewMatrix)
 {
 	const glm::vec3 d = Z - A;
 	const float len = glm::length(d);
 	if (len < 1.f) { return; }
-	const glm::vec3 dir = d / len;
-	const glm::vec3 ref = std::fabs(dir.y) < 0.95f ? glm::vec3(0.f, 1.f, 0.f) : glm::vec3(1.f, 0.f, 0.f);
-	const glm::vec3 s1 = glm::normalize(glm::cross(ref, dir)), s2 = glm::cross(dir, s1);
-	const uint32_t frame = graphicsTime / 35;   // etwa 30 neue Funkel-Lagen je Sekunde
-	const float fl = 0.75f + 0.5f * twinkle(key, frame);   // ganzer Strahl flackert
-	drawSegment(shape, A, Z, radius * 3.4f * (0.85f + 0.3f * fl), colour, static_cast<int>(115.f * k * fl), viewMatrix);        // weiter Schein
-	// Farbstrahl deckend gemischt (auf hellem Boden bleibt die Farbe sichtbar - additiv allein wird dort nur weiss)
-	drawSegment(shape, A, Z, radius * 1.25f, colour, static_cast<int>(150.f * k * fl), viewMatrix, pie_TRANSLUCENT);
-	drawSegment(shape, A, Z, radius * 1.6f, colour, static_cast<int>(200.f * k * fl), viewMatrix);
-	drawSegment(shape, A, Z, radius * 0.55f, mixWhite(colour, 0.85f), static_cast<int>(255.f * k), viewMatrix);                 // heller Kern
-	// Funkeln entlang des Strahls
-	const int n = std::clamp(static_cast<int>(len / 9.f), 6, 160);
+	const uint32_t frame = graphicsTime / 33;
+	const float fl = 0.8f + 0.4f * twinkle(key, frame);
+	const float w = radius * 0.8f;                                                                              // halbe Breite: duenn
+	drawRibbon(s_glow, A, Z, w * 2.5f, colour, static_cast<int>(95.f * k * fl), viewMatrix, 0.f);              // schmaler Schein
+	const float segLen = 200.f;                                                                                 // 128 Bildpunkte je Abschnitt: etwa 1:1
+	const int n = std::max(1, static_cast<int>(std::ceil(len / segLen)));
 	for (int i = 0; i < n; ++i)
 	{
-		const float t = twinkle(key + static_cast<uint32_t>(i) * 7919u, frame);
-		const float r = radius * (0.6f + 2.4f * twinkle(key ^ static_cast<uint32_t>(i), frame + 1000u));
-		const float ang = 6.2831853f * twinkle(static_cast<uint32_t>(i) * 31u + key, frame + 2000u);
-		const glm::vec3 c = A + d * t + (s1 * std::cos(ang) + s2 * std::sin(ang)) * r;
-		const float b = twinkle(static_cast<uint32_t>(i) + key * 13u, frame + 3000u);
-		if (b < 0.25f) { continue; }   // nicht jeder Punkt leuchtet in jedem Bild
-		if (s_spark != nullptr) { drawSpark(c, 2.f + 3.5f * b, mixWhite(colour, 0.3f + 0.7f * b), static_cast<int>(255.f * k * b), viewMatrix); continue; }
-		const glm::vec3 jit = (s1 * (twinkle(i, frame + 4000u) - 0.5f) + s2 * (twinkle(i, frame + 5000u) - 0.5f) + dir * (twinkle(i, frame + 6000u) - 0.5f)) * 7.f;
-		drawSegment(shape, c - jit * 0.5f, c + jit * 0.5f + dir * 2.f, 1.3f + 1.6f * b, mixWhite(colour, 0.4f + 0.6f * b), static_cast<int>(255.f * k * b), viewMatrix);
+		const glm::vec3 a = A + d * (static_cast<float>(i) / n), b = A + d * (static_cast<float>(i + 1) / n);
+		const int v = static_cast<int>(twinkle(key + static_cast<uint32_t>(i) * 977u, frame) * 4.f) & 3;
+		const int v2 = (v + 1 + static_cast<int>(twinkle(key ^ static_cast<uint32_t>(i), frame + 50u) * 3.f)) & 3;
+		drawRibbon(s_grain[v], a, b, w, mixWhite(colour, 0.1f), static_cast<int>(255.f * k), viewMatrix, 0.5f);            // Funkel-Koernchen
+		drawRibbon(s_grain[v2], a, b, w * 0.6f, mixWhite(colour, 0.5f), static_cast<int>(255.f * k * fl), viewMatrix, 1.f);  // hellere Mitte
 	}
-	if (!muzzleBall) { return; }
-	// Funkenball an der Muendung (wie die leuchtenden Kugeln mit Funkenkranz im Bild)
-	drawSpark(A, radius * 4.f * fl, mixWhite(colour, 0.5f), static_cast<int>(230.f * k), viewMatrix);
-	drawSpark(A, radius * 7.f, colour, static_cast<int>(110.f * k * fl), viewMatrix);
-	for (int i = 0; i < 18; ++i)
-	{
-		const float a1 = 6.2831853f * twinkle(key + 101u * i, frame + 7000u), a2 = 3.1415927f * (twinkle(key + 37u * i, frame + 8000u) - 0.5f);
-		const glm::vec3 o = (s1 * std::cos(a1) * std::cos(a2) + s2 * std::sin(a1) * std::cos(a2) + dir * std::sin(a2)) * (radius * (3.f + 4.f * twinkle(i, frame + 9000u)));
-		if (s_spark != nullptr) { drawSpark(A + o, 1.6f + 1.6f * twinkle(i, frame + 9700u), mixWhite(colour, 0.6f), static_cast<int>(240.f * k * twinkle(i, frame + 9500u)), viewMatrix); }
-		else { drawSegment(shape, A + o, A + o * 1.15f, 1.f, mixWhite(colour, 0.6f), static_cast<int>(230.f * k * twinkle(i, frame + 9500u)), viewMatrix); }
-	}
+	drawRibbon(s_core, A, Z, w * 0.3f, mixWhite(colour, 0.75f), static_cast<int>(255.f * k), viewMatrix, 1.5f);  // harter Kern
 }
 
-void drawSegment(const iIMDShape *shape, const glm::vec3 &a, const glm::vec3 &b, float radius, PIELIGHT colour, int alpha, const glm::mat4 &viewMatrix,
-                 int flag)
+/// (Nutzer 03.12. 18:10/18:22, Bilder MechWarrior 5: "so flimmerig", "Die sollen SO aussehen") - Koernchen-Strahl plus leuchtende
+/// Muendung und Einschlag. key: fester Wert je Strahl.
+void drawFlickerBeam(const glm::vec3 &A, const glm::vec3 &Z, float radius, PIELIGHT colour, float k, uint32_t key, const glm::mat4 &viewMatrix,
+                     bool muzzleBall)
 {
-	const glm::vec3 d = b - a;
-	const float len = glm::length(d);
-	if (len < 1.f) { return; }
-	const glm::vec3 y = d / len;
-	// Grundmodell: Zylinder Radius 1 entlang +y (0..1) -> auf die Strecke a..b drehen
-	const glm::vec3 ref = std::fabs(y.y) < 0.95f ? glm::vec3(0.f, 1.f, 0.f) : glm::vec3(1.f, 0.f, 0.f);
-	const glm::vec3 x = glm::normalize(glm::cross(ref, y));
-	const glm::vec3 z = glm::cross(x, y);
-	const glm::mat4 basis(glm::vec4(x, 0.f), glm::vec4(y, 0.f), glm::vec4(z, 0.f), glm::vec4(a, 1.f));
-	pie_Draw3DShape(shape, 0, 0, colour, flag, alpha, basis * glm::scale(glm::vec3(radius, len, radius)), viewMatrix, 0.f, true);
+	drawGrainBeam(A, Z, radius, colour, k, key, viewMatrix);
+	if (!muzzleBall) { return; }
+	const float fl = 0.75f + 0.5f * twinkle(key, graphicsTime / 35);
+	drawSpark(A, radius * 2.5f * fl, mixWhite(colour, 0.6f), static_cast<int>(255.f * k), viewMatrix);   // leuchtende Muendung
+	drawSpark(A, radius * 5.f, colour, static_cast<int>(110.f * k * fl), viewMatrix);
+	drawSpark(Z, radius * 2.5f * fl, mixWhite(colour, 0.5f), static_cast<int>(230.f * k), viewMatrix);   // Einschlag
+	drawSpark(Z, radius * 4.5f, colour, static_cast<int>(90.f * k * fl), viewMatrix);
 }
 }
 
@@ -204,14 +210,14 @@ void drawDesignators(const glm::mat4 &viewMatrix);
 
 void draw(const glm::mat4 &viewMatrix)
 {
+	s_camPos = glm::vec3(glm::inverse(viewMatrix)[3]);
 	drawDesignators(viewMatrix);
 	if (s_beams.empty()) { return; }
-	const iIMDShape *shape = beamShape();
 	// abgelaufene Strahlen entfernen
 	s_beams.erase(std::remove_if(s_beams.begin(), s_beams.end(), [](const Beam &b) {
 		return static_cast<int>(graphicsTime) - static_cast<int>(b.t0) > static_cast<int>(HOLD_MS + FADE_MS);
 	}), s_beams.end());
-	if (s_beams.empty() || shape == nullptr) { return; }
+	if (s_beams.empty() || !beamReady()) { return; }
 	// Schuetzen und Ziele einmal je Bild nachschlagen (sie bewegen sich weiter)
 	std::unordered_set<uint32_t> want;
 	for (const Beam &b : s_beams) { if (b.srcId != 0) { want.insert(b.srcId); } if (b.dstId != 0) { want.insert(b.dstId); } }
@@ -235,7 +241,7 @@ void draw(const glm::mat4 &viewMatrix)
 		const auto t = found.find(b.dstId);
 		if (t != found.end()) { z = t->second->pos + Vector3i(0, 0, b.dstHeight); }
 		const glm::vec3 A = toRender(a), Z = toRender(z);
-		drawFlickerBeam(shape, A, Z, b.radius, b.colour, k, b.t0 * 31u + b.srcId, viewMatrix, true);
+		drawFlickerBeam(A, Z, b.radius, b.colour, k, b.t0 * 31u + b.srcId, viewMatrix, true);
 		// Licht an Muendung und Einschlag
 		for (const Vector3i &at : { a, z })
 		{
@@ -253,8 +259,7 @@ void drawDesignators(const glm::mat4 &viewMatrix)
 {
 	// (Nutzer 03.12. 18:10 "der Commander soll so einen Ziellaser bekommen, der so flimmerig aussieht") - Kommandanten zeigen ihr Ziel
 	// mit einem duennen flimmernden gruenen Ziellaser (nur Anzeige)
-	const iIMDShape *shape = beamShape();
-	if (shape == nullptr) { return; }
+	if (!beamReady()) { return; }
 	const modlayer::Layer view = modlayer::current();
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 	{
@@ -265,7 +270,7 @@ void drawDesignators(const glm::mat4 &viewMatrix)
 			if (t == nullptr && (d->order.type == DORDER_ATTACK || d->order.type == DORDER_ATTACKTARGET)) { t = d->order.psObj; }
 			if (t == nullptr || t->died || modlayer::layerOf(t) != view) { continue; }
 			const Vector3i a = d->pos + Vector3i(0, 0, 34), z = t->pos + Vector3i(0, 0, 20);
-			drawFlickerBeam(shape, toRender(a), toRender(z), 1.2f, pal_RGBA(70, 255, 80, 255), 0.85f, d->id * 7u, viewMatrix, false);
+			drawFlickerBeam(toRender(a), toRender(z), 2.f, pal_RGBA(70, 255, 80, 255), 0.85f, d->id * 7u, viewMatrix, false);
 			LIGHT lt;
 			lt.position = Vector3i(z.x, z.z + 10, z.y);
 			lt.range = 160;
