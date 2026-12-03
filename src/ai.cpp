@@ -1329,6 +1329,15 @@ bool validTarget(BASE_OBJECT const *psObject, BASE_OBJECT const *psTarget, int w
 		{
 			bTargetInAir = true;
 		}
+		// MOD (03.12.): Raumschiffe (spaceDrive) fliegen, sind im Weltraum aber das normale Ziel - jede Waffe (Boden wie Flak) trifft sie
+		if (((const DROID *)psTarget)->getPropulsionStats()->spaceDrive)
+		{
+			if (psObject->type == OBJ_DROID && ((const DROID *)psObject)->droidType == DROID_SENSOR) { return true; }
+			const WEAPON_STATS *w = nullptr;
+			if (psObject->type == OBJ_DROID && ((const DROID *)psObject)->numWeaps != 0 && ((const DROID *)psObject)->asWeaps[weapon_slot].nStat != 0) { w = ((const DROID *)psObject)->getWeaponStats(weapon_slot); }
+			if (psObject->type == OBJ_STRUCTURE && ((const STRUCTURE *)psObject)->numWeaps != 0 && ((const STRUCTURE *)psObject)->asWeaps[weapon_slot].nStat != 0) { w = ((const STRUCTURE *)psObject)->getWeaponStats(weapon_slot); }
+			return w != nullptr && (w->surfaceToAir & (SHOOT_IN_AIR | SHOOT_ON_GROUND)) != 0;
+		}
 		break;
 	case OBJ_STRUCTURE:
 	default:

@@ -1202,6 +1202,7 @@ static void proj_radiusSweep(PROJECTILE *psObj, WEAPON_STATS *psStats, Vector3i 
 			continue;  // Ignore features that are not damageable.
 		}
 		unsigned targetInFlag = bTargetInAir ? SHOOT_IN_AIR : SHOOT_ON_GROUND;
+		if (psCurr->type == OBJ_DROID && ((DROID *)psCurr)->getPropulsionStats()->spaceDrive) { targetInFlag = SHOOT_IN_AIR | SHOOT_ON_GROUND; }   // MOD (03.12.): Raumschiffe trifft alles
 		if ((psStats->surfaceToAir & targetInFlag) == 0)
 		{
 			continue;  // Target in air, and can't shoot at air, or target on ground, and can't shoot at ground.
