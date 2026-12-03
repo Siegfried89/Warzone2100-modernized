@@ -64,7 +64,7 @@ constexpr int BTN_GAP = 3;
 constexpr int PAD = 3;
 constexpr int TOTAL_W = BTN_W + 2 * PAD;
 constexpr int TOTAL_H = 3 * BTN_H + 2 * BTN_GAP + 2 * PAD;
-constexpr UDWORD FADE_TOTAL_MS = 700;   // erste Haelfte ausblenden, in der Mitte umschalten, zweite Haelfte einblenden
+constexpr UDWORD FADE_TOTAL_MS = 160;   // erste Haelfte ausblenden, in der Mitte umschalten, zweite Haelfte einblenden (03.12.: "instant", vorher 700)
 
 std::shared_ptr<W_SCREEN> s_screen;
 std::shared_ptr<W_CLICKFORM> s_root;

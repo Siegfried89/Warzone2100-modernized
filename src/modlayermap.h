@@ -53,6 +53,10 @@ private:
 /// Schaltet die Ebene um, die ausserhalb der Spielschleife angezeigt wird (Gelaende, Beleuchtung, Minikarte werden neu aufgebaut).
 /// Wird beim Ueberblenden in der Mitte aufgerufen.
 void setView(Layer l);
+/// MOD (03.12.): aus markTileDirty/dirtyAllSectors - aendert sich die Karte einer gerade nicht angezeigten Ebene (Spielschleife in deren
+/// Karte), wird das fuer deren aufgehobenen Gelaende-Zustand gemerkt statt den angezeigten zu markieren. true = erledigt
+bool interceptTileDirty(int tileX, int tileY);
+bool interceptAllDirty();
 /// einmal pro Bild (Zeichnen): erledigt aufgeschobene Aufgaben (Gelaende neu aufbauen nach Grabungen)
 void tick();
 

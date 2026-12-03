@@ -991,6 +991,7 @@ void markTileDirty(int i, int j)
 {
 	int x, y;
 
+	if (modlayermap::interceptTileDirty(i, j)) { return; }   // MOD (03.12.): Feld einer nicht angezeigten Ebene
 	if (!terrainInitialised)
 	{
 		return; // will be updated anyway
@@ -1054,6 +1055,7 @@ void markTileDirty(int i, int j)
 // (when switching between classic and other modes, recalculating tile heights is required due to water)
 void dirtyAllSectors()
 {
+	if (modlayermap::interceptAllDirty()) { return; }   // MOD (03.12.): Karte einer nicht angezeigten Ebene
 	if (sectors)
 	{
 		size_t len = static_cast<size_t>(xSectors) * static_cast<size_t>(ySectors);
@@ -1922,6 +1924,90 @@ bool initTerrain(WorldMapState& mapState)
 		terrainSurface::debugLogSurfaceStats(mapState);
 	}
 
+	applySceneEffectSurfaces();
+	return true;
+}
+
+// ---- MOD (03.12.): Gelaende-Zustand je Ebene (sofortiger Ebenenwechsel) ----
+struct TerrainRenderState
+{
+	gfx_api::texture *lightmap_texture = nullptr;
+	unsigned int lightmapLastUpdate = 0;
+	size_t lightmapWidth = 0, lightmapHeight = 0;
+	std::unique_ptr<iV_Image> lightmapPixmap;
+	LightmapCalculatedValues lightmapValues;
+	gfx_api::buffer *geometryVBO = nullptr, *geometryIndexVBO = nullptr, *waterVBO = nullptr, *waterIndexVBO = nullptr;
+	gfx_api::buffer *terrainDecalVBO = nullptr, *terrainDecalIndexVBO = nullptr, *terrainPatchIndexVBO = nullptr;
+	std::unique_ptr<Sector[]> sectors;
+	int xSectors = 0, ySectors = 0;
+	int terrainSubdivision = 1, combinedMeshSubdivision = 1, terrainDistance = 0;
+	TerrainMeshStrategy terrainMeshStrategy = TerrainMeshStrategy::CPU;
+	TerrainShaderQuality quality = TerrainShaderQuality::UNINITIALIZED_PICK_DEFAULT;
+	int mapW = 0, mapH = 0;
+	terrainSurface::SurfaceCacheSet surface;
+	terrainBake::BakeSet bake;
+};
+
+static void swapTerrainState(TerrainRenderState &s)
+{
+	std::swap(lightmap_texture, s.lightmap_texture);
+	std::swap(lightmapLastUpdate, s.lightmapLastUpdate);
+	std::swap(lightmapWidth, s.lightmapWidth);
+	std::swap(lightmapHeight, s.lightmapHeight);
+	std::swap(lightmapPixmap, s.lightmapPixmap);
+	std::swap(lightmapValues, s.lightmapValues);
+	std::swap(geometryVBO, s.geometryVBO);
+	std::swap(geometryIndexVBO, s.geometryIndexVBO);
+	std::swap(waterVBO, s.waterVBO);
+	std::swap(waterIndexVBO, s.waterIndexVBO);
+	std::swap(terrainDecalVBO, s.terrainDecalVBO);
+	std::swap(terrainDecalIndexVBO, s.terrainDecalIndexVBO);
+	std::swap(terrainPatchIndexVBO, s.terrainPatchIndexVBO);
+	std::swap(sectors, s.sectors);
+	std::swap(xSectors, s.xSectors);
+	std::swap(ySectors, s.ySectors);
+	std::swap(terrainSubdivision, s.terrainSubdivision);
+	std::swap(combinedMeshSubdivision, s.combinedMeshSubdivision);
+	std::swap(terrainDistance, s.terrainDistance);
+	std::swap(terrainMeshStrategy, s.terrainMeshStrategy);
+	terrainSurface::swapSurfaceCaches(s.surface);
+	terrainBake::swapState(s.bake);
+}
+
+void TerrainRenderStateDeleter::operator()(TerrainRenderState *s) const
+{
+	if (s == nullptr) { return; }
+	delete s->geometryVBO; delete s->geometryIndexVBO; delete s->waterVBO; delete s->waterIndexVBO;
+	delete s->terrainDecalVBO; delete s->terrainDecalIndexVBO; delete s->terrainPatchIndexVBO;
+	delete s->lightmap_texture;
+	terrainBake::freeSet(s->bake);
+	delete s;
+}
+
+TerrainRenderStatePtr terrainTakeState(const WorldMapState& mapState)
+{
+	if (!terrainInitialised) { return nullptr; }
+	TerrainRenderStatePtr st(new TerrainRenderState());
+	st->quality = terrainShaderQuality;
+	st->mapW = static_cast<int>(mapState.width);
+	st->mapH = static_cast<int>(mapState.height);
+	swapTerrainState(*st);   // die statischen Felder sind danach leer (nullptr / 0)
+	terrainInitialised = false;
+	return st;
+}
+
+bool terrainPutState(TerrainRenderStatePtr st, WorldMapState& mapState)
+{
+	if (!st) { return false; }
+	const bool fits = st->quality == terrainShaderQuality && st->mapW == mapState.width && st->mapH == mapState.height
+		&& st->terrainSubdivision == effectiveTerrainMeshSubdivision()
+		&& st->terrainMeshStrategy == resolveTerrainMeshStrategy(st->terrainSubdivision);
+	if (!fits) { return false; }   // st wird freigegeben
+	if (terrainInitialised) { TerrainRenderStatePtr old = terrainTakeState(mapState); }   // bisherigen Zustand verwerfen
+	swapTerrainState(*st);
+	terrainInitialised = true;
+	terrainDistance = iHypot(visibleTiles.x / 2, visibleTiles.y / 2) + 4 + sectorSize / 2;
+	modwet::init(mapState, lightmapPixmap ? lightmapPixmap->width() : 1, lightmapPixmap ? lightmapPixmap->height() : 1);
 	applySceneEffectSurfaces();
 	return true;
 }

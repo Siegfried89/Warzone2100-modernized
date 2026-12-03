@@ -39,8 +39,20 @@ class ResourceLoadingController;
 LoadingTask<> loadTerrainTextures(ResourceLoadingController& controller, MAP_TILESET mapTileset);
 void loadTerrainTexturesBlocking(MAP_TILESET mapTileset);
 
+#include <memory>
 bool initTerrain(WorldMapState& mapState);
 void shutdownTerrain();
+/// MOD (Nutzer 03.12. "Die Ladezeit zwischen den Ebenen muss schneller und mehr instant gehen"): der komplette Gelaende-Zustand einer
+/// Karte (GPU-Puffer, Sektoren, Lichtkarte, Flaechen-Zwischenspeicher, gebackene Felder). Jede Ebene behaelt ihren fertig aufgebauten
+/// Zustand (modlayermap); der Wechsel tauscht ihn nur ein, statt das Gelaende neu aufzubauen.
+struct TerrainRenderState;
+struct TerrainRenderStateDeleter { void operator()(TerrainRenderState *s) const; };
+using TerrainRenderStatePtr = std::unique_ptr<TerrainRenderState, TerrainRenderStateDeleter>;
+/// den aktiven Zustand herausnehmen (danach ist kein Gelaende aufgebaut); nullptr, wenn keins aufgebaut war
+TerrainRenderStatePtr terrainTakeState(const WorldMapState& mapState);
+/// einen Zustand wieder einsetzen (fuer mapState); false, wenn er nicht mehr passt (andere Einstellungen/Kartengroesse) - dann ist er
+/// freigegeben und der Aufrufer baut neu (initTerrain)
+bool terrainPutState(TerrainRenderStatePtr st, WorldMapState& mapState);
 /// True when initTerrain allocated a water index VBO (the map has water triangles).
 bool terrainHasWater();
 

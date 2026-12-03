@@ -40,6 +40,8 @@
 
 struct WorldMapState;
 
+#include <vector>
+
 namespace terrainSurface
 {
 
@@ -75,6 +77,19 @@ float cornerSharpness(const WorldMapState& mapState, int x, int y);
 void rebuildSurfaceCaches(const WorldMapState& mapState);
 void rebuildSurfaceCachesRegion(const WorldMapState& mapState, int minCornerX, int minCornerY, int maxCornerX, int maxCornerY);
 void clearSurfaceCaches();
+/// MOD (03.12., sofortiger Ebenenwechsel): die Zwischenspeicher einer Karte (je Ebene einer) mit den aktiven tauschen
+struct PlateauRange
+{
+	float lo;
+	float hi;
+};
+struct SurfaceCacheSet
+{
+	std::vector<float> sharpness, waterLattice, shoreWeight;
+	std::vector<PlateauRange> plateauGround, plateauSurface;
+	int cornersX = 0, cornersY = 0;
+};
+void swapSurfaceCaches(SurfaceCacheSet &other);
 
 /// Smooth surface height at a map-space position in world units
 /// (same x/y convention as map_Height() - the renderer's z = -y flip is NOT
