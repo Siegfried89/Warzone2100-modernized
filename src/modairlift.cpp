@@ -91,7 +91,7 @@ int64_t d2(const Vector2i &a, const Vector2i &b)
 	const int64_t dx = a.x - b.x, dy = a.y - b.y;
 	return dx * dx + dy * dy;
 }
-int64_t r2(int tiles) { const int64_t r = world_coord(tiles); return r * r; }
+int64_t r2(int tiles) { const int64_t r = static_cast<int64_t>(tiles) * DIST_TILE; return r * r; }   // Original-Kacheln (Abstand; auch im Viertel-Raster)
 
 bool skirmish() { return game.type != LEVEL_TYPE::CAMPAIGN; }
 
@@ -295,7 +295,7 @@ void stepFlyAway(DROID *t, TState &st)
 	Vector2i dir = st.originSet ? st.origin - t->pos.xy() : Vector2i(0, DIST_TILE);
 	const double len = std::sqrt(static_cast<double>(dir.x) * dir.x + static_cast<double>(dir.y) * dir.y);
 	if (len < 1.0) { dir = Vector2i(0, DIST_TILE); }
-	const double k = world_coord(FLYAWAY_TILES) / std::max(1.0, len);
+	const double k = static_cast<double>(FLYAWAY_TILES) * DIST_TILE / std::max(1.0, len);
 	Vector2i to = t->pos.xy() + Vector2i(static_cast<int>(dir.x * std::min(1.0, k)), static_cast<int>(dir.y * std::min(1.0, k)));
 	to.x = std::clamp(to.x, world_coord(1), world_coord(gameWorld.map.width - 2));
 	to.y = std::clamp(to.y, world_coord(1), world_coord(gameWorld.map.height - 2));
