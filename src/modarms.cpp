@@ -39,6 +39,7 @@ struct Rig
 	glm::vec3 shoulder[2] = {glm::vec3(-6.f, 4.6f, 0.f), glm::vec3(6.f, 4.6f, 0.f)};
 	float upper = 5.f, lower = 6.5f;
 	glm::vec3 poleR{-0.55f, -0.35f, 0.75f};
+	float elbowDown = 0.f;              // 0 = Ellbogen nach poleR, 1 = Ellbogen so tief wie moeglich (Oberarm haengt senkrecht, Nutzer 03.12. 21:15)
 	Hold aim, parade, holdLower, holdRaise;   // Zwischenhaltung beim Herunternehmen / Heraufziehen (Bezier-Stuetzpunkt)
 	bool hasLower = false, hasRaise = false;
 };
@@ -89,6 +90,7 @@ void load()
 		r.upper = v.value("upper", r.upper);
 		r.lower = v.value("lower", r.lower);
 		r.poleR = vec3Of(v.value("poleR", nlohmann::json()), r.poleR);
+		r.elbowDown = std::clamp(v.value("elbowDown", 0.f), 0.f, 1.f);
 		r.hasLower = v.contains("poseLower") && v["poseLower"].is_object();
 		r.hasRaise = v.contains("poseRaise") && v["poseRaise"].is_object();
 		for (auto &h : { std::make_pair("aim", &r.aim), std::make_pair("parade", &r.parade), std::make_pair("poseLower", &r.holdLower), std::make_pair("poseRaise", &r.holdRaise) })
@@ -218,6 +220,16 @@ bool solve(const DROID *psDroid, int slot, const WEAPON_STATS &st, float pitchDe
 		const float g = std::acos(std::clamp(cg, -1.f, 1.f));
 		glm::vec3 p = pole - dn * glm::dot(pole, dn);
 		p = glm::length(p) > 1e-5f ? glm::normalize(p) : glm::vec3(0.f, 0.f, 1.f);
+		if (r->elbowDown > 0.f)
+		{
+			// Ellbogen zum tiefsten Punkt seines Kreises: der Oberarm haengt so senkrecht wie die Haltung erlaubt
+			glm::vec3 pd = glm::vec3(0.f, -1.f, 0.f) - dn * (-dn.y);
+			if (glm::length(pd) > 1e-5f)
+			{
+				const glm::vec3 m = p * (1.f - r->elbowDown) + glm::normalize(pd) * r->elbowDown;
+				if (glm::length(m) > 1e-5f) { p = glm::normalize(m); }
+			}
+		}
 		const glm::vec3 E = S + r->upper * (std::cos(g) * dn + std::sin(g) * p);
 		const glm::vec3 Tc = S + dn * dc;
 		glm::vec3 h = glm::cross(E - S, Tc - E);
