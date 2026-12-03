@@ -32,12 +32,15 @@ struct Hold
 };
 struct Rig
 {
-	std::string model[4];               // Oberarm R, Unterarm R, Oberarm L, Unterarm L
-	const iIMDShape *shape[4] = {};
+	std::string model[6];               // Oberarm R, Unterarm R, Oberarm L, Unterarm L, Hand R, Hand L
+	const iIMDShape *shape[6] = {};
+	glm::vec3 wrist[2] = {glm::vec3(0.f, -0.6f, 1.2f), glm::vec3(0.f, -0.6f, 1.2f)};   // Handgelenk relativ zu Griff/Handschutz (Waffenraum)
+	unsigned downMs = 450, upMs = 700;  // Gewehr herunternehmen / heraufziehen
 	glm::vec3 shoulder[2] = {glm::vec3(-6.f, 4.6f, 0.f), glm::vec3(6.f, 4.6f, 0.f)};
 	float upper = 5.f, lower = 6.5f;
 	glm::vec3 poleR{-0.55f, -0.35f, 0.75f};
-	Hold aim, parade;
+	Hold aim, parade, holdLower, holdRaise;   // Zwischenhaltung beim Herunternehmen / Heraufziehen (Bezier-Stuetzpunkt)
+	bool hasLower = false, hasRaise = false;
 };
 std::unordered_map<std::string, Rig> s_rigs;
 bool s_loaded = false;
@@ -45,7 +48,8 @@ unsigned s_gen = 0;
 
 struct State
 {
-	float w = 0.f;            // 0 = Parade, 1 = Huefte
+	int target = 0;           // 0 = Parade, 1 = Huefte
+	float t = 0.f;            // Fortschritt 0 (Parade) .. 1 (Huefte) auf dem Weg der laufenden Richtung
 	uint32_t seen = 0;
 	uint32_t active = 0;      // zuletzt gegangen/gezielt/geschossen
 };
@@ -71,15 +75,23 @@ void load()
 	{
 		const nlohmann::json &v = it.value();
 		if (!v.is_object()) { continue; }
+		try
+		{
 		Rig r;
-		const char *keys[4] = {"upperR", "lowerR", "upperL", "lowerL"};
-		for (int k = 0; k < 4; ++k) { r.model[k] = v.value(keys[k], std::string()); }
+		const char *keys[6] = {"upperR", "lowerR", "upperL", "lowerL", "handR", "handL"};
+		for (int k = 0; k < 6; ++k) { r.model[k] = v.value(keys[k], std::string()); }
+		r.wrist[0] = vec3Of(v.value("wristR", nlohmann::json()), r.wrist[0]);
+		r.wrist[1] = vec3Of(v.value("wristL", nlohmann::json()), r.wrist[1]);
+		r.downMs = static_cast<unsigned>(std::clamp(v.value("downMs", 450), 50, 5000));
+		r.upMs = static_cast<unsigned>(std::clamp(v.value("upMs", 700), 50, 5000));
 		r.shoulder[0] = vec3Of(v.value("shoulderR", nlohmann::json()), r.shoulder[0]);
 		r.shoulder[1] = vec3Of(v.value("shoulderL", nlohmann::json()), r.shoulder[1]);
 		r.upper = v.value("upper", r.upper);
 		r.lower = v.value("lower", r.lower);
 		r.poleR = vec3Of(v.value("poleR", nlohmann::json()), r.poleR);
-		for (auto &h : { std::make_pair("aim", &r.aim), std::make_pair("parade", &r.parade) })
+		r.hasLower = v.contains("poseLower") && v["poseLower"].is_object();
+		r.hasRaise = v.contains("poseRaise") && v["poseRaise"].is_object();
+		for (auto &h : { std::make_pair("aim", &r.aim), std::make_pair("parade", &r.parade), std::make_pair("poseLower", &r.holdLower), std::make_pair("poseRaise", &r.holdRaise) })
 		{
 			const nlohmann::json p = v.value(h.first, nlohmann::json());
 			if (!p.is_object()) { continue; }
@@ -87,6 +99,11 @@ void load()
 			h.second->rot = vec3Of(p.value("rot", nlohmann::json()), h.second->rot);
 		}
 		s_rigs[it.key()] = r;
+		}
+		catch (const std::exception &e)   // falscher Typ in modarms.json: Gestell auslassen statt abzustuerzen
+		{
+			debug(LOG_ERROR, "modarms.json: Gestell %s fehlerhaft (%s)", it.key().c_str(), e.what());
+		}
 	}
 }
 
@@ -100,7 +117,7 @@ const Rig *rigOf(const WzString &name)
 	{
 		for (auto &kv : s_rigs)
 		{
-			for (int k = 0; k < 4; ++k)
+			for (int k = 0; k < 6; ++k)
 			{
 				const iIMDBaseShape *b = kv.second.model[k].empty() ? nullptr : modelGet(WzString::fromUtf8(kv.second.model[k]));
 				kv.second.shape[k] = b != nullptr ? b->displayModel() : nullptr;
@@ -148,40 +165,50 @@ bool solve(const DROID *psDroid, int slot, const WEAPON_STATS &st, float pitchDe
 	if (st.armsRig.isEmpty()) { return false; }
 	const Rig *r = rigOf(st.armsRig);
 	if (r == nullptr) { return false; }
-	// Haltung: im Stand Parade, sonst Huefte; weich ueberblendet (nur Anzeige)
-	float w = 0.f;
+	// Haltung: im Stand Parade, sonst Huefte. (Nutzer 03.12. 20:32) als Ablauf: Gewehr herunternehmen und an die Huefte (lower), wieder
+	// in den Paradeanschlag heraufziehen - der linke Arm zieht es herauf (raise); beide Wege als Bezier ueber ihre Zwischenhaltung
+	float t = 0.f;
+	int dirUp = 0;
 	if (!button && psDroid != nullptr)
 	{
 		State &s = s_state[(static_cast<uint64_t>(psDroid->id) << 3) | static_cast<uint64_t>(slot & 7)];
 		if (isActive(psDroid, slot)) { s.active = graphicsTime; }
-		const float target = (s.active != 0 && graphicsTime - s.active < 1500) ? 1.f : 0.f;
-		if (s.seen == 0) { s.w = target; }
+		const int target = (s.active != 0 && graphicsTime - s.active < 1500) ? 1 : 0;
+		if (s.seen == 0) { s.t = static_cast<float>(target); s.target = target; }
 		else
 		{
+			s.target = target;
 			const float dt = static_cast<float>(std::min<uint32_t>(500, graphicsTime - s.seen));
-			s.w += (target - s.w) * (1.f - std::exp(-dt / 160.f));
+			if (target == 1) { s.t = std::min(1.f, s.t + dt / static_cast<float>(r->downMs)); }
+			else { s.t = std::max(0.f, s.t - dt / static_cast<float>(r->upMs)); }
 		}
 		s.seen = graphicsTime;
-		w = s.w;
+		t = s.t;
+		dirUp = s.target == 0 ? 1 : 0;
 		if (graphicsTime - s_prune > 10000)
 		{
 			s_prune = graphicsTime;
 			for (auto it = s_state.begin(); it != s_state.end();) { if (graphicsTime - it->second.seen > 10000) { it = s_state.erase(it); } else { ++it; } }
 		}
 	}
+	const float w = t * t * (3.f - 2.f * t);   // weich anfahren und abbremsen
 	const float k = st.recoilValue > 0 ? std::clamp(std::abs(static_cast<float>(recoil)) / std::max(1.f, st.recoilValue / 10.f), 0.f, 1.f) : 0.f;
-	const glm::vec3 pos = r->parade.pos * (1.f - w) + r->aim.pos * w;
-	glm::vec3 rot = r->parade.rot * (1.f - w) + r->aim.rot * w;
-	rot.y += pitchDeg * w + k * 6.f;
-	const glm::mat4 G = glm::translate(pos) * euler(rot) * glm::translate(glm::vec3(0.f, 0.f, k * 1.6f));
+	const Hold &mid = dirUp ? (r->hasRaise ? r->holdRaise : r->parade) : (r->hasLower ? r->holdLower : r->aim);
+	const float a0 = (1.f - w) * (1.f - w), a1 = 2.f * (1.f - w) * w, a2 = w * w;
+	const glm::vec3 pos = r->parade.pos * a0 + mid.pos * a1 + r->aim.pos * a2;
+	glm::vec3 rot = r->parade.rot * a0 + mid.rot * a1 + r->aim.rot * a2;
+	rot.y += pitchDeg * w + k * 3.f;   // Mini-Rueckstoss: Muendung zuckt leicht hoch
+	const glm::mat4 G = glm::translate(pos) * euler(rot) * glm::translate(glm::vec3(0.f, 0.f, k * 0.9f));
 	out.gun = G * glm::translate(-glm::vec3(st.armGrip[0], st.armGrip[1], st.armGrip[2]));
 	const glm::vec3 grip = glm::vec3(G[3]);
 	const glm::vec3 fore = glm::vec3(out.gun * glm::vec4(st.armFore[0], st.armFore[1], st.armFore[2], 1.f));
 	out.nArms = 0;
+	const glm::mat3 gunRot(out.gun);
 	for (int side = 0; side < 2; ++side)
 	{
 		const glm::vec3 S = r->shoulder[side];
-		const glm::vec3 T = side == 0 ? grip : fore;
+		const glm::vec3 H = side == 0 ? grip : fore;                 // Hand (Griffpunkt)
+		const glm::vec3 T = H + gunRot * r->wrist[side];             // Handgelenk: von dort greift die Hand nach vorn um die Waffe
 		const glm::vec3 pole = side == 0 ? r->poleR : glm::vec3(-r->poleR.x, r->poleR.y, r->poleR.z);
 		const glm::vec3 d = T - S;
 		const float dist = std::max(1e-4f, glm::length(d));
@@ -197,6 +224,13 @@ bool solve(const DROID *psDroid, int slot, const WEAPON_STATS &st, float pitchDe
 		if (glm::length(h) < 1e-5f) { h = glm::vec3(1.f, 0.f, 0.f); }
 		out.arms[out.nArms++] = {r->shape[side * 2], bone(S, E - S, h)};
 		out.arms[out.nArms++] = {r->shape[side * 2 + 1], bone(E, Tc - E, h)};
+		if (r->shape[4 + side] != nullptr)
+		{
+			// Hand: dreht mit der Waffe (Handgelenk knickt), sitzt am Handgelenk
+			glm::mat4 hm(gunRot);
+			hm[3] = glm::vec4(Tc, 1.f);
+			out.arms[out.nArms++] = {r->shape[4 + side], hm};
+		}
 	}
 	return true;
 }

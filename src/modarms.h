@@ -22,7 +22,7 @@ struct Part
 struct Pose
 {
 	glm::mat4 gun{1.f};   ///< Waffenmodell im Oberkoerper-Raum (Griff schon abgezogen)
-	Part arms[4];         ///< Oberarm/Unterarm rechts, Oberarm/Unterarm links
+	Part arms[6];         ///< Oberarm/Unterarm/Hand rechts, Oberarm/Unterarm/Hand links
 	int nArms = 0;
 };
 
