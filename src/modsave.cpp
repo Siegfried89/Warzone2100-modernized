@@ -61,6 +61,7 @@
 
 #include <vector>
 #include "modbeam.h"
+#include "modarms.h"
 
 namespace modsave
 {
@@ -468,7 +469,7 @@ static void resetSimState()
 	modfort::reset(); modbuild::reset(); modhelp::reset(); modammo::reset(); modtankguns::reset(); modinertia::reset();
 	modmines::reset(); modfuel::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();
 	modgdiart::reset(); modarty::reset(); modapc::reset(); modrail::reset(); modroad::reset(); modnuke::reset(); modicbm::reset();
-	modsat::reset(); modbeam::reset(); modinvade::reset(); modlava::reset(); modsalvage::reset(); modlayerdig::reset(); modduel::reset();
+	modsat::reset(); modbeam::reset(); modarms::reset(); modinvade::reset(); modlava::reset(); modsalvage::reset(); modlayerdig::reset(); modduel::reset();
 	modcombot::resetState(); modMoveClearState();
 }
 

@@ -38,6 +38,7 @@
 
 #include "action.h"
 #include "component.h"
+#include "modarms.h"   // MOD (03.12.): Cyborgs mit Armen
 #include "modlava.h"
 #include "modcompbody.h" // MOD (23.11.)
 #include "modoil.h"
@@ -1666,6 +1667,45 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					{
 						//this might affect gun rotation
 						localModelMatrix *= glm::rotate(UNDEG(65536 / 2), glm::vec3(0.f, 0.f, 1.f));
+					}
+
+					// MOD (03.12. Cyborgs mit Armen): Arme halten die Waffe - Oberkoerper ohne Rueckstoss, Waffe nach Haltung, Arme per IK (modarms)
+					{
+						const WEAPON_STATS &armSt = asWeaponStats[psDroid->asWeaps[i].nStat];
+						modarms::Pose armPose;
+						if (!armSt.armsRig.isEmpty()
+						    && modarms::solve(psDroid, static_cast<int>(i), armSt, static_cast<float>(static_cast<int16_t>(rot.pitch)) * 360.f / 65536.f,
+						                      getRecoil(psDroid->asWeaps[i]), bButton, armPose))
+						{
+							const iIMDBaseShape *mountBase = WEAPON_MOUNT_IMD(psDroid, i);
+							const iIMDShape *mountShape = mountBase ? mountBase->displayModel() : nullptr;
+							if (mountShape && pie_Draw3DShape(mountShape, 0, colour, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+							{
+								didDrawSomething = true;
+							}
+							for (int a = 0; a < armPose.nArms; ++a)
+							{
+								if (armPose.arms[a].shape && pie_Draw3DShape(armPose.arms[a].shape, 0, colour, brightness, pieFlag, iPieData,
+								                                             localModelMatrix * armPose.arms[a].m, viewMatrix, -localHeightAboveTerrain))
+								{
+									didDrawSomething = true;
+								}
+							}
+							const iIMDBaseShape *gunBase = WEAPON_IMD(psDroid, i);
+							const iIMDShape *gunShape = gunBase ? gunBase->displayModel() : nullptr;
+							if (gunShape)
+							{
+								const glm::mat4 gunMatrix = localModelMatrix * armPose.gun;
+								if (pie_Draw3DShape(gunShape, 0, colour, brightness, pieFlag, iPieData, gunMatrix, viewMatrix, -localHeightAboveTerrain))
+								{
+									didDrawSomething = true;
+								}
+								auto flashBaseModel = MUZZLE_FLASH_PIE(psDroid, i);
+								const iIMDShape *pMuzzleFlash = (flashBaseModel) ? flashBaseModel->displayModel() : nullptr;
+								drawMuzzleFlash(psDroid->asWeaps[i], gunShape, pMuzzleFlash, brightness, pieFlag, iPieData, gunMatrix, viewMatrix, localHeightAboveTerrain);
+							}
+							continue;
+						}
 					}
 
 					/* Get the mount graphic */
