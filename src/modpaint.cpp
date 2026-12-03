@@ -3555,7 +3555,7 @@ Elem &add(int kind)
 	e.id = s_nextId++;
 	e.kind = kind;
 	e.prio = defaultPrio(kind);
-	e.layer = modlayer::current();
+	e.layer = modlayer::current().index();
 	s_elems.push_back(e);
 	return s_elems.back();
 }
@@ -3905,7 +3905,7 @@ void draw(const glm::mat4 &m)
 	}
 	for (const Elem &e : s_elems)
 	{
-		if (!s_proj && e.layer != modlayer::current()) { continue; }   // (30.11.) nur in der Ebene, in der er gesetzt wurde
+		if (!s_proj && e.layer != modlayer::current().index()) { continue; }   // (30.11.) nur in der Ebene, in der er gesetzt wurde
 		switch (e.kind)
 		{
 		case K_STAGING:
@@ -4012,7 +4012,7 @@ void load(const std::vector<int64_t> &in)
 		{
 			int64_t ly = 0;
 			if (!next(ly)) { clearAll(); return; }
-			e.layer = std::clamp(static_cast<int>(ly), static_cast<int>(modlayer::UNDERGROUND), static_cast<int>(modlayer::ORBIT));
+			e.layer = std::clamp(static_cast<int>(ly), 0, modlayer::MAX_LAYERS - 1);
 		}
 		for (int64_t q = 0; q < f[12]; ++q)
 		{
@@ -4204,7 +4204,7 @@ bool processMouse(bool overUi, const Vector2i &worldPos)
 	st.pts = s_cur;
 	st.born = realTime;
 	st.id = strokeId;
-	st.layer = modlayer::current();
+	st.layer = modlayer::current().index();
 	for (const auto &kv : s_plan) { if (kv.second.stroke == strokeId) { st.planned = true; break; } }
 	if (m == M_TRAPS || m == M_MINES) { st.marks = fieldSpots(s_cur, m == M_MINES); }
 	if (m == M_DEFEND || m == M_OFFENSE || m == M_DEFNET) { st.side = defendSide(s_cur); }
@@ -4223,7 +4223,7 @@ void drawOverlay(const glm::mat4 &m)
 	plan::draw(m);   // (22.11.) Angriffsplaner (bleibt stehen)
 	for (const Stroke &st : s_done)
 	{
-		if (st.layer != modlayer::current()) { continue; }   // (30.11.) nur in der Ebene, in der gezeichnet wurde
+		if (st.layer != modlayer::current().index()) { continue; }   // (30.11.) nur in der Ebene, in der gezeichnet wurde
 		drawStroke(st.pts, st.mode, 230, m, &st.marks, st.side);   // (27.11.) bleibt stehen, verblasst nicht mehr
 	}
 	if (s_op.active)
@@ -4401,7 +4401,7 @@ void loadFull(const std::vector<int64_t> &in)
 			case 15: case 17: pendX[id] = iv; break;
 			case 16: st.pts.emplace_back(pendX[id], iv); break;
 			case 18: st.marks.emplace_back(pendX[id], iv); break;
-			case 19: st.layer = std::clamp(iv, static_cast<int>(modlayer::UNDERGROUND), static_cast<int>(modlayer::ORBIT)); break;
+			case 19: st.layer = std::clamp(iv, 0, modlayer::MAX_LAYERS - 1); break;
 			}
 			continue;
 		}

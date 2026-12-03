@@ -228,7 +228,7 @@ constexpr int AUTO_MARGIN = 4;
 /// naechsten Abschnitt fuer ein selbstaendig bohrendes Fahrzeug planen (im Untergrund); true = Ziel gesetzt
 bool planAuto(DROID *d, AutoState &st)
 {
-	modlayermap::Scope sc(modlayer::UNDERGROUND);
+	modlayermap::Scope sc(modlayer::layerOf(d).with(modlayer::UNDERGROUND));   // (03.12.) Untergrund des Planeten der Einheit
 	const WorldMapState &m = gameWorld.map;
 	const int W = m.width, H = m.height;
 	auto inside = [&](int x, int y) { return x >= AUTO_MARGIN && y >= AUTO_MARGIN && x < W - AUTO_MARGIN && y < H - AUTO_MARGIN; };
@@ -398,7 +398,7 @@ void tick(GameWorld &world)
 					{
 						for (int ox = 0; ox < 2; ++ox)
 						{
-							modlayermap::drillTile(px + ox, py + oy, static_cast<int>(g.player), REVEAL_RAD);
+							modlayermap::drillTile(modlayer::layerOf(d).with(modlayer::UNDERGROUND), px + ox, py + oy, static_cast<int>(g.player), REVEAL_RAD);
 						}
 					}
 					actionDroid(d, DACTION_NONE);
@@ -408,7 +408,7 @@ void tick(GameWorld &world)
 			}
 			else
 			{
-				modlayermap::drillTile(g.digTile.x, g.digTile.y, static_cast<int>(g.player), REVEAL_RAD);
+				modlayermap::drillTile(modlayer::layerOf(d).with(modlayer::UNDERGROUND), g.digTile.x, g.digTile.y, static_cast<int>(g.player), REVEAL_RAD);
 			}
 		}
 		if (d->action != DACTION_NONE) { ++it; continue; }   // faehrt noch
@@ -424,7 +424,7 @@ void tick(GameWorld &world)
 		Vector2i next = cur;
 		if (std::abs(dx) >= std::abs(dy)) { next.x += (dx > 0 ? 1 : -1); } else { next.y += (dy > 0 ? 1 : -1); }
 		const bool solid = g.surface ? (tileOnMap(gameWorld.map, next.x, next.y) && terrainType(mapTile(gameWorld.map, next.x, next.y)) == TER_CLIFFFACE)
-		                             : modlayermap::isSolid(modlayer::UNDERGROUND, next.x, next.y);
+		                             : modlayermap::isSolid(modlayer::layerOf(d).with(modlayer::UNDERGROUND), next.x, next.y);
 		if (!solid && std::find(g.bored.begin(), g.bored.end(), next) == g.bored.end()) { g.depth = 0; }
 		if (g.surface)
 		{

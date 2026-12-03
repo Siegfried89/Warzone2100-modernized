@@ -22,6 +22,8 @@ struct WorldMapState;
 namespace modlayermap
 {
 using modlayer::Layer;
+// (03.12.) Ebenen je Planet (Untergrund, Oberflaeche, Orbit, Hochorbit) nach modlayer::config(); erzeugt werden alle beim Start.
+// Grafikspeicher (Gelaende-Zustand) nur fuer die zuletzt gezeigten Ebenen.
 
 /// Zusatzkarten erzeugen (idempotent). Muss mit der Oberflaechenkarte in gameWorld.map aufgerufen werden, nach dem Kartenladen.
 /// Gibt true zurueck, wenn die Karten bereitstehen.
@@ -67,13 +69,13 @@ bool isSolid(Layer l, int tileX, int tileY);
 
 /// Im Untergrund eine Kammer (Radius rad, Felder) um (tx,ty) freilegen, an das Gangnetz anbinden und fuer den Spieler (und Verbuendete)
 /// im Umkreis revealRad als erkundet markieren. Fuer Schaechte und die Kammer unter jeder Basis. Deterministisch.
-void openSite(int tileX, int tileY, int player, int rad, int revealRad);
+void openSite(Layer under, int tileX, int tileY, int player, int rad, int revealRad);
 
 /// MF-Bohren: ein Felsfeld im Untergrund aufbohren (wird begehbar). Berechnet Hoehen, Sperrkarte, Kontinente und Licht neu und
 /// deckt das Umfeld (Radius revealRad) fuer den Spieler auf. false, wenn das Feld schon offen oder ungueltig ist. Deterministisch.
-bool drillTile(int tileX, int tileY, int player, int revealRad);
+bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad);
 
-/// (17.11.) gebohrte Felder in Reihenfolge, je vier Werte (x, y, Spieler, Aufdeckradius) - fuer den Spielstand; drillTile() spielt sie wieder ein
+/// (17.11.) gebohrte Felder in Reihenfolge, je vier Werte (x, y, Spieler + 1000 x Planet, Aufdeckradius) - fuer den Spielstand; drillTile() spielt sie wieder ein
 const std::vector<int> &drillLog();
 /// (01.12.) Kachel gehoert zu einem Untergrund-Raster (Boden oder Wand, ein durchgehendes MF-Bild): keine Kachel-Uebergaenge untereinander
 bool isRasterTile(unsigned tile);

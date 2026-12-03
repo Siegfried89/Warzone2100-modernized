@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include "lib/framework/frame.h"
 #include "statsdef.h"
@@ -22,12 +23,63 @@ struct PROJECTILE;
 
 namespace modlayer
 {
-enum Layer
+// MOD (Nutzer 03.12. 15:23 "modular ... so viele Ebenen wie man will ... Mehrere Planeten eines Sonnensystems ... je Planet 4 Ebenen
+// Untergrund, Oberflaeche, und lower Orbit, und Hochorbit. Die Planeten haben die Verbindung ueber die Hochorbit-Ebene"):
+// Eine Ebene ist (Planet, Art). Planet 0 Oberflaeche ist die geladene Karte (HOME); alle anderen Ebenen erzeugt modlayermap.
+// Vergleich Ebene == Art (z. B. layerOf(d) == ORBIT) prueft nur die Art (jeder Planet), Ebene == Ebene die genaue Ebene.
+enum Kind : uint8_t
 {
 	UNDERGROUND = 0,
 	SURFACE = 1,
 	ORBIT = 2,
+	HIGHORBIT = 3,
 };
+constexpr int KINDS = 4;
+constexpr int MAX_PLANETS = 8;
+constexpr int MAX_LAYERS = KINDS * MAX_PLANETS;
+
+struct Layer
+{
+	uint8_t id = SURFACE;
+	constexpr Layer() = default;
+	constexpr Layer(Kind k) : id(static_cast<uint8_t>(k)) {}   // Art auf Planet 0
+	static constexpr Layer of(int planet, Kind k) { Layer l; l.id = static_cast<uint8_t>(planet * KINDS + static_cast<int>(k)); return l; }
+	static constexpr Layer fromIndex(int i) { Layer l; l.id = static_cast<uint8_t>((i >= 0 && i < MAX_LAYERS) ? i : static_cast<int>(SURFACE)); return l; }
+	constexpr Kind kind() const { return static_cast<Kind>(id % KINDS); }
+	constexpr int planet() const { return id / KINDS; }
+	constexpr int index() const { return id; }
+	constexpr Layer with(Kind k) const { return of(planet(), k); }   // andere Art auf demselben Planeten
+	constexpr bool operator==(const Layer &o) const { return id == o.id; }
+	constexpr bool operator==(Kind k) const { return kind() == k; }
+};
+constexpr Layer HOME = Layer(SURFACE);   // Oberflaeche von Planet 0 = die geladene Karte (Spielschleife)
+
+/// Welt-Aufbau einer Partie (Gefechtsmenue: Ebenen zu-/abschalten, Zahl der Planeten). Gespeichert im Spielstand.
+struct WorldConfig
+{
+	int planets = 1;          // 1 .. MAX_PLANETS
+	bool underground = true;
+	bool orbit = true;
+	bool highOrbit = true;
+	bool operator==(const WorldConfig &o) const { return planets == o.planets && underground == o.underground && orbit == o.orbit && highOrbit == o.highOrbit; }
+};
+/// Auswahl im Gefechtsmenue (gilt fuer das naechste Gefecht)
+WorldConfig chosenConfig();
+void chooseConfig(const WorldConfig &c);
+/// beim Spielstart: Gefecht aus dem Menue nimmt die Auswahl, Kampagne/Herausforderung den Standard (Untergrund + Orbit, ein Planet)
+void startGame(bool fromSkirmishMenu);
+/// Aufbau der laufenden Partie
+const WorldConfig &config();
+void setConfig(const WorldConfig &c);
+/// gibt es diese Ebene in der laufenden Partie?
+bool exists(Layer l);
+/// gibt es diese Art auf den Planeten der laufenden Partie?
+bool kindEnabled(Kind k);
+/// Name fuer Meldungen ("Planet 2 Orbit")
+std::string displayName(Layer l);
+/// (03.12.) Rohstoffe auf den weiteren Planeten / im Hochorbit schon gesetzt? (neue Partie: nein; Spielstand: ja)
+bool extrasPlaced();
+void setExtrasPlaced(bool placed);
 
 /// aktuell angezeigte Ebene (waehrend der Ueberblendung erst nach der halben Zeit umgeschaltet)
 Layer current();
@@ -51,6 +103,8 @@ Layer layerOf(const SIMPLE_OBJECT *obj);
 void assignLayer(const SIMPLE_OBJECT *obj, Layer l);
 /// Ebene eines Fahrzeugs sofort wechseln (Bohrfahrzeug, das sich durch eine Klippe in den Untergrund bohrt); setzt die Hoehe neu
 void moveToLayer(DROID *d, Layer next);
+/// dasselbe auf dem Planeten der Einheit (z. B. Tunnel: Untergrund -> Oberflaeche desselben Planeten)
+void moveToLayer(DROID *d, Kind next);
 /// gibt es ueberhaupt Objekte ausserhalb der Oberflaeche?
 bool active();
 /// koennen die beiden Objekte einander sehen / beschiessen / behindern? (gleiche Ebene)
@@ -99,6 +153,11 @@ FlightPose transitionPose(const DROID *psDroid, UDWORD time);
 bool inTransition(const DROID *psDroid);
 /// Spielschritt (z. B. KI): Flieger fliessend in eine andere Ebene schicken (Orbit <-> Oberflaeche)
 void requestLayer(DROID *psDroid, Layer target);
+/// dasselbe auf dem Planeten der Einheit
+void requestLayer(DROID *psDroid, Kind target);
+/// darf diese Einheit von einer Ebene in die andere fliegen? (Flieger: Oberflaeche <-> Orbit; Raumschiffe: Orbit <-> Hochorbit und
+/// Hochorbit <-> Hochorbit anderer Planeten; Transporter mit Luftantrieb: ueberall hin ausser in den Untergrund)
+bool canTransit(const DROID *psDroid, Layer from, Layer to);
 /// beim Baubeginn: das Bauwerk entsteht auf der Ebene des Baumeisters
 void inheritFromBuilder(const STRUCTURE *psStruct, const DROID *psBuilder);
 /// eigenes Objekt in einer nicht angezeigten Ebene wurde getroffen: Meldung "Under attack: Orbit/Underground/Surface" (nur Anzeige, nicht synchronisiert)
@@ -113,4 +172,9 @@ void saveState(std::vector<int64_t> &objs, std::vector<int> &drills);
 void loadState(const std::vector<int64_t> &objs, const std::vector<int> &drills);
 /// aus der Spielschleife nach modlayermap::ensureWorlds(): Felder nachbohren, Objekte in die Karte ihrer Ebene umtragen
 void applyLoadedState();
+/// (03.12.) schon VOR dem Laden der Objekte (modsave::setPending): Ebene je Objekt aus dem Spielstand. Objekte anderer Ebenen werden beim
+/// Laden nicht in die Heimatkarte eingetragen (keine Kacheln, keine Sperren, kein Einebnen) - erst applyLoadedState setzt sie in ihre Karte.
+void preloadObjectLayers(const std::vector<int64_t> &objs);
+/// liegt dieses Objekt laut Spielstand in einer anderen Ebene als der Heimat? (nur waehrend des Ladens)
+bool loadElsewhere(uint32_t id);
 }

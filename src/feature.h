@@ -44,6 +44,9 @@ void featureStatsShutDown();
 
 /* Create a feature on the map */
 FEATURE *buildFeature(GameWorld& world, FEATURE_STATS *psStats, UDWORD x, UDWORD y, bool FromSave);
+/// MOD (03.12.): Spielstand - Objekt in die Karte seiner Ebene umtragen (weitere Planeten, Hochorbit)
+namespace modlayer { struct Layer; }
+void modMoveFeatureToLayerMap(FEATURE *psFeature, modlayer::Layer l);
 FEATURE *buildFeature(GameWorld& world, FEATURE_STATS *psStats, UDWORD x, UDWORD y, bool FromSave, uint32_t id);
 
 /* Update routine for features */

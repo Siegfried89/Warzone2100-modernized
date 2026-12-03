@@ -192,7 +192,7 @@ int trenchVisI(int layer, int px, int py)
 
 int layerTag()
 {
-	return modlayermap::worldsExist() ? static_cast<int>(modlayermap::resident()) : static_cast<int>(modlayer::SURFACE);
+	return modlayermap::worldsExist() ? modlayermap::resident().index() : static_cast<int>(modlayer::SURFACE);
 }
 
 uint64_t keyOf(int layer, int x, int y)

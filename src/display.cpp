@@ -1116,7 +1116,7 @@ void processMouseClickInput()
 			      OverRadar ? 1 : 0, static_cast<int>(dragBox3D.status),
 			      std::abs(static_cast<int>(dragBox3D.x2) - static_cast<int>(dragBox3D.x1)), std::abs(static_cast<int>(dragBox3D.y2) - static_cast<int>(dragBox3D.y1)), s_modTinyDragClicks,
 			      ignoreOrder ? 1 : 0, mouseOverConsole ? 1 : 0,
-			      static_cast<int>(modlayer::current()), ownDrawn, ownHidden, nSel,
+			      modlayer::current().index(), ownDrawn, ownHidden, nSel,
 			      diagName.c_str(), psDiag ? static_cast<int>(psDiag->player) : -1,
 			      psNear ? objInfo(psNear) : "-", psNear ? static_cast<int>(std::sqrt(static_cast<double>(nearD))) : -1,
 			      psNear ? std::max(static_cast<int>(psNear->sDisplay.screenR), psNear->sDisplay.modPickR) : -1);

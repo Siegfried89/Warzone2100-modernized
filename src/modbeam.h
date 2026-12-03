@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// MOD (Nutzer 03.12. 15:44 "Die Laserstrahlen aus Supreme Commander und Command and Conquer 3 nehmen. Von nun an sollen die WZ-Laserstrahlen
+// nicht mehr wie ein Strich sein, sondern ein kontinuierlicher Strahl, der sofort durchgeht bis zum Ziel"):
+// Energiewaffen (Laser) treffen sofort (Paket lasers.py: sehr hohe Fluggeschwindigkeit); gezeichnet wird statt des Geschosses ein
+// durchgehender leuchtender Strahl von der Muendung bis zum Ziel (heller Kern + farbiger Schein), der der Muendung und dem Ziel folgt und
+// nach dem Schuss kurz nachglueht. Nur Anzeige (kein Spielzustand).
+#pragma once
+
+#include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
+#include <glm/fwd.hpp>
+
+struct PROJECTILE;
+struct WEAPON_STATS;
+struct SIMPLE_OBJECT;
+struct BASE_OBJECT;
+
+namespace modbeam
+{
+/// zeichnet diese Waffe einen Strahl statt eines Geschosses? (Energiewaffen ausser Lasersatellit)
+bool isBeamWeapon(const WEAPON_STATS *psStats);
+/// beim Abfeuern (projectile.cpp)
+void onFired(const PROJECTILE *psProj, const WEAPON_STATS *psStats, const SIMPLE_OBJECT *psAttacker, const BASE_OBJECT *psTarget);
+/// Strahlen zeichnen (display3d, nach den Geschossen)
+void draw(const glm::mat4 &viewMatrix);
+void reset();
+}

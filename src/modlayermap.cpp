@@ -25,6 +25,9 @@
 #include "lib/gamelib/gtime.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "modspacemap.h"
+#include "feature.h"
+#include "featuredef.h"
+#include "lib/framework/wzconfig.h"
 
 #include <algorithm>
 #include <cmath>
@@ -45,7 +48,8 @@ namespace modlayermap
 namespace
 {
 
-constexpr int NL = 3;
+constexpr int NL = modlayer::MAX_LAYERS;
+using modlayer::Kind;
 
 /// Was zu einer Karte gehoert und beim Umschalten den Platz wechselt. Breite/Hoehe sind in allen Ebenen gleich.
 struct Slot
@@ -57,8 +61,9 @@ struct Slot
 };
 
 Slot s_slot[NL];            // Zwischenspeicher; der Eintrag der aktiven Ebene ist leer
-Layer s_resident = modlayer::SURFACE;
-Layer s_view = modlayer::SURFACE;
+bool s_have[NL] = {};       // (03.12.) Ebene gibt es in dieser Partie (erzeugt); HOME immer
+Layer s_resident = modlayer::HOME;
+Layer s_view = modlayer::HOME;
 bool s_built = false;
 bool s_failed = false;      // Erzeugen nicht moeglich (z.B. keine Felswand-Kachel im Tileset): nicht jedes Mal neu versuchen
 bool s_parked = false;      // Gefahrenkarten-Thread angehalten (solange die Oberflaeche nicht aktiv ist)
@@ -68,6 +73,11 @@ TerrainRenderStatePtr s_terrain[NL];
 bool s_stale[NL] = {};                               // Karte der Ebene wurde umgebaut, waehrend sie nicht angezeigt war: neu aufbauen
 std::vector<std::pair<int, int>> s_pendingDirty[NL]; // einzelne geaenderte Felder einer nicht angezeigten Ebene (beim Einsetzen nachholen)
 constexpr size_t MAX_PENDING_DIRTY = 4096;
+// (Nutzer 03.12. "so ressourcensparend wie moeglich ... nur auf das konzentrieren was gerade sichtbar ist"): aufgehobene Gelaende-Zustaende
+// (Grafikspeicher) nur fuer die zuletzt gezeigten Ebenen; die Karten selbst (Kacheln, Sperrkarten) bleiben fuer die Spielschleife immer da
+constexpr int MAX_CACHED_TERRAIN = 4;
+uint32_t s_terrainUse[NL] = {};
+uint32_t s_useClock = 0;
 int s_scopeDepth = 0;
 int s_w = 0;
 int s_h = 0;
@@ -106,14 +116,14 @@ void rebuildDisplay()
 	getCurrentLightmapData().reset(static_cast<size_t>(gameWorld.map.width), static_cast<size_t>(gameWorld.map.height));
 	if (!initTerrain(gameWorld.map))
 	{
-		debug(LOG_ERROR, "modlayermap: Gelaende der Ebene %d konnte nicht aufgebaut werden", static_cast<int>(s_resident));
+		debug(LOG_ERROR, "modlayermap: Gelaende der Ebene %d konnte nicht aufgebaut werden", s_resident.index());
 	}
 }
 
 /// Gelaende der angezeigten Ebene einsetzen: der aufgehobene Zustand, sonst neu aufbauen
 void showView()
 {
-	const int v = static_cast<int>(s_view);
+	const int v = s_view.index();
 	if (s_terrain[v] && !s_stale[v] && !s_dirtyView)
 	{
 		getCurrentLightmapData().reset(static_cast<size_t>(gameWorld.map.width), static_cast<size_t>(gameWorld.map.height));
@@ -135,7 +145,7 @@ void showView()
 void markLayerDirty(Layer l)
 {
 	if (l == s_view) { s_dirtyView = true; }
-	else { s_stale[static_cast<int>(l)] = true; s_pendingDirty[static_cast<int>(l)].clear(); }
+	else { s_stale[l.index()] = true; s_pendingDirty[l.index()].clear(); }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -457,7 +467,7 @@ struct IslandShape
 	float oy = 0.f;
 };
 
-std::vector<IslandModel> s_islandModels;
+std::vector<IslandModel> s_islandModels[modlayer::MAX_PLANETS];   // je Planet (Orbit-Inseln)
 
 const std::vector<IslandShape> &islandLibrary()
 {
@@ -541,7 +551,7 @@ const std::vector<IslandShape> &islandLibrary()
 }
 
 // Setzt zufaellig ausgewaehlte Original-Inseln auf die Karte (ohne Ueberlappung, mit Abstand). false = Bibliothek fehlt/passt nicht.
-bool genOrbitGridMF(Grid &g, Rng &r)
+bool genOrbitGridMF(Grid &g, Rng &r, int planet)
 {
 	const std::vector<IslandShape> &lib = islandLibrary();
 	if (lib.empty() || modExtTileCount < 2) { return false; }
@@ -601,7 +611,7 @@ bool genOrbitGridMF(Grid &g, Rng &r)
 			m.scale = s.scale;
 			m.worldX = static_cast<int>((static_cast<float>(x0) + s.ox) * static_cast<float>(TILE_UNITS));
 			m.worldY = static_cast<int>((static_cast<float>(y0) + s.oy) * static_cast<float>(TILE_UNITS));
-			s_islandModels.push_back(m);
+			s_islandModels[planet].push_back(m);
 		}
 		for (int y = 0; y < s.h; ++y)
 		{
@@ -619,10 +629,10 @@ bool genOrbitGridMF(Grid &g, Rng &r)
 	return count > 0;
 }
 
-void genOrbitGrid(Grid &g, Rng &r)
+void genOrbitGrid(Grid &g, Rng &r, int planet)
 {
-	s_islandModels.clear();
-	if (!genOrbitGridMF(g, r))
+	s_islandModels[planet].clear();
+	if (!genOrbitGridMF(g, r, planet))
 	{
 		// ohne die MF-Asteroiden-Daten (mf/islands.txt) gibt es keine Inseln - der Orbit ist dann nur Leere
 		debug(LOG_ERROR, "modlayermap: MF-Asteroiden fehlen (Bibliothek %d Formen, Zusatzkacheln %d) - Orbit ohne Inseln", static_cast<int>(islandLibrary().size()), modExtTileCount);
@@ -688,55 +698,68 @@ std::unique_ptr<MAPTILE[]> makeTiles(Layer layer, const Grid &g, const Palette &
 // MOD (17.11.): Orbit-Planetenboden wie in MF - die echte Oberflaeche tief unten, verschwommen und durchgehend (keine Kacheln).
 // Je Feld die mittlere Farbe der Oberflaechen-Kachel mit etwas Relief-Schattierung; terrain.cpp schreibt sie im Orbit in die
 // Lichtkarte (rgb), die Terrain-Shader lesen sie unter der Leere am Bodenpunkt weich (bilinear + Weichzeichnung) aus.
-std::vector<uint8_t> s_floorRgb;
-std::vector<uint8_t> s_floorBase;   // (17.11.) nur Gelaende - s_floorRgb = Gelaende + Basis (refreshOrbitBase)
-unsigned s_floorStamp = 0;
+// (03.12.) je Planet: der Boden unter dem Orbit ist die Oberflaeche DIESES Planeten
+std::vector<uint8_t> s_floorRgb[modlayer::MAX_PLANETS];
+std::vector<uint8_t> s_floorBase[modlayer::MAX_PLANETS];   // (17.11.) nur Gelaende - s_floorRgb = Gelaende + Basis (refreshOrbitBase)
+unsigned s_floorStamp[modlayer::MAX_PLANETS] = {};
 int s_floorW = 0;
 int s_floorH = 0;
 
-void computeOrbitFloor()
+/// Kacheln der Oberflaeche eines Planeten (in gameWorld.map oder im Zwischenspeicher); nullptr = noch nicht erzeugt
+const MAPTILE *surfaceTiles(int planet)
 {
-	const WorldMapState &m = gameWorld.map;   // hier noch die Oberflaechenkarte (ensureWorlds)
-	const int W = m.width, H = m.height;
+	const Layer sl = Layer::of(planet, modlayer::SURFACE);
+	if (s_resident == sl) { return gameWorld.map.tiles.get(); }
+	return s_slot[sl.index()].tiles.get();
+}
+
+void computeOrbitFloor(int planet)
+{
+	const MAPTILE *tiles = surfaceTiles(planet);
+	const int W = s_w, H = s_h;
 	s_floorW = W; s_floorH = H;
-	s_floorRgb.assign(static_cast<size_t>(W) * static_cast<size_t>(H) * 3, 0);
+	std::vector<uint8_t> &rgb = s_floorRgb[planet];
+	rgb.assign(static_cast<size_t>(W) * static_cast<size_t>(H) * 3, 0);
+	if (tiles == nullptr) { s_floorBase[planet] = rgb; return; }
 	auto hgt = [&](int x, int y) -> int {
 		x = std::clamp(x, 0, W - 1); y = std::clamp(y, 0, H - 1);
-		return m.tiles[static_cast<size_t>(x) + static_cast<size_t>(y) * W].height;
+		return tiles[static_cast<size_t>(x) + static_cast<size_t>(y) * W].height;
 	};
 	for (int y = 0; y < H; ++y)
 	{
 		for (int x = 0; x < W; ++x)
 		{
-			const MAPTILE &t = m.tiles[static_cast<size_t>(x) + static_cast<size_t>(y) * W];
+			const MAPTILE &t = tiles[static_cast<size_t>(x) + static_cast<size_t>(y) * W];
 			const PIELIGHT c = radarTileColour(TileNumber_tile(t.texture));
 			// Licht von links oben: Hang zur Sonne heller, abgewandt dunkler (wie auf einem Satellitenbild)
 			const float slope = static_cast<float>(hgt(x - 1, y - 1) - hgt(x + 1, y + 1)) / static_cast<float>(2 * TILE_UNITS);
 			const float k = std::clamp(1.f + slope * 0.9f, 0.6f, 1.35f);
-			uint8_t *o = &s_floorRgb[(static_cast<size_t>(x) + static_cast<size_t>(y) * W) * 3];
+			uint8_t *o = &rgb[(static_cast<size_t>(x) + static_cast<size_t>(y) * W) * 3];
 			o[0] = static_cast<uint8_t>(std::clamp(static_cast<float>(c.byte.r) * k, 0.f, 255.f));
 			o[1] = static_cast<uint8_t>(std::clamp(static_cast<float>(c.byte.g) * k, 0.f, 255.f));
 			o[2] = static_cast<uint8_t>(std::clamp(static_cast<float>(c.byte.b) * k, 0.f, 255.f));
 		}
 	}
-	s_floorBase = s_floorRgb;
-	s_floorStamp = 0;
+	s_floorBase[planet] = rgb;
+	s_floorStamp[planet] = 0;
 }
 
 // MOD (Wunsch 17.11. 15:46 Punkt 12: "Orbit: verschwommenes Bild der Basis"): im Planetenboden unter den Orbit-Inseln erscheinen die
 // Gebaeude der Oberflaeche als helle Betonflecken (eigene und verbuendete, und alle, die der Spieler gesehen hat) - mit leichtem Ton der
 // Spielerfarbe, Kraftwerke/Fabriken mit warmem Licht. Die Terrain-Shader zeichnen den Boden ohnehin weich; alle 4 s neu (nur Anzeige).
-void refreshOrbitBase()
+void refreshOrbitBase(int planet)
 {
-	if (s_floorBase.empty() || s_floorW <= 0) { return; }
-	s_floorRgb = s_floorBase;
+	if (s_floorBase[planet].empty() || s_floorW <= 0) { return; }
+	std::vector<uint8_t> &s_floorRgbP = s_floorRgb[planet];
+	s_floorRgbP = s_floorBase[planet];
+	const Layer surf = Layer::of(planet, modlayer::SURFACE);
 	const int W = s_floorW, H = s_floorH;
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 	{
 		const PIELIGHT pc = pal_GetTeamColour(getPlayerColour(p));
 		for (const STRUCTURE *s : gameWorld.objects.structures[p])
 		{
-			if (s->died || modlayer::layerOf(s) != modlayer::SURFACE || s->isMobileCore()) { continue; }
+			if (s->died || modlayer::layerOf(s) != surf || s->isMobileCore()) { continue; }
 			const bool known = selectedPlayer < MAX_PLAYERS && (aiCheckAlliances(p, selectedPlayer) || s->visible[selectedPlayer] > 0);
 			if (!known) { continue; }
 			const StructureBounds b = getStructureBounds(s);
@@ -748,7 +771,7 @@ void refreshOrbitBase()
 				for (int x = b.map.x; x < b.map.x + b.size.x; ++x)
 				{
 					if (x < 0 || y < 0 || x >= W || y >= H) { continue; }
-					uint8_t *o = &s_floorRgb[(static_cast<size_t>(x) + static_cast<size_t>(y) * W) * 3];
+					uint8_t *o = &s_floorRgbP[(static_cast<size_t>(x) + static_cast<size_t>(y) * W) * 3];
 					const float a = small ? 0.45f : 0.8f;
 					float r = 168.f * 0.8f + pc.byte.r * 0.2f, g = 166.f * 0.8f + pc.byte.g * 0.2f, bl = 158.f * 0.8f + pc.byte.b * 0.2f;
 					if (lit) { r = std::min(255.f, r + 50.f); g = std::min(255.f, g + 30.f); }
@@ -763,12 +786,12 @@ void refreshOrbitBase()
 	const float nk = modweather::nightFactor(graphicsTime);
 	if (nk <= 0.01f) { return; }
 	const float keep = 1.f - 0.94f * nk;
-	for (uint8_t &c : s_floorRgb) { c = static_cast<uint8_t>(static_cast<float>(c) * keep); }
+	for (uint8_t &c : s_floorRgbP) { c = static_cast<uint8_t>(static_cast<float>(c) * keep); }
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 	{
 		for (const STRUCTURE *s : gameWorld.objects.structures[p])
 		{
-			if (s->died || s->status != SS_BUILT || modlayer::layerOf(s) != modlayer::SURFACE || s->isMobileCore()) { continue; }
+			if (s->died || s->status != SS_BUILT || modlayer::layerOf(s) != surf || s->isMobileCore()) { continue; }
 			const bool known = selectedPlayer < MAX_PLAYERS && (aiCheckAlliances(p, selectedPlayer) || s->visible[selectedPlayer] > 0);
 			const STRUCTURE_TYPE ty = s->pStructureType->type;
 			if (!known || ty == REF_WALL || ty == REF_WALLCORNER || ty == REF_DEFENSE) { continue; }
@@ -776,7 +799,7 @@ void refreshOrbitBase()
 			if (x < 0 || y < 0 || x >= W || y >= H) { continue; }
 			const bool big = ty == REF_POWER_GEN || ty == REF_FACTORY || ty == REF_CYBORG_FACTORY || ty == REF_VTOL_FACTORY || ty == REF_HQ || ty == REF_RESEARCH;
 			const float a = nk * (big ? 0.95f : 0.6f);
-			uint8_t *o = &s_floorRgb[(static_cast<size_t>(x) + static_cast<size_t>(y) * W) * 3];
+			uint8_t *o = &s_floorRgbP[(static_cast<size_t>(x) + static_cast<size_t>(y) * W) * 3];
 			o[0] = static_cast<uint8_t>(o[0] * (1.f - a) + 255.f * a);
 			o[1] = static_cast<uint8_t>(o[1] * (1.f - a) + 196.f * a);
 			o[2] = static_cast<uint8_t>(o[2] * (1.f - a) + 80.f * a);
@@ -784,24 +807,331 @@ void refreshOrbitBase()
 	}
 }
 
-bool buildLayer(Layer layer, const Palette &pal, uint32_t seed)
+/// Startwert eines Planeten (Planet 0 = wie bisher, damit alte Spielstaende dieselben Hoehlen und Inseln bekommen)
+uint32_t planetSeed(int planet)
+{
+	return s_seed ^ (static_cast<uint32_t>(planet) * 0x9E3779B1u);
+}
+
+/// fraktales Wertrauschen 0..1 an Feld x,y (nur Ganzzahl-Zufall + Gleitkomma-Grundrechenarten: auf allen Rechnern gleich)
+float valueNoise(float x, float y, uint32_t salt)
+{
+	const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
+	float fx = x - static_cast<float>(ix), fy = y - static_cast<float>(iy);
+	fx = fx * fx * (3.f - 2.f * fx);
+	fy = fy * fy * (3.f - 2.f * fy);
+	auto v = [salt](int a, int b) { return static_cast<float>(hash2(a, b, salt) >> 8) / 16777216.f; };
+	const float a = v(ix, iy), b = v(ix + 1, iy), c = v(ix, iy + 1), d = v(ix + 1, iy + 1);
+	return (a + (b - a) * fx) * (1.f - fy) + (c + (d - c) * fx) * fy;
+}
+
+float fbm(float x, float y, uint32_t salt)
+{
+	float sum = 0.f, amp = 1.f, tot = 0.f, f = 1.f / 24.f;
+	for (int o = 0; o < 5; ++o)
+	{
+		sum += amp * valueNoise(x * f, y * f, salt + static_cast<uint32_t>(o) * 1013u);
+		tot += amp; amp *= 0.5f; f *= 2.f;
+	}
+	return sum / tot;
+}
+
+/// (Nutzer 03.12. "Mehrere Planeten eines Sonnensystems"): Oberflaeche eines weiteren Planeten. Hoehen aus fraktalem Rauschen, Bodenarten
+/// in denselben Flaechenanteilen wie auf der Heimatkarte (tiefste Bodenart in den Senken, hoechste auf den Bergen), je Bodenart die
+/// haeufigsten Kacheln der Heimatkarte (zufaellig gedreht); sehr steile Stellen werden Klippen. Kein Wasser.
+std::unique_ptr<MAPTILE[]> genPlanetSurface(int planet, uint32_t pseed)
 {
 	const int W = s_w, H = s_h;
-	Rng r(seed ^ (layer == modlayer::UNDERGROUND ? 0xA5A5A5A5u : 0x5A5A5A5Au));
-	Grid g(W, H);
-	// MF-treu: der Untergrund beginnt als massiver Fels (leeres Raster); Gaenge entstehen nur durch Bohren, eine kleine Kammer legt der
-	// Schacht frei (openSite). Der fruehere Zufalls-Hoehlengenerator und die automatische Gang-Anbindung sind entfernt.
-	if (layer != modlayer::UNDERGROUND) { genOrbitGrid(g, r); computeOrbitFloor(); }
+	const size_t N = static_cast<size_t>(W) * static_cast<size_t>(H);
+	const MAPTILE *home = surfaceTiles(0);
+	auto tiles = std::make_unique<MAPTILE[]>(N);
+	if (home == nullptr) { return tiles; }
+	// Statistik der Heimatkarte
+	struct TypeStat { int type = 0; size_t count = 0; double hsum = 0; std::vector<std::pair<size_t, uint16_t>> top; };
+	std::array<TypeStat, TER_MAX> st;
+	std::array<std::vector<size_t>, TER_MAX> freq;   // je Bodenart: Haeufigkeit je Kachelnummer
+	for (auto &f : freq) { f.assign(MAX_TILE_TEXTURES, 0); }
+	std::vector<int> hs;
+	hs.reserve(N);
+	uint16_t cliffTile = 0xFFFF;
+	size_t cliffBest = 0;
+	std::vector<size_t> cliffFreq(MAX_TILE_TEXTURES, 0);
+	for (size_t i = 0; i < N; ++i)
+	{
+		const MAPTILE &t = home[i];
+		const unsigned id = TileNumber_tile(t.texture);
+		if (id >= static_cast<unsigned>(MAX_TILE_TEXTURES) || id >= MOD_TILE_VOID) { continue; }
+		const unsigned ty = terrainType(&t);
+		hs.push_back(static_cast<int>(t.height));
+		if (ty == TER_CLIFFFACE) { if (++cliffFreq[id] > cliffBest) { cliffBest = cliffFreq[id]; cliffTile = static_cast<uint16_t>(id); } continue; }
+		if (ty == TER_WATER || ty == TER_ROAD || ty >= TER_MAX) { continue; }
+		st[ty].type = static_cast<int>(ty);
+		st[ty].count++;
+		st[ty].hsum += t.height;
+		freq[ty][id]++;
+	}
+	std::vector<TypeStat *> types;
+	for (unsigned ty = 0; ty < TER_MAX; ++ty)
+	{
+		TypeStat &x = st[ty];
+		if (x.count < N / 200 + 1) { continue; }   // seltene Bodenarten (Strassenreste, Einzelkacheln) weglassen
+		for (int id = 0; id < MAX_TILE_TEXTURES; ++id) { if (freq[ty][static_cast<size_t>(id)] > 0) { x.top.emplace_back(freq[ty][static_cast<size_t>(id)], static_cast<uint16_t>(id)); } }
+		std::sort(x.top.begin(), x.top.end(), [](const std::pair<size_t, uint16_t> &a, const std::pair<size_t, uint16_t> &b) { return a.first != b.first ? a.first > b.first : a.second < b.second; });
+		if (x.top.size() > 3) { x.top.resize(3); }
+		types.push_back(&x);
+	}
+	if (types.empty() || hs.empty()) { return tiles; }
+	std::sort(types.begin(), types.end(), [](const TypeStat *a, const TypeStat *b) { return a->hsum / static_cast<double>(a->count) < b->hsum / static_cast<double>(b->count); });
+	size_t total = 0;
+	for (const TypeStat *x : types) { total += x->count; }
+	std::sort(hs.begin(), hs.end());
+	const int hLo = hs[hs.size() / 20], hHi = std::max(hLo + 64, hs[hs.size() * 19 / 20]);
+	// Hoehen an den Eckpunkten (Feld x,y = linke obere Ecke)
+	const uint32_t salt = pseed ^ 0x51ED270Bu;
+	std::vector<float> h01(N);
+	for (int y = 0; y < H; ++y)
+	{
+		for (int x = 0; x < W; ++x)
+		{
+			float v = fbm(static_cast<float>(x), static_cast<float>(y), salt);
+			v = std::clamp((v - 0.22f) / 0.56f, 0.f, 1.f);   // Rauschen liegt meist zwischen 0,2 und 0,8
+			h01[static_cast<size_t>(x) + static_cast<size_t>(y) * W] = v;
+		}
+	}
+	// Rang je Feld -> Bodenart in den Anteilen der Heimatkarte
+	std::vector<size_t> order(N);
+	for (size_t i = 0; i < N; ++i) { order[i] = i; }
+	std::stable_sort(order.begin(), order.end(), [&h01](size_t a, size_t b) { return h01[a] < h01[b]; });
+	std::vector<uint8_t> cls(N, 0);
+	{
+		size_t k = 0, acc = 0;
+		for (size_t r = 0; r < N; ++r)
+		{
+			while (k + 1 < types.size() && static_cast<double>(r) >= static_cast<double>(acc + types[k]->count) * static_cast<double>(N) / static_cast<double>(total)) { acc += types[k]->count; ++k; }
+			cls[order[r]] = static_cast<uint8_t>(k);
+		}
+	}
+	for (int y = 0; y < H; ++y)
+	{
+		for (int x = 0; x < W; ++x)
+		{
+			const size_t i = static_cast<size_t>(x) + static_cast<size_t>(y) * W;
+			MAPTILE &t = tiles[i];
+			t.height = static_cast<decltype(t.height)>(hLo + static_cast<int>(h01[i] * static_cast<float>(hHi - hLo)));
+			const uint32_t hv = hash2(x, y, salt ^ 0x77u);
+			const TypeStat &ts = *types[cls[i]];
+			// staerker gewichtet: haeufigste Kachel
+			const size_t pick = ts.top.size() == 1 ? 0 : (((hv >> 12) % 10u) < 6u ? 0 : 1 + ((hv >> 20) % static_cast<uint32_t>(ts.top.size() - 1)));
+			const uint16_t id = ts.top[std::min(pick, ts.top.size() - 1)].second;
+			t.texture = static_cast<uint16_t>(id | static_cast<uint16_t>(((hv >> 4) & 3u) << TILE_ROTSHIFT));
+			t.psObject = nullptr;
+		}
+	}
+	// sehr steile Felder werden Klippen (wenn die Heimatkarte Klippen hat)
+	if (cliffTile != 0xFFFF)
+	{
+		for (int y = 0; y < H - 1; ++y)
+		{
+			for (int x = 0; x < W - 1; ++x)
+			{
+				const int a = tiles[static_cast<size_t>(x) + static_cast<size_t>(y) * W].height, b = tiles[static_cast<size_t>(x + 1) + static_cast<size_t>(y) * W].height;
+				const int c = tiles[static_cast<size_t>(x) + static_cast<size_t>(y + 1) * W].height, d = tiles[static_cast<size_t>(x + 1) + static_cast<size_t>(y + 1) * W].height;
+				if (std::max({a, b, c, d}) - std::min({a, b, c, d}) > 150) { tiles[static_cast<size_t>(x) + static_cast<size_t>(y) * W].texture = cliffTile; }
+			}
+		}
+	}
+	debug(LOG_INFO, "modlayermap: Oberflaeche Planet %d erzeugt (%zu Bodenarten, Hoehe %d..%d)", planet + 1, types.size(), hLo, hHi);
+	return tiles;
+}
 
+// Hochorbit: Plattform-Mittelpunkte je Planet (fuer die Rohstoffe)
+std::vector<Pt> s_highCenters[modlayer::MAX_PLANETS];
+
+int spacePlatformTile()
+{
+	static int tile = -2;
+	if (tile != -2) { return tile; }
+	tile = -1;
+	char *buf = nullptr;
+	UDWORD size = 0;
+	if (loadFile("mf/spacetile.txt", &buf, &size, false) && buf != nullptr)
+	{
+		const int v = atoi(std::string(buf, size).c_str());
+		if (v > 0 && v < MOD_TILE_MAX) { tile = v; }
+		free(buf);
+	}
+	return tile;
+}
+
+/// (Nutzer 03.12. "Hochorbit ... Die Planeten haben die Verbindung ueber die Hochorbit-Ebene"; frueher eigene Weltraumkarten spacemaps.py):
+/// frei schwebende MF-Asteroiden-Plattformen (doppelt grosse MF-Formen) in der Weltraum-Leere, verbunden durch Gitter-Stege
+/// (Spannbaum + Querverbindungen, keine Sackgassen). Darunter haengt modspacemap die passenden MF-Asteroiden, dahinter die Himmelskugel.
+std::unique_ptr<MAPTILE[]> genHighOrbit(int planet, uint32_t pseed)
+{
+	const int W = s_w, H = s_h;
+	const size_t N = static_cast<size_t>(W) * static_cast<size_t>(H);
+	std::vector<uint8_t> plat(N, 0), bridge(N, 0);
+	Rng r(pseed ^ 0x3C3C3C3Cu);
+	const std::vector<IslandShape> &lib = islandLibrary();
+	// doppelt grosse MF-Formen; passen auf kleinen Karten nicht genug davon, auch einfach grosse
+	std::vector<int> fitBy[3];
+	for (int sc = 1; sc <= 2; ++sc)
+	{
+		for (size_t i = 0; i < lib.size(); ++i)
+		{
+			if (lib[i].preferred && lib[i].w * sc <= W - 2 * MARGIN - 8 && lib[i].h * sc <= H - 2 * MARGIN - 8) { fitBy[sc].push_back(static_cast<int>(i)); }
+		}
+		std::stable_sort(fitBy[sc].begin(), fitBy[sc].end(), [&](int a, int b) { return lib[static_cast<size_t>(a)].w * lib[static_cast<size_t>(a)].h > lib[static_cast<size_t>(b)].w * lib[static_cast<size_t>(b)].h; });
+	}
+	std::vector<Pt> &centers = s_highCenters[planet];
+	centers.clear();
+	struct Rect { int x0, y0, x1, y1; };
+	std::vector<Rect> placed;
+	auto gapTo = [&](int x0, int y0, int w, int h) {
+		int best = INT32_MAX;
+		for (const Rect &q : placed)
+		{
+			const int dx = std::max({0, q.x0 - (x0 + w), x0 - q.x1});
+			const int dy = std::max({0, q.y0 - (y0 + h), y0 - q.y1});
+			best = std::min(best, std::max(dx, dy));
+		}
+		return best;
+	};
+	const int wanted = std::clamp(W * H / 1800, 4, 9);
+	for (int tries = 0; tries < 600 && static_cast<int>(centers.size()) < wanted; ++tries)
+	{
+		const int SC = (tries < 250 && !fitBy[2].empty()) ? 2 : 1;
+		const std::vector<int> &fit = fitBy[SC];
+		if (fit.empty()) { break; }
+		const int bigPool = std::max(1, static_cast<int>(fit.size()) / 3);
+		const int pool = static_cast<int>(centers.size()) < 2 ? bigPool : static_cast<int>(fit.size());
+		const IslandShape &sh = lib[static_cast<size_t>(fit[static_cast<size_t>(r.range(pool))])];
+		const int sw = sh.w * SC, shh = sh.h * SC;
+		int bx = -1, by = -1, bestGap = -1;
+		for (int c = 0; c < 80; ++c)
+		{
+			const int cx = MARGIN + 2 + r.range(std::max(1, W - 2 * MARGIN - 4 - sw));
+			const int cy = MARGIN + 2 + r.range(std::max(1, H - 2 * MARGIN - 4 - shh));
+			const int gap = gapTo(cx, cy, sw, shh);
+			if (gap > bestGap) { bestGap = gap; bx = cx; by = cy; }
+		}
+		if (bx < 0 || bestGap < 6) { continue; }
+		placed.push_back({bx, by, bx + sw, by + shh});
+		for (int y = 0; y < shh; ++y)
+		{
+			for (int x = 0; x < sw; ++x)
+			{
+				if (sh.t[static_cast<size_t>(x / SC) + static_cast<size_t>(y / SC) * static_cast<size_t>(sh.w)] < 0) { continue; }
+				plat[static_cast<size_t>(bx + x) + static_cast<size_t>(by + y) * W] = 1;
+			}
+		}
+		// Mittelpunkt: das Plattformfeld, das der Rechteckmitte am naechsten liegt
+		Pt best{bx + sw / 2, by + shh / 2};
+		int bd = INT32_MAX;
+		for (int y = by; y < by + shh; ++y)
+		{
+			for (int x = bx; x < bx + sw; ++x)
+			{
+				if (!plat[static_cast<size_t>(x) + static_cast<size_t>(y) * W]) { continue; }
+				const int d = (x - (bx + sw / 2)) * (x - (bx + sw / 2)) + (y - (by + shh / 2)) * (y - (by + shh / 2));
+				if (d < bd) { bd = d; best = {x, y}; }
+			}
+		}
+		centers.push_back(best);
+	}
+	// Gitter-Stege: Spannbaum (Prim) + Querverbindungen, damit jede Plattform mindestens zwei Stege hat
+	const size_t n = centers.size();
+	std::vector<std::pair<size_t, size_t>> edges;
+	if (n > 1)
+	{
+		std::vector<bool> inn(n, false);
+		std::vector<long> dist(n, LONG_MAX);
+		std::vector<int> frm(n, -1);
+		dist[0] = 0;
+		auto d2 = [&](size_t a, size_t b) { const long dx = centers[a].x - centers[b].x, dy = centers[a].y - centers[b].y; return dx * dx + dy * dy; };
+		for (size_t it = 0; it < n; ++it)
+		{
+			size_t u = n;
+			for (size_t i = 0; i < n; ++i) { if (!inn[i] && (u == n || dist[i] < dist[u])) { u = i; } }
+			inn[u] = true;
+			if (frm[u] >= 0) { edges.emplace_back(static_cast<size_t>(frm[u]), u); }
+			for (size_t i = 0; i < n; ++i) { if (!inn[i] && d2(i, u) < dist[i]) { dist[i] = d2(i, u); frm[i] = static_cast<int>(u); } }
+		}
+		auto deg = [&](size_t i) { size_t k = 0; for (const auto &e : edges) { k += (e.first == i || e.second == i) ? 1 : 0; } return k; };
+		auto has = [&](size_t a, size_t b) { for (const auto &e : edges) { if ((e.first == a && e.second == b) || (e.first == b && e.second == a)) { return true; } } return false; };
+		for (size_t i = 0; i < n; ++i)
+		{
+			std::vector<size_t> opts;
+			for (size_t j = 0; j < n; ++j) { if (j != i) { opts.push_back(j); } }
+			std::stable_sort(opts.begin(), opts.end(), [&](size_t a, size_t b) { return d2(i, a) < d2(i, b); });
+			for (const size_t j : opts) { if (deg(i) >= 2) { break; } if (!has(i, j)) { edges.emplace_back(i, j); } }
+		}
+		for (const auto &e : edges)
+		{
+			const Pt a = centers[e.first], b = centers[e.second];
+			const int steps = std::max(std::abs(b.x - a.x), std::abs(b.y - a.y)) * 2 + 1;
+			for (int k = 0; k <= steps; ++k)
+			{
+				const int x = a.x + (b.x - a.x) * k / steps, y = a.y + (b.y - a.y) * k / steps;
+				for (int oy = -1; oy <= 1; ++oy)
+				{
+					for (int ox = -1; ox <= 1; ++ox)
+					{
+						const int xi = x + ox, yi = y + oy;
+						if (xi >= 2 && yi >= 2 && xi < W - 2 && yi < H - 2) { bridge[static_cast<size_t>(xi) + static_cast<size_t>(yi) * W] = 1; }
+					}
+				}
+			}
+		}
+	}
+	auto tiles = std::make_unique<MAPTILE[]>(N);
+	const int platTile = spacePlatformTile();
+	for (int y = 0; y < H; ++y)
+	{
+		for (int x = 0; x < W; ++x)
+		{
+			const size_t i = static_cast<size_t>(x) + static_cast<size_t>(y) * W;
+			MAPTILE &t = tiles[i];
+			t.height = 80;   // wie die frueheren Weltraumkarten: alles eben
+			if (plat[i]) { const int pt = platformTile(x, y); t.texture = static_cast<uint16_t>(platTile > 0 ? platTile : MOD_TILE_ISLAND0 + std::max(0, pt)); }
+			else if (bridge[i]) { t.texture = MOD_TILE_SPACEBRIDGE; }
+			else { t.texture = MOD_TILE_SPACEVOID; }
+			t.psObject = nullptr;
+		}
+	}
+	debug(LOG_INFO, "modlayermap: Hochorbit Planet %d erzeugt (%zu Plattformen, %zu Stege)", planet + 1, n, edges.size());
+	return tiles;
+}
+
+bool buildLayer(Layer layer, const Palette &pal)
+{
+	const int W = s_w, H = s_h;
+	const int planet = layer.planet();
+	const uint32_t pseed = planetSeed(planet);
+	Rng r(pseed ^ (layer == modlayer::UNDERGROUND ? 0xA5A5A5A5u : 0x5A5A5A5Au));
 	WorldMapState tmp;
 	tmp.width = W;
 	tmp.height = H;
-	tmp.tiles = makeTiles(layer, g, pal, seed ^ (static_cast<uint32_t>(layer) * 977u));
+	switch (layer.kind())
+	{
+	case modlayer::UNDERGROUND:
+	case modlayer::ORBIT:
+	{
+		Grid g(W, H);
+		// MF-treu: der Untergrund beginnt als massiver Fels (leeres Raster); Gaenge entstehen nur durch Bohren, eine kleine Kammer legt der
+		// Schacht frei (openSite). Der fruehere Zufalls-Hoehlengenerator und die automatische Gang-Anbindung sind entfernt.
+		if (layer == modlayer::ORBIT) { genOrbitGrid(g, r, planet); computeOrbitFloor(planet); }
+		tmp.tiles = makeTiles(layer, g, pal, pseed ^ (static_cast<uint32_t>(layer.kind()) * 977u));
+		break;
+	}
+	case modlayer::SURFACE: tmp.tiles = genPlanetSurface(planet, pseed); break;
+	case modlayer::HIGHORBIT: tmp.tiles = genHighOrbit(planet, pseed); break;
+	}
 	if (!mapSetupLayerWorld(tmp))
 	{
 		return false;
 	}
-	Slot &s = s_slot[layer];
+	Slot &s = s_slot[layer.index()];
 	s.tiles = std::move(tmp.tiles);
 	for (size_t i = 0; i < s.blockMap.size(); ++i) { s.blockMap[i] = std::move(tmp.blockMap[i]); }
 	for (size_t i = 0; i < s.auxMap.size(); ++i) { s.auxMap[i] = std::move(tmp.auxMap[i]); }
@@ -811,7 +1141,8 @@ bool buildLayer(Layer layer, const Palette &pal, uint32_t seed)
 
 void freeSlots()
 {
-	for (int i = 0; i < NL; ++i) { s_slot[i] = Slot(); }
+	for (int i = 0; i < NL; ++i) { s_slot[i] = Slot(); s_have[i] = false; }
+	for (auto &c : s_highCenters) { c.clear(); }
 }
 
 } // namespace
@@ -846,18 +1177,18 @@ Layer viewLayer()
 
 void bring(Layer l)
 {
-	if (!s_built || l == s_resident) { return; }
-	if (s_resident == modlayer::SURFACE)
+	if (!s_built || l == s_resident || !s_have[l.index()]) { return; }
+	if (s_resident == modlayer::HOME)
 	{
 		// Der Gefahrenkarten-Thread liest gameWorld.map.auxMap: vor dem Wegschalten der Oberflaeche anhalten
 		s_parked = mapDangerSerializeBegin();
 	}
 	Slot tmp;
 	takeFromWorld(tmp);
-	putIntoWorld(s_slot[l]);
-	s_slot[s_resident] = std::move(tmp);
+	putIntoWorld(s_slot[l.index()]);
+	s_slot[s_resident.index()] = std::move(tmp);
 	s_resident = l;
-	if (l == modlayer::SURFACE && s_parked)
+	if (l == modlayer::HOME && s_parked)
 	{
 		mapDangerSerializeEnd(true);
 		s_parked = false;
@@ -866,7 +1197,7 @@ void bring(Layer l)
 
 Scope::Scope(Layer l) : prev_(s_resident), active_(false)
 {
-	if (!s_built || l == s_resident) { return; }
+	if (!s_built || l == s_resident || !s_have[l.index()]) { return; }
 	bring(l);
 	active_ = true;
 	++s_scopeDepth;
@@ -882,6 +1213,63 @@ Scope::~Scope()
 
 void placeHomes();
 
+/// (03.12.) Rohstoffe auf den weiteren Planeten und im Hochorbit - nur in einer neuen Partie (im Spielstand stehen sie schon als Objekte)
+void placeExtras()
+{
+	if (modlayer::extrasPlaced()) { return; }
+	modlayer::setExtrasPlaced(true);
+	FEATURE_STATS *oil = nullptr;
+	for (FEATURE_STATS &fs : asFeatureStats) { if (fs.subType == FEAT_OIL_RESOURCE) { oil = &fs; break; } }
+	if (oil == nullptr) { return; }
+	size_t count = 0;
+	auto put = [&](Layer l, int x, int y) {
+		FEATURE *f = buildFeature(gameWorld, oil, static_cast<UDWORD>(world_coord(x) + TILE_UNITS / 2), static_cast<UDWORD>(world_coord(y) + TILE_UNITS / 2), false);
+		if (f != nullptr) { modlayer::assignLayer(f, l); ++count; }
+	};
+	for (int planet = 0; planet < modlayer::config().planets; ++planet)
+	{
+		const Layer surf = Layer::of(planet, modlayer::SURFACE);
+		if (planet > 0 && s_have[surf.index()])
+		{
+			Scope sc(surf);
+			WorldMapState &m = gameWorld.map;
+			Rng r(planetSeed(planet) ^ 0x0111u);
+			const int want = std::clamp(8 + 2 * static_cast<int>(game.maxPlayers), 8, 28);
+			std::vector<Pt> got;
+			for (int tries = 0; tries < want * 40 && static_cast<int>(got.size()) < want; ++tries)
+			{
+				const int x = 6 + r.range(std::max(1, m.width - 12)), y = 6 + r.range(std::max(1, m.height - 12));
+				const MAPTILE *t = mapTile(m, x, y);
+				if (t->psObject != nullptr || terrainType(t) == TER_CLIFFFACE || terrainType(t) == TER_WATER) { continue; }
+				bool tooClose = false;
+				for (const Pt &p : got) { if ((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y) < 64) { tooClose = true; break; } }
+				if (tooClose) { continue; }
+				got.push_back({x, y});
+				put(surf, x, y);
+			}
+		}
+		const Layer high = Layer::of(planet, modlayer::HIGHORBIT);
+		if (s_have[high.index()])
+		{
+			Scope sc(high);
+			WorldMapState &m = gameWorld.map;
+			for (const Pt &c : s_highCenters[planet])
+			{
+				for (const int dx : { -2, 2 })
+				{
+					const int x = c.x + dx, y = c.y;
+					if (!tileOnMap(m, x, y)) { continue; }
+					const MAPTILE *t = mapTile(m, x, y);
+					const unsigned tn = TileNumber_tile(t->texture);
+					if (t->psObject != nullptr || tn == MOD_TILE_SPACEVOID || tn == MOD_TILE_SPACEBRIDGE) { continue; }
+					put(high, x, y);
+				}
+			}
+		}
+	}
+	debug(LOG_INFO, "modlayermap: %zu Oelquellen auf weiteren Planeten / im Hochorbit", count);
+}
+
 bool ensureWorlds()
 {
 	ModLoadTimer modTimer("Ebenen-Karten (Untergrund/Orbit)", 50);   // MOD 16.11.
@@ -892,14 +1280,7 @@ bool ensureWorlds()
 	}
 	if (s_failed || !modcombot::ready()) { return false; }
 	if (gameWorld.map.tiles == nullptr || gameWorld.map.width < 24 || gameWorld.map.height < 24) { return false; }
-	if (s_resident != modlayer::SURFACE) { return false; }
-	if (modspacemap::active())
-	{
-		// (02.12.) Weltraumkarten sind selbst der Weltraum: kein Untergrund, kein Wolken-Orbit
-		debug(LOG_INFO, "modlayermap: Weltraumkarte - keine Untergrund-/Orbit-Ebene");
-		s_failed = true;
-		return false;
-	}
+	if (s_resident != modlayer::HOME) { return false; }
 
 	s_w = gameWorld.map.width;
 	s_h = gameWorld.map.height;
@@ -916,24 +1297,38 @@ bool ensureWorlds()
 	const uint32_t seed = hashStr(s_mapName) ^ (static_cast<uint32_t>(s_w) * 7919u) ^ (static_cast<uint32_t>(s_h) * 104729u);
 	s_seed = seed;
 
-	if (!buildLayer(modlayer::UNDERGROUND, pal, seed) || !buildLayer(modlayer::ORBIT, pal, seed))
+	// (Nutzer 03.12.) alle Ebenen der Partie (Gefechtsmenue: Planeten, Ebenen an/aus) - je Planet zuerst die Oberflaeche (der Orbit-Boden
+	// und die Hochorbit-Lage haengen an ihr), dann Untergrund, Orbit, Hochorbit. Alles einmal beim Start (Spielzustand, auf jedem Rechner gleich)
+	s_have[modlayer::HOME.index()] = true;
+	std::vector<Layer> made;
+	for (int planet = 0; planet < modlayer::config().planets; ++planet)
 	{
-		debug(LOG_ERROR, "modlayermap: Zusatzkarten konnten nicht erzeugt werden");
-		freeSlots();
-		s_failed = true;
-		return false;
+		for (const Kind k : { modlayer::SURFACE, modlayer::UNDERGROUND, modlayer::ORBIT, modlayer::HIGHORBIT })
+		{
+			const Layer l = Layer::of(planet, k);
+			if (l == modlayer::HOME || !modlayer::exists(l)) { continue; }
+			if (!buildLayer(l, pal))
+			{
+				debug(LOG_ERROR, "modlayermap: Ebene %s konnte nicht erzeugt werden", modlayer::displayName(l).c_str());
+				freeSlots();
+				s_failed = true;
+				return false;
+			}
+			s_have[l.index()] = true;
+			made.push_back(l);
+		}
 	}
 	s_built = true;
 
 	// Beleuchtung der neuen Karten (liest die aktive Karte, darum kurz hineinschalten)
-	for (const Layer l : { modlayer::UNDERGROUND, modlayer::ORBIT })
+	for (const Layer l : made)
 	{
 		Scope sc(l);
 		initLighting(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height);
 		if (l == modlayer::UNDERGROUND) { shadeUnderground(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height); }
 		preProcessVisibility(gameWorld.map);
 	}
-	debug(LOG_INFO, "modlayermap: Untergrund- und Orbit-Karte erzeugt (%d x %d, Startwert %08X)", s_w, s_h, seed);
+	debug(LOG_INFO, "modlayermap: %zu Zusatzebenen erzeugt (%d Planeten, %d x %d, Startwert %08X)", made.size(), modlayer::config().planets, s_w, s_h, seed);
 	return true;
 }
 
@@ -953,6 +1348,7 @@ void placeHomes()
 		(void)at;   // MF: unter der Basis gibt es keine Kammer; nur der Schacht legt eine frei
 	}
 	s_deferRefresh = false;
+	placeExtras();
 	if (s_pendingRefresh)
 	{
 		s_pendingRefresh = false;
@@ -967,16 +1363,35 @@ void setView(Layer l)
 {
 	if (!s_built)
 	{
-		s_view = modlayer::SURFACE;
+		s_view = modlayer::HOME;
 		return;
 	}
-	if (s_scopeDepth > 0) { return; }   // nicht innerhalb der Spielschleife umbauen
+	if (s_scopeDepth > 0 || !s_have[l.index()]) { return; }   // nicht innerhalb der Spielschleife umbauen; Ebene gibt es nicht
 	if (l == s_view && l == s_resident) { return; }
-	// (03.12.) Gelaende der bisher angezeigten Ebene aufheben (statt beim Zurueckwechseln neu aufzubauen)
+	// (03.12.) Gelaende der bisher angezeigten Ebene aufheben (statt beim Zurueckwechseln neu aufzubauen) - hoechstens MAX_CACHED_TERRAIN
+	// Ebenen, die am laengsten nicht gezeigte faellt heraus (Grafikspeicher)
 	if (s_resident == s_view)
 	{
 		TerrainRenderStatePtr st = terrainTakeState(gameWorld.map);
-		if (st && !s_dirtyView) { s_terrain[static_cast<int>(s_view)] = std::move(st); }
+		if (st && !s_dirtyView)
+		{
+			s_terrain[s_view.index()] = std::move(st);
+			s_terrainUse[s_view.index()] = ++s_useClock;
+			int cached = 0;
+			for (int i = 0; i < NL; ++i) { cached += s_terrain[i] ? 1 : 0; }
+			while (cached > MAX_CACHED_TERRAIN)
+			{
+				int oldest = -1;
+				for (int i = 0; i < NL; ++i)
+				{
+					if (s_terrain[i] && i != l.index() && (oldest < 0 || s_terrainUse[i] < s_terrainUse[oldest])) { oldest = i; }
+				}
+				if (oldest < 0) { break; }
+				s_terrain[oldest].reset();
+				s_pendingDirty[oldest].clear();
+				--cached;
+			}
+		}
 	}
 	s_view = l;
 	bring(l);
@@ -986,7 +1401,7 @@ void setView(Layer l)
 bool interceptTileDirty(int tileX, int tileY)
 {
 	if (!s_built || s_resident == s_view) { return false; }
-	const int r = static_cast<int>(s_resident);
+	const int r = s_resident.index();
 	if (!s_stale[r])
 	{
 		if (s_pendingDirty[r].size() >= MAX_PENDING_DIRTY) { s_stale[r] = true; s_pendingDirty[r].clear(); }
@@ -998,18 +1413,19 @@ bool interceptTileDirty(int tileX, int tileY)
 bool interceptAllDirty()
 {
 	if (!s_built || s_resident == s_view) { return false; }
-	s_stale[static_cast<int>(s_resident)] = true;
-	s_pendingDirty[static_cast<int>(s_resident)].clear();
+	s_stale[s_resident.index()] = true;
+	s_pendingDirty[s_resident.index()].clear();
 	return true;
 }
 
 void tick()
 {
 	if (s_built && s_dirtyView && s_scopeDepth == 0) { rebuildDisplay(); }
-	if (s_built && s_view == modlayer::ORBIT && (s_floorStamp == 0 || realTime - s_floorStamp > 4000))   // (17.11.) Basis im Planetenboden
+	const int vp = s_view.planet();
+	if (s_built && s_view == modlayer::ORBIT && (s_floorStamp[vp] == 0 || realTime - s_floorStamp[vp] > 4000))   // (17.11.) Basis im Planetenboden
 	{
-		s_floorStamp = std::max(1u, realTime);
-		refreshOrbitBase();
+		s_floorStamp[vp] = std::max(1u, realTime);
+		refreshOrbitBase(vp);
 	}
 }
 
@@ -1029,10 +1445,10 @@ bool isSolid(Layer l, int tileX, int tileY)
 	return terrainType(mapTile(gameWorld.map, tileX, tileY)) == TER_CLIFFFACE;
 }
 
-void openSite(int tileX, int tileY, int player, int rad, int revealRad)
+void openSite(Layer under, int tileX, int tileY, int player, int rad, int revealRad)
 {
-	if (!s_built) { return; }
-	Scope sc(modlayer::UNDERGROUND);
+	if (!s_built || under != modlayer::UNDERGROUND || !s_have[under.index()]) { return; }
+	Scope sc(under);
 	WorldMapState &m = gameWorld.map;
 	const int W = m.width, H = m.height;
 	if (tileX < MARGIN + 2 || tileY < MARGIN + 2 || tileX >= W - MARGIN - 2 || tileY >= H - MARGIN - 2) { return; }
@@ -1061,8 +1477,8 @@ void openSite(int tileX, int tileY, int player, int rad, int revealRad)
 	// MF-treu: Gaenge entstehen nur durch Bohren (Bohrfahrzeug), nie von selbst.
 
 	// Kacheln neu setzen (Hoehen nach der Eckpunkt-Regel)
-	const uint32_t salt = s_seed ^ (static_cast<uint32_t>(modlayer::UNDERGROUND) * 977u);
-	auto fresh = makeTiles(modlayer::UNDERGROUND, g, pal, salt);
+	const uint32_t salt = planetSeed(under.planet()) ^ (static_cast<uint32_t>(modlayer::UNDERGROUND) * 977u);
+	auto fresh = makeTiles(under, g, pal, salt);
 	// nur die geaenderten Bereiche uebernehmen (Erkundungsstand u.a. bleibt)
 	for (int y = 0; y < H; ++y)
 	{
@@ -1099,15 +1515,15 @@ void openSite(int tileX, int tileY, int player, int rad, int revealRad)
 		initLighting(m, 0, 0, static_cast<UDWORD>(W), static_cast<UDWORD>(H));
 		shadeUnderground(m, 0, 0, W, H);
 	}
-	markLayerDirty(modlayer::UNDERGROUND);
+	markLayerDirty(under);
 }
 
-std::vector<int> s_drillLog;   // MOD (17.11.): gebohrte Untergrund-Felder in Reihenfolge (x, y, Spieler, Aufdeckradius) - Spielstand
+std::vector<int> s_drillLog;   // MOD (17.11.): gebohrte Untergrund-Felder in Reihenfolge (x, y, Spieler + 1000 x Planet, Aufdeckradius) - Spielstand
 
-bool drillTile(int tileX, int tileY, int player, int revealRad)
+bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad)
 {
-	if (!s_built) { return false; }
-	Scope sc(modlayer::UNDERGROUND);
+	if (!s_built || under != modlayer::UNDERGROUND || !s_have[under.index()]) { return false; }
+	Scope sc(under);
 	WorldMapState &m = gameWorld.map;
 	const int W = m.width, H = m.height;
 	if (tileX < MARGIN || tileY < MARGIN || tileX >= W - MARGIN || tileY >= H - MARGIN) { return false; }
@@ -1117,7 +1533,7 @@ bool drillTile(int tileX, int tileY, int player, int revealRad)
 	if (isOpen(tileX, tileY)) { return false; }
 	Palette pal;
 	if (!pickPalette(pal)) { return false; }
-	const uint32_t salt = s_seed ^ (static_cast<uint32_t>(modlayer::UNDERGROUND) * 977u);
+	const uint32_t salt = planetSeed(under.planet()) ^ (static_cast<uint32_t>(modlayer::UNDERGROUND) * 977u);
 	// das Feld selbst wird Boden
 	{
 		MAPTILE &t = m.tiles[static_cast<size_t>(tileX) + static_cast<size_t>(tileY) * W];
@@ -1166,8 +1582,8 @@ bool drillTile(int tileX, int tileY, int player, int revealRad)
 	initLighting(m, static_cast<UDWORD>(std::max(0, tileX - 3)), static_cast<UDWORD>(std::max(0, tileY - 3)),
 	             static_cast<UDWORD>(std::min(W, tileX + 5)), static_cast<UDWORD>(std::min(H, tileY + 5)));
 	shadeUnderground(m, tileX - 3, tileY - 3, tileX + 5, tileY + 5);
-	markLayerDirty(modlayer::UNDERGROUND);
-	s_drillLog.insert(s_drillLog.end(), {tileX, tileY, player, revealRad});   // MOD (17.11.): fuer den Spielstand
+	markLayerDirty(under);
+	s_drillLog.insert(s_drillLog.end(), {tileX, tileY, player + 1000 * under.planet(), revealRad});   // MOD (17.11.): fuer den Spielstand
 	return true;
 }
 
@@ -1280,25 +1696,25 @@ int platformTile(int x, int y)
 
 const std::vector<IslandModel> &orbitIslandModels()
 {
-	return s_islandModels;
+	return s_islandModels[s_view.planet()];
 }
 
 bool orbitFloorColour(int x, int y, uint8_t rgb[3])
 {
-	if (resident() != modlayer::ORBIT || s_floorRgb.empty()) { return false; }
+	if (resident() != modlayer::ORBIT || s_floorRgb[s_resident.planet()].empty()) { return false; }
 	x = std::clamp(x, 0, s_floorW - 1);
 	y = std::clamp(y, 0, s_floorH - 1);
-	const uint8_t *c = &s_floorRgb[(static_cast<size_t>(x) + static_cast<size_t>(y) * s_floorW) * 3];
+	const uint8_t *c = &s_floorRgb[s_resident.planet()][(static_cast<size_t>(x) + static_cast<size_t>(y) * s_floorW) * 3];
 	rgb[0] = c[0]; rgb[1] = c[1]; rgb[2] = c[2];
 	return true;
 }
 
 void reset()
 {
-	if (s_built && s_resident != modlayer::SURFACE)
+	if (s_built && s_resident != modlayer::HOME)
 	{
 		s_scopeDepth = 0;
-		bring(modlayer::SURFACE);
+		bring(modlayer::HOME);
 	}
 	if (s_parked)
 	{
@@ -1306,18 +1722,22 @@ void reset()
 		s_parked = false;
 	}
 	s_drillLog.clear();      // MOD 17.11. (Spielstand)
-	s_floorRgb.clear();      // MOD 17.11.
-	s_floorBase.clear();
-	s_floorStamp = 0;
-	s_islandModels.clear();  // MOD 16.11. 22:58
+	for (int p = 0; p < modlayer::MAX_PLANETS; ++p)
+	{
+		s_floorRgb[p].clear();      // MOD 17.11.
+		s_floorBase[p].clear();
+		s_floorStamp[p] = 0;
+		s_islandModels[p].clear();  // MOD 16.11. 22:58
+	}
 	s_floorW = s_floorH = 0;
 	freeSlots();
 	s_built = false;
 	s_failed = false;
-	s_resident = modlayer::SURFACE;
-	s_view = modlayer::SURFACE;
+	s_resident = modlayer::HOME;
+	s_view = modlayer::HOME;
 	s_dirtyView = false;
-	for (int i = 0; i < NL; ++i) { s_terrain[i].reset(); s_stale[i] = false; s_pendingDirty[i].clear(); }
+	for (int i = 0; i < NL; ++i) { s_terrain[i].reset(); s_stale[i] = false; s_pendingDirty[i].clear(); s_terrainUse[i] = 0; }
+	s_useClock = 0;
 	s_scopeDepth = 0;
 	s_w = s_h = 0;
 	s_mapName.clear();

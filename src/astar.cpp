@@ -1242,7 +1242,7 @@ void fpathSetBlockingMap(PATHJOB *psJob)
 	type.moveType = psJob->moveType;
 	type.houseAccess = psJob->houseAccess;
 	type.heavy = psJob->heavy;
-	type.layer = static_cast<int>(modlayermap::resident());   // MOD: Ebenen - gameWorld.map ist hier die Karte der Ebene der Einheit
+	type.layer = modlayermap::resident().index();   // MOD: Ebenen - gameWorld.map ist hier die Karte der Ebene der Einheit
 
 	// Find the map.
 	auto i = std::find_if(fpathBlockingMaps.begin(), fpathBlockingMaps.end(), [&](std::shared_ptr<PathBlockingMap> const &ptr) {

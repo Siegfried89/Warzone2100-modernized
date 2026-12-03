@@ -154,6 +154,7 @@
 #include "cameratrace.h"
 #include "modpick.h"
 #include "modoilui.h"
+#include "modbeam.h"   // MOD (03.12.)
 
 
 /********************  Prototypes  ********************/
@@ -1619,6 +1620,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	modguard::run("modtracks", [&] { modtracks::draw3D(viewMatrix); });   // MOD (18.11.): Fahrspuren
 	modguard::run("modrocket", [&] { modrocket::draw3D(viewMatrix); });   // MOD (17.11. 20:56): Raketen im Silo, Countdown-Dampf, Start   // MOD (17.11. 20:44): warmweisse Nachtlichter an Masten, Kraenen, Tuermen, Gebaeuden
 	display3DProjectiles(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
+	modguard::run("modbeam", [&] { modbeam::draw(viewMatrix); });   // MOD (03.12.): Laserstrahlen wie Supreme Commander / C&C3
 	wzPerfEnd(PERF_MODEL_INIT);
 
 	wzPerfBegin(PERF_PARTICLES, "3D scene - particles");
@@ -2019,7 +2021,8 @@ static bool projectileDrawnAsEffect(const WEAPON_STATS *psStats)
 		|| psStats->weaponSubClass == WSC_COMMAND
 		|| psStats->weaponSubClass == WSC_ELECTRONIC
 		|| psStats->weaponSubClass == WSC_EMP
-		|| psStats->weaponSubClass == WSC_LAS_SAT;   // MOD (21:34): immer als Effekt (Laser vom Himmel)
+		|| psStats->weaponSubClass == WSC_LAS_SAT    // MOD (21:34): immer als Effekt (Laser vom Himmel)
+		|| modbeam::isBeamWeapon(psStats);         // MOD (03.12.): Laser = durchgehender Strahl (modbeam)
 }
 
 static void pushProjectileLight(LightingData &lightData, const Vector3i &lightPosition, const ProjectileLight &projectileLight)
@@ -2653,7 +2656,7 @@ bool clipFeatureOnScreen(FEATURE *psFeature)
 static void displayOrbitAsteroids(const glm::mat4 &viewMatrix)
 {
 	// (01.12. 23:46) auch im Weltraum-Gefecht: Asteroiden unter den Plattformen (modspacemap)
-	const bool space = modspacemap::active() && modlayermap::viewLayer() == modlayer::SURFACE;
+	const bool space = modspacemap::active();   // Hochorbit: Asteroiden unter den Plattformen
 	if (modlayermap::viewLayer() != modlayer::ORBIT && !space) { return; }
 	static std::map<std::string, const iIMDShape *> cache;
 	static unsigned cacheGen = 0;
@@ -5662,15 +5665,15 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 	{
 		return;
 	}
-	// MOD (Wunsch 01.12. 18:53/18:57): Gefecht im tiefen Weltraum - Himmelskugel mit Sternen und farbigen Nebeln rundum (auch unter der
+	// MOD (Wunsch 01.12. 18:53/18:57, 03.12.): Hochorbit - Himmelskugel mit Sternen und farbigen Nebelfeldern rundum (auch unter der
 	// Karte), dreht sich kaum merklich
 	if (modspacemap::active())
 	{
 		pie_DrawSkySphere("texpages/page-1473-spacesky.png", skybox_scale, projectionMatrix, skyboxViewMatrix * glm::rotate(RADIANS(wind * 0.1f), glm::vec3(0.f, 1.f, 0.f)));
-		// (Nutzer 03.12. 15:23) Gasriese weit unten, ferne Sonne - welcher Planet, haengt fest an der Karte
+		// (Nutzer 03.12. 15:23) Gasriese weit unten, ferne Sonne - welcher Gasriese, haengt fest an Karte und Planet
 		uint32_t mapHash = 2166136261u;   // FNV-1a: auf allen Systemen gleich
 		for (const char *c = game.map; *c != '\0'; ++c) { mapHash = (mapHash ^ static_cast<uint8_t>(*c)) * 16777619u; }
-		pie_DrawSpaceBodies(static_cast<int>(mapHash % 4), skybox_scale * 0.98f,
+		pie_DrawSpaceBodies(static_cast<int>((mapHash + static_cast<uint32_t>(modlayermap::viewLayer().planet())) % 4), skybox_scale * 0.98f,
 		                    static_cast<float>(graphicsTime) / 1000.f, projectionMatrix, skyboxViewMatrix);
 		return;
 	}
@@ -5785,7 +5788,7 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 bool display3d_surroundingsFirst()
 {
 	// (01.12. 23:46) Weltraum-Gefecht: Himmelskugel zuerst, die Leere zwischen den Plattformen zeichnet nichts
-	return modlayermap::viewLayer() == modlayer::ORBIT || (modspacemap::active() && modlayermap::viewLayer() == modlayer::SURFACE);
+	return modlayermap::viewLayer() == modlayer::ORBIT || modspacemap::active();
 }
 
 /// Camera height for a given averaged terrain height
@@ -5978,7 +5981,7 @@ static void trackHeight(float desiredHeight)
 	{
 		static int lx = INT32_MIN, lz = 0, lry = 0, lrx = 0, lview = -1;
 		static float ldist = -1.f;
-		const int view = static_cast<int>(modlayermap::viewLayer());
+		const int view = modlayermap::viewLayer().index();
 		const float dist = getViewDistance();
 		const bool moved = playerPos.p.x != lx || playerPos.p.z != lz || playerPos.r.y != lry || playerPos.r.x != lrx
 		                   || view != lview || std::fabs(dist - ldist) > 0.5f;

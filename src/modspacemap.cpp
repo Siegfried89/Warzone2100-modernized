@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// MOD: Weltraumkarten (eigene Spielwelt, freischwebende Asteroiden-Plattformen) - siehe modspacemap.h
+// MOD: Hochorbit (Weltraum-Ebene je Planet, freischwebende Asteroiden-Plattformen) - siehe modspacemap.h
 #include "modspacemap.h"
+#include "modlayer.h"
 
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <unordered_map>
 
 #include "lib/framework/frame.h"
 #include "lib/gamelib/gtime.h"
@@ -37,17 +39,17 @@ namespace
 bool s_active = false;
 const MAPTILE *s_keyTiles = nullptr;   // fuer welche Karte s_active gilt (Ebenenwechsel tauscht die aktive Karte)
 int s_keyW = 0, s_keyH = 0;
-bool s_rocksBuilt = false;
 bool s_rulesDone = false;
-std::vector<modlayermap::IslandModel> s_rocks;
+// Asteroiden je Hochorbit-Karte (jeder Planet hat seine eigene; Schluessel = Kachelfeld der Karte)
+std::unordered_map<const MAPTILE *, std::vector<modlayermap::IslandModel>> s_rocks;
+const std::vector<modlayermap::IslandModel> kNoRocks;
 
 unsigned tileOf(const WorldMapState &m, int x, int y) { return TileNumber_tile(mapTile(m, x, y)->texture); }
 
 /// Asteroiden unter den Plattformen: je zusammenhaengendes Plattform-Gebiet (ohne Stege und Leere) ein MF-Asteroid in passender Form
-void buildRocks()
+void buildRocks(std::vector<modlayermap::IslandModel> &out)
 {
-	s_rocks.clear();
-	s_rocksBuilt = true;
+	out.clear();
 	const WorldMapState &m = gameWorld.map;
 	const int W = m.width, H = m.height;
 	if (W <= 0 || H <= 0 || m.tiles == nullptr) { return; }
@@ -93,11 +95,11 @@ void buildRocks()
 					const std::string sp = "mfspace" + rm.model.substr(2);
 					if (modelGet(WzString::fromUtf8(sp)) != nullptr) { rm.model = sp; }
 				}
-				s_rocks.push_back(rm);
+				out.push_back(rm);
 			}
 		}
 	}
-	debug(LOG_INFO, "MOD Weltraum: %zu Asteroiden unter den Plattformen", s_rocks.size());
+	debug(LOG_INFO, "MOD Hochorbit: %zu Asteroiden unter den Plattformen", out.size());
 }
 }
 
@@ -121,20 +123,10 @@ bool structureAllowed(const STRUCTURE_STATS *s)
 
 void tick()
 {
-	if (s_rulesDone || !active()) { return; }
+	if (s_rulesDone || !modlayer::kindEnabled(modlayer::HIGHORBIT) || gameTime < 1000) { return; }
 	s_rulesDone = true;
-	// Forschung "Cyborgfabrik" (Bauwerk + Cyborg-Koerper/-Beine) und MG-Cyborg fuer alle: im Weltraum gibt es keine andere Fabrik -
-	// so hat man dort ab Start, was man auf Planeten mit Fabrik und MG-Fahrzeug hat
-	for (const char *name : {"R-Struc-Factory-Cyborg", "R-Cyborg-Wpn-MG"})
-	{
-		RESEARCH *r = getResearch(name);
-		if (r == nullptr || r->index >= asResearch.size()) { continue; }
-		for (unsigned p = 0; p < MAX_PLAYERS; ++p)
-		{
-			if (!IsResearchCompleted(&asPlayerResList[p][r->index])) { researchResult(r->index, static_cast<UBYTE>(p), false, nullptr, false); }
-		}
-	}
-	// Raumschiff-Werft und Raumschiff-Antrieb ab Start (die Raumschiffe selbst baut man in der Hull Forge)
+	// Raumschiff-Werft und Raumschiff-Antrieb ab Start, sobald es einen Hochorbit gibt (die Raumschiffe selbst baut man in der Hull Forge;
+	// die Werft steht nur im Hochorbit - dorthin kommt man mit der Rakete oder dem Transporter)
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 	{
 		for (unsigned i = 0; i < numStructureStats; ++i)
@@ -147,32 +139,20 @@ void tick()
 			if (asPropulsionStats[i].spaceDrive) { apCompLists[p][COMP_PROPULSION][i] = AVAILABLE; }
 		}
 	}
-	debug(LOG_INFO, "MOD Weltraum: Cyborgfabrik, MG-Cyborg, Raumschiff-Werft und -Antrieb ab Start");
-}
-
-bool isSpaceLevel(const std::string &levelName)
-{
-	return levelName.rfind("Sk-Weltraum-", 0) == 0;
+	debug(LOG_INFO, "MOD Hochorbit: Raumschiff-Werft und -Antrieb ab Start");
 }
 
 bool active()
 {
 	const WorldMapState &m = gameWorld.map;
-	if (!bMultiPlayer || m.tiles == nullptr || m.width <= 0 || m.height <= 0) { return false; }
+	if (m.tiles == nullptr || m.width <= 0 || m.height <= 0) { return false; }
 	if (m.tiles.get() != s_keyTiles || m.width != s_keyW || m.height != s_keyH)
 	{
 		s_keyTiles = m.tiles.get(); s_keyW = m.width; s_keyH = m.height;
 		size_t voids = 0;
 		const size_t n = static_cast<size_t>(m.width) * static_cast<size_t>(m.height);
 		for (size_t i = 0; i < n; ++i) { if (TileNumber_tile(m.tiles[i].texture) == MOD_TILE_SPACEVOID) { ++voids; } }
-		const bool was = s_active;
-		s_active = voids * 20 >= n;   // mindestens 5 % Leere
-		s_rocksBuilt = false;
-		if (s_active && !was)
-		{
-			debug(LOG_INFO, "MOD Weltraum: Weltraumkarte erkannt (%zu von %zu Feldern Leere)", voids, n);
-			setDefaultFogColour();   // dunkler Weltraum-Dunst (falls die Ansicht vor dem Laden der Karte eingerichtet wurde)
-		}
+		s_active = voids * 20 >= n;   // mindestens 5 % Leere = Hochorbit-Karte
 	}
 	return s_active;
 }
@@ -218,15 +198,18 @@ void drawGrates(const glm::mat4 &viewMatrix)
 
 const std::vector<modlayermap::IslandModel> &rocks()
 {
-	if (active() && !s_rocksBuilt) { buildRocks(); }
-	return s_rocks;
+	if (!active()) { return kNoRocks; }
+	const auto it = s_rocks.find(gameWorld.map.tiles.get());
+	if (it != s_rocks.end()) { return it->second; }
+	std::vector<modlayermap::IslandModel> &v = s_rocks[gameWorld.map.tiles.get()];
+	buildRocks(v);
+	return v;
 }
 
 void reset()
 {
 	s_active = false;
 	s_keyTiles = nullptr; s_keyW = s_keyH = 0;
-	s_rocksBuilt = false;
 	s_rulesDone = false;
 	s_rocks.clear();
 }

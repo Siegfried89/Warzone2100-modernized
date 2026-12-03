@@ -81,7 +81,7 @@ bool cry(Tracks &t, const char *kind, const Cell &c)
 {
 	probe(t, kind);
 	if (t.n.empty()) { return false; }
-	if (c.layer != static_cast<int>(modlayer::current())) { return false; }
+	if (c.layer != modlayer::current().index()) { return false; }
 	const Vector2i cam = getPlayerPos();
 	const float dx = static_cast<float>(c.pos.x - cam.x), dy = static_cast<float>(c.pos.y - cam.y);
 	const float d = std::sqrt(dx * dx + dy * dy);
@@ -118,7 +118,7 @@ void onHit(const BASE_OBJECT *victim, const PROJECTILE *psProj)
 	c.heat += 1.0f;
 	c.lastHit = now;
 	c.pos = Vector2i(victim->pos.x, victim->pos.y);
-	c.layer = static_cast<int>(modlayer::layerOf(victim));
+	c.layer = modlayer::layerOf(victim).index();
 	const BASE_OBJECT *src = psProj->psSource;
 	if (victim->player == selectedPlayer || (src != nullptr && src->player == selectedPlayer)) { c.own = true; }
 	s_seed ^= static_cast<uint32_t>(victim->id) * 2654435761u;

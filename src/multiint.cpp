@@ -111,7 +111,7 @@
 #include "multiint.h"
 #include "titleui/modskirmish.h"   // MOD (01.12.): Gefechts-Menue im Flotten-Stil
 #include "modbiome.h"   // MOD (01.12.): Gelaende-Variante
-#include "modspacemap.h"   // MOD (02.12.): Spielwelt Weltraum
+#include "modlayer.h"   // MOD (03.12.): Welt-Aufbau (Planeten, Ebenen)
 #include "multijoin.h"
 #include "multistat.h"
 #include "multirecv.h"
@@ -558,6 +558,22 @@ void loadMultiScripts()
 			}
 		}
 		ini.endGroup();
+	}
+	// MOD (03.12.): Test-Einstellungen (--skirmish) koennen den Welt-Aufbau festlegen: "world": {"planets": 2, "underground": true, ...}
+	if (getHostLaunch() == HostLaunch::Skirmish && PHYSFS_exists(ininame.toUtf8().c_str()))
+	{
+		WzConfig ini(ininame, WzConfig::ReadOnly);
+		if (ini.beginGroup("world"))
+		{
+			modlayer::WorldConfig c = modlayer::chosenConfig();
+			c.planets = ini.value("planets", c.planets).toInt();
+			c.underground = ini.value("underground", c.underground).toBool();
+			c.orbit = ini.value("orbit", c.orbit).toBool();
+			c.highOrbit = ini.value("highOrbit", c.highOrbit).toBool();
+			modlayer::chooseConfig(c);
+			modlayer::setConfig(modlayer::chosenConfig());
+			ini.endGroup();
+		}
 	}
 
 	// Load multiplayer rules
@@ -3476,6 +3492,7 @@ void startMultiplayerGame()
 	});
 
 	modbiome::startGame(!challengeActive);       // MOD (01.12.): Gelaende-Variante aus dem Gefechtsmenue (Herausforderungen: Standard)
+	modlayer::startGame(!challengeActive);       // MOD (03.12.): Planeten und Ebenen aus dem Gefechtsmenue
 	decideWRF();										// set up swrf & game.map
 	bMultiPlayer = true;
 	bMultiMessages = true;
@@ -5198,33 +5215,10 @@ static void switchMapKeepSlots(LEVEL_DATASET *pick)
 
 void randomMap()
 {
-	// (02.12.) nur Karten derselben Spielwelt (Planet bzw. Weltraum)
-	const bool space = spaceWorld();
 	LEVEL_LIST maps = enumerateMultiMaps(static_cast<int>(game.techLevel), game.maxPlayers);
-	maps.erase(std::remove_if(maps.begin(), maps.end(), [space](LEVEL_DATASET *l) { return l == nullptr || l->pName == game.map || modspacemap::isSpaceLevel(l->pName) != space; }), maps.end());
+	maps.erase(std::remove_if(maps.begin(), maps.end(), [](LEVEL_DATASET *l) { return l == nullptr || l->pName == game.map; }), maps.end());
 	if (maps.empty()) { return; }
 	switchMapKeepSlots(maps[static_cast<size_t>(rand()) % maps.size()]);
-}
-
-bool spaceWorld() { return modspacemap::isSpaceLevel(game.map); }
-
-void setSpaceWorld(bool space)
-{
-	if (spaceWorld() == space) { return; }
-	LEVEL_LIST maps = enumerateMultiMaps(static_cast<int>(game.techLevel), 0);
-	maps.erase(std::remove_if(maps.begin(), maps.end(), [space](LEVEL_DATASET *l) { return l == nullptr || modspacemap::isSpaceLevel(l->pName) != space; }), maps.end());
-	if (maps.empty()) { return; }
-	// gleiche Spielerzahl bevorzugt (zufaellig), sonst die naechstgroessere Karte, sonst die groesste
-	LEVEL_LIST same;
-	for (LEVEL_DATASET *l : maps) { if (l->players == game.maxPlayers) { same.push_back(l); } }
-	LEVEL_DATASET *pick = nullptr;
-	if (!same.empty()) { pick = same[static_cast<size_t>(rand()) % same.size()]; }
-	else
-	{
-		for (LEVEL_DATASET *l : maps) { if (l->players > game.maxPlayers && (pick == nullptr || l->players < pick->players)) { pick = l; } }
-		if (pick == nullptr) { for (LEVEL_DATASET *l : maps) { if (pick == nullptr || l->players > pick->players) { pick = l; } } }
-	}
-	switchMapKeepSlots(pick);
 }
 
 int tileset()
@@ -5249,6 +5243,10 @@ void saveSetup()
 	j["alliance"] = static_cast<int>(game.alliance);
 	j["timeLimit"] = static_cast<int>(game.gameTimeLimitMinutes);
 	j["biome"] = static_cast<int>(modbiome::chosen());
+	{
+		const modlayer::WorldConfig wc = modlayer::chosenConfig();   // MOD (03.12.)
+		j["world"] = nlohmann::json{ {"planets", wc.planets}, {"underground", wc.underground}, {"orbit", wc.orbit}, {"highOrbit", wc.highOrbit} };
+	}
 	nlohmann::json slots = nlohmann::json::array();
 	for (unsigned p = 0; p < game.maxPlayers && p < MAX_PLAYERS; ++p)
 	{
@@ -5285,6 +5283,11 @@ bool loadSetup()
 	setAlliance(j.value("alliance", static_cast<int>(game.alliance)));
 	setTimeLimit(j.value("timeLimit", 0));
 	modbiome::choose(j.value("biome", 0) == static_cast<int>(modbiome::Biome::Gruen) ? modbiome::Biome::Gruen : modbiome::Biome::Standard);
+	if (j.contains("world") && j["world"].is_object())   // MOD (03.12.)
+	{
+		const nlohmann::json &w = j["world"];
+		modlayer::chooseConfig(modlayer::WorldConfig{ w.value("planets", 1), w.value("underground", true), w.value("orbit", true), w.value("highOrbit", true) });
+	}
 	const nlohmann::json slots = j.value("slots", nlohmann::json::array());
 	for (unsigned p = 0; p < game.maxPlayers && p < MAX_PLAYERS && p < slots.size(); ++p)
 	{
