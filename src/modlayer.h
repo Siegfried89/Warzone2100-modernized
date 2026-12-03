@@ -75,8 +75,14 @@ void setConfig(const WorldConfig &c);
 bool exists(Layer l);
 /// gibt es diese Art auf den Planeten der laufenden Partie?
 bool kindEnabled(Kind k);
-/// Name fuer Meldungen ("Planet 2 Orbit")
+/// Name fuer Meldungen ("Mars Orbit", "Planet 4 Oberflaeche")
 std::string displayName(Layer l);
+/// (Nutzer 03.12. 18:51 "Mars und Mond hinzufuegen als Planeten (UND als Hintergrund im Weltraum)"): Art des Planeten -
+/// Planet 1 = Heimat (geladene Karte), 2 = Mars, 3 = Mond, 4 = Felswelt aus der Heimatkarte
+enum PlanetKind { PK_HOME = 0, PK_MARS, PK_MOON, PK_ROCK, PK_COUNT };
+int planetKind(int planet);
+/// Name des Planeten fuer Knoepfe/Meldungen ("Heimat", "Mars", "Mond", "Planet 4")
+std::string planetName(int planet);
 /// (03.12.) Rohstoffe auf den weiteren Planeten / im Hochorbit schon gesetzt? (neue Partie: nein; Spielstand: ja)
 bool extrasPlaced();
 void setExtrasPlaced(bool placed);

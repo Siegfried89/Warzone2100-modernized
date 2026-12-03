@@ -39,6 +39,8 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <sstream>
+#include <sstream>
 
 int modTileUndergroundRank(int tileNo);   // map.cpp (30.11.)
 
@@ -839,8 +841,122 @@ float fbm(float x, float y, uint32_t salt)
 /// (Nutzer 03.12. "Mehrere Planeten eines Sonnensystems"): Oberflaeche eines weiteren Planeten. Hoehen aus fraktalem Rauschen, Bodenarten
 /// in denselben Flaechenanteilen wie auf der Heimatkarte (tiefste Bodenart in den Senken, hoechste auf den Bergen), je Bodenart die
 /// haeufigsten Kacheln der Heimatkarte (zufaellig gedreht); sehr steile Stellen werden Klippen. Kein Wasser.
+// (Nutzer 03.12. 18:51 "Mars und Mond hinzufuegen als Planeten"): Felsplaneten mit eigenem Boden (planettiles.py: texpages/modplanets.txt,
+// "<art> boden raster N K" / "<art> wand raster N K" - Zusatzkacheln als grosses nahtloses Bild). Planet 2 = Mars, Planet 3 = Mond.
+struct RockPlanet { int floorN = 0, floorBase = 0, wallN = 0, wallBase = 0; };
+static bool s_rockRead = false;
+static RockPlanet s_rock[modlayer::PK_COUNT];
+
+static void readRockPlanets()
+{
+	if (s_rockRead) { return; }
+	s_rockRead = true;
+	if (!PHYSFS_exists("texpages/modplanets.txt")) { return; }
+	char *buf = nullptr;
+	UDWORD size = 0;
+	if (!loadFile("texpages/modplanets.txt", &buf, &size) || buf == nullptr) { return; }
+	std::istringstream in(std::string(buf, size));
+	free(buf);
+	std::string line;
+	while (std::getline(in, line))
+	{
+		if (line.empty() || line[0] == '#') { continue; }
+		std::istringstream ls(line);
+		std::string kind, part, word;
+		int n = 0, base = 0;
+		if (!(ls >> kind >> part >> word >> n >> base) || word != "raster") { continue; }
+		const int pk = kind == "mars" ? modlayer::PK_MARS : (kind == "mond" ? modlayer::PK_MOON : -1);
+		const bool ok = pk >= 0 && n >= 1 && n <= 16 && base > static_cast<int>(MOD_TILE_VOID) && base + n * n <= static_cast<int>(MOD_TILE_VOID) + modExtTileCount;
+		if (!ok) { continue; }
+		if (part == "boden") { s_rock[pk].floorN = n; s_rock[pk].floorBase = base; }
+		else if (part == "wand") { s_rock[pk].wallN = n; s_rock[pk].wallBase = base; }
+	}
+}
+
+static const RockPlanet *rockPlanet(int planet)
+{
+	readRockPlanets();
+	const int pk = modlayer::planetKind(planet);
+	if (pk != modlayer::PK_MARS && pk != modlayer::PK_MOON) { return nullptr; }
+	const RockPlanet &r = s_rock[pk];
+	return (r.floorN > 0 && r.wallN > 0) ? &r : nullptr;
+}
+
+/// Felsplanet: Hoehen aus Rauschen + Kratern (Mond: viele, Mars: weniger, dafuer Taeler), Boden-Raster nach Feldposition, steile Felder
+/// werden Felswand (blockiert). Deterministisch.
+static std::unique_ptr<MAPTILE[]> genRockPlanet(int planet, const RockPlanet &rp, uint32_t pseed)
+{
+	const int W = s_w, H = s_h;
+	const size_t N = static_cast<size_t>(W) * static_cast<size_t>(H);
+	auto tiles = std::make_unique<MAPTILE[]>(N);
+	const bool moon = modlayer::planetKind(planet) == modlayer::PK_MOON;
+	const uint32_t salt = pseed ^ (moon ? 0x4D4F4F4Eu : 0x4D415253u);
+	std::vector<float> h(N);
+	for (int y = 0; y < H; ++y)
+	{
+		for (int x = 0; x < W; ++x)
+		{
+			float v = fbm(static_cast<float>(x), static_cast<float>(y), salt);
+			v = std::clamp((v - 0.22f) / 0.56f, 0.f, 1.f);
+			h[static_cast<size_t>(x) + static_cast<size_t>(y) * W] = moon ? 0.25f + v * 0.35f : v * 0.75f;
+		}
+	}
+	// Krater (Mulde + Wall)
+	Rng r(salt ^ 0xC4A7E4u);
+	const int count = std::max(3, W * H / (moon ? 160 : 420));
+	for (int c = 0; c < count; ++c)
+	{
+		const float cx = static_cast<float>(r.next() % static_cast<uint32_t>(W)), cy = static_cast<float>(r.next() % static_cast<uint32_t>(H));
+		const float u = static_cast<float>(r.next() % 10000u) / 10000.f;
+		const float rad = 1.5f + u * u * u * (moon ? 14.f : 10.f);
+		const float depth = (0.10f + 0.20f * static_cast<float>(r.next() % 1000u) / 1000.f) * std::min(1.f, rad / 6.f);
+		const int R = static_cast<int>(rad * 1.8f) + 1;
+		for (int dy = -R; dy <= R; ++dy)
+		{
+			for (int dx = -R; dx <= R; ++dx)
+			{
+				const int x = static_cast<int>(cx) + dx, y = static_cast<int>(cy) + dy;
+				if (x < 0 || y < 0 || x >= W || y >= H) { continue; }
+				const float d = std::sqrt(static_cast<float>(dx * dx + dy * dy)) / rad;
+				const float bowl = d < 1.f ? -(1.f - d * d) : 0.f;
+				const float rim = std::exp(-((d - 1.f) / 0.22f) * ((d - 1.f) / 0.22f)) * 0.5f;
+				h[static_cast<size_t>(x) + static_cast<size_t>(y) * W] += (bowl + rim) * depth;
+			}
+		}
+	}
+	const int hLo = 40, hHi = moon ? 360 : 440;
+	for (int y = 0; y < H; ++y)
+	{
+		for (int x = 0; x < W; ++x)
+		{
+			const size_t i = static_cast<size_t>(x) + static_cast<size_t>(y) * W;
+			MAPTILE &t = tiles[i];
+			t.height = static_cast<decltype(t.height)>(hLo + static_cast<int>(std::clamp(h[i], 0.f, 1.f) * static_cast<float>(hHi - hLo)));
+			const int n = rp.floorN;
+			t.texture = static_cast<uint16_t>(rp.floorBase + (y % n) * n + (x % n));
+			t.psObject = nullptr;
+		}
+	}
+	for (int y = 0; y < H - 1; ++y)
+	{
+		for (int x = 0; x < W - 1; ++x)
+		{
+			const int a = tiles[static_cast<size_t>(x) + static_cast<size_t>(y) * W].height, b = tiles[static_cast<size_t>(x + 1) + static_cast<size_t>(y) * W].height;
+			const int c = tiles[static_cast<size_t>(x) + static_cast<size_t>(y + 1) * W].height, d = tiles[static_cast<size_t>(x + 1) + static_cast<size_t>(y + 1) * W].height;
+			if (std::max({a, b, c, d}) - std::min({a, b, c, d}) > 150)
+			{
+				const int n = rp.wallN;
+				tiles[static_cast<size_t>(x) + static_cast<size_t>(y) * W].texture = static_cast<uint16_t>(rp.wallBase + (y % n) * n + (x % n));
+			}
+		}
+	}
+	debug(LOG_INFO, "modlayermap: Oberflaeche Planet %d (%s) erzeugt", planet + 1, moon ? "Mond" : "Mars");
+	return tiles;
+}
+
 std::unique_ptr<MAPTILE[]> genPlanetSurface(int planet, uint32_t pseed)
 {
+	if (const RockPlanet *rp = rockPlanet(planet)) { return genRockPlanet(planet, *rp, pseed); }
 	const int W = s_w, H = s_h;
 	const size_t N = static_cast<size_t>(W) * static_cast<size_t>(H);
 	const MAPTILE *home = surfaceTiles(0);
@@ -1143,6 +1259,8 @@ void freeSlots()
 {
 	for (int i = 0; i < NL; ++i) { s_slot[i] = Slot(); s_have[i] = false; }
 	for (auto &c : s_highCenters) { c.clear(); }
+	s_rockRead = false;
+	for (auto &p : s_rock) { p = RockPlanet(); }
 }
 
 } // namespace
@@ -1152,6 +1270,13 @@ bool isRasterTile(unsigned tile)
 	for (const auto &r : s_rasterRange)
 	{
 		if (tile >= r.first && tile < r.second) { return true; }
+	}
+	// (03.12.) Felsplaneten-Boden und -Waende: je ein durchgehendes Bild
+	readRockPlanets();
+	for (const RockPlanet &p : s_rock)
+	{
+		if (p.floorN > 0 && tile >= static_cast<unsigned>(p.floorBase) && tile < static_cast<unsigned>(p.floorBase + p.floorN * p.floorN)) { return true; }
+		if (p.wallN > 0 && tile >= static_cast<unsigned>(p.wallBase) && tile < static_cast<unsigned>(p.wallBase + p.wallN * p.wallN)) { return true; }
 	}
 	return false;
 }

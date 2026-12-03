@@ -57,7 +57,9 @@ void pie_DrawSkybox(float scale, const glm::mat4& projectionMatrix, const glm::m
 void pie_DrawSkySphere(const char *texFile, float radius, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix);
 /// MOD (Nutzer 03.12. 15:23): Weltraum - Gasriese weit unten (dreht sich langsam, Saturn mit Ringen), Nachtseite, ferne Sonne mit Schein.
 /// planet: 0 Saturn, 1 Jupiter, 2 Neptun, 3 Uranus. radius = Himmelsradius (alles liegt innerhalb). viewMatrix = Himmels-Blickmatrix (nur Drehung).
-void pie_DrawSpaceBodies(int planet, float radius, float timeSec, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix);
+/// MOD (03.12.): Himmelskoerper des Hochorbits. body: 0 Saturn, 1 Jupiter, 2 Neptun, 3 Uranus, 4 Mars, 5 Mond (gross unten);
+/// smallMask: Bit k = Koerper k klein und fern am Himmel (die anderen Planeten des Systems)
+void pie_DrawSpaceBodies(int body, unsigned smallMask, float radius, float timeSec, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix);
 // MOD (16.11.): Orbit-Ansicht - Himmel mit Dunst statt schwarzer Raender und tief unten der Planetenboden ueber die Karte hinaus
 void pie_DrawSkyboxHaze(float scale, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix, const glm::vec4 &hazeColour);
 /// texFile: Bodenbild (wie Orbit-Leere), hazeMix wie im Gelaende-Shader eingebacken; Mittelpunkt/Radien in Modellkoordinaten (x, z)

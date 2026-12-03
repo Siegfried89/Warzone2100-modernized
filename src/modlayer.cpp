@@ -380,6 +380,10 @@ void drawPlanetButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	const std::string label = std::to_string(planet + 1);
 	modui::wzButton(x0, y0, psWidget->width(), psWidget->height(), label.c_str(), active, (b->getState() & WBUT_HIGHLIGHT) != 0,
 	                (b->getState() & WBUT_DOWN) != 0, modui::sizeClassFor(s * 0.7f));
+	// (03.12.) Farbpunkt der Planeten-Art: Heimat blau, Mars rostrot, Mond grau, Felswelt braun
+	static const PIELIGHT dot[PK_COUNT] = { pal_RGBA(80, 150, 255, 255), pal_RGBA(210, 96, 52, 255), pal_RGBA(190, 190, 186, 255), pal_RGBA(150, 120, 80, 255) };
+	const int r = std::max(2, psWidget->height() / 7);
+	pie_UniTransBoxFill(static_cast<float>(x0 + 3), static_cast<float>(y0 + 3), static_cast<float>(x0 + 3 + 2 * r), static_cast<float>(y0 + 3 + 2 * r), dot[planetKind(planet)]);
 }
 
 /// Ebenen-Knopf (Art) bzw. Planeten-Knopf gedrueckt: ausgewaehlte Flieger/Raumschiffe dorthin schicken (wenn sie duerfen), Anzeige wechseln
@@ -422,7 +426,7 @@ void ensureScreen()
 			root->attach(b);
 			b->displayFunction = drawPlanetButton;
 			b->UserData = static_cast<UDWORD>(planet);
-			b->setTip("Planet " + std::to_string(planet + 1) + ": show the same layer on this planet. Selected spaceships in high orbit jump there");
+			b->setTip(planetName(planet) + ": show the same layer on this planet. Selected spaceships in high orbit jump there");
 			b->addOnClickHandler([planet](W_BUTTON &) { widgScheduleTask([planet]() {
 				Layer t = Layer::of(planet, s_current.kind());
 				if (!exists(t)) { t = Layer::of(planet, SURFACE); }
@@ -518,11 +522,33 @@ bool exists(Layer l)
 	return l.planet() < s_config.planets && kindEnabled(l.kind());
 }
 
+int planetKind(int planet)
+{
+	switch (planet)
+	{
+	case 0: return PK_HOME;
+	case 1: return PK_MARS;
+	case 2: return PK_MOON;
+	default: return PK_ROCK;
+	}
+}
+
+std::string planetName(int planet)
+{
+	switch (planetKind(planet))
+	{
+	case PK_HOME: return "Home";
+	case PK_MARS: return "Mars";
+	case PK_MOON: return "Moon";
+	default: return "Planet " + std::to_string(planet + 1);
+	}
+}
+
 std::string displayName(Layer l)
 {
 	static const char *const names[KINDS] = { "Underground", "Surface", "Orbit", "High orbit" };
 	const std::string n = names[l.kind()];
-	return s_config.planets > 1 ? "Planet " + std::to_string(l.planet() + 1) + " " + n : n;
+	return s_config.planets > 1 ? planetName(l.planet()) + " " + n : n;
 }
 
 Layer current()

@@ -5673,8 +5673,19 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 		// (Nutzer 03.12. 15:23) Gasriese weit unten, ferne Sonne - welcher Gasriese, haengt fest an Karte und Planet
 		uint32_t mapHash = 2166136261u;   // FNV-1a: auf allen Systemen gleich
 		for (const char *c = game.map; *c != '\0'; ++c) { mapHash = (mapHash ^ static_cast<uint8_t>(*c)) * 16777619u; }
-		pie_DrawSpaceBodies(static_cast<int>((mapHash + static_cast<uint32_t>(modlayermap::viewLayer().planet())) % 4), skybox_scale * 0.98f,
-		                    static_cast<float>(graphicsTime) / 1000.f, projectionMatrix, skyboxViewMatrix);
+		// (03.12.) Planeten-Art: Mars und Mond zeigen sich selbst unten, Heimat/Felswelt einen Gasriesen; die anderen Planeten klein am Himmel
+		auto bodyOf = [mapHash](int planet) {
+			switch (modlayer::planetKind(planet))
+			{
+			case modlayer::PK_MARS: return 4;
+			case modlayer::PK_MOON: return 5;
+			default: return static_cast<int>((mapHash + static_cast<uint32_t>(planet)) % 4);
+			}
+		};
+		const int curPlanet = modlayermap::viewLayer().planet();
+		unsigned smallMask = 0;
+		for (int p = 0; p < modlayer::config().planets && p < modlayer::MAX_PLANETS; ++p) { if (p != curPlanet) { smallMask |= 1u << bodyOf(p); } }
+		pie_DrawSpaceBodies(bodyOf(curPlanet), smallMask, skybox_scale * 0.98f, static_cast<float>(graphicsTime) / 1000.f, projectionMatrix, skyboxViewMatrix);
 		return;
 	}
 	// MOD (16.11.): Orbit - Himmel mit Dunst und tiefer Planetenboden rundum (keine schwarzen Raender, weicher Uebergang)
