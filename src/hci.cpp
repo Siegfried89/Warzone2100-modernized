@@ -138,7 +138,7 @@
 #include "modshockwave.h"
 #include "modglowlevel.h"
 #include "modroad.h"
-#include "modferry.h"
+#include "modairlift.h"
 #include "modgroundfire.h"
 #include "modradio.h"
 #include "modsalvage.h"
@@ -801,7 +801,7 @@ void interfaceShutDown()
 	modnestcrew::reset();    // MOD
 	modcrates::reset();      // MOD
 	modcontrol::reset();     // MOD
-	modferry::reset();       // MOD
+	modairlift::reset();     // MOD
 	modtunnel::reset();      // MOD (22.11.)
 	modgroundfire::reset();  // MOD
 	modterrain::reset();     // MOD

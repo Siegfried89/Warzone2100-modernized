@@ -53,7 +53,7 @@
 #include "group.h"
 #include "ai.h"
 #include "modtunnel.h"   // MOD 22.11.: Tunnel (Nydus)
-#include "modferry.h"    // MOD 22.11.: SupCom-Transportpfeil fuer die Fahrschleifen des Planers
+#include "modairlift.h"  // MOD 22.11.: SupCom-Transportpfeil fuer die Fahrschleifen des Planers
 #include "modlayerdig.h"
 
 #include <algorithm>
@@ -3423,6 +3423,7 @@ void ferryStep()
 	for (DROID *t : gameWorld.objects.droids[selectedPlayer])
 	{
 		if (t == nullptr || t->died || !t->isTransporter() || modlayer::layerOf(t) != modlayer::SURFACE || modlayer::inTransition(t)) { continue; }
+		if (modairlift::hasFerry(t) || modairlift::pickingUp(t)) { continue; }   // (03.12.) gehoert einer Faehre / holt gerade Einheiten
 		auto ti = s_trans.find(t->id);
 		const bool idle = t->order.type == DORDER_NONE || t->order.type == DORDER_HOLD;
 		if (ti == s_trans.end())
@@ -3900,7 +3901,7 @@ void draw(const glm::mat4 &m)
 			const Elem *t = elem(static_cast<uint32_t>(k & 0xffffffffu));
 			if (s == nullptr || t == nullptr || !s->beacon) { continue; }
 			if (s_proj) { drawStroke({ s->beaconPos, dropPoint(*t) }, M_FERRY, alpha, m); }
-			else { modferry::drawRoute(s->beaconPos, dropPoint(*t), m, open); }
+			else { modairlift::drawRoute(s->beaconPos, dropPoint(*t), m, open); }
 		}
 	}
 	for (const Elem &e : s_elems)

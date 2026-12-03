@@ -6614,9 +6614,11 @@ static bool loadSaveStructure2(const char *pFileName, GameWorld& world)
 		//get the stats for this structure
 		auto psStats = std::find_if(asStructureStats, asStructureStats + numStructureStats, [&](STRUCTURE_STATS &stat) { return stat.id == name; });
 		//if haven't found the structure - ignore this record!
-		ASSERT(psStats != asStructureStats + numStructureStats, "This structure no longer exists - %s", name.toUtf8().c_str());
+		// MOD (03.12.): entfallene Gebaeude alter Spielstaende (z. B. Flugkontrollturm/Transport-Leuchtfeuer, ersetzt durch die Faehre)
+		// still ueberspringen statt Assert - kein verwirrender Fehler beim Laden
 		if (psStats == asStructureStats + numStructureStats)
 		{
+			debug(LOG_INFO, "%s: skipping removed structure type %s", pFileName, name.toUtf8().c_str());
 			ini.endGroup();
 			continue;	// ignore this
 		}

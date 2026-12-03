@@ -741,6 +741,7 @@ bool loadBodyStats(WzConfig &ini)
 		psStats->gaitRunStride = std::clamp(ini.value("gaitRunStride", 0).toInt(), 0, 4096);   // MOD (19.11. 22:33): Rennen
 		psStats->gaitBlends = std::clamp(ini.value("gaitBlends", 1).toInt(), 1, 16);
 		psStats->drawScale = std::clamp(static_cast<float>(ini.value("drawScale", 1.0).toDouble()), 0.25f, 4.f);   // MOD (03.12.)
+		psStats->transportSlots = std::clamp(ini.value("transportSlots", 0).toInt(), 0, 64);   // MOD (03.12.): Lufttransport-Plaetze
 		psStats->hiddenWeapons = ini.value("hiddenWeapons", false).toBool();   // MOD (27.11.): eingebaute Waffe, kein Waffenmodell zeichnen
 		if (ini.contains("headlight"))   // MOD (18.11.): Scheinwerfer (modheadlights)
 		{

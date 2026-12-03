@@ -110,7 +110,7 @@
 #include "modgrid.h"
 #include "modpaint.h"
 #include "modtunnel.h"
-#include "modferry.h"
+#include "modairlift.h"
 #include "modrail.h"   // MOD (21.11.): Gleise
 #include "modbridge.h"   // MOD (22.11.): Bruecken
 #include "modroad.h"   // MOD (22.11.): Strassen
@@ -1609,7 +1609,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 		displayProximityMsgs(viewMatrix, perspectiveViewMatrix);
 	}
 	displayDelivPoints(viewMatrix, perspectiveViewMatrix);
-	modguard::run("modferry", [&] { modferry::draw3D(viewMatrix); });   // MOD (17.11. 18:18): Landezonen-Lichter rot / blau / gruen
+	modguard::run("modairlift", [&] { modairlift::draw3D(viewMatrix); });   // MOD (03.12.): Faehrstart-Lichter (SupCom-Lufttransport)
 	modguard::run("modnightlights", [&] { modnightlights::draw3D(viewMatrix); });
 	modguard::run("modheadlights", [&] { modheadlights::draw3D(viewMatrix); });   // MOD (18.11. 17:09): Scheinwerfer an allen Bodenfahrzeugen bei Nacht
 	modguard::run("modsat", [&] { modsat::draw3D(viewMatrix); });      // MOD (17.11. 21:34): Satelliten-Start von der Orbit-Insel, Satelliten am Orbit-Himmel
@@ -4985,7 +4985,7 @@ static void queueDroidPowerBarsRects(DROID *psDroid, bool drawBox, BatchedMultiR
 		// und Transporter - weisser Balken, ein Abschnitt je Platz, darunter
 		int paxCap = 0, paxN = 0;
 		if (modapc::isApc(psDroid)) { paxCap = modapc::capacity(psDroid); paxN = modapc::load(psDroid); }
-		else if (psDroid->isTransporter()) { paxCap = TRANSPORTER_CAPACITY; paxN = TRANSPORTER_CAPACITY - calcRemainingCapacity(psDroid); }
+		else if (psDroid->isTransporter()) { paxCap = modairlift::capacity(psDroid); paxN = paxCap - calcRemainingCapacity(psDroid); }
 		if (paxCap > 0)
 		{
 			const int row = (ammoSegs >= 0 ? 2 : 1) + (fuelPm >= 0 ? 1 : 0) + (cargoCap > 0 ? 1 : 0);
@@ -6808,7 +6808,7 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 	modguard::run("modgrid", [&] { modgrid::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Stromkabel / Stromnetz-Anzeige
 	modguard::run("modoilui", [&] { modoilui::drawWorldIcons(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (20.11.): PowerDown- und Oel-Warnsymbole
 	modguard::run("modpaint", [&] { modpaint::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: Schlachtplan-Zeichnungen
-	modguard::run("modferry", [&] { modferry::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: blinkende Transport-Leuchtfeuer
+	modguard::run("modairlift", [&] { modairlift::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: SupCom-Faehrpfeile
 	modguard::run("modtunnel", [&] { modtunnel::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); }); // MOD (22.11.): eigene Tunnel / Grabungen
 	modguard::run("modtactical", [&] { modtactical::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (17.11. 18:48): taktische Symbole statt Modelle
 	modguard::run("modmines", [&] { modmines::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (17.11. 18:48): Shift = gelbe Minen-Zeichen

@@ -69,6 +69,7 @@
 #include "intorder.h"
 #include "orderdef.h"
 #include "transporter.h"
+#include "modairlift.h"
 #include "qtscript.h"
 #include "group.h"
 #include "cmddroid.h"
@@ -988,14 +989,23 @@ bool orderUpdateDroid(DROID *psDroid)
 
 				// Wait for the action to finish then assign to Transporter (if not already flying)
 				// MOD (18.11.): Transporter in einer anderen Ebene (Orbit) nimmt niemanden auf
-				if (psDroid->order.psObj == nullptr || transporterFlying((DROID *)psDroid->order.psObj)
+				// MOD (03.12., SupCom-Lufttransport): fliegt der Transporter, um die Einheiten abzuholen, warten sie (Befehl bleibt); er
+				// zieht sie ab modairlift::beamRange() mit dem Traktorstrahl hoch (sie fahren nicht bis unter den Rumpf)
+				const bool modFlying = psDroid->order.psObj != nullptr && transporterFlying((DROID *)psDroid->order.psObj);
+				const int64_t modDx = (int64_t)psDroid->pos.x - (psDroid->order.psObj ? (int64_t)psDroid->order.psObj->pos.x : 0);
+				const int64_t modDy = (int64_t)psDroid->pos.y - (psDroid->order.psObj ? (int64_t)psDroid->order.psObj->pos.y : 0);
+				const int64_t modBeam = modairlift::beamRange();
+				if (psDroid->order.psObj == nullptr || (modFlying && !modairlift::pickingUp((DROID *)psDroid->order.psObj))
 				    || !modlayer::canInteract(psDroid, psDroid->order.psObj))
 				{
 					psDroid->order = DroidOrder(DORDER_NONE);
 					actionDroid(psDroid, DACTION_NONE);
 				}
-				else if (abs((SDWORD)psDroid->pos.x - (SDWORD)psDroid->order.psObj->pos.x) < DIST_TILE
-				         && abs((SDWORD)psDroid->pos.y - (SDWORD)psDroid->order.psObj->pos.y) < DIST_TILE)
+				else if (modFlying)
+				{
+					if (psDroid->action == DACTION_MOVE) { actionDroid(psDroid, DACTION_NONE); }   // stehen bleiben, der Transporter kommt
+				}
+				else if (modDx * modDx + modDy * modDy < modBeam * modBeam)
 				{
 					// save the target of current droid (the transporter)
 					DROID *transporter = (DROID *)psDroid->order.psObj;
@@ -1016,6 +1026,7 @@ bool orderUpdateDroid(DROID *psDroid)
 					/* We must add the droid to the transporter only *after*
 					* processing changing its orders (see above).
 					*/
+					modairlift::onBeamPickup(psDroid, transporter);   // MOD (03.12.): Anzeige - Traktorstrahl zieht hoch
 					transporterAddDroid(transporter, psDroid);
 				}
 				else if (psDroid->action == DACTION_NONE)
@@ -1038,7 +1049,14 @@ bool orderUpdateDroid(DROID *psDroid)
 				if (psDroid->action != DACTION_MOVE && psDroid->action != DACTION_MOVEFIRE &&
 				    psDroid->sMove.Status == MOVEINACTIVE && psDroid->sMove.iVertSpeed == 0)
 				{
+					// MOD (03.12.): Fracht merken - Anzeige (sinkt am Strahl herab) und SupCom-Abdrehen danach
+					std::vector<uint32_t> modCargo;
+					if (psDroid->psGroup != nullptr)
+					{
+						for (const DROID *c : psDroid->psGroup->psList) { if (c == psDroid) { break; } if (c) { modCargo.push_back(c->id); } }
+					}
 					unloadTransporter(psDroid, psDroid->pos.x, psDroid->pos.y);
+					modairlift::onUnloaded(psDroid, modCargo);
 					//reset the transporter's order
 					psDroid->order = DroidOrder(DORDER_NONE);
 				}

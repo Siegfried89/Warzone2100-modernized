@@ -281,6 +281,16 @@ void drawDesignators(const glm::mat4 &viewMatrix)
 	}
 }
 
+void drawTractor(const glm::vec3 &top, const glm::vec3 &bottom, float radius, float k, uint32_t key, const glm::mat4 &viewMatrix)
+{
+	// MOD (03.12., SupCom-Lufttransport): Traktorstrahl - breiter weicher hellblauer Schein und flimmernde Koernchen (wie die Laser)
+	if (k <= 0.f || !beamReady()) { return; }
+	s_camPos = glm::vec3(glm::inverse(viewMatrix)[3]);
+	const PIELIGHT c = pal_RGBA(120, 200, 255, 255);
+	drawRibbon(s_glow, top, bottom, radius * 2.2f, c, static_cast<int>(110.f * k), viewMatrix, 0.f);
+	drawGrainBeam(top, bottom, radius * 0.6f, c, k * 0.8f, key, viewMatrix);
+}
+
 void reset()
 {
 	s_beams.clear();

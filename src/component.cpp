@@ -39,6 +39,7 @@
 #include "action.h"
 #include "component.h"
 #include "modarms.h"   // MOD (03.12.): Cyborgs mit Armen
+#include "modairlift.h" // MOD (03.12.): SupCom-Lufttransport
 #include "modlava.h"
 #include "modcompbody.h" // MOD (23.11.)
 #include "modoil.h"
@@ -2072,6 +2073,15 @@ void displayComponentButtonObject(const DROID *psDroid, const Vector3i *Rotation
 
 /* Assumes matrix context is already set */
 // multiple turrets display removed the pointless mountRotation
+// MOD (03.12., SupCom-Lufttransport): geladene Einheit an einer vorgegebenen Lage zeichnen (haengt unter dem Transporter) - nur Anzeige
+void displayCarriedDroid(const DROID *psDroid, const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix)
+{
+	if (psDroid == nullptr) { return; }
+	glm::mat4 m = modelMatrix;
+	if (const BODY_STATS *bs = psDroid->getBodyStats(); bs != nullptr && bs->drawScale != 1.f) { m *= glm::scale(glm::vec3(bs->drawScale)); }
+	displayCompObj(psDroid, false, m, viewMatrix);
+}
+
 void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix)
 {
 	Vector3i position, rotation;
@@ -2092,6 +2102,7 @@ void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const g
 	{
 		position.y += bobTransporterHeight();
 	}
+	position.y += static_cast<int>(modairlift::dropHeight(psDroid));   // MOD (03.12.): abgeladene Einheit sinkt noch am Traktorstrahl herab
 	// MOD: fliessender Ebenenwechsel (Orbit) und Flughoehe der Sprungduesen-Combots - nur Anzeige
 	// (18.11. 17:52) Ebenenwechsel als fast senkrechter Steigflug: Hoehe, Versatz in Flugrichtung und Nickwinkel
 	const modlayer::FlightPose flightPose = modlayer::transitionPose(psDroid, graphicsTime);
@@ -2150,6 +2161,10 @@ void displayComponentObject(DROID *psDroid, const glm::mat4 &viewMatrix, const g
 		modpick::beginDroid(psDroid, perspectiveViewMatrix);   // MOD (20.11.): genaue Trefferflaeche - gezeichnete Modellteile merken
 		const bool modDrawn = displayCompObj(psDroid, false, modelMatrix, viewMatrix);
 		modpick::endDroid();
+		if (psDroid->isTransporter())
+		{
+			modairlift::drawCarried(psDroid, modelMatrix, viewMatrix);   // MOD (03.12.): Fracht haengt sichtbar unter dem Rumpf (SupCom)
+		}
 		if (modDrawn)
 		{
 			// did draw something to the screen - update the framenumber

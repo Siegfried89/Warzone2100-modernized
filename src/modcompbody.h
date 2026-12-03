@@ -119,6 +119,7 @@ struct Def
 	float poseSeconds[CLIP_COUNT] = { 1.f, 3.f, 0.6f };   ///< (27.11.) Dauer eines Durchlaufs (Fahren: je 128 Einheiten Weg)
 	bool preset = false;              ///< Vorlage aus dem Mod-Paket (noch nicht im Benutzerordner)
 	bool deleted = false;             ///< geloescht: bleibt fuer alte Spielstaende angemeldet, aber nicht mehr baubar
+	int transportSlots = 0;           ///< (03.12.) Lufttransport-Plaetze (0 = wie das Fahrgestell; Courier 6, Starlifter 14)
 };
 
 struct Totals
