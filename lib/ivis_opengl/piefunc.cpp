@@ -412,7 +412,7 @@ void pie_DrawSkySphere(const char *texFile, float radius, const glm::mat4& proje
 namespace
 {
 struct SpaceTex { GFX *gfx = nullptr; std::string file; bool ok = false; };
-SpaceTex spacePlanet, spaceShadow, spaceSun, spaceGlow, spaceRingA, spaceRingB;
+SpaceTex spacePlanet, spaceShadow, spaceSun, spaceGlow, spaceRingA, spaceRingB, spaceAtmo;
 SpaceTex spaceSmall[6];   // (03.12.) ferne Planeten des Systems
 const glm::vec3 kSpaceLight = glm::normalize(glm::vec3(-0.896f, 0.375f, 0.240f));   // links oben: der Planet ist zu gut 60 % beleuchtet - wie spacesky.py (Nachtseite)
 
@@ -489,16 +489,18 @@ bool spaceTex(SpaceTex &st, const char *file, void (*build)(GFX *))
 	return st.ok;
 }
 
-void spaceDraw(SpaceTex &st, const glm::mat4 &mvp, const glm::vec4 &colour)
+/// overlay = halbdurchsichtig ueber schon Gezeichnetes (Nachtseite, Ringe, Schein, Atmosphaere): ohne den Linear-Zweig des Himmels-Shaders,
+/// der fuer den Himmel selbst deckend schreibt (sonst malte ein Schein-Quadrat bei Linear-Licht ein schwarzes Viereck)
+void spaceDraw(SpaceTex &st, const glm::mat4 &mvp, const glm::vec4 &colour, bool overlay = false)
 {
 	gfx_api::SkyboxPSO::get().bind();
-	gfx_api::SkyboxPSO::get().bind_constants({ mvp, colour, glm::vec4(0.f), 0, gfx_api::context::get().linearLightingEnabled() ? 1 : 0 });
+	gfx_api::SkyboxPSO::get().bind_constants({ mvp, colour, glm::vec4(0.f), 0, (!overlay && gfx_api::context::get().linearLightingEnabled()) ? 1 : 0 });
 	st.gfx->draw<gfx_api::SkyboxPSO>(mvp);
 }
 
 void spaceShutdown()
 {
-	for (SpaceTex *st : { &spacePlanet, &spaceShadow, &spaceSun, &spaceGlow, &spaceRingA, &spaceRingB })
+	for (SpaceTex *st : { &spacePlanet, &spaceShadow, &spaceSun, &spaceGlow, &spaceRingA, &spaceRingB, &spaceAtmo })
 	{
 		delete st->gfx;
 		*st = SpaceTex();
@@ -509,6 +511,27 @@ void spaceShutdown()
 		st = SpaceTex();
 	}
 }
+}
+
+namespace
+{
+/// MOD (Nutzer 03.12. 21:29 "die Planeten sollen auch leuchten wie hier" - SC1-Bild): Atmosphaeren-Saum um eine Planetenscheibe -
+/// Quadrat zur Kamera (Kamera im Ursprung), Saum in page-1489-planetglow.png (Planetenrand bei 1/1,3 des Quadrats, innen ein Hauch Dunst
+/// ueber dem Rand, aussen Schein), die helle Haelfte zeigt zum Licht
+void spaceAtmosphere(const glm::mat4 &vp, const glm::vec3 &c, float r, const glm::vec4 &colour)
+{
+	if (!spaceTex(spaceAtmo, "texpages/page-1489-planetglow.png", spaceQuad)) { return; }
+	const glm::vec3 fwd = glm::normalize(-c);
+	const glm::vec3 right = glm::normalize(glm::cross(std::abs(fwd.y) > 0.98f ? glm::vec3(1.f, 0.f, 0.f) : glm::vec3(0.f, 1.f, 0.f), fwd));
+	const glm::vec3 up = glm::cross(fwd, right);
+	const glm::vec3 lp = kSpaceLight - fwd * glm::dot(kSpaceLight, fwd);
+	const float ang = std::atan2(glm::dot(lp, up), glm::dot(lp, right));
+	const glm::mat4 basis(glm::vec4(right, 0.f), glm::vec4(up, 0.f), glm::vec4(fwd, 0.f), glm::vec4(0.f, 0.f, 0.f, 1.f));
+	spaceDraw(spaceAtmo, vp * glm::translate(c) * basis * glm::rotate(ang, glm::vec3(0.f, 0.f, 1.f)) * glm::scale(glm::vec3(r * 1.3f)), colour, true);
+}
+// Saumfarbe je Koerper (Saturn, Jupiter, Neptun, Uranus, Mars, Mond): Gasriesen kraeftig, Mars duenn rot-orange, Mond (keine Luft) kaum
+const glm::vec4 kAtmo[6] = { glm::vec4(1.0f, 0.86f, 0.58f, 0.85f), glm::vec4(1.0f, 0.74f, 0.50f, 0.85f), glm::vec4(0.36f, 0.62f, 1.0f, 1.0f),
+                             glm::vec4(0.52f, 0.95f, 1.0f, 0.95f), glm::vec4(1.0f, 0.55f, 0.36f, 0.55f), glm::vec4(0.75f, 0.78f, 0.85f, 0.18f) };
 }
 
 void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float timeSec, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix)
@@ -530,6 +553,7 @@ void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float tim
 			if (spaceTex(spaceSmall[k], files[k], spaceSphere))
 			{
 				spaceDraw(spaceSmall[k], vp * glm::translate(c) * glm::rotate(timeSec * 0.01f, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(radius * 0.80f * sizes[k])), glm::vec4(1.f));
+				spaceAtmosphere(vp, c, radius * 0.80f * sizes[k], kAtmo[k]);
 			}
 		}
 	}
@@ -543,7 +567,7 @@ void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float tim
 		const glm::mat4 basis(glm::vec4(right, 0.f), glm::vec4(up, 0.f), glm::vec4(fwd, 0.f), glm::vec4(0.f, 0.f, 0.f, 1.f));
 		if (spaceTex(spaceGlow, "texpages/page-1483-sunglow.png", spaceQuad))
 		{
-			spaceDraw(spaceGlow, vp * glm::translate(c * 1.01f) * basis * glm::scale(glm::vec3(sr * 9.f)), glm::vec4(1.f));
+			spaceDraw(spaceGlow, vp * glm::translate(c * 1.01f) * basis * glm::scale(glm::vec3(sr * 9.f)), glm::vec4(1.f), true);
 		}
 		if (spaceTex(spaceSun, "texpages/page-1482-sun.png", spaceSphere))
 		{
@@ -571,19 +595,20 @@ void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float tim
 		ringFar = ringNear;
 		spaceTex(spaceRingA, "texpages/page-1480-planet-rings.png", [](GFX *g) { spaceRingHalf(g, 0.f, 2.25f / 1.24f); });
 		spaceTex(spaceRingB, "texpages/page-1480-planet-rings.png", [](GFX *g) { spaceRingHalf(g, 3.1415927f, 2.25f / 1.24f); });
-		if (spaceRingB.ok) { spaceDraw(spaceRingB, ringFar, glm::vec4(0.80f, 0.80f, 0.80f, 1.f)); }
+		if (spaceRingB.ok) { spaceDraw(spaceRingB, ringFar, glm::vec4(0.80f, 0.80f, 0.80f, 1.f), true); }
 	}
 	if (spaceTex(spacePlanet, files[planet], spaceSphere))
 	{
 		spaceDraw(spacePlanet, vp * glm::translate(pc) * tilt * glm::rotate(spin, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(pr)), glm::vec4(1.f));
 		if (spaceTex(spaceShadow, "texpages/page-1481-planet-shadow.png", spaceSphere))
 		{
-			spaceDraw(spaceShadow, vp * glm::translate(pc) * glm::scale(glm::vec3(pr * 1.003f)), glm::vec4(1.f));
+			spaceDraw(spaceShadow, vp * glm::translate(pc) * glm::scale(glm::vec3(pr * 1.003f)), glm::vec4(1.f), true);
 		}
+		spaceAtmosphere(vp, pc, pr, kAtmo[planet]);
 	}
 	if (rings && spaceRingA.ok)
 	{
-		spaceDraw(spaceRingA, ringNear, glm::vec4(1.f));
+		spaceDraw(spaceRingA, ringNear, glm::vec4(1.f), true);
 	}
 }
 
