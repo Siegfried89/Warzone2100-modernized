@@ -5667,6 +5667,11 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 	if (modspacemap::active())
 	{
 		pie_DrawSkySphere("texpages/page-1473-spacesky.png", skybox_scale, projectionMatrix, skyboxViewMatrix * glm::rotate(RADIANS(wind * 0.1f), glm::vec3(0.f, 1.f, 0.f)));
+		// (Nutzer 03.12. 15:23) Gasriese weit unten, ferne Sonne - welcher Planet, haengt fest an der Karte
+		uint32_t mapHash = 2166136261u;   // FNV-1a: auf allen Systemen gleich
+		for (const char *c = game.map; *c != '\0'; ++c) { mapHash = (mapHash ^ static_cast<uint8_t>(*c)) * 16777619u; }
+		pie_DrawSpaceBodies(static_cast<int>(mapHash % 4), skybox_scale * 0.98f,
+		                    static_cast<float>(graphicsTime) / 1000.f, projectionMatrix, skyboxViewMatrix);
 		return;
 	}
 	// MOD (16.11.): Orbit - Himmel mit Dunst und tiefer Planetenboden rundum (keine schwarzen Raender, weicher Uebergang)

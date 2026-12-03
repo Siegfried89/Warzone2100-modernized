@@ -405,8 +405,168 @@ void pie_DrawSkySphere(const char *texFile, float radius, const glm::mat4& proje
 	skySphereGfx->draw<gfx_api::SkyboxPSO>(mvp);
 }
 
+// MOD (Nutzer 03.12. 15:23 "Der Planet ist natuerlich in Kugelform. Direkt sehr weit unter den Asteroiden schwebend ... Saturn (mit Ringen),
+// Jupiter, Neptun ... Dieser Planet soll sich langsam drehen. Ebenso eine weit entfernte Sonne (auch als Kugel)"):
+// alles im Himmelsraum (Kamera im Ursprung, nur Drehung) und innerhalb der Himmelskugel; Tiefe wird nicht geschrieben, daher Reihenfolge:
+// Sonne + Schein, hintere Ringhaelfte, Planet, Nachtseite, vordere Ringhaelfte.
+namespace
+{
+struct SpaceTex { GFX *gfx = nullptr; std::string file; bool ok = false; };
+SpaceTex spacePlanet, spaceShadow, spaceSun, spaceGlow, spaceRingA, spaceRingB;
+const glm::vec3 kSpaceLight = glm::normalize(glm::vec3(-0.896f, 0.375f, 0.240f));   // links oben: der Planet ist zu gut 60 % beleuchtet - wie spacesky.py (Nachtseite)
+
+// Kugel von aussen (nur Aussenseite), UV wie die Himmelskugel
+void spaceSphere(GFX *g)
+{
+	constexpr int SEG = 96, RINGS = 48;
+	std::vector<Vector3f> v;
+	std::vector<Vector2f> t;
+	v.reserve(SEG * RINGS * 6);
+	t.reserve(SEG * RINGS * 6);
+	auto P = [](int s, int r) {
+		const float lon = static_cast<float>(s) / SEG * 6.2831853f, lat = 1.5707963f - static_cast<float>(r) / RINGS * 3.1415927f;
+		return Vector3f(std::cos(lat) * std::cos(lon), std::sin(lat), std::cos(lat) * std::sin(lon));
+	};
+	auto T = [](int s, int r) { return Vector2f(static_cast<float>(s) / SEG, std::clamp(static_cast<float>(r) / RINGS, 0.002f, 0.998f)); };
+	for (int r = 0; r < RINGS; ++r)
+	{
+		for (int s = 0; s < SEG; ++s)
+		{
+			const int q[6][2] = { {s, r}, {s + 1, r}, {s + 1, r + 1}, {s, r}, {s + 1, r + 1}, {s, r + 1} };
+			for (int k = 0; k < 6; ++k) { v.push_back(P(q[k][0], q[k][1])); t.push_back(T(q[k][0], q[k][1])); }
+		}
+	}
+	g->buffers(static_cast<int>(v.size()), v.data(), t.data());
+}
+
+// halber Ring (Winkel a0..a0+pi) in der xz-Ebene, Innenradius 1, Aussenradius outer; u = innen..aussen; beide Seiten
+void spaceRingHalf(GFX *g, float a0, float outer)
+{
+	constexpr int SEG = 64;
+	std::vector<Vector3f> v;
+	std::vector<Vector2f> t;
+	for (int s = 0; s < SEG; ++s)
+	{
+		const float b0 = a0 + 3.1415927f * s / SEG, b1 = a0 + 3.1415927f * (s + 1) / SEG;
+		const Vector3f i0(std::cos(b0), 0, std::sin(b0)), i1(std::cos(b1), 0, std::sin(b1));
+		const Vector3f o0 = i0 * outer, o1 = i1 * outer;
+		const Vector3f q[6] = { i0, o0, o1, i0, o1, i1 };
+		const Vector2f u[6] = { {0.002f, 0.5f}, {0.998f, 0.5f}, {0.998f, 0.5f}, {0.002f, 0.5f}, {0.998f, 0.5f}, {0.002f, 0.5f} };
+		for (int k = 0; k < 6; ++k) { v.push_back(q[k]); t.push_back(u[k]); }
+		for (int k = 5; k >= 0; --k) { v.push_back(q[k]); t.push_back(u[k]); }
+	}
+	g->buffers(static_cast<int>(v.size()), v.data(), t.data());
+}
+
+// Quadrat (-1..1) in der xy-Ebene, beide Seiten
+void spaceQuad(GFX *g)
+{
+	const Vector3f q[6] = { {-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, -1, 0}, {1, 1, 0}, {-1, 1, 0} };
+	const Vector2f u[6] = { {0, 1}, {1, 1}, {1, 0}, {0, 1}, {1, 0}, {0, 0} };
+	std::vector<Vector3f> v;
+	std::vector<Vector2f> t;
+	for (int k = 0; k < 6; ++k) { v.push_back(q[k]); t.push_back(u[k]); }
+	for (int k = 5; k >= 0; --k) { v.push_back(q[k]); t.push_back(u[k]); }
+	g->buffers(static_cast<int>(v.size()), v.data(), t.data());
+}
+
+bool spaceTex(SpaceTex &st, const char *file, void (*build)(GFX *))
+{
+	if (st.gfx == nullptr)
+	{
+		st.gfx = new GFX(GFX_TEXTURE, 3);
+		build(st.gfx);
+	}
+	if (st.file != file)
+	{
+		st.file = file;
+		iV_Image img;
+		st.ok = iV_loadImage_PNG2(file, img, true, true) && img.width() > 0;
+		if (st.ok) { st.gfx->loadTexture(std::move(img), gfx_api::texture_type::game_texture, std::string("space:") + file); }
+		else { debug(LOG_INFO, "Weltraum: Bild fehlt (%s)", file); }
+	}
+	return st.ok;
+}
+
+void spaceDraw(SpaceTex &st, const glm::mat4 &mvp, const glm::vec4 &colour)
+{
+	gfx_api::SkyboxPSO::get().bind();
+	gfx_api::SkyboxPSO::get().bind_constants({ mvp, colour, glm::vec4(0.f), 0, gfx_api::context::get().linearLightingEnabled() ? 1 : 0 });
+	st.gfx->draw<gfx_api::SkyboxPSO>(mvp);
+}
+
+void spaceShutdown()
+{
+	for (SpaceTex *st : { &spacePlanet, &spaceShadow, &spaceSun, &spaceGlow, &spaceRingA, &spaceRingB })
+	{
+		delete st->gfx;
+		*st = SpaceTex();
+	}
+}
+}
+
+void pie_DrawSpaceBodies(int planet, float radius, float timeSec, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix)
+{
+	static const char *const files[4] = { "texpages/page-1476-planet-saturn.png", "texpages/page-1477-planet-jupiter.png",
+	                                      "texpages/page-1478-planet-neptun.png", "texpages/page-1479-planet-uranus.png" };
+	planet = ((planet % 4) + 4) % 4;
+	const glm::mat4 vp = projectionMatrix * viewMatrix;
+	// --- ferne Sonne: kleine Kugel + Schein, in Lichtrichtung
+	{
+		const glm::vec3 c = kSpaceLight * (radius * 0.80f);
+		const float sr = radius * 0.80f * 0.022f;   // gut 1 Grad
+		const glm::vec3 fwd = -kSpaceLight;
+		const glm::vec3 right = glm::normalize(glm::cross(glm::vec3(0.f, 1.f, 0.f), fwd));
+		const glm::vec3 up = glm::cross(fwd, right);
+		const glm::mat4 basis(glm::vec4(right, 0.f), glm::vec4(up, 0.f), glm::vec4(fwd, 0.f), glm::vec4(0.f, 0.f, 0.f, 1.f));
+		if (spaceTex(spaceGlow, "texpages/page-1483-sunglow.png", spaceQuad))
+		{
+			spaceDraw(spaceGlow, vp * glm::translate(c * 1.01f) * basis * glm::scale(glm::vec3(sr * 9.f)), glm::vec4(1.f));
+		}
+		if (spaceTex(spaceSun, "texpages/page-1482-sun.png", spaceSphere))
+		{
+			spaceDraw(spaceSun, vp * glm::translate(c) * glm::rotate(timeSec * 0.02f, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(sr)), glm::vec4(1.f));
+		}
+	}
+	// --- Gasriese weit unten, leicht seitlich
+	const glm::vec3 pc = glm::normalize(glm::vec3(0.15f, -0.75f, 0.62f)) * (radius * 0.55f);   // vor der Grundblickrichtung, gut 45 Grad unter dem Horizont
+	const float pr = radius * 0.55f * 0.30f;   // gut 17 Grad Halbmesser; Ringe (bis 2,25 Radien) bleiben weit vor der Kamera
+	const float tiltDeg = (planet == 0) ? 22.f : ((planet == 3) ? 70.f : 8.f);
+	const glm::mat4 tilt = glm::rotate(glm::radians(tiltDeg), glm::normalize(glm::vec3(1.f, 0.f, 0.4f)));
+	const float spin = timeSec * 6.2831853f / ((planet == 1) ? 600.f : 900.f);   // eine Umdrehung in 10 bzw. 15 Minuten
+	const bool rings = (planet == 0);
+	const float ringIn = 1.24f;   // Ring 1,24 .. 2,25 Planetenradien
+	glm::mat4 ringNear(1.f), ringFar(1.f);
+	if (rings)
+	{
+		// Ringe sind rund herum gleich: die Haelfte zur Kamera hin vorne, die andere hinter dem Planeten
+		const glm::vec3 d = glm::vec3(glm::inverse(tilt) * glm::vec4(-pc, 0.f));
+		const float a = std::atan2(d.z, d.x);
+		const glm::mat4 base = glm::translate(pc) * tilt * glm::scale(glm::vec3(pr * ringIn));
+		// Haelfte A liegt bei den Winkeln 0..pi (Mitte pi/2); nach Drehung um phi ueber y liegt ihre Mitte bei pi/2 - phi
+		ringNear = vp * base * glm::rotate(1.5707963f - a, glm::vec3(0.f, 1.f, 0.f));
+		ringFar = ringNear;
+		spaceTex(spaceRingA, "texpages/page-1480-planet-rings.png", [](GFX *g) { spaceRingHalf(g, 0.f, 2.25f / 1.24f); });
+		spaceTex(spaceRingB, "texpages/page-1480-planet-rings.png", [](GFX *g) { spaceRingHalf(g, 3.1415927f, 2.25f / 1.24f); });
+		if (spaceRingB.ok) { spaceDraw(spaceRingB, ringFar, glm::vec4(0.80f, 0.80f, 0.80f, 1.f)); }
+	}
+	if (spaceTex(spacePlanet, files[planet], spaceSphere))
+	{
+		spaceDraw(spacePlanet, vp * glm::translate(pc) * tilt * glm::rotate(spin, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(pr)), glm::vec4(1.f));
+		if (spaceTex(spaceShadow, "texpages/page-1481-planet-shadow.png", spaceSphere))
+		{
+			spaceDraw(spaceShadow, vp * glm::translate(pc) * glm::scale(glm::vec3(pr * 1.003f)), glm::vec4(1.f));
+		}
+	}
+	if (rings && spaceRingA.ok)
+	{
+		spaceDraw(spaceRingA, ringNear, glm::vec4(1.f));
+	}
+}
+
 void pie_Skybox_Shutdown()
 {
+	spaceShutdown();   // MOD (03.12.)
 	delete skyboxGfx;
 	skyboxGfx = nullptr;
 	delete skySphereGfx;   // MOD (01.12.)
