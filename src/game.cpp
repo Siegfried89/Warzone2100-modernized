@@ -303,7 +303,7 @@ struct TILETYPE_SAVEHEADER : public GAME_SAVEHEADER
 #define TILETYPE_HEADER_SIZE		12
 
 // general save definitions
-#define MAX_LEVEL_SIZE 20
+#define MAX_LEVEL_SIZE 20   // Binaer-Form des Stufennamens (Karten-.gam, alte Spielstaende); der volle Name steht in gam.json
 
 #define OBJECT_SAVE_V19 \
 	char				name[MAX_SAVE_NAME_SIZE_V19]; \
@@ -792,7 +792,7 @@ struct SAVE_GAME_V7
 	int32_t     ScrollMinY;
 	uint32_t    ScrollMaxX;
 	uint32_t    ScrollMaxY;
-	char        levelName[MAX_LEVEL_SIZE];  //name of the level to load up when mid game
+	char        levelName[MAX_LEVEL_SIZE];  //name of the level to load up when mid game (MOD 03.12.: Binaer-Form, 20 Bytes - der volle Name steht in gam.json "levelName")
 };
 
 static void serializeSaveGameV7Data_json(nlohmann::json &o, const SAVE_GAME_V7 *serializeGame)
@@ -806,16 +806,6 @@ static void serializeSaveGameV7Data_json(nlohmann::json &o, const SAVE_GAME_V7 *
 	o["levelName"] = serializeGame->levelName;
 }
 
-static bool serializeSaveGameV7Data(PHYSFS_file *fileHandle, const SAVE_GAME_V7 *serializeGame)
-{
-	return (PHYSFS_writeUBE32(fileHandle, serializeGame->gameTime)
-	        && PHYSFS_writeUBE32(fileHandle, serializeGame->GameType)
-	        && PHYSFS_writeSBE32(fileHandle, serializeGame->ScrollMinX)
-	        && PHYSFS_writeSBE32(fileHandle, serializeGame->ScrollMinY)
-	        && PHYSFS_writeUBE32(fileHandle, serializeGame->ScrollMaxX)
-	        && PHYSFS_writeUBE32(fileHandle, serializeGame->ScrollMaxY)
-	        && WZ_PHYSFS_writeBytes(fileHandle, serializeGame->levelName, MAX_LEVEL_SIZE) == MAX_LEVEL_SIZE);
-}
 static void deserializeSaveGameV7Data_json(const nlohmann::json &o, SAVE_GAME_V7 *serializeGame)
 {
 	serializeGame->gameTime = o.at("gameTime").get<uint32_t>();
@@ -854,25 +844,6 @@ static void serializeSaveGameV10Data_json(nlohmann::json &o, const SAVE_GAME_V10
 		arr.insert(arr.end(), tmp);
 	}
 	o["power"] = arr;
-}
-static bool serializeSaveGameV10Data(PHYSFS_file *fileHandle, const SAVE_GAME_V10 *serializeGame)
-{
-	unsigned int i;
-
-	if (!serializeSaveGameV7Data(fileHandle, (const SAVE_GAME_V7 *) serializeGame))
-	{
-		return false;
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!serializeSavePowerData(fileHandle, &serializeGame->power[i]))
-		{
-			return false;
-		}
-	}
-
-	return true;
 }
 static void deserializeSaveGameV10Data_json(const nlohmann::json &o, SAVE_GAME_V10 *serializeGame)
 {
@@ -916,11 +887,6 @@ static void serializeSaveGameV11Data_json(nlohmann::json &o, const SAVE_GAME_V11
 
 }
 
-static bool serializeSaveGameV11Data(PHYSFS_file *fileHandle, const SAVE_GAME_V11 *serializeGame)
-{
-	return (serializeSaveGameV10Data(fileHandle, (const SAVE_GAME_V10 *) serializeGame)
-	        && serializeiViewData(fileHandle, &serializeGame->currentPlayerPos));
-}
 static void deserializeSaveGameV11Data_json(const nlohmann::json &o, SAVE_GAME_V11 *serializeGame)
 {
 	deserializeSaveGameV10Data_json(o, (SAVE_GAME_V10 *) serializeGame);
@@ -943,13 +909,6 @@ static void serializeSaveGameV12Data_json(nlohmann::json &o, const SAVE_GAME_V12
 	o["missionTime"] = serializeGame->missionTime;
 	o["saveKey"] = serializeGame->saveKey;
 }
-static bool serializeSaveGameV12Data(PHYSFS_file *fileHandle, const SAVE_GAME_V12 *serializeGame)
-{
-	return (serializeSaveGameV11Data(fileHandle, (const SAVE_GAME_V11 *) serializeGame)
-	        && PHYSFS_writeUBE32(fileHandle, serializeGame->missionTime)
-	        && PHYSFS_writeUBE32(fileHandle, serializeGame->saveKey));
-}
-
 static void deserializeSaveGameV12Data_json(const nlohmann::json &o, SAVE_GAME_V12 *serializeGame)
 {
 	deserializeSaveGameV11Data_json(o, (SAVE_GAME_V11 *) serializeGame);
@@ -1003,79 +962,6 @@ static void serializeSaveGameV14Data_json(nlohmann::json &o, const SAVE_GAME_V14
 		arr.insert(arr.end(), tmp);
 	}
 	o["data"] = arr;
-}
-static bool serializeSaveGameV14Data(PHYSFS_file *fileHandle, const SAVE_GAME_V14 *serializeGame)
-{
-	unsigned int i;
-
-	if (!serializeSaveGameV12Data(fileHandle, (const SAVE_GAME_V12 *) serializeGame)
-	    || !PHYSFS_writeSBE32(fileHandle, serializeGame->missionOffTime)
-	    || !PHYSFS_writeSBE32(fileHandle, serializeGame->missionETA)
-	    || !PHYSFS_writeUBE16(fileHandle, serializeGame->missionHomeLZ_X)
-	    || !PHYSFS_writeUBE16(fileHandle, serializeGame->missionHomeLZ_Y)
-	    || !PHYSFS_writeSBE32(fileHandle, serializeGame->missionPlayerX)
-	    || !PHYSFS_writeSBE32(fileHandle, serializeGame->missionPlayerY))
-	{
-		return false;
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!PHYSFS_writeUBE16(fileHandle, serializeGame->iTranspEntryTileX[i]))
-		{
-			return false;
-		}
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!PHYSFS_writeUBE16(fileHandle, serializeGame->iTranspEntryTileY[i]))
-		{
-			return false;
-		}
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!PHYSFS_writeUBE16(fileHandle, serializeGame->iTranspExitTileX[i]))
-		{
-			return false;
-		}
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!PHYSFS_writeUBE16(fileHandle, serializeGame->iTranspExitTileY[i]))
-		{
-			return false;
-		}
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!PHYSFS_writeUBE32(fileHandle, serializeGame->aDefaultSensor[i]))
-		{
-			return false;
-		}
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!PHYSFS_writeUBE32(fileHandle, serializeGame->aDefaultECM[i]))
-		{
-			return false;
-		}
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!PHYSFS_writeUBE32(fileHandle, serializeGame->aDefaultRepair[i]))
-		{
-			return false;
-		}
-	}
-
-	return true;
 }
 static void deserializeSaveGameV14Data_json(const nlohmann::json &o, SAVE_GAME_V14 *serializeGame)
 {
@@ -1191,32 +1077,6 @@ static void serializeSaveGameV15Data_json(nlohmann::json &o, const SAVE_GAME_V15
 	o["WaterTile"] = serializeGame->WaterTile;
 
 }
-static bool serializeSaveGameV15Data(PHYSFS_file *fileHandle, const SAVE_GAME_V15 *serializeGame)
-{
-	unsigned int i, j;
-
-	if (!serializeSaveGameV14Data(fileHandle, (const SAVE_GAME_V14 *) serializeGame)
-	    || !PHYSFS_writeSBE32(fileHandle, serializeGame->offWorldKeepLists))
-	{
-		return false;
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		for (j = 0; j < MAX_RECYCLED_DROIDS; ++j)
-		{
-			if (!PHYSFS_writeUBE8(fileHandle, 0)) // no longer saved in binary form
-			{
-				return false;
-			}
-		}
-	}
-
-	return (PHYSFS_writeUBE32(fileHandle, serializeGame->RubbleTile)
-	        && PHYSFS_writeUBE32(fileHandle, serializeGame->WaterTile)
-	        && PHYSFS_writeUBE32(fileHandle, 0)
-	        && PHYSFS_writeUBE32(fileHandle, 0));
-}
 static void deserializeSaveGameV15Data_json(const nlohmann::json &o, SAVE_GAME_V15 *serializeGame)
 {
 	deserializeSaveGameV14Data_json(o, (SAVE_GAME_V14 *) serializeGame);
@@ -1279,26 +1139,6 @@ static void serializeSaveGameV16Data_json(nlohmann::json &o, const SAVE_GAME_V16
 	o["landingZones"] = arr;
 }
 
-static bool serializeSaveGameV16Data(PHYSFS_file *fileHandle, const SAVE_GAME_V16 *serializeGame)
-{
-	unsigned int i;
-
-	if (!serializeSaveGameV15Data(fileHandle, (const SAVE_GAME_V15 *) serializeGame))
-	{
-		return false;
-	}
-
-	for (i = 0; i < MAX_NOGO_AREAS; ++i)
-	{
-		if (!serializeLandingZoneData(fileHandle, &serializeGame->sLandingZone[i]))
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
 static void deserializeSaveGameV16Data_json(const nlohmann::json &o, SAVE_GAME_V16 *serializeGame)
 {
 	deserializeSaveGameV15Data_json(o, (SAVE_GAME_V15 *) serializeGame);
@@ -1339,12 +1179,6 @@ static void serializeSaveGameV17Data_json(nlohmann::json &o, const SAVE_GAME_V17
 	o["objId"] = serializeGame->objId;
 }
 
-static bool serializeSaveGameV17Data(PHYSFS_file *fileHandle, const SAVE_GAME_V17 *serializeGame)
-{
-	return (serializeSaveGameV16Data(fileHandle, (const SAVE_GAME_V16 *) serializeGame)
-	        && PHYSFS_writeUBE32(fileHandle, serializeGame->objId));
-}
-
 static void deserializeSaveGameV17Data_json(const nlohmann::json &o, SAVE_GAME_V17 *serializeGame)
 {
 	deserializeSaveGameV16Data_json(o, (SAVE_GAME_V16 *) serializeGame);
@@ -1370,14 +1204,6 @@ static void serializeSaveGameV18Data_json(nlohmann::json &o, const SAVE_GAME_V18
 	o["oldestVersion"] = serializeGame->oldestVersion;
 	o["validityKey"] = serializeGame->validityKey;
 }
-static bool serializeSaveGameV18Data(PHYSFS_file *fileHandle, const SAVE_GAME_V18 *serializeGame)
-{
-	return (serializeSaveGameV17Data(fileHandle, (const SAVE_GAME_V17 *) serializeGame)
-	        && WZ_PHYSFS_writeBytes(fileHandle, serializeGame->buildDate, MAX_STR_LENGTH) == MAX_STR_LENGTH
-	        && PHYSFS_writeUBE32(fileHandle, serializeGame->oldestVersion)
-	        && PHYSFS_writeUBE32(fileHandle, serializeGame->validityKey));
-}
-
 static void deserializeSaveGameV18Data_json(const nlohmann::json &o, SAVE_GAME_V18 *serializeGame)
 {
 	deserializeSaveGameV17Data_json(o, (SAVE_GAME_V17 *) serializeGame);
@@ -1421,37 +1247,6 @@ static void serializeSaveGameV19Data_json(nlohmann::json &o, const SAVE_GAME_V19
 	}
 	o["colours"] = colours;
 	o["radarZoom"] = serializeGame->radarZoom;
-}
-
-static bool serializeSaveGameV19Data(PHYSFS_file *fileHandle, const SAVE_GAME_V19 *serializeGame)
-{
-	unsigned int i, j;
-
-	if (!serializeSaveGameV18Data(fileHandle, (const SAVE_GAME_V18 *) serializeGame))
-	{
-		return false;
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		for (j = 0; j < MAX_PLAYERS; ++j)
-		{
-			if (!PHYSFS_writeUBE8(fileHandle, serializeGame->alliances[i][j]))
-			{
-				return false;
-			}
-		}
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!PHYSFS_writeUBE8(fileHandle, serializeGame->playerColour[i]))
-		{
-			return false;
-		}
-	}
-
-	return PHYSFS_writeUBE8(fileHandle, serializeGame->radarZoom);
 }
 
 static void deserializeSaveGameV19Data_json(const nlohmann::json &o, SAVE_GAME_V19 *serializeGame)
@@ -1517,27 +1312,6 @@ static void serializeSaveGameV20Data_json(nlohmann::json &o, const SAVE_GAME_V20
 	}
 	o["VTOLReturnPos"] = arr;
 }
-static bool serializeSaveGameV20Data(PHYSFS_file *fileHandle, const SAVE_GAME_V20 *serializeGame)
-{
-	unsigned int i;
-
-	if (!serializeSaveGameV19Data(fileHandle, (const SAVE_GAME_V19 *) serializeGame)
-	    || !PHYSFS_writeUBE8(fileHandle, serializeGame->bDroidsToSafetyFlag))
-	{
-		return false;
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!serializeVector2i(fileHandle, &serializeGame->asVTOLReturnPos[i]))
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
 static void deserializeSaveGameV20Data_json(const nlohmann::json &o, SAVE_GAME_V20 *serializeGame)
 {
 	deserializeSaveGameV19Data_json(o, (SAVE_GAME_V19 *) serializeGame);
@@ -1586,26 +1360,6 @@ static void serializeSaveGameV22Data_json(nlohmann::json &o, const SAVE_GAME_V22
 	}
 	o["runData"] = arr;
 }
-static bool serializeSaveGameV22Data(PHYSFS_file *fileHandle, const SAVE_GAME_V22 *serializeGame)
-{
-	unsigned int i;
-
-	if (!serializeSaveGameV20Data(fileHandle, (const SAVE_GAME_V20 *) serializeGame))
-	{
-		return false;
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!serializeRunData(fileHandle, &serializeGame->asRunData[i]))
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
 static void deserializeSaveGameV22Data_json(const nlohmann::json &o, SAVE_GAME_V22 *serializeGame)
 {
 	deserializeSaveGameV20Data_json(o, (SAVE_GAME_V20 *) serializeGame);
@@ -1656,15 +1410,6 @@ static void serializeSaveGameV24Data_json(nlohmann::json &o, const SAVE_GAME_V24
 	o["bPlayerHasWon"] = serializeGame->bPlayerHasWon;
 	o["bPlayerHasLost"] = serializeGame->bPlayerHasLost;
 }
-static bool serializeSaveGameV24Data(PHYSFS_file *fileHandle, const SAVE_GAME_V24 *serializeGame)
-{
-	return (serializeSaveGameV22Data(fileHandle, (const SAVE_GAME_V22 *) serializeGame)
-	        && PHYSFS_writeUBE32(fileHandle, serializeGame->reinforceTime)
-	        && PHYSFS_writeUBE8(fileHandle, serializeGame->bPlayCountDown)
-	        && PHYSFS_writeUBE8(fileHandle, serializeGame->bPlayerHasWon)
-	        && PHYSFS_writeUBE8(fileHandle, serializeGame->bPlayerHasLost)
-	        && PHYSFS_writeUBE8(fileHandle, serializeGame->dummy3));
-}
 static void deserializeSaveGameV24Data_json(const nlohmann::json &o, SAVE_GAME_V24 *serializeGame)
 {
 	deserializeSaveGameV22Data_json(o, (SAVE_GAME_V22 *) serializeGame);
@@ -1691,28 +1436,6 @@ struct SAVE_GAME_V27 : public SAVE_GAME_V24
 static void serializeSaveGameV27Data_json(nlohmann::json &o,const SAVE_GAME_V27 *serializeGame)
 {
 	serializeSaveGameV24Data_json(o, (const SAVE_GAME_V24 *) serializeGame);
-}
-static bool serializeSaveGameV27Data(PHYSFS_file *fileHandle, const SAVE_GAME_V27 *serializeGame)
-{
-	unsigned int i, j;
-
-	if (!serializeSaveGameV24Data(fileHandle, (const SAVE_GAME_V24 *) serializeGame))
-	{
-		return false;
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		for (j = 0; j < MAX_RECYCLED_DROIDS; ++j)
-		{
-			if (!PHYSFS_writeUBE16(fileHandle, 0))
-			{
-				return false;
-			}
-		}
-	}
-
-	return true;
 }
 static void deserializeSaveGameV27Data_json(const nlohmann::json &o, SAVE_GAME_V27 *serializeGame)
 {
@@ -1761,15 +1484,6 @@ static void serializeSaveGameV29Data_json(nlohmann::json &o, const SAVE_GAME_V29
 	o["missionScrollMaxX"] = serializeGame->missionScrollMaxX;
 	o["missionScrollMaxY"] = serializeGame->missionScrollMaxY;
 }
-static bool serializeSaveGameV29Data(PHYSFS_file *fileHandle, const SAVE_GAME_V29 *serializeGame)
-{
-	return (serializeSaveGameV27Data(fileHandle, (const SAVE_GAME_V27 *) serializeGame)
-	        && PHYSFS_writeUBE16(fileHandle, serializeGame->missionScrollMinX)
-	        && PHYSFS_writeUBE16(fileHandle, serializeGame->missionScrollMinY)
-	        && PHYSFS_writeUBE16(fileHandle, serializeGame->missionScrollMaxX)
-	        && PHYSFS_writeUBE16(fileHandle, serializeGame->missionScrollMaxY));
-}
-
 static void deserializeSaveGameV29Data_json(const nlohmann::json &o, SAVE_GAME_V29 *serializeGame)
 {
 	deserializeSaveGameV27Data_json(o, (SAVE_GAME_V27 *) serializeGame);
@@ -1803,14 +1517,6 @@ static void serializeSaveGameV30Data_json(nlohmann::json &o, const SAVE_GAME_V30
 	o["bExtraFailFlag"] = serializeGame->bExtraFailFlag;
 	o["bTrackTransporter"] = serializeGame->bTrackTransporter;
 }
-static bool serializeSaveGameV30Data(PHYSFS_file *fileHandle, const SAVE_GAME_V30 *serializeGame)
-{
-	return (serializeSaveGameV29Data(fileHandle, (const SAVE_GAME_V29 *) serializeGame)
-	        && PHYSFS_writeSBE32(fileHandle, serializeGame->scrGameLevel)
-	        && PHYSFS_writeUBE8(fileHandle, serializeGame->bExtraVictoryFlag)
-	        && PHYSFS_writeUBE8(fileHandle, serializeGame->bExtraFailFlag)
-	        && PHYSFS_writeUBE8(fileHandle, serializeGame->bTrackTransporter));
-}
 static void deserializeSaveGameV30Data_json(const nlohmann::json &o, SAVE_GAME_V30 *serializeGame)
 {
 	deserializeSaveGameV29Data_json(o, (SAVE_GAME_V29 *) serializeGame);
@@ -1838,11 +1544,6 @@ static void serializeSaveGameV31Data_json(nlohmann::json &o, const SAVE_GAME_V31
 {
 	serializeSaveGameV30Data_json(o, (const SAVE_GAME_V30 *) serializeGame);
 	o["missionCheatTime"] = serializeGame->missionCheatTime;
-}
-static bool serializeSaveGameV31Data(PHYSFS_file *fileHandle, const SAVE_GAME_V31 *serializeGame)
-{
-	return (serializeSaveGameV30Data(fileHandle, (const SAVE_GAME_V30 *) serializeGame)
-	        && PHYSFS_writeSBE32(fileHandle, serializeGame->missionCheatTime));
 }
 static void deserializeSaveGameV31Data_json(const nlohmann::json &o, SAVE_GAME_V31 *serializeGame)
 {
@@ -1883,29 +1584,6 @@ static void serializeSaveGameV33Data_json(nlohmann::json &o, const SAVE_GAME_V33
 	}
 	o["sPlayerIndices"] = arr;
 }
-static bool serializeSaveGameV33Data(PHYSFS_file *fileHandle, const SAVE_GAME_V33 *serializeGame)
-{
-	if (!serializeSaveGameV31Data(fileHandle, (const SAVE_GAME_V31 *) serializeGame)
-	    || !serializeMultiplayerGame(fileHandle, &serializeGame->sGame)
-	    || !serializeNetPlay(fileHandle, &serializeGame->sNetPlay)
-	    || !PHYSFS_writeUBE32(fileHandle, serializeGame->savePlayer)
-	    || WZ_PHYSFS_writeBytes(fileHandle, serializeGame->sPName, 32) != 32
-	    || !PHYSFS_writeSBE32(fileHandle, serializeGame->multiPlayer))
-	{
-		return false;
-	}
-
-	for (unsigned i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (!PHYSFS_writeUBE32(fileHandle, serializeGame->sPlayerIndex[i]))
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
 static void deserializeSaveGameV33Data_json(const nlohmann::json &o, SAVE_GAME_V33 *serializeGame)
 {
 	deserializeSaveGameV31Data_json(o, (SAVE_GAME_V31 *) serializeGame);
@@ -1966,25 +1644,6 @@ static void serializeSaveGameV34Data_json(nlohmann::json &o, const SAVE_GAME_V34
 	}
 	o["playerNames"] = arr;
 }
-static bool serializeSaveGameV34Data(PHYSFS_file *fileHandle, const SAVE_GAME_V34 *serializeGame)
-{
-	unsigned int i;
-	if (!serializeSaveGameV33Data(fileHandle, (const SAVE_GAME_V33 *) serializeGame))
-	{
-		return false;
-	}
-
-	for (i = 0; i < MAX_PLAYERS; ++i)
-	{
-		if (WZ_PHYSFS_writeBytes(fileHandle, serializeGame->sPlayerName[i], StringSize) != StringSize)
-		{
-			return false;
-		}
-	}
-
-	return true;
-}
-
 static void deserializeSaveGameV34Data_json(const nlohmann::json &o, SAVE_GAME_V34 *serializeGame)
 {
 	deserializeSaveGameV33Data_json(o, (SAVE_GAME_V33 *) serializeGame);
@@ -2021,10 +1680,6 @@ static void serializeSaveGameV35Data_json(nlohmann::json &o, const SAVE_GAME_V35
 {
 	return serializeSaveGameV34Data_json(o, (const SAVE_GAME_V34 *) serializeGame);
 }
-static bool serializeSaveGameV35Data(PHYSFS_file *fileHandle, const SAVE_GAME_V35 *serializeGame)
-{
-	return serializeSaveGameV34Data(fileHandle, (const SAVE_GAME_V34 *) serializeGame);
-}
 static void deserializeSaveGameV35Data_json(const nlohmann::json &o, SAVE_GAME_V35 *serializeGame)
 {
 	return deserializeSaveGameV34Data_json(o, (SAVE_GAME_V34 *) serializeGame);
@@ -2046,21 +1701,6 @@ static void serializeSaveGameV38Data_json(nlohmann::json &o, const SAVE_GAME_V38
 {
 	serializeSaveGameV35Data_json(o, (const SAVE_GAME_V35 *) serializeGame);
 	o["modList"] = std::string(serializeGame->modList);
-}
-
-static bool serializeSaveGameV38Data(PHYSFS_file *fileHandle, const SAVE_GAME_V38 *serializeGame)
-{
-	if (!serializeSaveGameV35Data(fileHandle, (const SAVE_GAME_V35 *) serializeGame))
-	{
-		return false;
-	}
-
-	if (WZ_PHYSFS_writeBytes(fileHandle, serializeGame->modList, modlist_string_size) != modlist_string_size)
-	{
-		return false;
-	}
-
-	return true;
 }
 
 static void deserializeSaveGameV38Data_json(const nlohmann::json &o, SAVE_GAME_V38 *serializeGame)
@@ -2110,10 +1750,6 @@ static void serializeSaveGameData_json(nlohmann::json &o, nlohmann::json &savein
 	// "YYYY-MM-DD HH:MM:SS"
 	strftime(ourtime, sizeof(ourtime), "%F %T", &timeinfo);
 	saveinfo["time"] = ourtime;
-}
-static bool serializeSaveGameData(PHYSFS_file *fileHandle, const SAVE_GAME *serializeGame)
-{
-	return serializeSaveGameV38Data(fileHandle, (const SAVE_GAME_V38 *) serializeGame);
 }
 static bool deserializeSaveGameData_json(const nlohmann::json &o, SAVE_GAME *serializeGame)
 {
@@ -4934,8 +4570,15 @@ LoadingTask<> gameLoadV(ResourceLoadingController& controller, PHYSFS_file *file
 		allocatePlayers();
 
 		IsScenario = false;
-		//copy the level name across
-		sstrcpy(aLevelName, saveGameData.levelName);
+		//copy the level name across (MOD 03.12.: aus gam.json in voller Laenge, sonst die 20-Zeichen-Binaerform)
+		if (gamJson.has_value() && gamJson->contains("levelName") && (*gamJson)["levelName"].is_string())
+		{
+			sstrcpy(aLevelName, (*gamJson)["levelName"].get<std::string>().c_str());
+		}
+		else
+		{
+			sstrcpy(aLevelName, saveGameData.levelName);
+		}
 		//load up the level dataset
 		// Not sure what aLevelName is, in relation to game.map. But need to use aLevelName here, to be able to start the right map for campaign, and need game.hash, to start the right non-campaign map, if there are multiple identically named maps.
 		if (!(co_await makeLevLoadDataLoadingTask(controller, aLevelName, std::make_optional(saveGameData.sGame.hash), saveGameName, static_cast<GAME_TYPE>(gameType))))
@@ -5216,7 +4859,6 @@ static bool writeMainFile(const std::string &fileName, SDWORD saveType)
 	save.setVector2i("scrollMin", Vector2i(gameWorld.map.scroll.minX, gameWorld.map.scroll.minY));
 	save.setVector2i("scrollMax", Vector2i(gameWorld.map.scroll.maxX, gameWorld.map.scroll.maxY));
 	save.setValue("saveType", saveType);
-	ASSERT_OR_RETURN(false, strlen(aLevelName) < MAX_LEVEL_SIZE, "Unable to save level name - too long (max %d) - %s", (int)MAX_LEVEL_SIZE, aLevelName);
 	save.setValue("levelName", aLevelName);
 	save.setValue("radarPermitted", radarPermitted);
 	save.setValue("allowDesign", allowDesign);
@@ -5399,8 +5041,6 @@ static bool writeGameFile(const char *fileName, SDWORD saveType)
 	saveGame.GameType = saveType;
 
 	//save the current level so we can load up the STARTING point of the mission
-	ASSERT_OR_RETURN(false, strlen(aLevelName) < MAX_LEVEL_SIZE, "Unable to save level name - too long (max %d) - %s",
-	                 (int)MAX_LEVEL_SIZE, aLevelName);
 	sstrcpy(saveGame.levelName, aLevelName);
 
 	//save out the players power
@@ -5553,6 +5193,7 @@ static bool writeGameFile(const char *fileName, SDWORD saveType)
 	auto saveInfoJson = saveInfoJsonOpt.value();
 	// new .json format
 	serializeSaveGameData_json(gamJson, saveInfoJson, gameName.c_str(), &saveGame);
+	gamJson["levelName"] = std::string(aLevelName);   // MOD (03.12.): voller Stufenname (die Binaer-Form hat nur 20 Zeichen)
 	if (!saveJSONToFile(gamJson, jsonFileName.c_str()))
 	{
 		debug(LOG_ERROR, "Failed to save: %s", jsonFileName.c_str());
