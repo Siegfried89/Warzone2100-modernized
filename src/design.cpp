@@ -4240,7 +4240,9 @@ static bool intCheckValidWeaponForProp(DROID_TEMPLATE *psTemplate)
 //checks if the template has PROPULSION_TYPE_LIFT propulsion attached - returns true if it does
 bool checkTemplateIsVtol(const DROID_TEMPLATE *psTemplate)
 {
-	return psTemplate->getPropulsionStats()->propulsionType == PROPULSION_TYPE_LIFT;
+	// MOD (03.12.): Raumschiffe (Raumschiff-Antrieb, Typ Lift) sind keine VTOLs - sie tragen normale Waffen und landen nie zum Aufmunitionieren
+	const PROPULSION_STATS *prop = psTemplate->getPropulsionStats();
+	return prop->propulsionType == PROPULSION_TYPE_LIFT && !prop->spaceDrive;
 }
 
 void updateStoreButton(bool isStored)
