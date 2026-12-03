@@ -148,6 +148,7 @@
 #include "modterrain.h"
 #include "modtunnel.h"
 #include "modairlift.h"
+#include "modwasdfire.h"
 #include "modgroundfire.h"
 #include "modbuild.h"
 #include "modpaint.h"
@@ -647,7 +648,8 @@ static void gameStateUpdate()
 	modguard::run("modmobilefactory", [&] { modmobilefactory::update(); });  // MOD (18.11.): fahrende Fabrik (Fatboy) - Fabrik-Kern anlegen / mitfuehren / entfernen
 	modguard::run("modairwar", [&] { modairwar::tick(); });           // MOD (18.11. 17:52): Luftkampf zwischen allen Fliegern (Vorbeiflug-Feuer, untaetige Flieger greifen an)
 	modguard::run("modgdiart", [&] { modgdiart::tick(); });           // MOD (18.11. 19:09): GDI-Artillerie verankert sich zum Feuern (Juggernaut)
-	modguard::run("modairlift", [&] { modairlift::tick(gameWorld); });   // MOD (03.12.): SupCom-Lufttransport (Abholen, Faehre, Evakuierung)
+	modguard::run("modairlift", [&] { modairlift::tick(gameWorld); });
+	modguard::run("modwasdfire", [&] { modwasdfire::tick(); });   // MOD (03.12., Punkt 24): Waffen im WASD-Modus per Taste   // MOD (03.12.): SupCom-Lufttransport (Abholen, Faehre, Evakuierung)
 	modguard::run("modtunnel", [&] { modtunnel::tick(gameWorld); });  // MOD (22.11.): Tunnel wie Nydus-Kanaele (Bohrer graebt, Einheiten reisen durch, Einsturz)
 	modguard::run("modbuild", [&] { modbuild::tick(gameWorld); });   // MOD: Befestigungsbau (Mulden zuschaufeln, Bauplan einreihen)
 	modguard::run("modpaint", [&] { modpaint::simTick(); });         // MOD (30.11.): Schlachtplan-Auftraege (frueher im Bild-Takt der Oberflaeche)

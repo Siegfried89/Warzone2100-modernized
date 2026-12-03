@@ -70,6 +70,7 @@
 #include "orderdef.h"
 #include "transporter.h"
 #include "modairlift.h"
+#include "modwasdfire.h"
 #include "qtscript.h"
 #include "group.h"
 #include "cmddroid.h"
@@ -3759,6 +3760,8 @@ bool secondarySupported(const DROID *psDroid, SECONDARY_ORDER sec)
 /** This function returns the droid order's secondary state of the secondary order.*/
 SECONDARY_STATE secondaryGetState(const DROID *psDroid, SECONDARY_ORDER sec, QUEUE_MODE mode)
 {
+	// MOD (03.12., Punkt 24): die im WASD-Modus gesteuerte Einheit schiesst nur auf Tastendruck (Waffen 1..N) - nie von selbst
+	if (sec == DSO_ATTACK_LEVEL && mode == ModeImmediate && modwasdfire::suppressAuto(psDroid)) { return DSS_ALEV_NEVER; }
 	uint32_t state = psDroid->secondaryOrder;
 
 	if (mode == ModeQueue)
