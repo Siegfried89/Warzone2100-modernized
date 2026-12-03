@@ -55,6 +55,9 @@ void pie_DrawSkybox(float scale, const glm::mat4& projectionMatrix, const glm::m
 /// MOD (Wunsch 01.12. 18:57 "am besten gleich eine Sphaere ... eine Kugel"): Himmelskugel mit Panoramabild (equirektangular) rundum,
 /// auch unter der Karte - fuer das Gefecht im tiefen Weltraum. texFile wird beim ersten Mal (bzw. bei Wechsel) geladen.
 void pie_DrawSkySphere(const char *texFile, float radius, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix);
+/// MOD (Nutzer 03.12. 15:23): Weltraum - Gasriese weit unten (dreht sich langsam, Saturn mit Ringen), Nachtseite, ferne Sonne mit Schein.
+/// planet: 0 Saturn, 1 Jupiter, 2 Neptun, 3 Uranus. radius = Himmelsradius (alles liegt innerhalb). viewMatrix = Himmels-Blickmatrix (nur Drehung).
+void pie_DrawSpaceBodies(int planet, float radius, float timeSec, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix);
 // MOD (16.11.): Orbit-Ansicht - Himmel mit Dunst statt schwarzer Raender und tief unten der Planetenboden ueber die Karte hinaus
 void pie_DrawSkyboxHaze(float scale, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix, const glm::vec4 &hazeColour);
 /// texFile: Bodenbild (wie Orbit-Leere), hazeMix wie im Gelaende-Shader eingebacken; Mittelpunkt/Radien in Modellkoordinaten (x, z)
