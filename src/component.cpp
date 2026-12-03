@@ -728,7 +728,14 @@ static void modGaitUpdate(const DROID *psDroid, const ModGaitP &gp)
 		const PROPULSION_STATS *gaitProp = psDroid->getPropulsionStats();
 		const uint32_t vcap = gaitProp != nullptr && gaitProp->maxSpeed > 0 ? std::min<uint32_t>(psDroid->baseSpeed, gaitProp->maxSpeed) : psDroid->baseSpeed;
 		const float vmax = static_cast<float>(std::max<uint32_t>(1, vcap));
-		const float target = std::clamp((g.spd / vmax - 0.55f) / 0.30f, 0.f, 1.f);       // ab 55 % der Hoechstgeschwindigkeit -> rennen
+		float target = std::clamp((g.spd / vmax - 0.55f) / 0.30f, 0.f, 1.f);       // ab 55 % der Hoechstgeschwindigkeit -> rennen
+		// (03.12. Cyborg-Beine ohne Gleiten): kurze Geh-Schritte bei schnellen Einheiten - spaetestens ab etwa 2,5 Geh-Zyklen je Sekunde rennen,
+		// sonst trippeln die Beine (der Weg je Zyklus ist ja fest, die Beine laufen genau mit der Strecke)
+		if (levels > 1 && gp.stride > 0)
+		{
+			const float vWalk = 2.5f * static_cast<float>(gp.stride);
+			target = std::max(target, std::clamp((g.spd - 0.8f * vWalk) / (0.4f * vWalk), 0.f, 1.f));
+		}
 		g.blend += (target - g.blend) * (1.f - std::exp(-dt / 450.f));
 		if (levels > 1)
 		{
