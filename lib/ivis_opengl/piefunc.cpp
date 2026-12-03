@@ -413,6 +413,7 @@ namespace
 {
 struct SpaceTex { GFX *gfx = nullptr; std::string file; bool ok = false; };
 SpaceTex spacePlanet, spaceShadow, spaceSun, spaceGlow, spaceRingA, spaceRingB;
+SpaceTex spaceSmall[6];   // (03.12.) ferne Planeten des Systems
 const glm::vec3 kSpaceLight = glm::normalize(glm::vec3(-0.896f, 0.375f, 0.240f));   // links oben: der Planet ist zu gut 60 % beleuchtet - wie spacesky.py (Nachtseite)
 
 // Kugel von aussen (nur Aussenseite), UV wie die Himmelskugel
@@ -502,15 +503,36 @@ void spaceShutdown()
 		delete st->gfx;
 		*st = SpaceTex();
 	}
+	for (SpaceTex &st : spaceSmall)
+	{
+		delete st.gfx;
+		st = SpaceTex();
+	}
 }
 }
 
-void pie_DrawSpaceBodies(int planet, float radius, float timeSec, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix)
+void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float timeSec, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix)
 {
-	static const char *const files[4] = { "texpages/page-1476-planet-saturn.png", "texpages/page-1477-planet-jupiter.png",
-	                                      "texpages/page-1478-planet-neptun.png", "texpages/page-1479-planet-uranus.png" };
-	planet = ((planet % 4) + 4) % 4;
+	static const char *const files[6] = { "texpages/page-1476-planet-saturn.png", "texpages/page-1477-planet-jupiter.png",
+	                                      "texpages/page-1478-planet-neptun.png", "texpages/page-1479-planet-uranus.png",
+	                                      "texpages/page-1486-planet-mars.png", "texpages/page-1487-planet-mond.png" };
+	planet = ((planet % 6) + 6) % 6;
 	const glm::mat4 vp = projectionMatrix * viewMatrix;
+	// --- (Nutzer 03.12. 18:51 "Mars und Mond ... als Hintergrund im Weltraum"): die anderen Planeten des Systems klein und fern am Himmel
+	{
+		static const glm::vec3 dirs[6] = { glm::vec3(-0.70f, 0.30f, -0.65f), glm::vec3(0.80f, 0.22f, -0.55f), glm::vec3(-0.30f, 0.45f, 0.85f),
+		                                   glm::vec3(0.55f, 0.50f, 0.65f), glm::vec3(-0.85f, 0.18f, 0.40f), glm::vec3(0.35f, 0.28f, -0.90f) };
+		static const float sizes[6] = { 0.050f, 0.060f, 0.030f, 0.028f, 0.022f, 0.026f };
+		for (int k = 0; k < 6; ++k)
+		{
+			if (!(smallMask & (1u << k)) || k == planet) { continue; }
+			const glm::vec3 c = glm::normalize(dirs[k]) * (radius * 0.80f);
+			if (spaceTex(spaceSmall[k], files[k], spaceSphere))
+			{
+				spaceDraw(spaceSmall[k], vp * glm::translate(c) * glm::rotate(timeSec * 0.01f, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(radius * 0.80f * sizes[k])), glm::vec4(1.f));
+			}
+		}
+	}
 	// --- ferne Sonne: kleine Kugel + Schein, in Lichtrichtung
 	{
 		const glm::vec3 c = kSpaceLight * (radius * 0.80f);
@@ -530,8 +552,9 @@ void pie_DrawSpaceBodies(int planet, float radius, float timeSec, const glm::mat
 	}
 	// --- Gasriese weit unten, leicht seitlich
 	const glm::vec3 pc = glm::normalize(glm::vec3(0.15f, -0.75f, 0.62f)) * (radius * 0.55f);   // vor der Grundblickrichtung, gut 45 Grad unter dem Horizont
-	const float pr = radius * 0.55f * 0.30f;   // gut 17 Grad Halbmesser; Ringe (bis 2,25 Radien) bleiben weit vor der Kamera
-	const float tiltDeg = (planet == 0) ? 22.f : ((planet == 3) ? 70.f : 8.f);
+	const float pr = radius * 0.55f * (planet >= 4 ? 0.24f : 0.30f);   // gut 17 Grad Halbmesser (Gasriesen); Ringe (bis 2,25 Radien) bleiben weit vor der Kamera
+	static const float tilts[6] = { 22.f, 8.f, 8.f, 70.f, 25.f, 6.f };   // Mars/Mond: Felskugeln, etwas kleiner (siehe pr)
+	const float tiltDeg = tilts[planet];
 	const glm::mat4 tilt = glm::rotate(glm::radians(tiltDeg), glm::normalize(glm::vec3(1.f, 0.f, 0.4f)));
 	const float spin = timeSec * 6.2831853f / ((planet == 1) ? 600.f : 900.f);   // eine Umdrehung in 10 bzw. 15 Minuten
 	const bool rings = (planet == 0);

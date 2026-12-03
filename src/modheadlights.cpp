@@ -44,13 +44,22 @@ constexpr size_t SINGLE_LIT = 60;    // die naechsten danach einen gemeinsamen
 constexpr float TILT = 0.16f;        // Kegel leicht nach unten (ca. 9 Grad)
 constexpr float BEAM_TILT = 0.07f;   // sichtbarer Lichtkegel: flacher (ca. 4 Grad), damit er erst ein Stueck vor dem Fahrzeug im Boden versinkt
 
+/// MOD (03.12. 20:32): Cyborgs mit Armen tragen zwei Mini-Scheinwerfer auf der Brust (wie die Space Marines)
+bool armsCyborg(const DROID *d)
+{
+	if (!d->isCyborg() || d->numWeaps == 0 || d->asWeaps[0].nStat == 0) { return false; }
+	return !asWeaponStats[d->asWeaps[0].nStat].armsRig.isEmpty();
+}
+
+constexpr float ARMS_LAMP[3] = {3.5f, 8.6f, -3.75f};   // rechte Lampe im Oberkoerper (cyarm_torso.pie: Glas der Kegellampe vorn)
+
 bool eligible(const DROID *d)
 {
 	if (d == nullptr || d->died || d->visibleForLocalDisplay() != UBYTE_MAX)   // nur ganz sichtbare (keine Radar-Punkte)
 	{
 		return false;
 	}
-	if (d->droidType == DROID_PERSON || d->isCyborg() || d->isTransporter())
+	if (d->droidType == DROID_PERSON || (d->isCyborg() && !armsCyborg(d)) || d->isTransporter())
 	{
 		return false;
 	}
@@ -81,6 +90,12 @@ glm::vec3 lampLocal(const DROID *d, float &halfWidth)
 	const BODY_STATS *b = d->getBodyStats();
 	const iIMDShape *imd = (b != nullptr && b->pIMD != nullptr) ? b->pIMD->displayModel() : nullptr;
 	halfWidth = 12.f;
+	if (armsCyborg(d))
+	{
+		halfWidth = 3.f;   // klein: Glanzpunkt und kurzer Kegel
+		const glm::vec3 c = (imd != nullptr && !imd->connectors.empty()) ? glm::vec3(imd->connectors[0].xzy()) : glm::vec3(0.f, 18.f, 0.f);
+		return c + glm::vec3(ARMS_LAMP[0], ARMS_LAMP[1], ARMS_LAMP[2] + 1.5f);   // +1,5: der Aufrufer setzt die Lampe 1,5 nach vorn
+	}
 	if (imd != nullptr)
 	{
 		halfWidth = std::max(4.f, static_cast<float>(std::max(-imd->min.x, imd->max.x)));
@@ -161,7 +176,17 @@ void draw3D(const glm::mat4 &viewMatrix)
 			}
 			float halfW = 12.f;
 			const glm::vec3 L = lampLocal(d, halfW);
-			const glm::mat4 M = droidMatrix(d);
+			glm::mat4 M = droidMatrix(d);
+			const bool cyb = armsCyborg(d);
+			if (cyb)
+			{
+				// Oberkoerper dreht mit der Waffe: um die Huefte (Anschluss des Rumpfs) drehen
+				const BODY_STATS *b = d->getBodyStats();
+				const iIMDShape *imd = (b != nullptr && b->pIMD != nullptr) ? b->pIMD->displayModel() : nullptr;
+				const glm::vec3 c = (imd != nullptr && !imd->connectors.empty()) ? glm::vec3(imd->connectors[0].xzy()) : glm::vec3(0.f, 18.f, 0.f);
+				const Rotation wr = getInterpolatedWeaponRotation(d, 0, graphicsTime);
+				M = M * glm::translate(c) * glm::rotate(UNDEG(wr.direction), glm::vec3(0.f, 1.f, 0.f)) * glm::translate(-c);
+			}
 			Cand c;
 			for (int s = 0; s < 2; ++s)
 			{
@@ -194,7 +219,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 				}
 			}
 			// zwei rote Ruecklichter hinten (wie am Lkw im Intro), kleiner, ohne Lichtwurf
-			if (tail != nullptr)
+			if (tail != nullptr && !cyb)
 			{
 				const glm::vec3 T = tailLocal(d, halfW);
 				for (int s = 0; s < 2; ++s)

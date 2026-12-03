@@ -479,6 +479,9 @@ struct WEAPON_STATS : public COMPONENT_STATS
 	unsigned modAmsReload = 800;        ///< "amsReload": ms zwischen zwei Abwehrschuessen
 	unsigned modAmsChance = 60;         ///< "amsChance": Trefferchance in Prozent
 	WzString modAmsTracer;              ///< "amsTracer": Modell der Leuchtspur (leer = Flug-Grafik der Waffe)
+	WzString armsRig;                   ///< MOD (03.12. Cyborgs mit Armen): Arm-Gestell aus stats/modarms.json - Arme halten die Waffe (modarms)
+	float armGrip[3] = {0.f, 0.f, 0.f}; ///< MOD (03.12.): rechte Hand am Griff (Waffenmodell x, y, z)
+	float armFore[3] = {0.f, 0.f, -2.f};///< MOD (03.12.): linke Hand vorn am Handschutz (Waffenmodell x, y, z)
 	bool penetrate = false;				///< flag to indicate whether pentrate droid or not
 	bool fireOnMove = false;			///< indicates whether the droid has to stop before firing
 

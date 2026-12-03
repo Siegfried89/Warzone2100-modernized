@@ -595,6 +595,16 @@ bool loadWeaponStats(WzConfig &ini)
 		psStats->modAmsReload = static_cast<unsigned>(std::clamp(ini.value("amsReload", 800).toInt(), 50, 60000));
 		psStats->modAmsChance = static_cast<unsigned>(std::clamp(ini.value("amsChance", 60).toInt(), 1, 100));
 		psStats->modAmsTracer = ini.value("amsTracer", "").toWzString();
+		// MOD (03.12. Cyborgs mit Armen): Arm-Gestell und Griffpunkte (modarms)
+		psStats->armsRig = ini.value("armsRig", "").toWzString();
+		for (const auto &kv : { std::make_pair("armGrip", psStats->armGrip), std::make_pair("armFore", psStats->armFore) })
+		{
+			const nlohmann::json a = ini.json(kv.first);
+			if (a.is_array() && a.size() == 3 && a[0].is_number() && a[1].is_number() && a[2].is_number())
+			{
+				for (int k = 0; k < 3; ++k) { kv.second[k] = a[k].get<float>(); }
+			}
+		}
 
 		// interpret flags
 		psStats->surfaceToAir = SHOOT_ON_GROUND; // default

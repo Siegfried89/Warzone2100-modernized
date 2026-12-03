@@ -38,6 +38,7 @@
 
 #include "action.h"
 #include "component.h"
+#include "modarms.h"   // MOD (03.12.): Cyborgs mit Armen
 #include "modlava.h"
 #include "modcompbody.h" // MOD (23.11.)
 #include "modoil.h"
@@ -728,7 +729,14 @@ static void modGaitUpdate(const DROID *psDroid, const ModGaitP &gp)
 		const PROPULSION_STATS *gaitProp = psDroid->getPropulsionStats();
 		const uint32_t vcap = gaitProp != nullptr && gaitProp->maxSpeed > 0 ? std::min<uint32_t>(psDroid->baseSpeed, gaitProp->maxSpeed) : psDroid->baseSpeed;
 		const float vmax = static_cast<float>(std::max<uint32_t>(1, vcap));
-		const float target = std::clamp((g.spd / vmax - 0.55f) / 0.30f, 0.f, 1.f);       // ab 55 % der Hoechstgeschwindigkeit -> rennen
+		float target = std::clamp((g.spd / vmax - 0.55f) / 0.30f, 0.f, 1.f);       // ab 55 % der Hoechstgeschwindigkeit -> rennen
+		// (03.12. Cyborg-Beine ohne Gleiten): kurze Geh-Schritte bei schnellen Einheiten - spaetestens ab etwa 2,5 Geh-Zyklen je Sekunde rennen,
+		// sonst trippeln die Beine (der Weg je Zyklus ist ja fest, die Beine laufen genau mit der Strecke)
+		if (levels > 1 && gp.stride > 0)
+		{
+			const float vWalk = 2.5f * static_cast<float>(gp.stride);
+			target = std::max(target, std::clamp((g.spd - 0.8f * vWalk) / (0.4f * vWalk), 0.f, 1.f));
+		}
 		g.blend += (target - g.blend) * (1.f - std::exp(-dt / 450.f));
 		if (levels > 1)
 		{
@@ -784,6 +792,16 @@ static void modGaitTorsoP(const DROID *psDroid, const ModGaitP &gp, float &yaw, 
 	const float fade = std::max(0.f, 1.f - still / 400.f);
 	if (fade <= 0.f) { return; }
 	const float run = std::clamp(it->second.blend, 0.f, 1.f);
+	if (psDroid->isCyborg())
+	{
+		// MOD (03.12. 20:57 "mit dem rechten Schritt soll sich der restliche Koerper ganz leicht nach links drehen, mit dem linken ..."):
+		// Gegendrehung im Takt der Cyborg-Beine - rechter Fuss (-x) ganz vorn bei Phase 0,175 (Gehen) bzw. 0,92 (Rennen), dort ist der
+		// Oberkoerper am weitesten nach links gedreht (negativer Winkel), beim linken Schritt nach rechts
+		const double off = 0.175 + (-0.08 - 0.175) * static_cast<double>(run);
+		yaw = -fade * (0.087f + 0.035f * run) * static_cast<float>(std::cos((it->second.phase - off) * 6.283185307179586));
+		lean = -fade * 0.10f * run;
+		return;
+	}
 	yaw = fade * (0.087f + 0.053f * run) * static_cast<float>(std::sin(it->second.phase * 6.283185307179586));
 	lean = -fade * 0.14f * run;   // rund 8 Grad nach vorn beim Rennen
 }
@@ -1659,6 +1677,45 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					{
 						//this might affect gun rotation
 						localModelMatrix *= glm::rotate(UNDEG(65536 / 2), glm::vec3(0.f, 0.f, 1.f));
+					}
+
+					// MOD (03.12. Cyborgs mit Armen): Arme halten die Waffe - Oberkoerper ohne Rueckstoss, Waffe nach Haltung, Arme per IK (modarms)
+					{
+						const WEAPON_STATS &armSt = asWeaponStats[psDroid->asWeaps[i].nStat];
+						modarms::Pose armPose;
+						if (!armSt.armsRig.isEmpty()
+						    && modarms::solve(psDroid, static_cast<int>(i), armSt, static_cast<float>(static_cast<int16_t>(rot.pitch)) * 360.f / 65536.f,
+						                      getRecoil(psDroid->asWeaps[i]), bButton, armPose))
+						{
+							const iIMDBaseShape *mountBase = WEAPON_MOUNT_IMD(psDroid, i);
+							const iIMDShape *mountShape = mountBase ? mountBase->displayModel() : nullptr;
+							if (mountShape && pie_Draw3DShape(mountShape, 0, colour, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+							{
+								didDrawSomething = true;
+							}
+							for (int a = 0; a < armPose.nArms; ++a)
+							{
+								if (armPose.arms[a].shape && pie_Draw3DShape(armPose.arms[a].shape, 0, colour, brightness, pieFlag, iPieData,
+								                                             localModelMatrix * armPose.arms[a].m, viewMatrix, -localHeightAboveTerrain))
+								{
+									didDrawSomething = true;
+								}
+							}
+							const iIMDBaseShape *gunBase = WEAPON_IMD(psDroid, i);
+							const iIMDShape *gunShape = gunBase ? gunBase->displayModel() : nullptr;
+							if (gunShape)
+							{
+								const glm::mat4 gunMatrix = localModelMatrix * armPose.gun;
+								if (pie_Draw3DShape(gunShape, 0, colour, brightness, pieFlag, iPieData, gunMatrix, viewMatrix, -localHeightAboveTerrain))
+								{
+									didDrawSomething = true;
+								}
+								auto flashBaseModel = MUZZLE_FLASH_PIE(psDroid, i);
+								const iIMDShape *pMuzzleFlash = (flashBaseModel) ? flashBaseModel->displayModel() : nullptr;
+								drawMuzzleFlash(psDroid->asWeaps[i], gunShape, pMuzzleFlash, brightness, pieFlag, iPieData, gunMatrix, viewMatrix, localHeightAboveTerrain);
+							}
+							continue;
+						}
 					}
 
 					/* Get the mount graphic */
