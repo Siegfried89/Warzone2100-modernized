@@ -53,6 +53,7 @@ struct State
 	float t = 0.f;            // Fortschritt 0 (Parade) .. 1 (Huefte) auf dem Weg der laufenden Richtung
 	uint32_t seen = 0;
 	uint32_t active = 0;      // zuletzt gegangen/gezielt/geschossen
+	int32_t px = 0, py = 0;   // letzte Lage: jede Bewegung zaehlt als Gehen, egal welche Wegfindung/Formation die Einheit bewegt
 };
 std::unordered_map<uint64_t, State> s_state;
 uint32_t s_prune = 0;
@@ -174,7 +175,11 @@ bool solve(const DROID *psDroid, int slot, const WEAPON_STATS &st, float pitchDe
 	if (!button && psDroid != nullptr)
 	{
 		State &s = s_state[(static_cast<uint64_t>(psDroid->id) << 3) | static_cast<uint64_t>(slot & 7)];
-		if (isActive(psDroid, slot)) { s.active = graphicsTime; }
+		// (Nutzer 03.12. 22:11 "beim Gehen zeigt das Gewehr nicht nach vorne, es geht NUR beim Schiessen nach vorne"): Gehen an der
+		// tatsaechlichen Bewegung erkennen (wie die Beine im Gang-System), nicht nur am Bewegungs-Status
+		const bool moved = s.seen != 0 && (psDroid->pos.x != s.px || psDroid->pos.y != s.py);
+		s.px = psDroid->pos.x; s.py = psDroid->pos.y;
+		if (moved || isActive(psDroid, slot)) { s.active = graphicsTime; }
 		const int target = (s.active != 0 && graphicsTime - s.active < 1500) ? 1 : 0;
 		if (s.seen == 0) { s.t = static_cast<float>(target); s.target = target; }
 		else

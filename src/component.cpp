@@ -798,7 +798,7 @@ static void modGaitTorsoP(const DROID *psDroid, const ModGaitP &gp, float &yaw, 
 		// Gegendrehung im Takt der Cyborg-Beine - rechter Fuss (-x) ganz vorn bei Phase 0,175 (Gehen) bzw. 0,92 (Rennen), dort ist der
 		// Oberkoerper am weitesten nach links gedreht (negativer Winkel), beim linken Schritt nach rechts
 		const double off = 0.175 + (-0.08 - 0.175) * static_cast<double>(run);
-		yaw = -fade * (0.087f + 0.035f * run) * static_cast<float>(std::cos((it->second.phase - off) * 6.283185307179586));
+		yaw = -fade * (0.122f + 0.035f * run) * static_cast<float>(std::cos((it->second.phase - off) * 6.283185307179586));   // 7 Grad gehend, 9 rennend
 		lean = -fade * 0.10f * run;
 		return;
 	}
