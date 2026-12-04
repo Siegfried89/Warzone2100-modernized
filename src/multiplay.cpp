@@ -2100,6 +2100,7 @@ const char *getPlayerColourName(int player)
 		N_("Ultraviolet"),
 		N_("Brown"),
 		N_("Desert camo"),   // MOD (18.11.): Farbe 16
+		N_("No colour"),     // MOD (04.12.): Farbe 17 - keine Spielerfarbe
 	};
 	STATIC_ASSERT(MAX_PLAYERS <= ARRAY_SIZE(playerColors));
 

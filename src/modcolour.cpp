@@ -66,6 +66,15 @@ public:
 				}
 			}
 		}
+		if (colour == MOD_COLOUR_NONE)
+		{
+			// (04.12.) keine Spielerfarbe: blankes Metall (zwei Grautoene) mit einem diagonalen Strich - "ohne Farbe"
+			const PIELIGHT m1 = ok ? pal_RGBA(150, 154, 160, 255) : pal_RGBA(50, 52, 54, 255);
+			const PIELIGHT m2 = ok ? pal_RGBA(104, 108, 114, 255) : pal_RGBA(36, 38, 40, 255);
+			pie_BoxFill(x0 + 2, y0 + 2, x1 - 2, y1 - 2, m1);
+			pie_BoxFill(x0 + 2, (y0 + y1) / 2, x1 - 2, y1 - 2, m2);
+			iV_Line(x0 + 3, y1 - 3, x1 - 3, y0 + 3, pal_RGBA(230, 70, 60, 255));
+		}
 		const int ih = y1 - y0 - 4;
 		pie_UniTransBoxFill(x0 + 2, y0 + 2, x1 - 2, y0 + 2 + ih / 3, pal_RGBA(255, 255, 255, ok ? 60 : 20));   // Glanz
 		pie_UniTransBoxFill(x0 + 2, y1 - 2 - ih / 4, x1 - 2, y1 - 2, pal_RGBA(0, 0, 0, 80));                  // Schatten
@@ -97,7 +106,7 @@ const char *colourName(int c)
 	// Namen je FARBE (getPlayerColourName erwartet einen Spieler)
 	static const char *names[MOD_NUM_PLAYER_COLOURS] = {
 		N_("Green"), N_("Orange"), N_("Grey"), N_("Black"), N_("Red"), N_("Blue"), N_("Pink"), N_("Cyan"), N_("Yellow"), N_("Purple"),
-		N_("White"), N_("Bright blue"), N_("Neon green"), N_("Infrared"), N_("Ultraviolet"), N_("Brown"), N_("Desert camo") };
+		N_("White"), N_("Bright blue"), N_("Neon green"), N_("Infrared"), N_("Ultraviolet"), N_("Brown"), N_("Desert camo"), N_("No colour") };
 	return (c >= 0 && c < MOD_NUM_PLAYER_COLOURS) ? gettext(names[c]) : "";
 }
 

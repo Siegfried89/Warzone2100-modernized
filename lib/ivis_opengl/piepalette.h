@@ -140,7 +140,10 @@ PIELIGHT pal_GetTeamColour(int team);
 // MOD (18.11. 19:20): zusaetzliche Spielerfarbe "Wuestentarn" (digitales Wuestentarnmuster wie die Hosen der NP-Soldaten).
 // Oberflaeche/Karte: Sandfarbe; Modelle: Tarnmuster im Shader (modcamo.glsl), gemeldet mit Teamfarbe-Alpha 1/255.
 #define MOD_COLOUR_DESERT_CAMO 16
-#define MOD_NUM_PLAYER_COLOURS 17
+// MOD (Nutzer 04.12. 21:25 "Neue Farbe ohne Spielerfarbenmaske - quasi Farbe, die keine Spielerfarbe ist"): Teamfarbe 50 % Grau ist im
+// Shader (Grain Merge: Licht + (Teamfarbe - 0,5) x Maske) neutral - die Modelle zeigen ihre eigenen Texturfarben
+#define MOD_COLOUR_NONE 17
+#define MOD_NUM_PLAYER_COLOURS 18
 
 static inline PIELIGHT WZ_DECL_PURE pal_Colour(UBYTE r, UBYTE g, UBYTE b)
 {

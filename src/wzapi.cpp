@@ -719,7 +719,7 @@ bool wzapi::replaceTexture(WZAPI_PARAMS(std::string oldFilename, std::string new
 //--
 //-- Change a player's colour slot. The current player colour can be read from the ```playerData``` array. Available colours
 //-- are green, orange, gray, black, red, blue, pink, cyan, yellow, purple, white, bright blue, neon green, infrared,
-//-- ultraviolet, brown and desert camouflage (MOD), represented by the integers 0 - 16 respectively.
+//-- ultraviolet, brown, desert camouflage and no colour (MOD), represented by the integers 0 - 17 respectively.
 //--
 bool wzapi::changePlayerColour(WZAPI_PARAMS(int player, int colour))
 {

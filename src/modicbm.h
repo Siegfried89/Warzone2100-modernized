@@ -27,7 +27,7 @@ bool isNukeSilo(const STRUCTURE_STATS *psStats);
 bool launch(STRUCTURE *psSilo, const BASE_OBJECT *psTarget);
 /// Meldung "Atomrakete bereit" statt "Lasersatellit bereit"
 const char *readyText(const STRUCTURE *psStruct);
-/// Atompilz an dieser Stelle (x, y, Bodenhoehe) - auch fuer den mobilen Werfer (Waffe NukeTEL, Einschlag in projectile.cpp)
+/// Atomexplosion (SupCom-Effekt, modscfx) an dieser Stelle (x, y, Bodenhoehe) - auch fuer den mobilen Werfer (Waffe NukeTEL, Einschlag in projectile.cpp)
 void cloudAt(const Vector3i &groundPos);
 /// (18.11. 20:46) mobiler Werfer (Waffe NukeTEL): aus combFire - true = behandelt (kein normales Geschoss); beginnt im Stand das
 /// Aufrichten, der Start folgt im Spielschritt; 6 min Nachladen

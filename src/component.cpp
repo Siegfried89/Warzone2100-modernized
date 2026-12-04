@@ -99,7 +99,7 @@ bool setPlayerColour(UDWORD player, UDWORD col)
 		NetPlay.players[player].colour = MAX_PLAYERS;
 		return true;
 	}
-	// Allow color values from 0 to 15 (MOD: and 16 = Wuestentarn)
+	// Allow color values from 0 to 15 (MOD: 16 = Wuestentarn, 17 = keine Spielerfarbe)
 	ASSERT_OR_RETURN(false, col < MOD_NUM_PLAYER_COLOURS, "Bad colour setting");
 	NetPlay.players[player].colour = col;
 	return true;

@@ -23,6 +23,7 @@
 #include "game_world.h"
 #include "map.h"
 #include "modlayer.h"
+#include "modscfx.h"
 #include "objects.h"
 #include "power.h"
 #include "projectile.h"
@@ -53,7 +54,6 @@ constexpr int LAUNCH_COST = 1500;          // Energie je Start
 constexpr unsigned RISE_MS = 6500;         // senkrechter Aufstieg aus dem Silo
 constexpr float RISE_H = 2200.f;           // Hoehe am Ende des Aufstiegs (Weltmass)
 constexpr float ARC_H = 2600.f;            // zusaetzliche Bogenhoehe auf der Flugstrecke
-constexpr unsigned CLOUD_MS = 75000;       // Atompilz (Anzeige) - (18.11. 20:46 "der einige Zeit anhalten soll")
 
 struct Flight
 {
@@ -67,15 +67,6 @@ struct Flight
 	float scale = 1.f;   // Groesse der Rakete im Flug (mobiler Werfer: kleiner)
 };
 std::vector<Flight> s_flights;
-
-struct Cloud
-{
-	Vector3i pos;
-	unsigned start = 0;   // graphicsTime
-	unsigned nextPuff = 0;
-	unsigned nextFire = 0;
-};
-std::vector<Cloud> s_clouds;
 
 iIMDBaseShape *s_missile = nullptr;
 iIMDBaseShape *s_flame = nullptr;
@@ -139,183 +130,37 @@ glm::mat4 alignY(const glm::vec3 &pos, const glm::vec3 &dir)
 	return glm::translate(pos) * r;
 }
 
+// (Nutzer 04.12. 21:25 "Den Nuklearpilz, der selber gemacht wurde, wieder loeschen - SupCom hat bessere"): Atomexplosion der
+// UEF-Atombombe aus Supreme Commander (modscfx); ohne SupCom-Material im Paket nur Druckwelle und Explosionen von WZ
 void startCloud(const Vector3i &p)
 {
-	Cloud c;
-	c.pos = p;
-	c.start = graphicsTime;
-	s_clouds.push_back(c);
-	// Blitz, Druckwelle, Beben
-	for (int k = 0; k < 6; ++k)
+	if (modscfx::available())
 	{
-		Vector3i e(p.x, p.z + 40 + k * 60, p.y);
-		addEffect(&e, EFFECT_EXPLOSION, EXPLOSION_TYPE_SHOCKWAVE, false, nullptr, 0);
+		modscfx::nukeAt(p);
 	}
-	for (int k = 0; k < 16; ++k)
+	else
 	{
-		const int a = k * 4096 / 16;
-		Vector3i e(p.x + iSinR(static_cast<uint16_t>(a * 16), 300), p.z + 30, p.y + iCosR(static_cast<uint16_t>(a * 16), 300));
-		addEffect(&e, EFFECT_EXPLOSION, EXPLOSION_TYPE_LARGE, false, nullptr, 0);
+		for (int k = 0; k < 6; ++k)
+		{
+			Vector3i e(p.x, p.z + 40 + k * 60, p.y);
+			addEffect(&e, EFFECT_EXPLOSION, EXPLOSION_TYPE_SHOCKWAVE, false, nullptr, 0);
+		}
+		for (int k = 0; k < 16; ++k)
+		{
+			const int a = k * 4096 / 16;
+			Vector3i e(p.x + iSinR(static_cast<uint16_t>(a * 16), 300), p.z + 30, p.y + iCosR(static_cast<uint16_t>(a * 16), 300));
+			addEffect(&e, EFFECT_EXPLOSION, EXPLOSION_TYPE_LARGE, false, nullptr, 0);
+		}
 	}
 	shakeStart(2500);
 	audio_PlayStaticTrack(p.x, p.y, ID_SOUND_EXPLOSION);
 	audio_PlayStaticTrack(p.x, p.y, ID_SOUND_EXPLOSION_LASER);
 }
 
-void tickClouds()
-{
-	for (Cloud &c : s_clouds)
-	{
-		const unsigned age = graphicsTime - c.start;
-		if (age > CLOUD_MS) { continue; }
-		const float t = static_cast<float>(age) / 1000.f;
-		// Stamm waechst schnell auf ~1500 hoch, Kappe darueber breitet sich aus
-		const float stemH = 1500.f * (1.f - std::exp(-t / 2.2f));
-		const float capR = 180.f + 520.f * (1.f - std::exp(-t / 3.f));
-		if (graphicsTime >= c.nextPuff)
-		{
-			c.nextPuff = graphicsTime + (t < 6.f ? 35u : 90u);
-			const unsigned seed = graphicsTime * 2654435761u;
-			// Stamm
-			const float sh = stemH * static_cast<float>((seed >> 8) % 1000u) / 1000.f;
-			const int sr = 60 + static_cast<int>(sh * 0.05f);
-			Vector3i s(c.pos.x + static_cast<int>((seed >> 3) % static_cast<unsigned>(2 * sr)) - sr, c.pos.z + static_cast<int>(sh),
-			           c.pos.y + static_cast<int>((seed >> 13) % static_cast<unsigned>(2 * sr)) - sr);
-			addEffect(&s, EFFECT_SMOKE, SMOKE_TYPE_BILLOW, false, nullptr, 0);
-			// Kappe: Ring + Fuellung
-			for (int k = 0; k < 3; ++k)
-			{
-				const uint16_t ang = static_cast<uint16_t>((seed >> (k * 5)) & 0xffffu);
-				const float rr = capR * (k == 0 ? 1.f : 0.55f);
-				Vector3i q(c.pos.x + static_cast<int>(iSinR(ang, static_cast<int32_t>(rr))), c.pos.z + static_cast<int>(stemH + 80.f + 120.f * static_cast<float>(k)),
-				           c.pos.y + static_cast<int>(iCosR(ang, static_cast<int32_t>(rr))));
-				addEffect(&q, EFFECT_SMOKE, SMOKE_TYPE_BILLOW, false, nullptr, 0);
-			}
-			if (t < 4.f)
-			{
-				// gluehender Feuerball im Kern der Kappe
-				Vector3i f(c.pos.x, c.pos.z + static_cast<int>(stemH + 60.f), c.pos.y);
-				addEffect(&f, EFFECT_EXPLOSION, EXPLOSION_TYPE_LARGE, false, nullptr, 0);
-			}
-			if (t < 3.f)
-			{
-				// Staubwelle am Boden
-				const uint16_t ang = static_cast<uint16_t>(seed & 0xffffu);
-				const int r = static_cast<int>(300.f + 1400.f * t / 3.f);
-				Vector3i g(c.pos.x + iSinR(ang, r), c.pos.z + 20, c.pos.y + iCosR(ang, r));
-				addEffect(&g, EFFECT_SMOKE, SMOKE_TYPE_DRIFTING, false, nullptr, 0);
-			}
-		}
-		if (t < 16.f && graphicsTime >= c.nextFire)
-		{
-			c.nextFire = graphicsTime + 160u;
-			const unsigned seed = graphicsTime * 40503u + 17u;
-			const uint16_t ang = static_cast<uint16_t>(seed & 0xffffu);
-			const int r = static_cast<int>((seed >> 16) % 640u);
-			Vector3i f(c.pos.x + iSinR(ang, r), c.pos.z, c.pos.y + iCosR(ang, r));
-			f.y = map_Height(gameWorld.map, f.x, f.z);
-			addEffect(&f, EFFECT_FIRE, FIRE_TYPE_SMOKY, false, nullptr, 0);
-		}
-	}
-	s_clouds.erase(std::remove_if(s_clouds.begin(), s_clouds.end(), [](const Cloud &c) { return graphicsTime - c.start > CLOUD_MS; }), s_clouds.end());
-}
-// (18.11. 20:46 "Und der Atompilz, der einige Zeit anhalten soll"): fester Pilz aus drei Modellen (nukecloud.py: Stamm, Kappe,
-// Staubring am Boden) mit der Rauchtextur der WZ-Effekte - gluehend in den ersten Sekunden, dann grau-braun, waechst, dreht sich langsam,
-// steht gut eine Minute und verblasst dann. Die bisherigen Rauchballen und Braende kommen dazu.
-iIMDBaseShape *s_cStem = nullptr, *s_cCap = nullptr, *s_cRing = nullptr;
-unsigned s_cGen = 0;
-
 float smooth01(float a, float b, float x)
 {
 	const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
 	return t * t * (3.f - 2.f * t);
-}
-
-PIELIGHT rgb(float r, float g, float b)
-{
-	PIELIGHT c;
-	c.byte.r = static_cast<UBYTE>(std::clamp(r, 0.f, 255.f)); c.byte.g = static_cast<UBYTE>(std::clamp(g, 0.f, 255.f));
-	c.byte.b = static_cast<UBYTE>(std::clamp(b, 0.f, 255.f)); c.byte.a = 255;
-	return c;
-}
-
-void drawClouds(const glm::mat4 &viewMatrix)
-{
-	if (s_clouds.empty()) { return; }
-	if (modelCacheStale(s_cGen))
-	{
-		s_cStem = modelGet(WzString::fromUtf8("modnukecloud_stem.pie"));
-		s_cCap = modelGet(WzString::fromUtf8("modnukecloud_cap.pie"));
-		s_cRing = modelGet(WzString::fromUtf8("modnukecloud_ring.pie"));
-	}
-	if (s_cStem == nullptr || s_cCap == nullptr || s_cRing == nullptr) { return; }
-	for (const Cloud &c : s_clouds)
-	{
-		const float t = static_cast<float>(graphicsTime - c.start) / 1000.f;
-		if (t < 0.f || t * 1000.f > static_cast<float>(CLOUD_MS)) { continue; }
-		const float grow = 1.f - std::exp(-t / 3.5f);
-		const float stemH = 1700.f * grow + 6.f * t;
-		const float capR = 240.f + 660.f * (1.f - std::exp(-t / 5.f)) + 3.f * t;
-		const float ringR = 380.f + 1500.f * (1.f - std::exp(-t / 2.5f));
-		// (Wunsch 19.11. 19:54 "Die nukleare Wolke soll am Anfang rot und orangegelb gluehen"): die ersten 3 s voll gluehend,
-		// danach langsam abkuehlend (orangegelb -> orange -> rot -> grau-braun, ca. 20 s); vorher kuehlte sie ab, bevor sie gross war
-		const float heat = t < 3.f ? 1.f : std::exp(-(t - 3.f) / 6.f);             // 1 = gluehend .. 0 = kalter Rauch
-		const float life = static_cast<float>(CLOUD_MS) / 1000.f;
-		const float fade = 1.f - smooth01(life - 22.f, life, t);                    // verblassen am Ende
-		const float yaw = 0.035f * t;
-		const glm::vec3 base(static_cast<float>(c.pos.x), static_cast<float>(c.pos.z), -static_cast<float>(c.pos.y));
-		// Gluehfarbe nach Temperatur: orangegelb -> orange -> rot -> (kalt) grau-braun
-		auto hotColour = [](float h, float &r, float &g, float &b)
-		{
-			struct K { float h, r, g, b; };
-			static const K k[] = {{0.f, 140.f, 128.f, 118.f}, {0.18f, 205.f, 70.f, 35.f}, {0.45f, 255.f, 120.f, 35.f}, {0.75f, 255.f, 185.f, 70.f}, {1.f, 255.f, 225.f, 140.f}};
-			for (int i = 1; i < 5; ++i)
-			{
-				if (h <= k[i].h || i == 4)
-				{
-					const float a = std::clamp((h - k[i - 1].h) / (k[i].h - k[i - 1].h), 0.f, 1.f);
-					r = k[i - 1].r + (k[i].r - k[i - 1].r) * a; g = k[i - 1].g + (k[i].g - k[i - 1].g) * a; b = k[i - 1].b + (k[i].b - k[i - 1].b) * a;
-					return;
-				}
-			}
-		};
-		float hr = 0.f, hg = 0.f, hb = 0.f;
-		hotColour(heat, hr, hg, hb);
-		const PIELIGHT smoke = rgb(hr, hg, hb);
-		const int alpha = static_cast<int>(235.f * fade);
-		if (alpha <= 2) { continue; }
-		const glm::mat4 R = glm::rotate(yaw, glm::vec3(0.f, 1.f, 0.f));
-		// Stamm (Modell 100 hoch, Radius ~20)
-		const float sr = 0.6f + 0.4f * grow;                                        // Stamm ~1/3 so breit wie die Kappe
-		const glm::mat4 Ms = glm::translate(base) * R * glm::scale(glm::vec3(sr * capR / 135.f, stemH / 100.f, sr * capR / 135.f));
-		pie_Draw3DShape(s_cStem->displayModel(), 0, 0, smoke, pie_TRANSLUCENT, alpha, Ms, viewMatrix, 0.f, true);
-		// Kappe (Modell Radius 100, Hoehe ~70) auf dem Stamm
-		const glm::mat4 Mc = glm::translate(base + glm::vec3(0.f, stemH - 0.22f * capR, 0.f)) * R * glm::scale(glm::vec3(capR / 100.f, capR * 0.72f / 100.f, capR / 100.f));
-		pie_Draw3DShape(s_cCap->displayModel(), 0, 0, smoke, pie_TRANSLUCENT, alpha, Mc, viewMatrix, 0.f, true);
-		if (heat > 0.03f)
-		{
-			// gluehender Kern (additiv, zweilagig): innen orangegelb, aussen rot - leuchtet aus der Wolke heraus
-			float ir = 0.f, ig = 0.f, ib = 0.f;
-			hotColour(std::min(1.f, heat + 0.25f), ir, ig, ib);
-			const PIELIGHT inner = rgb(ir, ig, ib);
-			const PIELIGHT outer = rgb(255.f, 70.f + 60.f * heat, 25.f);
-			const float hg2 = std::pow(heat, 0.7f);
-			const glm::mat4 Mg = glm::translate(base + glm::vec3(0.f, stemH - 0.25f * capR, 0.f)) * R * glm::scale(glm::vec3(capR * 0.86f / 100.f, capR * 0.6f / 100.f, capR * 0.86f / 100.f));
-			pie_Draw3DShape(s_cCap->displayModel(), 0, 0, inner, pie_ADDITIVE, static_cast<int>(255.f * hg2 * fade), Mg, viewMatrix, 0.f, true);
-			const glm::mat4 Mo = glm::translate(base + glm::vec3(0.f, stemH - 0.2f * capR, 0.f)) * R * glm::scale(glm::vec3(capR * 1.04f / 100.f, capR * 0.76f / 100.f, capR * 1.04f / 100.f));
-			pie_Draw3DShape(s_cCap->displayModel(), 0, 0, outer, pie_ADDITIVE, static_cast<int>(190.f * hg2 * fade), Mo, viewMatrix, 0.f, true);
-			pie_Draw3DShape(s_cStem->displayModel(), 0, 0, inner, pie_ADDITIVE, static_cast<int>(200.f * hg2 * fade), Ms * glm::scale(glm::vec3(0.7f, 1.f, 0.7f)), viewMatrix, 0.f, true);
-			pie_Draw3DShape(s_cStem->displayModel(), 0, 0, outer, pie_ADDITIVE, static_cast<int>(140.f * hg2 * fade), Ms * glm::scale(glm::vec3(1.05f, 1.f, 1.05f)), viewMatrix, 0.f, true);
-		}
-		// Staubring am Boden (breitet sich schnell aus, verblasst nach ~30 s)
-		const int ra = static_cast<int>(220.f * fade * (1.f - smooth01(8.f, 32.f, t)));
-		if (ra > 2)
-		{
-			const PIELIGHT dust = rgb(150.f + 60.f * heat, 132.f + 20.f * heat, 110.f);
-			const glm::mat4 Mr = glm::translate(base) * R * glm::scale(glm::vec3(ringR / 100.f, 0.9f + 0.5f * grow, ringR / 100.f));
-			pie_Draw3DShape(s_cRing->displayModel(), 0, 0, dust, pie_TRANSLUCENT, ra, Mr, viewMatrix, 0.f, true);
-		}
-	}
 }
 
 // ---------------------------------------------------------------- mobiler Werfer (TEL)
@@ -785,7 +630,6 @@ void tick()
 
 void draw3D(const glm::mat4 &viewMatrix)
 {
-	if (!s_clouds.empty()) { tickClouds(); drawClouds(viewMatrix); }
 	if (!s_launchFx.empty()) { drawLaunchFx(); }
 	if (s_flights.empty()) { return; }
 	if (modelCacheStale(s_modelsGen))
@@ -823,7 +667,6 @@ void draw3D(const glm::mat4 &viewMatrix)
 void reset()
 {
 	s_flights.clear();
-	s_clouds.clear();
 	s_tel.clear();
 	s_launchFx.clear();
 	s_telWeapon = -2;
