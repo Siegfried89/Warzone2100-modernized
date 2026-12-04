@@ -1132,8 +1132,6 @@ void kf_ShowMappings()
 			return;
 		}
 		showInGameOptionsScreen(psWScreen, optionsBrowser, []() {
-			// the setting for group menu display may have been modified
-			intShowGroupSelectionMenu();
 		});
 	}
 }

@@ -53,7 +53,6 @@
 #include "radar.h"
 #include "seqdisp.h"
 #include "campaigninfo.h"
-#include "hci/groups.h"
 #include "screens/netpregamescreen.h"
 #include "screens/guidescreen.h"
 #include "screens/ingameopscreen.h"
@@ -472,8 +471,6 @@ bool intCloseInGameOptions(bool bPutUpLoadSave, bool bResetMissionWidgets)
 		resetMissionWidgets();
 	}
 
-	// the setting for group menu display may have been modified
-	intShowGroupSelectionMenu();
 	return true;
 }
 
@@ -492,8 +489,6 @@ void intReopenMenuWithoutUnPausing()
 static bool startIGOptionsMenu()
 {
 	showInGameOptionsScreen(psWScreen, createOptionsBrowser(true), []() {
-		// the setting for group menu display may have been modified
-		intShowGroupSelectionMenu();
 
 		// put back the mission widgets
 		resetMissionWidgets();

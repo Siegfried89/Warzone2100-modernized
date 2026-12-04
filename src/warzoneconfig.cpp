@@ -130,7 +130,6 @@ struct WARZONE_GLOBALS
 	SSAO_MODE ssaoMode = SSAO_MODE::OFF; // screen-space ambient occlusion (default off)
 	SSR_MODE ssrMode = SSR_MODE::OFF; // screen-space reflections (default off)
 	// UI config
-	bool groupsMenuEnabled = true;
 	uint8_t optionsButtonVisibility = 100;
 
 	// run-time only settings (not persisted to config!)
@@ -1041,16 +1040,6 @@ SSR_MODE war_getSsrMode()
 void war_setSsrMode(SSR_MODE mode)
 {
 	warGlobs.ssrMode = mode;
-}
-
-bool war_getGroupsMenuEnabled()
-{
-	return warGlobs.groupsMenuEnabled;
-}
-
-void war_setGroupsMenuEnabled(bool enabled)
-{
-	warGlobs.groupsMenuEnabled = enabled;
 }
 
 void war_runtimeOnlySetAllowVulkanImplicitLayers(bool allowed) // not persisted to config

@@ -88,7 +88,6 @@ enum  				  // Reticule button indecies.
 #define IDOBJ_FORM			3000		// The object back form for build/manufacture/research
 #define IDOBJ_CLOSE 		3001        // The form for the close button
 #define IDOBJ_TABFORM		3500		// The object tab form for build/manufacture/research
-#define IDOBJ_GROUP		3502		// The tab for groups
 
 #define IDSTAT_FORM				14000		// The stats form for structure/droid/research type
 #define IDSTAT_CLOSE			14003		// The stats close box
@@ -314,7 +313,6 @@ bool intHelpOverlayIsUp();
 /* Add the reticule widgets to the widget screen */
 bool intAddReticule();
 bool intAddInGameOptionsButton();
-bool intShowGroupSelectionMenu();
 bool intAddPower();
 void intRemoveReticule();
 void intHideInGameOptionsButton();
@@ -365,7 +363,7 @@ void intSetMapPos(UDWORD x, UDWORD y);
 void intResearchFinished(STRUCTURE *psBuilding);
 void intAlliedResearchChanged();
 
-/* Tell the interface that groups have changed */
+/* Tell the interface that groups have changed - MOD (04.12.): Hooks fuer die eigene Einheiten-Leiste (die WZ-Gruppenleiste ist entfernt) */
 void intGroupsChanged(optional<UBYTE> selectedGroup = nullopt);
 void intGroupDamaged(UBYTE group, uint64_t additionalDamage, bool unitKilled);
 
@@ -419,7 +417,6 @@ void togglePowerBar();
 void intShowPowerBar();
 void intHidePowerBar();
 
-void intHideGroupSelectionMenu();
 
 void intShowWidget(int buttonID);
 

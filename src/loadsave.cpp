@@ -253,7 +253,6 @@ bool addLoadSave(LOADSAVE_MODE savemode, const char *title)
 		forceHidePowerBar();
 		intRemoveReticule();
 		intHideInGameOptionsButton();
-		intHideGroupSelectionMenu();
 	}
 
 	psRequestScreen = W_SCREEN::make();
@@ -522,7 +521,6 @@ bool closeLoadSave(bool goBack)
 
 		intAddReticule();
 		intShowPowerBar();
-		intShowGroupSelectionMenu();
 	}
 
 	psRequestScreen = nullptr;
