@@ -27,6 +27,7 @@
 #include "modinvade.h"
 #include "modicbm.h"
 #include "modscfx.h"
+#include "modping.h"
 #include "modsat.h"
 #include "modnuke.h"
 #include "modai.h"
@@ -472,7 +473,7 @@ static void resetSimState()
 	modnestcrew::reset(); modcrates::reset(); modcontrol::reset(); modairlift::reset(); modtunnel::reset(); modterrain::reset();
 	modfort::reset(); modbuild::reset(); modhelp::reset(); modammo::reset(); modtankguns::reset(); modinertia::reset();
 	modmines::reset(); modfuel::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();
-	modgdiart::reset(); modarty::reset(); modapc::reset(); modrail::reset(); modroad::reset(); modnuke::reset(); modicbm::reset(); modscfx::reset();
+	modgdiart::reset(); modarty::reset(); modapc::reset(); modrail::reset(); modroad::reset(); modnuke::reset(); modicbm::reset(); modscfx::reset(); modping::reset();
 	modsat::reset(); modbeam::reset(); modarms::reset(); modinvade::reset(); modlava::reset(); modsalvage::reset(); modlayerdig::reset(); modduel::reset();
 	modcombot::resetState(); modMoveClearState();
 }

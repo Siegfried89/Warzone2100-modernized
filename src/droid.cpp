@@ -51,6 +51,7 @@
 #include "modupgrade.h"
 #include "modruin.h"
 #include "modlayer.h"
+#include "modping.h"
 #include "modcrates.h"
 #include "modoil.h"
 #include "modterrain.h"
@@ -394,6 +395,7 @@ int32_t droidDamage(GameWorld& world, DROID *psDroid, PROJECTILE *psProjectile, 
 		modvoice::onDroidDamaged(psDroid, psProjectile, relativeDamage < 0);   // MOD: Schlachtruf (nur Ton)
 		moddrama::onHit(psDroid, psProjectile);   // MOD: dramatische Rufe bei Gefechten (nur Ton)
 		modlayer::onUnderAttack(psDroid);   // MOD: Warnung, wenn ein eigenes Objekt in einer anderen Ebene getroffen wird
+		modping::onUnderAttack(psDroid);   // MOD (05.12.): SupCom-Ping "Wir werden angegriffen!" (ausserhalb des Blicks)
 	}
 
 	if (relativeDamage != 0 && psDroid->player == selectedPlayer && psDroid->timeLastHit == gameTime)

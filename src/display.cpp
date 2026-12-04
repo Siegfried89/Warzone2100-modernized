@@ -49,6 +49,7 @@
 #include "modairlift.h"
 #include "modfacing.h"
 #include "modbigmap.h"
+#include "modping.h"
 #include "modlayerdig.h"
 #include "uiobjectrefs.h"
 #include "ordersource.h"
@@ -1057,6 +1058,12 @@ void processMouseClickInput()
 		if (!gestureActive && modpaint::processMouse(overUi, mousePos))   // MOD: "Frei malen" (Schlachtplan) - die Maus gehoert dem Zeichnen
 		{
 			return;
+		}
+		// MOD (05.12.): Ping-Modus (Knopf in der unteren Leiste) - Klick auf den Boden setzt den Ping, Rechtsklick bricht ab
+		if (!gestureActive && !overUi && modping::armed())
+		{
+			if (mousePressed(MOUSE_LMB)) { modping::placeArmed(mousePos); return; }
+			if (mousePressed(MOUSE_RMB)) { modping::disarm(); return; }
 		}
 		// MOD (03.12., SupCom-Lufttransport): Faehre - der naechste Klick auf den Boden setzt das Ziel, Rechtsklick bricht ab
 		if (!gestureActive && !overUi && modairlift::ferryPicking())
