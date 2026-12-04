@@ -72,6 +72,7 @@
 #include "mapgrid.h"
 #include "modfort.h"
 #include "modterrain.h"
+#include "modcraterdecal.h"
 #include "modgrass.h"
 #include "modspacemap.h"
 #include "keybind.h"
@@ -165,7 +166,7 @@ static void displayProximityMsgs(const glm::mat4& viewMatrix, const glm::mat4 &p
 static void displayDynamicObjects(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
 static void displayStaticObjects(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
 static void displayFeatures(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
-static void displayCraterPiles(const glm::mat4 &viewMatrix);
+static void displayCraters(const glm::mat4 &viewMatrix);
 static void displayOrbitAsteroids(const glm::mat4 &viewMatrix);
 static UDWORD	getTargettingGfx();
 static void	drawGroupNumber(BASE_OBJECT *psObject);
@@ -1602,7 +1603,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayFeatures(viewMatrix, perspectiveViewMatrix);
 	displayOrbitAsteroids(viewMatrix);   // MOD: echte MF-Asteroiden unter den Orbit-Inseln
 	if (modspacemap::active()) { modguard::run("modspacemap", [&] { modspacemap::drawGrates(viewMatrix); }); }   // MOD (02.12.): Gitter-Stege im Weltraum
-	displayCraterPiles(viewMatrix);      // MOD (17.11. 14:14): Erdhaufen am Kraterrand
+	displayCraters(viewMatrix);          // MOD (04.12.): Mars-Krater als Bodenbild (modcraterdecal) und Schuetzenloecher
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	if (doWeDrawProximitys())
@@ -2681,210 +2682,82 @@ static void displayOrbitAsteroids(const glm::mat4 &viewMatrix)
 	}
 }
 
-// MOD (Wunsch 01.12. 19:32 "wir brauchen Krater fuer die anderen Biome - das sieht unpassend aus und sticht mega hervor"): Kraterfleck,
-// Erdwall und Erdkegel je Gelaendesatz (Stadt: grauer Schutt, Gebirge: Fels mit Schnee, Gruen: dunkle Erde; Wueste: wie bisher).
-// Modelle "<name>_<satz>.pie" aus dem Mod-Paket (cratervariants.py); fehlt eines, gilt das Wuesten-Modell.
-static const char *craterSet() { return modterrain::craterSetSuffix(); }
-
-static const iIMDShape *craterModel(const char *base)
+// MOD (Wunsch 04.12. 03:34 "Die kleinen Marskrater ... nehmen wir anstatt unserer bisherigen 3D-Krater. Die koennen komplett weg mit
+// allem was dazu gehoert"): Einschlagkrater nur noch als Bodenbild im Stil der Mars-Krater (modcraterdecal; marscraters.py: 16 Formen
+// zu je vier Viertel-Stuecken), jedes Viertel dem Gelaende nachgelegt. Zwei Schichten wirken auf das fertig beleuchtete Gelaende (passt so
+// bei Tag, Nacht, Regen und auf jedem Boden): Schatten (effects/modcrater_*, dunkel, Deckkraft) und Glanzlicht (effects/modcraterhl_*,
+// additiv). Schuetzenloecher bekommen denselben Fleck, klein. Kein Erdwall, keine Truemmer, keine Erdkegel, keine Gelaende-Mulde mehr.
+static void drawMarsCrater(const iIMDShape *const pieces[4], const iIMDShape *const lights[4], int wx, int wy, float r, int rotDeg, float alpha, const glm::mat4 &viewMatrix)
 {
-	const iIMDBaseShape *b = modelGet(WzString::fromUtf8(std::string(base) + craterSet() + ".pie"));
-	if (b == nullptr && craterSet()[0] != '\0') { b = modelGet(WzString::fromUtf8(std::string(base) + ".pie")); }
-	return b != nullptr ? b->displayModel() : nullptr;
-}
-
-// MOD (Wunsch 01.12. 20:27 "Krater farblich viel besser an die Umgebung anpassen, dass es sich besser einfuegt und weniger
-// hervorsticht"): Farbton des Bodens ringsum (Mittel der acht Nachbarkacheln, Kachel-Mittelfarben wie auf der Minikarte) als
-// Farbstich fuer Fleck, Wall und Erdkegel - strength 0 = unveraendert, 1 = ganz der Farbton der Umgebung (hellster Kanal = voll)
-static PIELIGHT craterTint(int tileX, int tileY, float strength, bool matchBrightness)
-{
-	float r = 0.f, g = 0.f, b = 0.f;
-	int n = 0;
-	for (int dy = -1; dy <= 1; ++dy)
+	const int a = std::clamp(static_cast<int>(alpha * 255.f), 0, 255);
+	if (a <= 2) { return; }
+	const float th = glm::radians(static_cast<float>(rotDeg));
+	const glm::vec2 ax(std::cos(th), std::sin(th));       // Bild-rechts in Weltrichtung (x, y)
+	const glm::vec2 ay(-std::sin(th), std::cos(th));      // Bild-unten in Weltrichtung
+	const float half = r * 0.5f;
+	const int maxX = world_coord(gameWorld.map.width) - 1, maxY = world_coord(gameWorld.map.height) - 1;
+	auto H = [maxX, maxY](const glm::vec2 &p) {
+		return static_cast<float>(map_Height(gameWorld.map, std::clamp(static_cast<int>(p.x), 0, maxX), std::clamp(static_cast<int>(p.y), 0, maxY)));
+	};
+	for (int q = 0; q < 4; ++q)
 	{
-		for (int dx = -1; dx <= 1; ++dx)
-		{
-			if ((dx == 0 && dy == 0) || !tileOnMap(gameWorld.map, tileX + dx, tileY + dy)) { continue; }
-			const PIELIGHT c = radarTileColour(TileNumber_tile(mapTile(gameWorld.map, tileX + dx, tileY + dy)->texture));
-			r += c.byte.r; g += c.byte.g; b += c.byte.b; ++n;
-		}
+		if (pieces[q] == nullptr) { continue; }
+		const float sx = (q % 2) ? 1.f : -1.f, sy = (q / 2) ? 1.f : -1.f;
+		const glm::vec2 c = glm::vec2(static_cast<float>(wx), static_cast<float>(wy)) + ax * (sx * half) + ay * (sy * half);
+		const float hL = H(c - ax * half), hR = H(c + ax * half), hT = H(c - ay * half), hB = H(c + ay * half), hC = H(c);
+		const float k = r / 100.f;   // Stueck 100 x 100 -> 2 x half
+		glm::mat4 M(1.f);
+		M[0] = glm::vec4(ax.x * k, (hR - hL) / 100.f, -ax.y * k, 0.f);    // Modell-x
+		M[1] = glm::vec4(0.f, 1.f, 0.f, 0.f);
+		M[2] = glm::vec4(-ay.x * k, (hT - hB) / 100.f, ay.y * k, 0.f);    // Modell-z = Bild-oben = -ay; Anzeige-z = -Welt-y
+		M[3] = glm::vec4(c.x, std::max(hC, (hL + hR + hT + hB) * 0.25f) + 3.f, -c.y, 1.f);
+		pie_Draw3DShape(pieces[q], 0, 0, WZCOL_WHITE, pie_TRANSLUCENT, a, M, viewMatrix, 0.f, true);
+		if (lights[q] != nullptr) { pie_Draw3DShape(lights[q], 0, 0, WZCOL_WHITE, pie_ADDITIVE, a * 3 / 5, M, viewMatrix, 0.f, true); }
 	}
-	if (n == 0) { return WZCOL_WHITE; }
-	r /= n; g /= n; b /= n;
-	// Farbton halb entsaettigt (kein Blau-/Lila-Stich aus kuehlen Kacheln), hellster Kanal = voll
-	const float lum = 0.3f * r + 0.59f * g + 0.11f * b;
-	r = lum + (r - lum) * 0.5f; g = lum + (g - lum) * 0.5f; b = lum + (b - lum) * 0.5f;
-	const float m = std::max({ r, g, b, 1.f });
-	// Erdwall/Erdkegel: so hell wie der Boden ringsum (die Erdtextur ist im Mittel etwa 130 hell) - auf dunklem Stadtboden kein
-	// heller Kranz, auf Sand/Schnee nicht dunkler als noetig
-	// (Wunsch 20:38 "die Kraterraender insgesamt dunkler - hell sticht immer viel mehr hervor als dunkel"): noch ein Viertel dunkler
-	const float bright = matchBrightness ? 0.72f * std::clamp(lum / 130.f, 0.45f, 1.f) : 1.f;
-	auto ch = [&](float v) { return static_cast<uint8_t>(std::clamp(255.f * bright * (1.f - strength + strength * v / m), 0.f, 255.f)); };
-	PIELIGHT o;
-	o.byte.r = ch(r); o.byte.g = ch(g); o.byte.b = ch(b); o.byte.a = 255;
-	return o;
 }
 
-/// Modelle neu holen, wenn die Modelle neu geladen wurden ODER der Gelaendesatz gewechselt hat
-static bool craterModelsStale(unsigned &tried, const char *&set)
+static void displayCraters(const glm::mat4 &viewMatrix)
 {
-	const bool stale = modelCacheStale(tried);
-	if (stale || set != craterSet()) { set = craterSet(); return true; }
-	return false;
-}
-
-// MOD (17.11. 14:14) "Beim Krater sieht man einen kegelfoermigen Erdhaufen. Den schuettet der Bagger dann hinein.": je Krater ein
-// Erdkegel (effects/craterpile.pie, Mod-Daten craterpile.py) am Rand, Groesse nach Resttiefe - beim Zuschaufeln schrumpft er.
-static void displayCraterPiles(const glm::mat4 &viewMatrix)
-{
-	static const iIMDShape *pile = nullptr;
-	static unsigned tried = 0;   // MOD (18.11.): Modell-Generation (Neuladen zwischen Spielen)
-	static const char *pileSet = nullptr;
-	if (craterModelsStale(tried, pileSet))
+	static const iIMDShape *pieces[16][4] = {};
+	static const iIMDShape *lights[16][4] = {};
+	static unsigned gen = 0;
+	static bool ok = false;
+	if (modelCacheStale(gen))
 	{
-		pile = craterModel("craterpile");
-	}
-	if (selectedPlayer >= MAX_PLAYERS) { return; }
-	// (Wunsch 18.11. 13:04) Kraterfleck: ein Viertel Kachel in der Kachelmitte, weicher Rand, folgt der Trichter-Mulde (Mitte tiefer)
-	{
-		// (Wunsch 20:38 "mehr Variation bei den Formen der Krater"): drei Formen (rund, oval, unregelmaessig) - Fleck und Wulst passen paarweise
-		static const iIMDShape *decalShapes[5] = {};
-		static unsigned dTried = 0;   // MOD (18.11.): Modell-Generation (Neuladen zwischen Spielen)
-		static const char *decalSet = nullptr;
-		if (craterModelsStale(dTried, decalSet))
+		ok = true;
+		for (int f = 0; f < 16; ++f)
 		{
-			static const char *dn[5] = { "modcraterdecal", "modcraterdecal2", "modcraterdecal3", "modcraterdecal4", "modcraterdecal5" };
-			for (int k = 0; k < 5; ++k) { decalShapes[k] = craterModel(dn[k]); }
-			for (int k = 1; k < 5; ++k) { if (decalShapes[k] == nullptr) { decalShapes[k] = decalShapes[0]; } }
-		}
-		const iIMDShape *decal = decalShapes[0];
-		static std::vector<modterrain::CraterDecal> decals;
-		if (decal != nullptr)
-		{
-			modterrain::craterDecals(decals);
-			for (const modterrain::CraterDecal &d : decals)
+			for (int q = 0; q < 4; ++q)
 			{
-				if (!quickClipXYToMaximumTilesFromCurrentPosition(d.worldX, d.worldY)) { continue; }
-				if (!tileOnMap(gameWorld.map, d.tileX, d.tileY) || !tileOnMap(gameWorld.map, d.tileX + 1, d.tileY + 1)) { continue; }
-				MAPTILE *t = mapTile(gameWorld.map, d.tileX, d.tileY);
-				if (t == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t)) { continue; }
-				// Kachelecken (ohne Krater) -> Grundhoehe und Neigung; Mitte = Trichterboden
-				const float h00 = static_cast<float>(map_TileHeight(gameWorld.map, d.tileX, d.tileY));
-				const float h10 = static_cast<float>(map_TileHeight(gameWorld.map, d.tileX + 1, d.tileY));
-				const float h01 = static_cast<float>(map_TileHeight(gameWorld.map, d.tileX, d.tileY + 1));
-				const float h11 = static_cast<float>(map_TileHeight(gameWorld.map, d.tileX + 1, d.tileY + 1));
-				constexpr int NB = DIST_TILE / TILE_UNITS;
-				// (Wunsch 23.11. 04:23 "Man kann oft unter die Krater schauen ... das Terrain wie die Krater geformt nach unten, in derselben
-				// Groesse"): der Fleck hat die Trichterform des Gelaendes (Mitte tief, zu den Kanten des 128er-Feldes hin flach). Er passt nur,
-				// wenn er weder gedreht (ausser in 90-Grad-Schritten) noch skaliert wird - vorher lag er schief/zu gross ueber der Mulde und
-				// schwebte stellenweise. Feinraster: das Gelaende senkt jetzt den gemeinsamen Mittel-Eckpunkt (modterrain::sinkAtCorner) -
-				// dieselbe Trichterform ueber dem 2 x 2-Kraterblock.
-				float base = (h00 + h10 + h01 + h11) * 0.25f;
-				float sink = static_cast<float>(modterrain::centerSink(gameWorld.map, d.tileX, d.tileY));
-				float gx = ((h10 + h11) - (h00 + h01)) / (2.f * TILE_UNITS);
-				float gyW = ((h01 + h11) - (h00 + h10)) / (2.f * TILE_UNITS);
-				if (NB > 1 && tileOnMap(gameWorld.map, d.tileX + NB, d.tileY + NB))
-				{
-					const float c00 = static_cast<float>(map_TileHeight(gameWorld.map, d.tileX, d.tileY));
-					const float c20 = static_cast<float>(map_TileHeight(gameWorld.map, d.tileX + NB, d.tileY));
-					const float c02 = static_cast<float>(map_TileHeight(gameWorld.map, d.tileX, d.tileY + NB));
-					const float c22 = static_cast<float>(map_TileHeight(gameWorld.map, d.tileX + NB, d.tileY + NB));
-					base = h11;   // Mittel-Eckpunkt des Blocks (ohne Absenkung)
-					sink = static_cast<float>(modterrain::sinkAtCorner(gameWorld.map, d.tileX + 1, d.tileY + 1));
-					gx = ((c20 + c22) - (c00 + c02)) / (2.f * DIST_TILE);
-					gyW = ((c02 + c22) - (c00 + c20)) / (2.f * DIST_TILE);
-				}
-				glm::mat4 shear(1.f);
-				shear[0][1] = gx;      // Hoehe nimmt mit x zu
-				shear[2][1] = -gyW;    // Modell-z = -Karten-y
-				const float ys = std::clamp(sink / 26.f, 0.f, 1.5f);
-				const int rot90 = (d.rotDeg / 90) * 90;   // nur Vierteldrehungen: die Trichterform bleibt deckungsgleich
-				const unsigned vsel = (static_cast<unsigned>(d.tileX) * 2246822519u ^ static_cast<unsigned>(d.tileY) * 3266489917u) % 5u;   // Form (fuenf)
-				const glm::mat4 modelMatrix = glm::translate(glm::vec3(static_cast<float>(d.worldX), base - sink + 1.5f, -static_cast<float>(d.worldY)))
-					* shear * glm::scale(glm::vec3(1.f, ys, 1.f)) * glm::rotate(UNDEG(DEG(rot90)), glm::vec3(0.f, 1.f, 0.f));
-				const int alpha = std::clamp(static_cast<int>(d.alpha * 255.f), 0, 255);
-				if (alpha > 0)
-				{
-					pie_Draw3DShape(decalShapes[vsel], 0, 0, craterTint(d.tileX, d.tileY, 0.45f, false), pie_TRANSLUCENT, alpha, modelMatrix, viewMatrix);
-				}
-				// MOD (Wunsch 22.11. 23:41 "in jeden Krater ein Debris Wreck0 - Wreck5, plus die Erdhaufen und den kleinen Erdrand, dann sieht
-				// es endlich wie ein richtiger Krater aus"): Truemmer (Vanilla-Merkmal-Modelle miwreck/miwrek1-5) auf dem Kraterboden, ein
-				// niedriger Erdwall rundherum (effects/modcraterrim.pie) und zwei kleine Erdhaufen am Rand - alles schrumpft beim Zuschaufeln
-				if (d.alpha >= 0.6f)
-				{
-					static const iIMDShape *wrecks[6] = {};
-					static const iIMDShape *rims[5] = {};
-					static unsigned wTried = 0;
-					static const char *rimSet = nullptr;
-					if (craterModelsStale(wTried, rimSet))
-					{
-						static const char *names[6] = { "miwreck.pie", "miwrek1.pie", "miwrek2.pie", "miwrek3.pie", "miwrek4.pie", "miwrek5.pie" };
-						for (int k = 0; k < 6; ++k) { const iIMDBaseShape *b = modelGet(names[k]); wrecks[k] = b != nullptr ? b->displayModel() : nullptr; }
-						static const char *rn[5] = { "modcraterrim", "modcraterrim2", "modcraterrim3", "modcraterrim4", "modcraterrim5" };
-						for (int k = 0; k < 5; ++k) { rims[k] = craterModel(rn[k]); }
-						for (int k = 1; k < 5; ++k) { if (rims[k] == nullptr) { rims[k] = rims[0]; } }
-					}
-					const iIMDShape *rim = rims[vsel];
-					const unsigned hh = static_cast<unsigned>(d.tileX) * 73856093u ^ static_cast<unsigned>(d.tileY) * 19349663u;
-					const float dep = std::clamp(d.depth, 0.f, 1.f);
-					const float floorY = base - sink;
-					if (rim != nullptr)
-					{
-						// (23.11.) der Erdwall folgt innen der Trichterflanke (craterrim.py) - ebenfalls nur Vierteldrehungen, nicht skaliert;
-						// Hoehe nach der Trichtertiefe (sonst schwebte der innere Fuss ueber der Mulde)
-						const float rimY = std::max(0.2f, std::clamp(sink / 26.f, 0.f, 1.5f));
-						const glm::mat4 rm = glm::translate(glm::vec3(static_cast<float>(d.worldX), base - 1.f, -static_cast<float>(d.worldY)))
-							* shear * glm::scale(glm::vec3(1.f, rimY, 1.f)) * glm::rotate(UNDEG(DEG(rot90)), glm::vec3(0.f, 1.f, 0.f));   // wie der Fleck (gleicher Umriss)
-						pie_Draw3DShape(rim, 0, 0, craterTint(d.tileX, d.tileY, 0.6f, true), pie_SHADOW, 0, rm, viewMatrix);
-					}
-					const iIMDShape *w = wrecks[hh % 6u];
-					if (w != nullptr)
-					{
-						const float ws = 0.62f * d.scale * (0.55f + 0.45f * dep);
-						const glm::mat4 wm = glm::translate(glm::vec3(static_cast<float>(d.worldX), floorY + 0.5f, -static_cast<float>(d.worldY)))
-							* shear * glm::rotate(UNDEG(DEG(static_cast<int>((hh >> 7) % 360u))), glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(ws, ws * 0.7f, ws));
-						pie_Draw3DShape(w, 0, 0, WZCOL_WHITE, pie_SHADOW, 0, wm, viewMatrix);
-					}
-					if (pile != nullptr)
-					{
-						for (int k = 0; k < 2; ++k)
-						{
-							const float a = glm::radians(static_cast<float>(d.rotDeg + 110 + k * 130));
-							const float rr = 44.f * d.scale;   // (20:38) auf dem schmaleren Wulst
-							const int px = d.worldX + static_cast<int>(std::cos(a) * rr), py = d.worldY + static_cast<int>(std::sin(a) * rr);
-							if (!worldOnMap(gameWorld.map, px, py)) { continue; }
-							const float ps = 0.7f * (0.42f - 0.1f * static_cast<float>(k)) * std::max(0.3f, dep);   // (20:38) weniger wuchtig
-							// (23.11.) auf der Trichterflanke: sichtbares Gelaende = Grundhoehe (ohne die harte Spiellogik-Absenkung) minus Trichteranteil
-							const float edge = static_cast<float>(DIST_TILE) * 0.5f;
-							const int tcx = world_coord(d.tileX) + static_cast<int>(edge), tcy = world_coord(d.tileY) + static_cast<int>(edge);   // Muldenmitte = Feldmitte
-							const float fr = std::max(0.f, 1.f - std::max(std::fabs(static_cast<float>(px - tcx)), std::fabs(static_cast<float>(py - tcy))) / edge);
-							const glm::mat4 pm = glm::translate(glm::vec3(static_cast<float>(px), static_cast<float>(map_Height(gameWorld.map, px, py) + modterrain::sinkAt(gameWorld.map, px, py)) - 1.f - sink * fr, -static_cast<float>(py)))
-								* glm::rotate(UNDEG(DEG(static_cast<int>((hh >> (3 + k * 5)) % 360u))), glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(ps, ps * 0.8f, ps));
-							pie_Draw3DShape(pile, 0, 0, craterTint(d.tileX, d.tileY, 0.6f, true), pie_SHADOW, 0, pm, viewMatrix);
-						}
-					}
-				}
+				const iIMDBaseShape *b = modelGet(WzString::fromUtf8(astringf("modcrater_%d_%d.pie", f, q)));
+				pieces[f][q] = b != nullptr ? b->displayModel() : nullptr;
+				ok = ok && pieces[f][q] != nullptr;
+				const iIMDBaseShape *l = modelGet(WzString::fromUtf8(astringf("modcraterhl_%d_%d.pie", f, q)));
+				lights[f][q] = l != nullptr ? l->displayModel() : nullptr;
 			}
 		}
 	}
-	if (pile == nullptr) { return; }
-	static std::vector<modterrain::CraterPile> piles;
-	modterrain::craterPiles(piles);
-	for (const modterrain::CraterPile &p : piles)
+	if (!ok || selectedPlayer >= MAX_PLAYERS) { return; }
+	auto visible = [](int wx, int wy) {
+		if (!quickClipXYToMaximumTilesFromCurrentPosition(wx, wy) || !worldOnMap(gameWorld.map, wx, wy)) { return false; }
+		MAPTILE *t = worldTile(gameWorld.map, wx, wy);
+		return t != nullptr && TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t);
+	};
+	const uint8_t view = modlayermap::viewLayer().id;
+	for (const modcraterdecal::Item &it : modcraterdecal::items())
 	{
-		if (!quickClipXYToMaximumTilesFromCurrentPosition(p.worldX, p.worldY)) { continue; }
-		if (!worldOnMap(gameWorld.map, p.worldX, p.worldY)) { continue; }
-		MAPTILE *t = worldTile(gameWorld.map, p.worldX, p.worldY);
-		if (t == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t)) { continue; }
-		// Boden etwas weiter draussen (ausserhalb der Mulde) als Fusshoehe
-		const int gx = std::clamp(p.worldX + (p.worldX % 7) - 3, 0, world_coord(gameWorld.map.width) - 1);
-		// (23.11.) sichtbares Gelaende: Grundhoehe (ohne die harte Spiellogik-Absenkung der Kraterfelder) minus Trichteranteil
-		const int raw = std::max(map_Height(gameWorld.map, p.worldX, p.worldY) + modterrain::sinkAt(gameWorld.map, p.worldX, p.worldY),
-		                         map_Height(gameWorld.map, gx, p.worldY) + modterrain::sinkAt(gameWorld.map, gx, p.worldY));
-		const int h = raw - 2 - static_cast<int>(p.funnel);
-		const glm::mat4 modelMatrix = glm::translate(glm::vec3(static_cast<float>(p.worldX), static_cast<float>(h), -static_cast<float>(p.worldY)))
-			* glm::rotate(UNDEG(DEG(p.rotDeg)), glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(0.7f * p.scale, 0.7f * std::max(0.35f, p.scale), 0.7f * p.scale));   // (20:38) kleiner
-		pie_Draw3DShape(pile, 0, 0, craterTint(map_coord(p.worldX), map_coord(p.worldY), 0.6f, true), pie_SHADOW, 0, modelMatrix, viewMatrix);
+		if (it.layer != view || !visible(it.x, it.y)) { continue; }
+		drawMarsCrater(pieces[it.form % 16], lights[it.form % 16], it.x, it.y, static_cast<float>(it.r), it.rotDeg, modcraterdecal::alphaOf(it), viewMatrix);
+	}
+	// Schuetzenloecher (Mulden der Spiellogik): kleiner, alter Krater (Formen 3/7/11/15 = abgetragen)
+	static std::vector<modterrain::CraterDecal> holes;
+	modterrain::craterDecals(holes);
+	for (const modterrain::CraterDecal &d : holes)
+	{
+		if (!visible(d.worldX, d.worldY)) { continue; }
+		const unsigned h = static_cast<unsigned>(d.tileX) * 2246822519u ^ static_cast<unsigned>(d.tileY) * 3266489917u;
+		const unsigned f = 3 + 4 * (h % 4u);
+		drawMarsCrater(pieces[f], lights[f], d.worldX, d.worldY, 46.f * d.scale, d.rotDeg, d.alpha, viewMatrix);
 	}
 }
 

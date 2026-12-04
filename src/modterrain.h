@@ -21,11 +21,8 @@ struct WorldMapState;
 
 namespace modterrain
 {
-/// Krater der Groesse 1 (leicht) .. 3 (schwer) an einem Weltpunkt der aktiven Karte. false, wenn dort kein Krater moeglich ist
-/// (Wasser, Klippe, Bauwerk, Kartenrand).
-bool addCrater(int worldX, int worldY, int size);
-
-/// Beim Geschoss-Einschlag aufrufen: legt je nach Waffe (Kanone, Moerser, Haubitze, Bombe) und Treffpunkt (nur Boden) einen Krater an.
+/// Beim Geschoss-Einschlag aufrufen: je nach Waffe (Kanone, Moerser, Haubitze, Bombe) und Treffpunkt (nur Boden) Staubwolke und ein
+/// Mars-Krater als Bodenbild (modcraterdecal, 04.12.) - das Gelaende bleibt unveraendert.
 void onProjectileImpact(const PROJECTILE *psProj);
 
 /// Tiefe (Weltmasseinheiten) der Mulde auf dieser Kachel: Mittel der vier Eckpunkte gegenueber der Ausgangshoehe; 0 = eben/erhoeht.
@@ -84,17 +81,7 @@ struct TrenchSink
 /// alle Graben-Absenkungen der aktiven Ebene neu setzen (aus dem Spielzustand, auf allen Rechnern gleich; Reihenfolge egal)
 void setTrenchSinks(std::vector<TrenchSink> list);
 
-/// (17.11. 14:14) "Beim Krater sieht man einen kegelfoermigen Erdhaufen. Den schuettet der Bagger dann hinein."
-/// Erdhaufen am Rand jedes Kraters/Schuetzenlochs der aktiven Ebene (nur Anzeige): Weltlage, Groesse 0..1 (nach Resttiefe), Drehung
-struct CraterPile
-{
-	int worldX = 0, worldY = 0;
-	float scale = 1.f;
-	int rotDeg = 0;
-	float funnel = 0.f;   ///< (23.11.) Tiefe des sichtbaren Trichters an dieser Stelle (Anzeige: Fusshoehe auf der Flanke)
-};
-void craterPiles(std::vector<CraterPile> &out);
-/// (18.11.) Kraterflecke (weicher Rand, ein Viertel Kachel) in der Kachelmitte: depth 0..1 (Resttiefe), alpha = Einblenden
+/// Schuetzenloecher (und Mulden aus aelteren Spielstaenden): Lage, depth 0..1 (Resttiefe), alpha - Anzeige als kleiner Mars-Krater
 struct CraterDecal
 {
 	int tileX = 0, tileY = 0;
@@ -103,9 +90,6 @@ struct CraterDecal
 	int rotDeg = 0;
 };
 void craterDecals(std::vector<CraterDecal> &out);
-
-/// jeden Spielschritt: verzoegerte Krater anlegen (unter der Staubwolke)
-void tick();
 
 /// bei neuem Spiel
 void reset();

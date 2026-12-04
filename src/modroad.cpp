@@ -161,17 +161,6 @@ bool isRoad(const STRUCTURE *s)
 	return s != nullptr && s->pStructureType != nullptr && s->pStructureType->id.startsWith("A0Road");
 }
 
-void onCrater(int tx, int ty)
-{
-	const WorldMapState &m = gameWorld.map;
-	if (tx < 0 || ty < 0 || tx >= m.width || ty >= m.height) { return; }
-	MAPTILE *t = mapTile(gameWorld.map, tx, ty);
-	if (t->psObject != nullptr && t->psObject->type == OBJ_STRUCTURE && isRoad(static_cast<STRUCTURE *>(t->psObject)))
-	{
-		destroyStruct(static_cast<STRUCTURE *>(t->psObject), gameTime, gameWorld);
-	}
-}
-
 void reset()
 {
 	s_roads.clear();

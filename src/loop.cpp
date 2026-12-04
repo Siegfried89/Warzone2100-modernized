@@ -642,7 +642,6 @@ static void gameStateUpdate()
 	modguard::run("modparts", [&] { modparts::tick(gameWorld); });   // MOD: Teile-Schaden (Turm / Laufwerk)
 	modguard::run("modmorale", [&] { modmorale::tick(); });
 	modguard::run("modincoming", [&] { modincoming::tick(); });         // MOD: Granate im Anflug - Verteilen und Eingraben
-	modguard::run("modterrain", [&] { modterrain::tick(); });          // MOD: Krater sinken unter der Staubwolke ein
 	modguard::run("modrecover", [&] { modrecover::tick(); });          // MOD: Turm-Teile bergen, Werkstatt
 	modguard::run("modnestcrew", [&] { modnestcrew::tick(); });         // MOD: leere MG-Stellungen neu besetzen
 	modguard::run("modfort", [&] { modfort::tick(); });             // MOD (17.11.): Stellungsnetz (offene Seiten, Oeffnungen nach innen)

@@ -22,8 +22,6 @@ namespace modroad
 /// jeden Spielschritt: fertige Strassen-Bauwerke in Kacheln umwandeln
 void tick();
 void reset();
-/// modterrain addCrater: Krater auf diesem Feld - Strasse dort zerstoeren
-void onCrater(int tx, int ty);
 /// Strassen-Bauwerk? (display3d: fertig nicht zeichnen)
 bool isRoad(const STRUCTURE *s);
 /// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
