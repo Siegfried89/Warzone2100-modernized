@@ -3954,7 +3954,7 @@ static void aiUpdateStructure(STRUCTURE *psStructure, GameWorld& world)
 			{
 				RESEARCH *pResearch = (RESEARCH *)pSubject;
 
-				unsigned pointsToAdd = gameTimeAdjustedAverage(modtempo::research(getBuildingResearchPoints(psStructure)));   // MOD (01.12.): Gefechts-Tempo
+				unsigned pointsToAdd = gameTimeAdjustedAverage(modtempo::research(modbldfx::researchPoints(psStructure->player, getBuildingResearchPoints(psStructure))));   // MOD (01.12.): Gefechts-Tempo; (04.12.) Rechenzentren und Labore
 				pointsToAdd = MIN(pointsToAdd, pResearch->researchPoints - pPlayerRes->currentPoints);
 
 				unsigned shareProgress = pPlayerRes->currentPoints;  // Share old research progress instead of new one, so it doesn't get sped up by multiple players researching.
