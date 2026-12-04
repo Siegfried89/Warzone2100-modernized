@@ -96,6 +96,7 @@ struct Particle
 	iIMDBaseShape *quad = nullptr;
 	const Ramp *ramp = nullptr;
 	bool additive = false, flat = false;
+	bool bright = false;     // (05.12.) Laser-Effekte (templateFor): additiv ohne Daempfung
 };
 
 struct Carrier
@@ -121,6 +122,7 @@ struct Instance
 	float lastTick = 0.f;
 	int lastCycle = -1;
 	uint32_t rng = 1;
+	float rateMul = 1.f;      // (05.12.) templateFor: kurze Dauer -> mehr Ausstoss
 	bool done = false;
 };
 
@@ -428,6 +430,7 @@ void emit(Instance &in, const glm::vec3 &origin, const Axes &axes, float x01, ui
 	p.ramp = e.rampImg;
 	p.additive = e.additive;
 	p.flat = e.flat;
+	p.bright = in.rateMul > 1.f;
 	p.t0 = nowMs();
 	s_particles.push_back(p);
 }
@@ -490,7 +493,7 @@ void updateEmitters(float now)
 			// Einzel-Ausstoss zu Beginn (Rate nur fuer einen Augenblick, z. B. die Druckwellen-Ringe)
 			if (!endless && e.lifetime <= 2.f && rate > 0.f) { in.acc += std::max(1.f, std::round(rate)); }
 		}
-		in.acc += rate * dTick * DENSITY;
+		in.acc += rate * dTick * DENSITY * in.rateMul;
 		int n = static_cast<int>(in.acc);
 		in.acc -= static_cast<float>(n);
 		n = std::min(n, 48);
@@ -562,6 +565,22 @@ void templateAt(const std::string &tmpl, const Vector3i &mapPos, float scale)
 {
 	if (!available()) { return; }
 	startTemplate(tmpl, -1, renderPos(mapPos), scale);
+}
+
+void templateFor(const std::string &tmpl, const Vector3i &mapPos, float seconds, float scale)
+{
+	if (!available()) { return; }
+	const glm::vec3 p = renderPos(mapPos);
+	const int c = addCarrier(p, glm::vec3(0.f), glm::vec3(0.f), std::max(0.05f, seconds));
+	const size_t before = s_instances.size();
+	startTemplate(tmpl, c, p, scale);
+	// kurze Strahlen (Laser ~0,4 s): die SupCom-Raten sind fuer Strahlen ueber Sekunden gedacht - sofort ein Partikel je Emitter,
+	// danach doppelte Rate, sonst kaeme oft gar nichts
+	for (size_t i = before; i < s_instances.size(); ++i)
+	{
+		s_instances[i].acc = 1.f;
+		s_instances[i].rateMul = 2.f;
+	}
 }
 
 // Ablauf wie UEFNukeEffectController01 (SupCom): Lichtblitze, Feuerball-Kuppel, Pilz-Saeule, Druckwellen-Ringe, Rauchwalze am Boden
@@ -693,7 +712,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 		int frame = p.frame0;
 		if (p.frames > 1 && p.frameRate > 0.f) { frame = (p.frame0 / p.frames) * p.frames + static_cast<int>(t * p.frameRate) % p.frames; }
 		// additive Partikel ueberlagern sich bei der WZ-Kamera (naeher dran) viel staerker als in SupCom -> gedaempft, sonst reines Weiss
-		drawQuad(p.quad, frame, pos, p.size0 + (p.size1 - p.size0) * u, p.rot0 + p.rotV * t, p.flat, c, p.additive ? alpha * 0.45f : alpha, p.additive, bill, viewMatrix);
+		drawQuad(p.quad, frame, pos, p.size0 + (p.size1 - p.size0) * u, p.rot0 + p.rotV * t, p.flat, c, p.additive ? alpha * (p.bright ? 1.f : 0.45f) : alpha, p.additive, bill, viewMatrix);
 	}
 }
 
