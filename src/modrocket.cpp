@@ -77,10 +77,19 @@ struct Silo
 
 /// (Nutzer 02.12. "Rakete mit Ziel Orbit oder Weltraum/Hochorbit"): Pioniere fliegen in den Orbit; steht dort schon ein eigenes Bauwerk (die
 /// Orbit-Basis ist gegruendet) oder gibt es keinen Orbit, fliegt die naechste Rakete in den Hochorbit. Satelliten immer in den Orbit.
+std::map<uint32_t, int> s_choice;   // Silo -> gewaehltes Ziel (ORBIT / HIGHORBIT); fehlt = automatisch
+
 modlayer::Layer pickDest(const STRUCTURE *silo, bool sat)
 {
 	const modlayer::Layer here = modlayer::layerOf(silo);
 	const modlayer::Layer orbit = here.with(modlayer::ORBIT), high = here.with(modlayer::HIGHORBIT);
+	// vom Spieler gewaehlt (Ebenen-Knopf bei ausgewaehltem Silo) - Satelliten fliegen immer in den Orbit
+	const auto ch = s_choice.find(silo->id);
+	if (!sat && ch != s_choice.end())
+	{
+		const modlayer::Layer want = here.with(static_cast<modlayer::Kind>(ch->second));
+		if (modlayer::exists(want)) { return want; }
+	}
 	if (sat || !modlayer::exists(high)) { return orbit; }
 	if (!modlayer::exists(orbit)) { return high; }
 	for (const STRUCTURE *o : gameWorld.objects.structures[silo->player])
@@ -453,7 +462,38 @@ void draw3D(const glm::mat4 &viewMatrix)
 
 void reset()
 {
+	s_choice.clear();
 	s_silo.clear();
 	s_aboard.clear();
+}
+
+bool chooseDestForSelected(int kind)
+{
+	if (selectedPlayer >= MAX_PLAYERS) { return false; }
+	bool any = false;
+	for (const STRUCTURE *s : gameWorld.objects.structures[selectedPlayer])
+	{
+		if (s == nullptr || s->died || !s->selected || !isSilo(s->pStructureType)) { continue; }
+		if (kind == modlayer::ORBIT || kind == modlayer::HIGHORBIT) { s_choice[s->id] = kind; }
+		else { s_choice.erase(s->id); }
+		any = true;
+	}
+	if (any)
+	{
+		addConsoleMessage(kind == modlayer::HIGHORBIT ? _("Rocket silo: next rockets fly to high orbit") : (kind == modlayer::ORBIT ? _("Rocket silo: next rockets fly to the orbit")
+		                  : _("Rocket silo: destination chosen automatically again")), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+	}
+	return any;
+}
+
+void saveFull(std::vector<int64_t> &out)
+{
+	for (const auto &kv : s_choice) { out.push_back(kv.first); out.push_back(kv.second); }
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	s_choice.clear();
+	for (size_t i = 0; i + 1 < in.size(); i += 2) { s_choice[static_cast<uint32_t>(in[i])] = static_cast<int>(in[i + 1]); }
 }
 }

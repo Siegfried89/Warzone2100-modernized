@@ -11,6 +11,8 @@
 
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include <glm/fwd.hpp>
+#include <cstdint>
+#include <vector>
 
 struct DROID;
 struct STRUCTURE_STATS;
@@ -25,4 +27,9 @@ bool aboard(const DROID *psDroid);
 /// Rakete, Dampf, Startflamme (nach den Objekten im 3D-Bild)
 void draw3D(const glm::mat4 &viewMatrix);
 void reset();
+/// (Ebenen-Reste, Wunsch 02.12. "Rakete mit Ziel Orbit oder Weltraum/Hochorbit" - waehlbar): bei ausgewaehltem Silo setzt der Ebenen-Knopf
+/// Orbit bzw. Hochorbit das Ziel der naechsten Raketen (Oberflaeche = wieder automatisch). true, wenn ein ausgewaehltes Silo betroffen war.
+bool chooseDestForSelected(int kind);
+void saveFull(std::vector<int64_t> &out);
+void loadFull(const std::vector<int64_t> &in);
 }
