@@ -828,6 +828,12 @@ bool loadStructureStats(WzConfig &ini)
 		psStats->barracks = ini.value("barracks", false).toBool();   // MOD (20.11. 19:06): Kaserne
 		psStats->trainDepot = ini.value("trainDepot", false).toBool();   // MOD (21.11.): Lokschuppen
 		psStats->shipyard = ini.value("shipyard", false).toBool();   // MOD (02.12.): Raumschiff-Werft
+		psStats->transportFactory = ini.value("transportFactory", false).toBool();   // MOD (04.12.): ATC baut die Transporter
+		psStats->frontDir = static_cast<uint16_t>(DEG(ini.value("frontDir", 0).toInt()));   // MOD (04.12.): Vorderseite des Modells
+		{
+			const WzString stubs = ini.value("wallStubs", "").toWzString();   // MOD (04.12.): Scav-Mauertuerme drehen sich zur Mauer
+			psStats->wallStubs = stubs == "corner" ? 1 : (stubs == "end" ? 2 : 0);
+		}
 		psStats->mobileCore = ini.value("mobileFactoryCore", false).toBool();   // MOD (18.11.): Fabrik-Kern einer fahrenden Fabrik
 		psStats->storageProvide = std::max(0, ini.value("storageProvide", 0).toInt());   // MOD: Energie-Obergrenze
 		psStats->incomeProvide = std::max(0, ini.value("incomeProvide", 0).toInt());   // MOD: Energie je Sekunde
@@ -1513,10 +1519,64 @@ static void wallPostOrient(WorldMapState& mapState, STRUCTURE *psPost)
 	}
 }
 
-/// der neue Bau selbst und die Torpfeiler auf den vier Nachbarfeldern
+// MOD (Nutzer 04.12. 00:36 "Die Scavenger-Ecktuerme sind falsch ausgerichtet"): Scav-Mauertuerme mit Mauerstummeln (Stats "wallStubs")
+// drehen sich so, dass ihre Stummel zu den Nachbarmauern zeigen - beim Bau des Turms und wenn daneben eine Mauer entsteht. Eckturm:
+// Stummel W + S bei Richtung 0, Endturm: Stummel W (wie in den Kampagnenkarten). DEG(90) dreht W -> S -> O -> N.
+static void wallStubOrient(WorldMapState& mapState, STRUCTURE *psT)
+{
+	if (psT == nullptr || psT->pStructureType->wallStubs == 0 || psT->player >= MAX_PLAYERS)
+	{
+		return;
+	}
+	const Vector2i m = map_coord(psT->pos.xy());
+	static const int dx[4] = {-1, 0, 1, 0};   // W, S, O, N - Reihenfolge der Vierteldrehungen
+	static const int dy[4] = {0, 1, 0, -1};
+	bool wall[4] = {false, false, false, false};
+	int n = 0;
+	for (int k = 0; k < 4; ++k)
+	{
+		if (!tileOnMap(mapState, m.x + dx[k], m.y + dy[k])) { continue; }
+		const STRUCTURE *s = castStructure(mapTile(mapState, m.x + dx[k], m.y + dy[k])->psObject);
+		if (s == nullptr || s == psT || !aiCheckAlliances(psT->player, s->player)) { continue; }
+		const STRUCTURE_TYPE t = s->pStructureType->type;
+		if (t == REF_WALL || t == REF_WALLCORNER || t == REF_GATE || s->pStructureType->wallStubs != 0)
+		{
+			wall[k] = true;
+			++n;
+		}
+	}
+	if (n == 0) { return; }
+	const int cur = static_cast<int>(((static_cast<unsigned>(psT->rot.direction) + 0x2000u) >> 14) & 3u);
+	int best = -1;
+	if (psT->pStructureType->wallStubs == 2)
+	{
+		// Endturm: Stummel zur (ersten) Mauer; zeigt er schon zu einer, bleibt er
+		if (wall[cur]) { return; }
+		for (int k = 0; k < 4 && best < 0; ++k) { if (wall[k]) { best = k; } }
+	}
+	else
+	{
+		// Eckturm: Drehung r legt die Stummel auf die Seiten r und r+1 - beide Mauern getroffen ist am besten, sonst eine; die jetzige
+		// Drehung gewinnt bei Gleichstand
+		int bestScore = -1;
+		for (int i = 0; i < 4; ++i)
+		{
+			const int r = (cur + i) & 3;
+			const int score = (wall[r] ? 1 : 0) + (wall[(r + 1) & 3] ? 1 : 0);
+			if (score > bestScore) { bestScore = score; best = r; }
+		}
+	}
+	if (best >= 0)
+	{
+		psT->rot.direction = static_cast<uint16_t>(DEG(90 * best));
+	}
+}
+
+/// der neue Bau selbst und die Torpfeiler (und Scav-Mauertuerme) auf den vier Nachbarfeldern
 static void wallPostOrientAround(WorldMapState& mapState, STRUCTURE *psNew)
 {
 	wallPostOrient(mapState, psNew);
+	wallStubOrient(mapState, psNew);
 	if (!isWallCombiningStructureType(psNew->pStructureType))
 	{
 		return;
@@ -1534,6 +1594,10 @@ static void wallPostOrientAround(WorldMapState& mapState, STRUCTURE *psNew)
 		if (s != nullptr && s != psNew && s->pStructureType->wallPost)
 		{
 			wallPostOrient(mapState, s);
+		}
+		if (s != nullptr && s != psNew && s->pStructureType->wallStubs != 0)
+		{
+			wallStubOrient(mapState, s);
 		}
 	}
 }
@@ -6466,6 +6530,15 @@ bool validTemplateForFactory(const DROID_TEMPLATE *psTemplate, STRUCTURE *psFact
 			debug(level, "Space ships are built in the shipyard only, and the shipyard builds nothing else.");
 			return false;
 		}
+	}
+
+	// MOD (Nutzer 04.12. 00:38 "ATC Turm wird Produktionsstaette fuer die Transporter"): Transporter nur aus dem Flugkontrollturm, der Turm
+	// baut nichts anderes
+	if (psFactory->pStructureType->transportFactory || isTransporter(psTemplate))
+	{
+		const bool ok = psFactory->pStructureType->transportFactory && isTransporter(psTemplate);
+		if (!ok) { debug(level, "Transporters are built in the air traffic control tower only, not in %s.", objInfo(psFactory)); }
+		return ok;
 	}
 
 	// MOD (18.11.): eine fahrende Fabrik (Fatboy) baut keine weiteren fahrenden Fabriken (wie in Supreme Commander: keine Experimentellen)

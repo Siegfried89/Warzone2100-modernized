@@ -237,10 +237,19 @@ bool inGate(const Rect &b, int k, const Cell &c)
 	return std::abs(c.y - midY) <= 1;
 }
 
+/// Blickrichtung nach aussen als Weltwinkel (wie dirOfSide und das Ziehen beim Bauen: 0 = Sueden, 0x4000 = Osten, 0x8000 = Norden,
+/// 0xC000 = Westen) fuer die Seite 0 oben (N), 1 rechts (O), 2 unten (S), 3 links (W). (04.12.) vorher 0 = Norden im Uhrzeigersinn -
+/// damit schauten Stellungen auf der Nord- und Suedseite nach innen
 unsigned outwardDir(int side)
 {
-	// 0 = Norden; Viertelkreise im Uhrzeigersinn
-	return static_cast<unsigned>(side) * 0x4000u;
+	static const unsigned D[4] = {0x8000u, 0x4000u, 0x0000u, 0xC000u};
+	return D[side & 3];
+}
+
+/// Bauwerks-Richtung, damit die Vorderseite des Modells in die Weltrichtung 'front' blickt (Stats frontDir)
+uint16_t facingDir(const STRUCTURE_STATS *st, unsigned front)
+{
+	return static_cast<uint16_t>((front - (st != nullptr ? st->frontDir : 0u)) & 0xFFFFu);
 }
 
 bool tileOk(unsigned player, STRUCTURE_STATS *st, int tx, int ty, unsigned dir)
@@ -597,7 +606,7 @@ std::vector<Placement> planFor(unsigned player, const Vector2i &worldCenter, int
 			if (!placed) { continue; }
 			used.insert(keyOf(at));
 			Placement p;
-			p.stats = st; p.tile = at; p.tile2 = p.tile; p.direction = dir;
+			p.stats = st; p.tile = at; p.tile2 = p.tile; p.direction = facingDir(st, dir);
 			out.push_back(p);
 			if (static_cast<int>(out.size()) >= MAX_PLACEMENTS) { break; }
 		}
@@ -632,8 +641,10 @@ void onPlayerBuildOrder(DROID *psDroid, const DroidOrder &order, bool queued)
 	if (player >= MAX_PLAYERS) { return; }
 	(void)queued;
 	// Richtung der Stellung = Front; vorne/seitlich in Kachelschritten
-	const unsigned q = ((static_cast<unsigned>(order.direction) + 0x2000u) >> 14) & 3u;   // 0 N, 1 O, 2 S, 3 W
-	static const int FWD[4][2] = { {0, -1}, {1, 0}, {0, 1}, {-1, 0} };
+	// (04.12.) Weltrichtung der Vorderseite = Bauwerks-Richtung + frontDir; Weltwinkel 0 = Sueden, 0x4000 = Osten, 0x8000 = Norden
+	const unsigned worldFront = (static_cast<unsigned>(order.direction) + core->frontDir) & 0xFFFFu;
+	const unsigned q = ((worldFront + 0x2000u) >> 14) & 3u;   // 0 S, 1 O, 2 N, 3 W
+	static const int FWD[4][2] = { {0, 1}, {1, 0}, {0, -1}, {-1, 0} };
 	const int fx = FWD[q][0], fy = FWD[q][1];
 	const int sx = -fy, sy = fx;   // seitlich (rechts)
 	const Vector2i c(map_coord(order.pos.x), map_coord(order.pos.y));
@@ -700,7 +711,7 @@ void onPlayerBuildOrder(DROID *psDroid, const DroidOrder &order, bool queued)
 	//                  [=][=][=][A]         hinten, versetzt (90-Grad-Abzweigung)
 	// Ist ein Wunschfeld blockiert (Gelaende, Steine, Wracks, Gebaeude), rutscht die Stellung auf ein freies Feld in der Naehe
 	// und der Graben laeuft um die Ecke dorthin (laenger); gibt es keinen Weg, wird der Graben verkuerzt.
-	const unsigned dir = order.direction;
+	const unsigned dir = order.direction;   // fuer Platzpruefungen (1x1 - die Drehung aendert die Grundflaeche nicht)
 	const Vector2i coreT = c;
 	TileSet used;
 	used.insert(keyOf(coreT));
@@ -710,12 +721,12 @@ void onPlayerBuildOrder(DROID *psDroid, const DroidOrder &order, bool queued)
 		if (trench == nullptr) { return; }
 		for (const auto &run : straightRuns(cells))
 		{
-			DroidOrder o(DORDER_LINEBUILD, trench, worldOf(run.first), worldOf(run.second), static_cast<uint16_t>(dir));
+			DroidOrder o(DORDER_LINEBUILD, trench, worldOf(run.first), worldOf(run.second), facingDir(trench, worldFront));
 			orderDroidAdd(psDroid, &o);
 		}
 	};
 	auto issueOne = [&](STRUCTURE_STATS *st, const Vector2i &t) {
-		DroidOrder o(DORDER_BUILD, st, worldOf(t), static_cast<uint16_t>(dir));
+		DroidOrder o(DORDER_BUILD, st, worldOf(t), facingDir(st, worldFront));   // jede Stellung des Komplexes mit der Vorderseite nach vorn
 		orderDroidAdd(psDroid, &o);
 	};
 	auto trenchFree = [&](const Vector2i &t) { return inWindow(t) && freeFor(player, trench, t, dir, used); };
@@ -1947,7 +1958,7 @@ std::vector<Placement> planDefenseNet(unsigned player, const std::vector<Vector2
 	auto addItem = [&](double key, STRUCTURE_STATS *st, const Vector2i &a, const Vector2i &b, int faceSide) {
 		Item it;
 		it.key = key;
-		it.p.stats = st; it.p.tile = a; it.p.tile2 = b; it.p.line = true; it.p.direction = dirOfSide(faceSide);
+		it.p.stats = st; it.p.tile = a; it.p.tile2 = b; it.p.line = true; it.p.direction = facingDir(st, dirOfSide(faceSide));
 		items.push_back(it);
 	};
 	int branches = 0, armedCount = 0;

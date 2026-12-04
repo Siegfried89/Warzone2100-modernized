@@ -704,6 +704,15 @@ static void handleAreaDemolition()
 	addConsoleMessage(_("Demolish: builders tear down the structures in the box"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
 }
 
+// MOD (Nutzer 04.12. 00:36 "Die Ausrichtung bei Gruben, Stellungen und Sandsackstellungen funktioniert immer noch nicht richtig"): die
+// Zugrichtung ist die Richtung der VORDERSEITE - Modelle, deren Vorderseite bei Richtung 0 nicht nach Sueden zeigt (Stats "frontDir"),
+// werden entsprechend weiter gedreht
+static uint16_t modBuildFront()
+{
+	if (sBuildDetails.psStats == nullptr || !sBuildDetails.psStats->hasType(STAT_STRUCTURE)) { return 0; }
+	return static_cast<const STRUCTURE_STATS *>(sBuildDetails.psStats)->frontDir;
+}
+
 static void CheckStartWallDrag()
 {
 	if (mousePressed(MOUSE_LMB))
@@ -758,7 +767,7 @@ static bool CheckFinishedFindPosition()
 		const int wdx = mousePos.x - buildRotateAnchorX, wdy = mousePos.y - buildRotateAnchorY;
 		if (wdx * wdx + wdy * wdy > 48 * 48)
 		{
-			sBuildDetails.directionShift = (uint16_t)(iAtan2(wdx, wdy) - playerPos.r.y);   // Cast wrapping intended.
+			sBuildDetails.directionShift = (uint16_t)(iAtan2(wdx, wdy) - playerPos.r.y - modBuildFront());   // Cast wrapping intended.
 			buildRotateDrag = true;
 			buildState = modBuildValidAtAnchor() ? BUILD3D_VALID : BUILD3D_POS;
 		}
@@ -812,14 +821,14 @@ static void HandleDrag()
 				if (wdx * wdx + wdy * wdy > 16 * 16)
 				{
 					const uint16_t worldDir = iAtan2(wdx, wdy);
-					sBuildDetails.directionShift = (uint16_t)(worldDir - playerPos.r.y);   // Cast wrapping intended.
+					sBuildDetails.directionShift = (uint16_t)(worldDir - playerPos.r.y - modBuildFront());   // Cast wrapping intended.
 				}
 				else
 				{
 					int q;
 					if ((dy < 0 ? -dy : dy) >= (dx < 0 ? -dx : dx)) { q = dy > 0 ? 0 : 2; }
 					else { q = dx > 0 ? 1 : 3; }
-					sBuildDetails.directionShift = (uint16_t)(q * 0x4000);
+					sBuildDetails.directionShift = (uint16_t)(q * 0x4000 - modBuildFront());
 				}
 			}
 			return;
@@ -847,7 +856,7 @@ static void HandleDrag()
 			const int wdx = mousePos.x - wallDrag.pos.x, wdy = mousePos.y - wallDrag.pos.y;
 			if (wallLike && wdx * wdx + wdy * wdy > 24 * 24 && calcLineBuild(ws, getBuildingDirection(), wallDrag.pos, mousePos).count <= 1)
 			{
-				sBuildDetails.directionShift = (uint16_t)(iAtan2(wdx, wdy) - playerPos.r.y);   // Cast wrapping intended.
+				sBuildDetails.directionShift = (uint16_t)(iAtan2(wdx, wdy) - playerPos.r.y - modBuildFront());   // Cast wrapping intended.
 			}
 		}
 	}
@@ -1178,11 +1187,8 @@ void processMouseClickInput()
 		{
 			dealWithRMB();
 		}
-		// Why?
-		if (getWarCamStatus())
-		{
-			camToggleStatus();
-		}
+		// MOD (Nutzer 04.12. 00:36 "Rechtsklick haut mich immer noch raus"): hier schaltete WZ nach jedem Rechtsklick die Verfolgerkamera
+		// (WASD-Modus) ab - Rechtsklick ist dort ein Befehl, die Kamera bleibt an
 	}
 
 	/* Right mouse click kills a building placement */

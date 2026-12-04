@@ -950,7 +950,7 @@ std::vector<modbuild::Placement> artyBasePlan(const Vector2i &centerWorld, int s
 	auto dirOf = [](int dx, int dy) -> unsigned { return dy < 0 ? 0x8000u : (dy > 0 ? 0u : (dx > 0 ? 0x4000u : 0xC000u)); };
 	auto one = [&](STRUCTURE_STATS *st, int tx, int ty, unsigned dir) {
 		if (st == nullptr) { return; }
-		modbuild::Placement p; p.stats = st; p.tile = Vector2i(ct.x + tx, ct.y + ty); p.tile2 = p.tile; p.direction = dir; out.push_back(p);
+		modbuild::Placement p; p.stats = st; p.tile = Vector2i(ct.x + tx, ct.y + ty); p.tile2 = p.tile; p.direction = (dir - st->frontDir) & 0xFFFFu; out.push_back(p);   // dir = Blickrichtung der Vorderseite
 	};
 	auto line = [&](STRUCTURE_STATS *st, int x0, int y0, int x1, int y1) {
 		if (st == nullptr) { return; }
@@ -1048,7 +1048,7 @@ std::vector<modbuild::Placement> basePlan(const Vector2i &centerWorld, int size)
 	auto dirOf = [](int dx, int dy) -> unsigned { return dy < 0 ? 0x8000u : (dy > 0 ? 0u : (dx > 0 ? 0x4000u : 0xC000u)); };
 	auto one = [&](STRUCTURE_STATS *st, int tx, int ty, unsigned dir) {
 		if (st == nullptr) { return; }
-		modbuild::Placement p; p.stats = st; p.tile = Vector2i(ct.x + tx, ct.y + ty); p.tile2 = p.tile; p.direction = dir; out.push_back(p);
+		modbuild::Placement p; p.stats = st; p.tile = Vector2i(ct.x + tx, ct.y + ty); p.tile2 = p.tile; p.direction = (dir - st->frontDir) & 0xFFFFu; out.push_back(p);   // dir = Blickrichtung der Vorderseite
 	};
 	auto line = [&](STRUCTURE_STATS *st, int x0, int y0, int x1, int y1) {
 		if (st == nullptr) { return; }
@@ -1130,7 +1130,7 @@ std::vector<modbuild::Placement> campPlan(const Vector2i &centerWorld, int varia
 	const Vector2i ct(std::max(0, centerWorld.x) / DIST_TILE, std::max(0, centerWorld.y) / DIST_TILE);
 	auto one = [&](STRUCTURE_STATS *st, int tx, int ty, unsigned dir) {
 		if (st == nullptr) { return; }
-		modbuild::Placement p; p.stats = st; p.tile = Vector2i(ct.x + tx, ct.y + ty); p.tile2 = p.tile; p.direction = dir; out.push_back(p);
+		modbuild::Placement p; p.stats = st; p.tile = Vector2i(ct.x + tx, ct.y + ty); p.tile2 = p.tile; p.direction = (dir - st->frontDir) & 0xFFFFu; out.push_back(p);   // dir = Blickrichtung der Vorderseite
 	};
 	auto line = [&](int x0, int y0, int x1, int y1) {
 		if (wall == nullptr) { return; }
@@ -1245,7 +1245,7 @@ std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, i
 	auto dirOf = [](int dx, int dy) -> unsigned { return dy < 0 ? 0x8000u : (dy > 0 ? 0u : (dx > 0 ? 0x4000u : 0xC000u)); };
 	auto one = [&](STRUCTURE_STATS *st, int tx, int ty, unsigned dir) {
 		if (st == nullptr) { return; }
-		modbuild::Placement p; p.stats = st; p.tile = Vector2i(ct.x + tx, ct.y + ty); p.tile2 = p.tile; p.direction = dir; out.push_back(p);
+		modbuild::Placement p; p.stats = st; p.tile = Vector2i(ct.x + tx, ct.y + ty); p.tile2 = p.tile; p.direction = (dir - st->frontDir) & 0xFFFFu; out.push_back(p);   // dir = Blickrichtung der Vorderseite
 	};
 	auto line = [&](STRUCTURE_STATS *st, Vector2i a, Vector2i b) {
 		if (st == nullptr) { return; }
