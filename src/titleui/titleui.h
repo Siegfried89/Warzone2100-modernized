@@ -139,6 +139,8 @@ private:
 	UDWORD startTime = 0, selectTime = 0;
 	int selected = -1, textsFor = -2;
 	bool showRelief = false, showOwners = true, drawing = false;
+	int zoomSector = -1;          // Zoom in den Sektor vor der Schlacht (wie im Video nach dem Klick)
+	UDWORD zoomStart = 0;
 };
 
 // - modfleets.cpp - MOD (Wunsch 18.11. 00:51): Einheiteneditor direkt im Hauptmenue (ohne Karte, alle Teile frei); speichert in die Flotte

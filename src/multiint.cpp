@@ -146,6 +146,7 @@
 #include <set>
 #include "3rdparty/gsl_finally.h"
 #include "modunittest.h"   // MOD (28.11.): Testgelaende startet sofort
+#include "modconquest.h"   // MOD (04.12.): Schlacht der Eroberungskarte startet sofort
 
 #define MAP_PREVIEW_DISPLAY_TIME 2500	// number of milliseconds to show map in preview
 #define LOBBY_DISABLED_TAG       "lobbyDisabled"
@@ -3493,6 +3494,7 @@ void startMultiplayerGame()
 	});
 
 	modbiome::startGame(!challengeActive);       // MOD (01.12.): Gelaende-Variante aus dem Gefechtsmenue (Herausforderungen: Standard)
+	if (modconquest::battleGreen()) { modbiome::setActive(modbiome::Biome::Gruen); }   // MOD (04.12.): Wald-Sektor der Eroberungskarte
 	modlayer::startGame(!challengeActive);       // MOD (03.12.): Planeten und Ebenen aus dem Gefechtsmenue
 	modunitlimit::startGame(!challengeActive);   // MOD (04.12., Punkt 22): Einheiten je Spieler aus dem Gefechtsmenue
 	decideWRF();										// set up swrf & game.map
@@ -3774,7 +3776,7 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 	bool isHeadless = headlessGameMode();
 
 	// MOD (Wunsch 28.11. 17:34): Test-Knopf im Einheiten-Designer - das Testgelaende startet ohne Halt in den Spieleinstellungen
-	if (NetPlay.isHost && modunittest::consumeAutostart())
+	if (NetPlay.isHost && (modunittest::consumeAutostart() || modconquest::consumeAutostart()))   // MOD (04.12.): auch Schlacht der Eroberungskarte
 	{
 		sendReadyRequest(selectedPlayer, true);
 		startMultiplayerGame();

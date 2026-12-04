@@ -1,0 +1,10 @@
+#pragma once
+// MOD (Wunsch 01.12. B3/B6, 04.12.): Eroberungskarte - Schlacht um einen Sektor: Spielstart aus der Karte, Ergebnis zurueck auf die Karte.
+// Der Bildschirm selbst liegt in titleui/modconquest.cpp.
+namespace modconquest
+{
+bool consumeAutostart();     // multiint: die Schlacht startet ohne Halt in den Spieleinstellungen
+bool battleGreen();          // multiint: Wald-Sektor -> gruenes Biom auf dem Wuesten-Kartensatz
+void onGameOver(bool won);   // wrappers displayGameOver: Sieg/Niederlage der laufenden Schlacht merken
+bool titleReturn();          // frontend runTitleMenu: nach der Schlacht zurueck auf die Eroberungskarte (Ergebnis eingetragen)
+}
