@@ -155,6 +155,11 @@ struct Army
 	double arrive = 0.0;
 };
 std::vector<Army> s_armies;
+// (04.12.) Verbaende von New Paradigm: marschieren sichtbar 2 Tage auf ihr Ziel zu, bevor sie angreifen - Zeit, eigene Verbaende
+// zur Verteidigung heranzufuehren
+struct EnemyArmy { int from = -1, target = -1, size = 1; double arrive = 0.0; };
+std::vector<EnemyArmy> s_enemy;
+int s_alertSize = 1;           // Groesse des angreifenden Verbands (Chance, Schwierigkeit)
 int s_selArmy = -1;
 bool s_textsDirty = false;     // Info-Fenster neu beschriften (Verband angekommen usw.)
 int s_fight = -1;              // dieser Verband steht vor einem feindlichen Sektor (Entscheidung: angreifen / rechnen / zurueck)
@@ -219,6 +224,10 @@ void saveState()
 	nlohmann::json ar = nlohmann::json::array();
 	for (const Army &a : s_armies) { ar.push_back({{"sector", a.sector}, {"type", a.type}, {"size", a.size}, {"strength", a.strength}, {"target", a.target}, {"arrive", a.arrive}}); }
 	j["armies"] = ar;
+	nlohmann::json en = nlohmann::json::array();
+	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}}); }
+	j["enemy"] = en;
+	j["alertSize"] = s_alertSize;
 	PHYSFS_mkdir("userdata");
 	saveJSONToFile(j, FILE_STATE);
 }
@@ -229,7 +238,7 @@ void loadState()
 {
 	s_d.strokes.clear();
 	s_fresh = !PHYSFS_exists(FILE_STATE);
-	if (s_fresh) { s_armies.clear(); return; }
+	if (s_fresh) { s_armies.clear(); s_enemy.clear(); return; }
 	auto j = parseJsonFile(FILE_STATE);
 	if (!j.has_value() || !j->is_object()) { return; }
 	for (const auto &a : j->value("strokes", nlohmann::json::array()))
@@ -265,6 +274,13 @@ void loadState()
 	{
 		s_armies.clear();
 	}
+	s_enemy.clear();
+	for (const auto &e : j->value("enemy", nlohmann::json::array()))
+	{
+		EnemyArmy ea; ea.from = e.value("from", -1); ea.target = e.value("target", -1); ea.size = std::clamp(e.value("size", 1), 1, 4); ea.arrive = e.value("arrive", 0.0);
+		if (ea.target >= 0 && ea.target < static_cast<int>(s_d.sectors.size()) && ea.from >= 0 && ea.from < static_cast<int>(s_d.sectors.size())) { s_enemy.push_back(ea); }
+	}
+	s_alertSize = j->value("alertSize", 1);
 }
 
 bool loadData()
@@ -404,28 +420,66 @@ void enemyTurn(int day)
 	{
 		const Sector &s = s_d.sectors[static_cast<size_t>(i)];
 		if (s.owner == 2 || s.owner == 0 || s.land < 0.15f || !nextTo(i, 2)) { continue; }
+		bool busy = false;
+		for (const EnemyArmy &e : s_enemy) { busy = busy || e.target == i; }
+		if (busy) { continue; }
 		for (int k = 0; k < (s.owner == 1 ? 3 : 1); ++k) { cand.push_back(i); }
 	}
 	if (cand.empty()) { return; }
 	uint32_t h = static_cast<uint32_t>(day) * 2654435761u ^ 0x5eed2100u;
 	h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
 	const int t = cand[h % cand.size()];
-	Sector &s = s_d.sectors[static_cast<size_t>(t)];
-	if (s.owner == 1)
+	const Sector &ts = s_d.sectors[static_cast<size_t>(t)];
+	// Aufmarschsektor: ein Nachbarsektor von New Paradigm
+	int from = -1;
+	for (int dr = -1; dr <= 1 && from < 0; ++dr)
 	{
-		s_c.alert = t;
-		showMsg(astringf(_("New Paradigm attacks %s!"), s.name.c_str()));
+		for (int dc = -1; dc <= 1 && from < 0; ++dc)
+		{
+			const int c = ts.c + dc, r = ts.r + dr;
+			if ((dc == 0 && dr == 0) || c < 0 || r < 0 || c >= s_d.cols || r >= s_d.rows) { continue; }
+			if (s_d.sectors[static_cast<size_t>(r * s_d.cols + c)].owner == 2) { from = r * s_d.cols + c; }
+		}
 	}
-	else if ((h >> 8) % 100 < 65)
+	if (from < 0) { return; }
+	EnemyArmy e;
+	e.from = from; e.target = t; e.arrive = static_cast<double>(day) + 2.0;
+	e.size = std::clamp(1 + day / 15 + static_cast<int>((h >> 4) % 2u), 1, 4);   // New Paradigm wird mit der Zeit staerker
+	s_enemy.push_back(e);
+	if (ts.owner == 1) { showMsg(astringf(_("New Paradigm is marching on %s - it arrives on day %d!"), ts.name.c_str(), static_cast<int>(e.arrive))); }
+}
+
+// Ankunft eines Verbands von New Paradigm: gegen den Spieler Entscheidung (die Zeit steht), gegen Scavenger abstrakt (Chance nach Groesse)
+bool enemyArrivals()
+{
+	for (size_t i = 0; i < s_enemy.size(); ++i)
 	{
-		s.owner = 2;
-		findHQs();
-		showMsg(astringf(_("New Paradigm has taken %s from the scavengers."), s.name.c_str()));
+		const EnemyArmy e = s_enemy[i];
+		if (s_c.day < e.arrive) { continue; }
+		s_enemy.erase(s_enemy.begin() + static_cast<long>(i));
+		Sector &s = s_d.sectors[static_cast<size_t>(e.target)];
+		if (s.owner == 1)
+		{
+			s_c.alert = e.target;
+			s_alertSize = e.size;
+			showMsg(astringf(_("New Paradigm attacks %s!"), s.name.c_str()));
+			return true;
+		}
+		if (s.owner == 3)
+		{
+			uint32_t h = static_cast<uint32_t>(e.arrive * 977.0) ^ static_cast<uint32_t>(e.target) * 2654435761u;
+			h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+			if (static_cast<int>(h % 100u) < 50 + 10 * e.size)
+			{
+				s.owner = 2;
+				findHQs();
+				showMsg(astringf(_("New Paradigm has taken %s from the scavengers."), s.name.c_str()));
+			}
+			else { showMsg(astringf(_("The scavengers in %s fought off New Paradigm."), s.name.c_str())); }
+		}
+		return false;
 	}
-	else
-	{
-		showMsg(astringf(_("The scavengers in %s fought off New Paradigm."), s.name.c_str()));
-	}
+	return false;
 }
 
 // Zeit weiterlaufen lassen: je angebrochenem Tag Einkommen aus gehaltenen Oelfeldern und Mannstaerke (1 je eigenem Sektor)
@@ -454,6 +508,7 @@ void advanceClock()
 			return;
 		}
 	}
+	if (enemyArrivals()) { saveState(); return; }
 	for (int d = before + 1; d <= after; ++d)
 	{
 		s_c.power += incomePerDay();
@@ -502,7 +557,7 @@ int autoChance(int idx, bool defend, int army = -1)
 	}
 	const int allot = defend ? ATTACK_ALLOT : std::min(s_c.power, ATTACK_ALLOT);
 	float c = 0.55f + 0.15f * (static_cast<float>(allot) / static_cast<float>(ATTACK_ALLOT) - 0.5f);
-	if (defend) { c += 0.05f; }                               // Verteidiger im Vorteil
+	if (defend) { c += 0.05f - 0.06f * static_cast<float>(s_alertSize - 1); }   // Verteidiger im Vorteil, groessere Angreifer schwerer
 	else if (s.owner == 2) { c -= 0.15f + 0.03f * static_cast<float>(enemyNeighbours(idx)); }
 	else { c += 0.10f; }                                      // Scavenger sind schwaecher
 	if (s.terrain == "Mountains") { c += defend ? 0.05f : -0.05f; }
@@ -606,7 +661,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	maps.erase(std::unique(maps.begin(), maps.end()), maps.end());
 	const std::string map = maps[static_cast<size_t>(s.c * 7 + s.r * 13) % maps.size()];
 	const bool np = defend || s.owner == 2;
-	const int nb = defend ? 4 : enemyNeighbours(idx);
+	const int nb = defend ? (s_alertSize >= 3 ? 4 : 2) : enemyNeighbours(idx);
 	const char *diff = np ? (nb >= 4 ? "Hard" : "Medium") : "Easy";
 	nlohmann::json j = nlohmann::json::object();
 	j["challenge"] = {{"name", astringf("Conquest: %s", s.name.c_str())}, {"description", astringf("Battle for sector %c%d", 'A' + s.c, s.r + 1)},
@@ -1458,6 +1513,31 @@ void WzConquestTitleUI::render()
 			pie_UniTransBoxFill(r.x0, r.y1 + 2.f, r.x0 + bw, r.y1 + 5.f, a.strength > 60 ? rgba(110, 230, 120, 240) : (a.strength > 30 ? rgba(240, 200, 80, 240) : rgba(240, 90, 70, 240)));
 		}
 	}
+	// --- Verbaende von New Paradigm im Anmarsch: rote Zeichen im Aufmarschsektor, Pfeil zum Ziel
+	if (built)
+	{
+		for (const EnemyArmy &e : s_enemy)
+		{
+			float x0, y0, x1, y1; sectorRect(l, e.from, x0, y0, x1, y1);
+			float tx0, ty0, tx1, ty1; sectorRect(l, e.target, tx0, ty0, tx1, ty1);
+			const float sw = x1 - x0, cx = (x0 + x1) / 2.f, cy = y0 + (y1 - y0) * 0.5f, w = sw * 0.44f, h = sw * 0.30f;
+			const float ex = (tx0 + tx1) / 2.f, ey = (ty0 + ty1) / 2.f, ang = std::atan2(ey - cy, ex - cx), len = 14.f;
+			const bool blink = (realTime / 400) % 2 == 0;
+			std::vector<glm::ivec4> ln;
+			for (int o = -1; o <= 1; ++o) { ln.push_back(glm::ivec4(static_cast<int>(cx), static_cast<int>(cy) + o, static_cast<int>(ex), static_cast<int>(ey) + o)); }
+			for (float sd : {-0.5f, 0.5f}) { ln.push_back(glm::ivec4(static_cast<int>(ex), static_cast<int>(ey), static_cast<int>(ex - len * std::cos(ang + sd)), static_cast<int>(ey - len * std::sin(ang + sd)))); }
+			iV_Lines(ln, rgba(255, 90, 70, blink ? 240 : 150));
+			pie_DrawRoundedBox(cx - w / 2.f, cy - h / 2.f, cx + w / 2.f, cy + h / 2.f, rgba(120, 30, 24, 235), 2.f, rgba(255, 150, 130, 240), 1.5f);
+			const int ix0 = static_cast<int>(cx - w / 2.f) + 2, iy0 = static_cast<int>(cy - h / 2.f) + 2, ix1 = static_cast<int>(cx + w / 2.f) - 2, iy1 = static_cast<int>(cy + h / 2.f) - 2;
+			iV_Lines({glm::ivec4(ix0, iy0, ix1, iy1), glm::ivec4(ix0, iy1, ix1, iy0)}, rgba(255, 220, 210, 255));
+			const float ew = w * 0.32f, eh = h * 0.26f;
+			pie_DrawRoundedBox(cx - ew, cy - eh, cx + ew, cy + eh, rgba(0, 0, 0, 0), eh, rgba(255, 220, 210, 255), 1.5f);
+			std::vector<glm::ivec4> mk;
+			const int my0 = static_cast<int>(cy - h / 2.f) - 9, my1 = static_cast<int>(cy - h / 2.f) - 2, mcx = static_cast<int>(cx);
+			for (int k = 0; k < e.size; ++k) { const int ox = mcx + (k * 2 - (e.size - 1)) * 3; mk.push_back(glm::ivec4(ox, my0, ox, my1)); }
+			iV_Lines(mk, rgba(255, 200, 190, 255));
+		}
+	}
 	// --- gewaehlter Sektor: graues Quadrat, das beim Klick hell aufblitzt (wie im Video)
 	if (selected >= 0)
 	{
@@ -1618,11 +1698,11 @@ void WzConquestTitleUI::render()
 		iV_Box(static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1), rgba(255, 140, 120, 255));
 		const AlertRect a = alertPanel(l);
 		pie_DrawRoundedBox(a.x0, a.y0, a.x1, a.y1, rgba(28, 14, 12, 240), 3.f, rgba(255, 120, 100, 240), 2.f);
-		texts->alertTitle.setText(WzString::fromUtf8(astringf(_("New Paradigm attacks %s!"), as.name.c_str())), font_large);
+		texts->alertTitle.setText(WzString::fromUtf8(astringf(_("New Paradigm attacks %s! (%s)"), as.name.c_str(), gettext(SIZE_NAME[std::clamp(s_alertSize, 1, 4)]))), font_medium_bold);
 		texts->alertTitle.render(a.x0 + 22.f, a.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(255, 210, 190, 255));
 		texts->alertText.setText(WzString::fromUtf8(astringf(_("Defend: play the battle yourself (%d energy from the treasury)."), std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)))), font_regular);
 		texts->alertText.render(a.x0 + 22.f, a.y0 + 86.f, rgba(240, 220, 210, 255));
-		texts->alertText2.setText(WzString::fromUtf8(astringf(_("Calculate: %d %% chance to hold it.   Evacuate: the sector is lost."), autoChance(s_c.alert, true))), font_regular);
+		texts->alertText2.setText(WzString::fromUtf8(astringf(_("Calculate: %d %% chance to hold it.   Evacuate: the sector is lost."), autoChance(s_c.alert, true, armyAt(s_c.alert)))), font_regular);
 		texts->alertText2.render(a.x0 + 22.f, a.y0 + 86.f + static_cast<float>(iV_GetTextLineSize(font_regular)) + 6.f, rgba(240, 220, 210, 255));
 		const BtnRect *br[3] = {&a.defend, &a.autoRes, &a.yield};
 		const char *bl[3] = {_("DEFEND (play)"), _("Calculate"), _("Evacuate")};
