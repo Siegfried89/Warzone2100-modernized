@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp> // Must come before WZ includes
 
 #include "modcompbody.h"
+#include "lib/gamelib/gtime.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/file.h"
@@ -100,6 +101,7 @@ nlohmann::json toJson(const Def &d)
 	j["name"] = d.name;
 	j["version"] = 1;
 	if (d.transportSlots > 0) { j["transportSlots"] = d.transportSlots; }   // (03.12.)
+	if (d.hasUnlock) { j["unlock"] = d.unlock; }   // (04.12.)
 	nlohmann::json parts = nlohmann::json::array();
 	for (const Part &p : d.parts)
 	{
@@ -186,6 +188,11 @@ bool fromJson(const nlohmann::json &j, Def &d)
 	d.name = j.value("name", d.id);
 	d.deleted = j.value("deleted", false);
 	d.transportSlots = std::clamp(j.value("transportSlots", 0), 0, 64);   // (03.12.) Lufttransport-Plaetze
+	// (04.12.) Freischaltung: Lufttransporter gibt es mit dem Flugkontrollturm (Courier sofort, Star Lifter ab dem Python-Rumpf) - nicht erst,
+	// wenn jedes Bauteil (Wyvern-Gondeln, Mantis-Gehaeuse) erforscht ist
+	d.hasUnlock = j.contains("unlock") && j["unlock"].is_array();
+	d.unlock.clear();
+	if (d.hasUnlock) { for (const auto &u : j["unlock"]) { if (u.is_string()) { d.unlock.push_back(u.get<std::string>()); } } }
 	d.parts.clear(); d.mounts.clear(); d.drives.clear();
 	for (const auto &e : j["parts"])
 	{
@@ -1181,10 +1188,21 @@ void applyStats(BODY_STATS &out, const Def &d, size_t slotIdx)
 		for (const Mount &m : mounts) { sl.yaw.push_back(m.yaw); sl.pitch.push_back(m.pitch); sl.roll.push_back(m.roll); }
 	}
 	sl.partIdx.clear();
-	for (const Part &p : d.parts)
+	if (d.hasUnlock)
 	{
-		const BODY_STATS *b = bodyByIdMutable(p.body);
-		if (b != nullptr) { sl.partIdx.push_back(b->index); }
+		for (const std::string &u : d.unlock)
+		{
+			const BODY_STATS *b = bodyByIdMutable(u);
+			sl.partIdx.push_back(b != nullptr ? b->index : asBodyStats.size());   // unbekannter Rumpf: nie verfuegbar
+		}
+	}
+	else
+	{
+		for (const Part &p : d.parts)
+		{
+			const BODY_STATS *b = bodyByIdMutable(p.body);
+			if (b != nullptr) { sl.partIdx.push_back(b->index); }
+		}
 	}
 	// (27.11.) Animation: Teil je Ebene und je Anschluss
 	sl.anim = hasAnim(d);
@@ -1617,6 +1635,14 @@ void refreshAvailability(unsigned player)
 		}
 		state = all ? AVAILABLE : UNAVAILABLE;
 	}
+}
+
+void tickAvailability()
+{
+	static uint32_t s_next = 0;
+	if (gameTime < s_next && s_next - gameTime <= 2000) { return; }   // (neues Spiel: Spielzeit wieder klein -> sofort)
+	s_next = gameTime + 2000;
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p) { refreshAvailability(p); }
 }
 
 // ---------------------------------------------------------------- Katalog

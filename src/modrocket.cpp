@@ -137,13 +137,31 @@ bool pickLanding(int wx, int wy, Vector2i &out, modlayer::Layer dest)
 	if (!modlayermap::worldsExist() || !modlayer::exists(dest)) { return false; }
 	modlayermap::Scope sc(dest);
 	UDWORD tx = static_cast<UDWORD>(map_coord(wx)), ty = static_cast<UDWORD>(map_coord(wy));
-	if (!pickATileGen(gameWorld, &tx, &ty, LOOK_FOR_EMPTY_TILE, zonedPAT)) { return false; }
+	if (!pickATileGen(gameWorld, &tx, &ty, LOOK_FOR_EMPTY_TILE, zonedPAT))
+	{
+		// (04.12.) keine Insel in der Naehe (Silo am Kartenrand - so stehen die KI-Basen oft): naechster freie Platz auf irgendeiner Insel
+		const int cx = map_coord(wx), cy = map_coord(wy);
+		int64_t best = INT64_MAX;
+		int bx = -1, by = -1;
+		for (int y = 1; y < gameWorld.map.height - 1; y += 2)
+		{
+			for (int x = 1; x < gameWorld.map.width - 1; x += 2)
+			{
+				const int64_t dd = static_cast<int64_t>(x - cx) * (x - cx) + static_cast<int64_t>(y - cy) * (y - cy);
+				if (dd >= best || !zonedPAT(gameWorld, static_cast<UDWORD>(x), static_cast<UDWORD>(y))) { continue; }
+				best = dd; bx = x; by = y;
+			}
+		}
+		if (bx < 0) { return false; }
+		tx = static_cast<UDWORD>(bx); ty = static_cast<UDWORD>(by);
+	}
 	out = Vector2i(world_coord(static_cast<int>(tx)) + TILE_UNITS / 2, world_coord(static_cast<int>(ty)) + TILE_UNITS / 2);
 	return true;
 }
 
 void landCrew(Silo &S, unsigned player)
 {
+	debug(LOG_INFO, "MOD: Rakete von Spieler %u gelandet (%s, %zu Pioniere)", player, S.dest == modlayer::HIGHORBIT ? "Hochorbit" : "Orbit", S.crew.size());
 	int k = 0;
 	for (uint32_t id : S.crew)
 	{
@@ -216,6 +234,7 @@ void tick()
 				{
 					S.stage = ST_READY;
 					S.told = false;
+					debug(LOG_INFO, "MOD: Rakete von Spieler %u bereit", p);
 					if (p == selectedPlayer) { addConsoleMessage(_("Rocket ready: send up to 3 cyborg engineers to the rocket silo"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE); }
 				}
 				break;
@@ -246,7 +265,12 @@ void tick()
 					if (!idle && !toSilo) { continue; }
 					Vector2i land;
 					if (S.crew.empty()) { S.dest = pickDest(s, false); }
-					if (!pickLanding(s->pos.x + static_cast<int>(S.crew.size()) * TILE_UNITS, s->pos.y, land, S.dest)) { continue; }
+					if (!pickLanding(s->pos.x + static_cast<int>(S.crew.size()) * TILE_UNITS, s->pos.y, land, S.dest))
+					{
+						static std::set<uint32_t> s_noLand;
+						if (s_noLand.insert(s->id).second) { debug(LOG_INFO, "MOD: Rakete von Spieler %u findet keinen Landeplatz (%s)", p, S.dest == modlayer::HIGHORBIT ? "Hochorbit" : "Orbit"); }
+						continue;
+					}
 					if (S.crew.empty()) { S.landX = land.x; S.landY = land.y; const Vector2i a = arrivalPoint(land, S.dest); S.arrX = a.x; S.arrY = a.y; }
 					orderDroid(d, DORDER_STOP, ModeImmediate);
 					d->selected = false;

@@ -7,17 +7,21 @@
 //  - Aussenposten an weit entfernten Oeltuermen
 //  - Flieger in den Orbit schicken, wenn der Gegner dort etwas hat (Solarpaneele, Flieger), und dort angreifen
 // Spaeter dazu: Konzern-Einheiten, Ebenen/Kraftwerke, Angriffsplaner mit Bereitstellungsraum und Tunnel (22.11. 18:27), Eisenbahn
-// (22.11. 20:01: Gleisstrecke zum Gegner, Lokschuppen, Zug mit Truppenwaggons bringt Infanterie vor die feindliche Basis).
+// (22.11. 20:01: Gleisstrecke zum Gegner, Lokschuppen, Zug mit Truppenwaggons bringt Infanterie vor die feindliche Basis),
+// Hochorbit (04.12.: Werft, Solarpaneele, Raumschiffe), Luftbruecke (04.12.: Flugkontrollturm, Transporter-Faehre, Evakuierung).
 #pragma once
 
 #include <cstdint>
 #include <vector>
 
 struct GameWorld;
+struct DROID;
 
 namespace modai
 {
 void tick(GameWorld &world);
+/// (04.12.) fest fuer Mod-Aufgaben abgestellte KI-Einheit (Raketen-Mannschaft): die eigene Skript-KI sieht sie nicht (wzapi::enumDroid)
+bool reservedForMod(const DROID *d);
 void reset();
 /// (Runde 4) Spielstand: Zustand (Tripel tag, id, wert)
 void saveFull(std::vector<int64_t> &out);

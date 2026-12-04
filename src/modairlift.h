@@ -50,6 +50,10 @@ void cancelFerryPick();
 void clearFerry(DROID *transporter);
 /// Evakuierung fuer die angewaehlten Cyborgs/Infanterie des Spielers
 void requestEvac(unsigned player);
+/// (KI) Faehre eines Transporters setzen bzw. versetzen (Weltkoordinaten); laufende Fluege bleiben, die neue Strecke gilt ab dem naechsten
+void setFerry(DROID *transporter, const Vector2i &start, const Vector2i &dest);
+/// (KI) Evakuierung bestimmter Cyborgs/Infanterie; false = kein freier Transporter
+bool evacuate(unsigned player, const std::vector<DROID *> &units);
 
 /// SupCom-Transportpfeil zwischen zwei Weltpunkten (auch fuer den Angriffsplaner)
 void drawRoute(const Vector2i &from, const Vector2i &to, const glm::mat4 &perspectiveViewMatrix, bool hot);

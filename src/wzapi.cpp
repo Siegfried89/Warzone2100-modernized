@@ -79,6 +79,7 @@
 #include "advvis.h"
 #include "loadsave.h"
 #include "wzapi.h"
+#include "modai.h"
 #include "visibility.h"
 #include "ordersource.h"
 #include "order.h"
@@ -1281,6 +1282,7 @@ std::vector<const DROID *> wzapi::enumDroid(WZAPI_PARAMS(optional<int> _player, 
 	{
 		if ((playerFilter == ALL_PLAYERS || psDroid->visible[playerFilter])
 		    && !psDroid->died
+		    && !(player == context.player() && modai::reservedForMod(psDroid))   // MOD (04.12.): Raketen-Mannschaft der KI
 		    && (droidType == DROID_ANY || droidType == psDroid->droidType || droidType2 == psDroid->droidType))
 		{
 			matches.push_back(psDroid);

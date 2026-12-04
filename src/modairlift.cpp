@@ -644,6 +644,29 @@ bool ferryClick(const Vector2i &world)
 	return true;
 }
 
+void setFerry(DROID *transporter, const Vector2i &start, const Vector2i &dest)
+{
+	if (!usable(transporter)) { return; }
+	TState &st = s_t[transporter->id];
+	if (st.ferry.on && st.ferry.start == start && st.ferry.dest == dest) { return; }
+	if (!st.ferry.on) { st.ferry = Ferry(); st.ferry.phase = F_IDLE; st.ferry.since = gameTime; }
+	st.ferry.on = true;
+	st.ferry.start = start;
+	st.ferry.dest = dest;
+	st.flyAway = 0;
+}
+
+bool evacuate(unsigned player, const std::vector<DROID *> &units)
+{
+	if (player >= MAX_PLAYERS) { return false; }
+	std::vector<DROID *> ok;
+	for (DROID *d : units)
+	{
+		if (d && !d->died && !carried(d) && (d->isCyborg() || d->droidType == DROID_PERSON) && modlayer::layerOf(d) == modlayer::SURFACE) { ok.push_back(d); }
+	}
+	return evacUnits(gameWorld, player, ok);
+}
+
 void clearFerry(DROID *transporter)
 {
 	if (transporter == nullptr) { return; }

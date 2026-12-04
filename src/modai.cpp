@@ -22,6 +22,9 @@
 #include "modapc.h"
 #include "modoil.h"
 #include "modrail.h"
+#include "modairlift.h"
+#include "qtscript.h"
+#include "fpath.h"
 #include "multiplay.h"
 #include "objmem.h"
 #include "order.h"
@@ -32,6 +35,7 @@
 #include "template.h"
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -259,7 +263,8 @@ DROID_TEMPLATE *findTemplate(unsigned p, const char *id)
 /// Skript-KIs bauen Baueinheiten nur in der Panzerfabrik, und die gibt es im Weltraum nicht
 bool trySpaceUnits(GameWorld &w, unsigned p)
 {
-	if (!modspacemap::active()) { return false; }
+	// (04.12., "KI im Hochorbit"): Raumschiff-Werften (stehen im Hochorbit) bauen immer Raumschiffe; Cyborgfabriken nur auf Weltraumkarten
+	const bool spaceMap = modspacemap::active();
 	int builders = 0;
 	for (const DROID *d : w.objects.droids[p]) { if (!d->died && d->droidType == DROID_CYBORG_CONSTRUCT) { builders++; } }
 	bool any = false;
@@ -267,7 +272,7 @@ bool trySpaceUnits(GameWorld &w, unsigned p)
 	{
 		if (s->died || s->status != SS_BUILT || !s->isIdle()) { continue; }
 		const bool yard = s->pStructureType->shipyard;
-		if (!yard && s->pStructureType->type != REF_CYBORG_FACTORY) { continue; }
+		if (!yard && (!spaceMap || s->pStructureType->type != REF_CYBORG_FACTORY)) { continue; }
 		DROID_TEMPLATE *pick = nullptr;
 		if (yard)
 		{
@@ -307,6 +312,31 @@ bool trySpaceUnits(GameWorld &w, unsigned p)
 		}
 	}
 	return any;
+}
+
+/// (04.12., "KI im Hochorbit"): untaetige Raumschiffe der KI greifen das naechste feindliche Ziel auf ihrer Ebene an
+void trySpaceAttack(GameWorld &w, unsigned p)
+{
+	for (DROID *d : w.objects.droids[p])
+	{
+		if (d->died || d->getPropulsionStats() == nullptr || !d->getPropulsionStats()->spaceDrive || modlayer::inTransition(d)) { continue; }
+		if (d->order.type != DORDER_NONE || d->action != DACTION_NONE) { continue; }
+		const modlayer::Layer l = modlayer::layerOf(d);
+		BASE_OBJECT *best = nullptr;
+		int64_t bestD = 0;
+		for (unsigned q = 0; q < MAX_PLAYERS; ++q)
+		{
+			if (q == p || aiCheckAlliances(p, q)) { continue; }
+			const auto consider = [&](BASE_OBJECT *o) {
+				if (o->died || !(modlayer::layerOf(o) == l)) { return; }
+				const int64_t dx = o->pos.x - d->pos.x, dy = o->pos.y - d->pos.y, dd = dx * dx + dy * dy;
+				if (best == nullptr || dd < bestD) { best = o; bestD = dd; }
+			};
+			for (DROID *e : w.objects.droids[q]) { consider(e); }
+			for (STRUCTURE *e : w.objects.structures[q]) { consider(e); }
+		}
+		if (best != nullptr) { orderDroidLoc(d, DORDER_SCOUT, best->pos.x, best->pos.y, ModeImmediate); }
+	}
 }
 
 bool tryCorpUnits(GameWorld &w, unsigned p)
@@ -390,6 +420,7 @@ void orbitStrike(GameWorld &w, unsigned p)
 unsigned s_nextHydro[MAX_PLAYERS] = {};
 unsigned s_nextDown[MAX_PLAYERS] = {};
 unsigned s_nextUp[MAX_PLAYERS] = {};
+std::set<uint32_t> s_crewRes[MAX_PLAYERS];   // (04.12.) fest abgestellte Raketen-Mannschaft (vor der Skript-KI verborgen)
 
 bool idIs(const STRUCTURE *s, const char *prefix)
 {
@@ -554,8 +585,40 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 			return true;
 		}
 	}
+	// (04.12., "KI im Hochorbit"): Pioniere im Hochorbit (die Rakete fliegt dorthin, sobald im Orbit ein eigenes Bauwerk steht) bauen eine
+	// Raumschiff-Werft, danach Solarpaneele
+	int crewHigh = 0;
+	DROID *idleHigh = nullptr;
+	for (DROID *d : w.objects.droids[p])
+	{
+		if (d->died || d->droidType != DROID_CYBORG_CONSTRUCT || !(modlayer::layerOf(d) == modlayer::HIGHORBIT)) { continue; }
+		crewHigh++;
+		if (idleHigh == nullptr && idleIn(d, modlayer::layerOf(d))) { idleHigh = d; }
+	}
+	if (idleHigh != nullptr)
+	{
+		const modlayer::Layer hl = modlayer::layerOf(idleHigh);
+		STRUCTURE_STATS *yard = available(p, "A0SpaceYard");
+		STRUCTURE_STATS *solar = available(p, "A0SolarPanel");
+		STRUCTURE_STATS *st = nullptr;
+		if (yard != nullptr && countOwn(w, p, "A0SpaceYard", false, hl.index()) == 0 && affordable(p, yard, 200)) { st = yard; }
+		else if (solar != nullptr && countOwn(w, p, "A0SolarPanel", false, hl.index()) < 6 && affordable(p, solar)) { st = solar; }
+		Vector2i at;
+		if (st != nullptr && findSpotIn(w, hl, p, st, idleHigh->pos.xy(), 1, 8, at))
+		{
+			orderDroidStatsLocDir(idleHigh, DORDER_BUILD, st, at.x, at.y, 0, ModeImmediate);
+			s_nextUp[p] = gameTime + 30000;
+			return true;
+		}
+	}
 	// Raketensilo an der Basis
 	STRUCTURE *silo = firstOwn(w, p, "A0RocketSilo", false);
+	for (auto it = s_crewRes[p].begin(); it != s_crewRes[p].end();)
+	{
+		const DROID *d = IdToDroid(w.objects, *it, p);
+		const bool release = d == nullptr || (silo == nullptr && modlayer::layerOf(d) == modlayer::SURFACE && !modrocket::aboard(d));
+		it = release ? s_crewRes[p].erase(it) : std::next(it);
+	}
 	if (silo == nullptr)
 	{
 		STRUCTURE_STATS *st = available(p, "A0RocketSilo");
@@ -567,30 +630,66 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 		s_nextUp[p] = gameTime + 60000;
 		return true;
 	}
-	if (silo->status != SS_BUILT || crewUp >= 3) { return false; }
-	// untaetige Cyborg-Pioniere zum Silo schicken (sie steigen ein, sobald die Rakete bereitsteht)
+	if (silo->status != SS_BUILT || crewUp + crewHigh >= 5) { return false; }
+	// (04.12.) Raketen-Mannschaft: bis zu 3 Cyborg-Pioniere an der Basis werden fest abgestellt - die Skript-KI sieht sie dann nicht mehr
+	// (enumDroid, Gruppen) und zieht sie nicht fuer ihre Bauauftraege ab (vorher flog nie eine KI-Rakete)
+	int crewHome = 0;
+	for (const DROID *d : w.objects.droids[p])
+	{
+		if (!d->died && s_crewRes[p].count(d->id) && modlayer::layerOf(d) == modlayer::SURFACE && !modrocket::aboard(d)) { crewHome++; }
+	}
+	for (DROID *d : w.objects.droids[p])
+	{
+		if (crewHome >= 3) { break; }
+		if (d->died || d->droidType != DROID_CYBORG_CONSTRUCT || s_crewRes[p].count(d->id) || modlayer::layerOf(d) != modlayer::SURFACE) { continue; }
+		if (modlayer::inTransition(d) || modrocket::aboard(d) || modbuild::isInfantryBuilder(d)) { continue; }
+		s_crewRes[p].insert(d->id);
+		scriptRemoveObject(d);   // aus den Gruppen (und Zeitgebern) der Skript-KI
+		crewHome++;
+	}
+	// abgestellte Pioniere zum Silo (sie steigen ein, sobald die Rakete bereitsteht)
 	int sent = 0;
 	for (DROID *d : w.objects.droids[p])
 	{
-		if (sent >= 2) { break; }
-		if (d->died || d->droidType != DROID_CYBORG_CONSTRUCT || !idleIn(d, modlayer::SURFACE)) { continue; }
-		orderDroidLoc(d, DORDER_MOVE, silo->pos.x + TILE_UNITS, silo->pos.y + TILE_UNITS, ModeImmediate);
+		if (d->died || !s_crewRes[p].count(d->id) || modlayer::layerOf(d) != modlayer::SURFACE || modlayer::inTransition(d) || modrocket::aboard(d)) { continue; }
+		const bool there = iHypot(d->pos.xy() - silo->pos.xy()) <= DIST_TILE;
+		const bool going = d->order.type == DORDER_MOVE && iHypot(d->order.pos - silo->pos.xy()) <= DIST_TILE;
+		if (there || going) { continue; }
+		orderDroidLoc(d, DORDER_MOVE, silo->pos.x + DIST_TILE / 2, silo->pos.y + DIST_TILE / 2, ModeImmediate);
 		sent++;
 	}
-	if (sent > 0) { s_nextUp[p] = gameTime + 40000; return true; }
-	// keine Pioniere: einen in einer untaetigen Cyborg-Fabrik bauen
+	if (sent > 0) { s_nextUp[p] = gameTime + 20000; return true; }
+	if (crewHome >= 3) { return false; }
+	// zu wenige Pioniere: einen in einer untaetigen Cyborg-Fabrik bauen
 	int engineers = 0;
-	for (const DROID *d : w.objects.droids[p]) { if (!d->died && d->droidType == DROID_CYBORG_CONSTRUCT) { engineers++; } }
-	if (engineers >= 2) { return false; }
+	for (const DROID *d : w.objects.droids[p]) { if (!d->died && d->droidType == DROID_CYBORG_CONSTRUCT && modlayer::layerOf(d) == modlayer::SURFACE) { engineers++; } }
+	if (engineers >= 4) { return false; }
 	DROID_TEMPLATE *t = findTemplate(p, "Cyb-ComEng");
 	if (t == nullptr || !researchedTemplate(t, static_cast<int>(p), true) || getPower(p) < static_cast<int>(calcTemplatePower(t)) + 200) { return false; }
-	for (STRUCTURE *s : w.objects.structures[p])
+	// erst eine untaetige Fabrik, sonst (die Skript-KI laesst ihre Cyborg-Fabriken nie ruhen) eine beschaeftigte unterbrechen
+	for (int pass = 0; pass < 2; pass++)
 	{
-		if (s->died || s->status != SS_BUILT || !s->isFactory() || !s->isIdle() || modlayer::layerOf(s) != modlayer::SURFACE) { continue; }
-		if (!validTemplateForFactory(t, s, false)) { continue; }
-		if (structSetManufacture(s, t, ModeImmediate)) { s_nextUp[p] = gameTime + 45000; return true; }
+		for (STRUCTURE *s : w.objects.structures[p])
+		{
+			if (s->died || s->status != SS_BUILT || !s->isFactory() || modlayer::layerOf(s) != modlayer::SURFACE) { continue; }
+			if (pass == 0 && !s->isIdle()) { continue; }
+			if (s->pFunctionality->factory.psSubject == t || !validTemplateForFactory(t, s, false)) { continue; }
+			if (structSetManufacture(s, t, ModeImmediate)) { s_nextUp[p] = gameTime + 45000; return true; }
+		}
 	}
-	return false;
+	// keine Cyborg-Fabrik (die Skript-KI baut nicht immer eine): eine bauen
+	for (const STRUCTURE *s : w.objects.structures[p])
+	{
+		if (!s->died && s->pStructureType->type == REF_CYBORG_FACTORY) { return false; }
+	}
+	STRUCTURE_STATS *cf = availableOfType(p, REF_CYBORG_FACTORY);
+	if (cf == nullptr || !affordable(p, cf, 200)) { return false; }
+	DROID *tr = idleTruck(w, p);
+	Vector2i at;
+	if (tr == nullptr || !findSpot(w, p, cf, base, 4, 12, at)) { return false; }
+	orderDroidStatsLocDir(tr, DORDER_BUILD, cf, at.x, at.y, 0, ModeImmediate);
+	s_nextUp[p] = gameTime + 60000;
+	return true;
 }
 }
 
@@ -719,21 +818,183 @@ unsigned s_phaseSince[MAX_PLAYERS] = {};
 enum TrainPhase : uint8_t { TP_LOAD = 0, TP_GO = 1, TP_BACK = 2 };
 uint8_t s_trainPhase[MAX_PLAYERS] = {};
 
+// ---------------------------------------------------------------- (Liste 04.12.: "KI benutzt Faehre/Evakuierung")
+// Luftbruecke der KI (modairlift): ab Minute 10 ein Flugkontrollturm (A0BaBaATC) an der Basis und darin ein Lufttransporter (Star Lifter,
+// sonst Courier) fuer Evakuierungen. Liegt der naechste Gegner weit weg (ab 36 Feldern) oder ist er auf dem Landweg nicht erreichbar
+// (Inseln), kommt ein zweiter dazu: der erste pendelt als Faehre vom Bereitstellungsraum zu einem Landeplatz vor der feindlichen Basis
+// (auf dessen Landmasse); dort abgesetzte Einheiten greifen an, sobald 4 beisammen sind (oder nach 30 s). Schwer beschaedigte Cyborgs/
+// Infanterie weit weg von der Basis (ab 20 Feldern, unter 40 % Zustand) laesst die KI mit dem freien Transporter ausfliegen.
+constexpr int AIR_MIN_DIST = 36 * DIST_TILE;
+constexpr unsigned AIR_REPLAN_MS = 20000;
+constexpr int DROP_R = 8 * DIST_TILE;
+constexpr unsigned DROP_WAIT_MS = 30000;
+constexpr int EVAC_MIN_DIST = 20 * DIST_TILE;
+unsigned s_nextAir[MAX_PLAYERS] = {};
+bool s_airOn[MAX_PLAYERS] = {};        // Faehre gewuenscht
+bool s_airOnly[MAX_PLAYERS] = {};      // Gegner zu Land nicht erreichbar
+Vector2i s_airA[MAX_PLAYERS], s_airB[MAX_PLAYERS];
+unsigned s_dropSince[MAX_PLAYERS] = {};
+
+bool landReach(const Vector2i &a, const Vector2i &b)
+{
+	return fpathCheck(gameWorld.map, Position(a.x, a.y, 0), Position(b.x, b.y, 0), PROPULSION_TYPE_WHEELED);
+}
+
+/// freies Land nahe "near", von "reachFrom" aus zu Land erreichbar (Ringe bis 10 Original-Felder)
+bool landSpot(GameWorld &w, const Vector2i &near, const Vector2i &reachFrom, Vector2i &out)
+{
+	const int step = std::max(1, DIST_TILE / TILE_UNITS);
+	const int cx = map_coord(near.x), cy = map_coord(near.y);
+	for (int r = 0; r <= 10 * step; r += step)
+	{
+		for (int dy = -r; dy <= r; dy += step)
+		{
+			for (int dx = -r; dx <= r; dx += step)
+			{
+				if (std::max(std::abs(dx), std::abs(dy)) != r) { continue; }
+				const int tx = cx + dx, ty = cy + dy;
+				if (tx < 3 * step || ty < 3 * step || tx >= w.map.width - 3 * step || ty >= w.map.height - 3 * step) { continue; }
+				if (fpathBlockingTile(w.map, tx, ty, PROPULSION_TYPE_WHEELED)) { continue; }
+				const Vector2i c(world_coord(tx) + TILE_UNITS / 2, world_coord(ty) + TILE_UNITS / 2);
+				if (!landReach(c, reachFrom)) { continue; }
+				out = c;
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+/// Bereitstellungsraum: 9 Felder vor der eigenen Basis in Richtung Gegner, auf Land, das von der Basis aus erreichbar ist
+Vector2i stageFor(GameWorld &w, const Vector2i &base, const Vector2i &target)
+{
+	const int dist = std::max(1, iHypot(target - base));
+	Vector2i stage = lerpW(base, target, std::min(9 * DIST_TILE, dist / 2), dist);
+	stage.x = std::clamp(stage.x, world_coord(3), world_coord(w.map.width - 4));
+	stage.y = std::clamp(stage.y, world_coord(3), world_coord(w.map.height - 4));
+	Vector2i land;
+	if (!landReach(stage, base) && landSpot(w, stage, base, land)) { stage = land; }
+	return stage;
+}
+
+bool carriedByAir(const DROID *d) { return d->psGroup != nullptr && d->psGroup->type == GT_TRANSPORTER; }
+
+void airTick(GameWorld &w, unsigned p, const Vector2i &base)
+{
+	if (gameTime < 10 * 60000) { return; }
+	STRUCTURE_STATS *atcStats = available(p, "A0BaBaATC");
+	if (atcStats == nullptr) { return; }
+	// 1. Lage: Faehre noetig? (Gegner weit weg oder nur per Luft erreichbar)
+	if (gameTime >= s_nextAir[p])
+	{
+		s_nextAir[p] = gameTime + AIR_REPLAN_MS;
+		const bool wasOn = s_airOn[p];
+		s_airOn[p] = s_airOnly[p] = false;
+		Vector2i target;
+		if (enemyBase(w, p, base, target))
+		{
+			const int dist = std::max(1, iHypot(target - base));
+			s_airOnly[p] = !landReach(base, target);
+			if (dist >= AIR_MIN_DIST || s_airOnly[p])
+			{
+				static const int TRY[] = {14, 10, 18, 7, 24};
+				for (int k : TRY)
+				{
+					Vector2i b;
+					if (k * DIST_TILE < dist && landSpot(w, lerpW(target, base, k * DIST_TILE, dist), target, b))
+					{
+						s_airA[p] = stageFor(w, base, target);
+						s_airB[p] = b;
+						s_airOn[p] = true;
+						break;
+					}
+				}
+			}
+		}
+		if (s_airOn[p] != wasOn)
+		{
+			debug(LOG_INFO, "MOD-KI Spieler %u: Luftbruecke %s%s", p, s_airOn[p] ? "an" : "aus", s_airOnly[p] ? " (Gegner nur per Luft erreichbar)" : "");
+		}
+	}
+	// 2. Flugkontrollturm
+	STRUCTURE *atc = nullptr;
+	for (STRUCTURE *s : w.objects.structures[p])
+	{
+		if (!s->died && s->pStructureType->transportFactory) { atc = s; break; }
+	}
+	if (atc == nullptr)
+	{
+		if (!affordable(p, atcStats, 300)) { return; }
+		DROID *t = idleTruck(w, p);
+		Vector2i at;
+		if (t == nullptr || !findSpot(w, p, atcStats, base, 4, 12, at)) { return; }
+		orderDroidStatsLocDir(t, DORDER_BUILD, atcStats, at.x, at.y, 0, ModeImmediate);
+		return;
+	}
+	// 3. Transporter: einer fuer Evakuierungen, bei Faehrbedarf einer mehr
+	std::vector<DROID *> ships;
+	for (DROID *d : w.objects.droids[p])
+	{
+		if (!d->died && d->isTransporter() && modlayer::layerOf(d) == modlayer::SURFACE) { ships.push_back(d); }
+	}
+	std::sort(ships.begin(), ships.end(), [](const DROID *a, const DROID *b) { return a->id < b->id; });
+	const size_t want = s_airOn[p] ? 2 : 1;
+	if (ships.size() < want && atc->status == SS_BUILT && atc->isIdle())
+	{
+		DROID_TEMPLATE *t = findTemplate(p, "WZ_StarLifter");
+		if (t == nullptr || !researchedTemplate(t, static_cast<int>(p), true)) { t = findTemplate(p, "WZ_Courier"); }
+		if (t != nullptr && researchedTemplate(t, static_cast<int>(p), true) && getPower(p) >= static_cast<int>(calcTemplatePower(t)) + 200
+		    && validTemplateForFactory(t, atc, false))
+		{
+			structSetManufacture(atc, t, ModeImmediate);
+		}
+	}
+	// 4. Faehre: der aelteste Transporter pendelt, die anderen bleiben frei
+	for (size_t i = 0; i < ships.size(); i++)
+	{
+		if (i == 0 && s_airOn[p]) { modairlift::setFerry(ships[i], s_airA[p], s_airB[p]); }
+		else if (modairlift::hasFerry(ships[i])) { modairlift::clearFerry(ships[i]); }
+	}
+	// 5. Evakuierung schwer beschaedigter Cyborgs/Infanterie fern der Basis
+	const bool freeShip = ships.size() > (s_airOn[p] ? 1u : 0u);
+	if (!freeShip) { return; }
+	std::vector<DROID *> hurt;
+	for (DROID *d : w.objects.droids[p])
+	{
+		if (d->died || !(d->isCyborg() || d->droidType == DROID_PERSON) || carriedByAir(d) || d->order.type == DORDER_EMBARK) { continue; }
+		if (modlayer::layerOf(d) != modlayer::SURFACE || modtunnel::inTransit(d) || modapc::aboard(d)) { continue; }
+		if (d->originalBody == 0 || d->body * 100 >= d->originalBody * 40 || iHypot(d->pos.xy() - base) < EVAC_MIN_DIST) { continue; }
+		if (!hurt.empty() && iHypot(d->pos.xy() - hurt.front()->pos.xy()) > 6 * DIST_TILE) { continue; }
+		hurt.push_back(d);
+	}
+	if (!hurt.empty() && modairlift::evacuate(p, hurt)) { debug(LOG_INFO, "MOD-KI Spieler %u: Evakuierung von %zu Einheiten", p, hurt.size()); }
+}
+
+bool ferryActive(GameWorld &w, unsigned p)
+{
+	if (!s_airOn[p]) { return false; }
+	for (const DROID *d : w.objects.droids[p])
+	{
+		if (!d->died && d->isTransporter() && modairlift::hasFerry(d)) { return true; }
+	}
+	return false;
+}
+
 void planTick(GameWorld &w, unsigned p, const Vector2i &base)
 {
 	Vector2i target;
 	if (!enemyBase(w, p, base, target)) { return; }
 	const int dist = iHypot(target - base);
-	if (dist < 16 * DIST_TILE) { return; }   // Gegner direkt nebenan: die Skript-KI kaempft selbst
-	// Bereitstellungsraum: 9 Felder vor der eigenen Basis in Richtung Gegner
-	Vector2i stage = lerpW(base, target, 9 * DIST_TILE, dist);
-	stage.x = std::clamp(stage.x, world_coord(3), world_coord(w.map.width - 4));
-	stage.y = std::clamp(stage.y, world_coord(3), world_coord(w.map.height - 4));
-	tryDrill(w, p, stage, target);
-	std::vector<DROID *> atStage;
+	const bool ferry = ferryActive(w, p);
+	if (dist < 16 * DIST_TILE && !ferry) { return; }   // Gegner direkt nebenan: die Skript-KI kaempft selbst
+	// Bereitstellungsraum: 9 Felder vor der eigenen Basis in Richtung Gegner (bei der Luftbruecke = Faehrstart)
+	const Vector2i stage = ferry ? s_airA[p] : stageFor(w, base, target);
+	if (!s_airOnly[p]) { tryDrill(w, p, stage, target); }
+	std::vector<DROID *> atStage, atDrop;
 	for (DROID *d : w.objects.droids[p])
 	{
 		if (!combatIdle(d)) { continue; }
+		if (ferry && iHypot(d->pos.xy() - s_airB[p]) < DROP_R) { atDrop.push_back(d); continue; }   // von der Faehre abgesetzt
 		if (s_railDone[p] && iHypot(d->pos.xy() - s_railB[p]) < 10 * DIST_TILE)
 		{
 			// mit dem Zug angekommen: gleich angreifen statt zurueck zum Bereitstellungsraum
@@ -746,6 +1007,19 @@ void planTick(GameWorld &w, unsigned p, const Vector2i &base)
 		const int jx = static_cast<int>(d->id % 7) * (DIST_TILE / 2) - 3 * (DIST_TILE / 2), jy = static_cast<int>((d->id / 7) % 7) * (DIST_TILE / 2) - 3 * (DIST_TILE / 2);
 		orderDroidLoc(d, DORDER_MOVE, static_cast<UDWORD>(stage.x + jx), static_cast<UDWORD>(stage.y + jy), ModeImmediate);
 	}
+	// abgesetzte Einheiten: ab 4 (oder nach 30 s) angreifen
+	if (atDrop.empty()) { s_dropSince[p] = 0; }
+	else
+	{
+		if (s_dropSince[p] == 0) { s_dropSince[p] = gameTime; }
+		if (static_cast<int>(atDrop.size()) >= GROUP_SMALL || gameTime - s_dropSince[p] > DROP_WAIT_MS)
+		{
+			for (DROID *d : atDrop) { orderDroidLoc(d, DORDER_SCOUT, static_cast<UDWORD>(target.x), static_cast<UDWORD>(target.y), ModeImmediate); }
+			debug(LOG_INFO, "MOD-KI Spieler %u: %zu per Faehre abgesetzte Einheiten greifen an", p, atDrop.size());
+			s_dropSince[p] = 0;
+		}
+	}
+	if (ferry && s_airOnly[p]) { s_stageSince[p] = 0; return; }   // nur per Luft erreichbar: die Faehre holt die Wartenden ab
 	if (atStage.empty()) { s_stageSince[p] = 0; return; }
 	if (s_stageSince[p] == 0) { s_stageSince[p] = gameTime; }
 	const bool full = static_cast<int>(atStage.size()) >= GROUP_MIN;
@@ -996,6 +1270,7 @@ void tick(GameWorld &world)
 		}
 		orbitStrike(world, p);
 		trySpaceUnits(world, p);
+		trySpaceAttack(world, p);
 		tryCorpUnits(world, p);
 		// Stufe 3: je Runde hoechstens ein Bauauftrag fuer Kraftwerke/Ebenen
 		if (!tryHydro(world, p, base) && !tryNuclear(world, p, base) && !tryUnderground(world, p, base)) { tryOrbitBase(world, p, base); }
@@ -1011,9 +1286,15 @@ void tick(GameWorld &world)
 		if (baseCenter(world, p, base))
 		{
 			railTick(world, p, base);
+			airTick(world, p, base);
 			planTick(world, p, base);
 		}
 	}
+}
+
+bool reservedForMod(const DROID *d)
+{
+	return d != nullptr && d->player < MAX_PLAYERS && !s_crewRes[d->player].empty() && s_crewRes[d->player].count(d->id) != 0;
 }
 
 void reset()
@@ -1025,6 +1306,10 @@ void reset()
 		s_nextRail[p] = s_loadSince[p] = s_phaseSince[p] = 0;
 		s_railOn[p] = s_railDone[p] = false;
 		s_trainPhase[p] = TP_LOAD;
+		s_nextAir[p] = s_dropSince[p] = 0;
+		s_airOn[p] = s_airOnly[p] = false;
+		s_airA[p] = s_airB[p] = Vector2i(0, 0);
+		s_crewRes[p].clear();
 	}
 }
 
@@ -1035,11 +1320,13 @@ void saveFull(std::vector<int64_t> &out)
 	{
 		const int64_t vals[] = { s_next[p], s_nextFortify[p], s_nextOrbit[p], s_nextMF[p], s_nextHydro[p], s_nextDown[p], s_nextUp[p],
 		                         s_nextPlan[p], s_stageSince[p], s_nextDrill[p], s_nextRail[p], s_loadSince[p], s_phaseSince[p],
-		                         s_railOn[p] ? 1 : 0, s_railDone[p] ? 1 : 0, s_railA[p].x, s_railA[p].y, s_railB[p].x, s_railB[p].y, s_trainPhase[p] };
+		                         s_railOn[p] ? 1 : 0, s_railDone[p] ? 1 : 0, s_railA[p].x, s_railA[p].y, s_railB[p].x, s_railB[p].y, s_trainPhase[p],
+		                         s_nextAir[p], s_airOn[p] ? 1 : 0, s_airOnly[p] ? 1 : 0, s_airA[p].x, s_airA[p].y, s_airB[p].x, s_airB[p].y, s_dropSince[p] };
 		for (size_t k = 0; k < sizeof(vals) / sizeof(vals[0]); ++k)
 		{
 			if (vals[k] != 0) { put(10 + static_cast<int>(k), p, vals[k]); }
 		}
+		for (uint32_t id : s_crewRes[p]) { put(40, p, id); }
 	}
 }
 
@@ -1074,6 +1361,15 @@ void loadFull(const std::vector<int64_t> &in)
 		case 27: s_railB[p].x = static_cast<int>(v); break;
 		case 28: s_railB[p].y = static_cast<int>(v); break;
 		case 29: s_trainPhase[p] = static_cast<uint8_t>(std::min<unsigned>(u, 255)); break;
+		case 30: s_nextAir[p] = u; break;
+		case 31: s_airOn[p] = v != 0; break;
+		case 32: s_airOnly[p] = v != 0; break;
+		case 33: s_airA[p].x = static_cast<int>(v); break;
+		case 34: s_airA[p].y = static_cast<int>(v); break;
+		case 35: s_airB[p].x = static_cast<int>(v); break;
+		case 36: s_airB[p].y = static_cast<int>(v); break;
+		case 37: s_dropSince[p] = u; break;
+		case 40: s_crewRes[p].insert(static_cast<uint32_t>(v)); break;
 		default: break;
 		}
 	}
