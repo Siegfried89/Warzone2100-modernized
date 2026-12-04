@@ -133,6 +133,8 @@ struct Data
 	std::string imgMap, imgRelief;
 	std::array<gfx_api::texture *, LEVELS> tex = {};
 	gfx_api::texture *relief = nullptr;
+	gfx_api::texture *art[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};   // (04.12.) die alten Menue-Hintergruende als Bilder
+	bool artTried[7] = {false, false, false, false, false, false, false};
 	int hq[6] = {-1, -1, -1, -1, -1, -1};          // Hauptquartier je Besitzer (Sektor-Index; 4 Kollektiv, 5 Nexus)
 	std::vector<Stroke> strokes;
 };
@@ -326,7 +328,25 @@ void freeTextures()
 {
 	for (auto &t : s_d.tex) { delete t; t = nullptr; }
 	delete s_d.relief; s_d.relief = nullptr;
+	for (int k = 0; k < 7; ++k) { delete s_d.art[k]; s_d.art[k] = nullptr; s_d.artTried[k] = false; }
 }
+
+/// (Wunsch 04.12. 18:19 "die bisherigen Wallpaper lassen sich gut als Grafiken im Feldzug einbauen") Bild k (0..6) aus images/modconquest-art-k.png
+gfx_api::texture *artTexture(int k)
+{
+	if (k < 0 || k > 6) { return nullptr; }
+	if (!s_d.artTried[k])
+	{
+		s_d.artTried[k] = true;
+		const std::string f = astringf("images/modconquest-art-%d.png", k);
+		if (PHYSFS_exists(f.c_str())) { s_d.art[k] = gfx_api::context::get().loadTextureFromFile(f.c_str(), gfx_api::texture_type::user_interface, -1, -1, true); }
+	}
+	return s_d.art[k];
+}
+/// Bild zur Basenart (Basis/HQ = Festung am Huegel, Sensor = Tuerme, Feuer = die drei Artilleriestellungen, Atom = Raketenwerfer,
+/// Satellit = NASDA) bzw. zur Verbandsart; -1 = keines
+int artForKind(int kind) { switch (kind) { case BK_BASE: return 4; case BK_SENSOR: return 0; case BK_FIRE: return 1; case BK_AIR: return 5; case BK_NUKE: return 6; case BK_SAT: return 3; default: return -1; } }
+int artForArmy(int type) { switch (type) { case AT_ARMOUR: return 2; case AT_ARTY: return 6; case AT_AA: return 5; case AT_MIXED: return 2; default: return -1; } }
 
 void saveState()
 {
@@ -2945,16 +2965,41 @@ void WzConquestTitleUI::render()
 			texts->cardToggle.render(cr.toggle.x0 + 10.f, (cr.toggle.y0 + cr.toggle.y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, rgba(220, 255, 230, 255));
 			if (s_cardsOpen)
 			{
+				// Bild oben (deutlich verkleinert): Basenart des gewaehlten Sektors bzw. Art des Verbands
+				float imgBottom = cr.toggle.y1;
+				int art = -1;
+				std::string artTitle;
+				if (army >= 0) { art = artForArmy(s_armies[static_cast<size_t>(army)].type); }
+				else if (selected >= 0 && selected < static_cast<int>(s_d.sectors.size()))
+				{
+					const Sector &q = s_d.sectors[static_cast<size_t>(selected)];
+					const bool own = isBase(selected), theirs = enemyBaseVisible(selected);
+					if (own || theirs)
+					{
+						const int kind = (own && selected == s_d.hq[1]) ? BK_BASE : q.kind;
+						art = artForKind(kind);
+						artTitle = (own && selected == s_d.hq[1]) ? std::string(_("Headquarters")) : std::string(gettext(BASE_NAME[std::clamp(kind, 0, BK_COUNT - 1)]));
+						if (theirs) { artTitle = astringf("%s - %s", ownerName(q.owner).c_str(), artTitle.c_str()); }
+					}
+				}
+				gfx_api::texture *at = artTexture(art);
+				if (at != nullptr)
+				{
+					const float iw = std::min(cr.x1 - cr.x0 - 20.f, 170.f), ix = (cr.x0 + cr.x1 - iw) / 2.f, iy = cr.toggle.y1 + 10.f;
+					iV_DrawImageAnisotropic(*at, Vector2i(static_cast<int>(ix), static_cast<int>(iy)), Vector2f(0.f, 0.f), Vector2f(iw, iw), 0.f, rgba(255, 255, 255, 255));
+					iV_Box(static_cast<int>(ix), static_cast<int>(iy), static_cast<int>(ix + iw), static_cast<int>(iy + iw), rgba(150, 230, 190, 200));
+					imgBottom = iy + iw;
+				}
 				if (army < 0)
 				{
-					texts->cardHead.setText(_("Select a strike force to see its units."), font_small);
-					texts->cardHead.render(cr.x0 + 10.f, cr.toggle.y1 + 22.f, rgba(200, 220, 210, 255));
+					texts->cardHead.setText(artTitle.empty() ? WzString(_("Select a strike force to see its units.")) : WzString::fromUtf8(artTitle), font_small);
+					texts->cardHead.render(cr.x0 + 10.f, imgBottom + 20.f, artTitle.empty() ? rgba(200, 220, 210, 255) : rgba(255, 236, 170, 255));
 				}
 				else
 				{
 					const Army &a = s_armies[static_cast<size_t>(army)];
 					texts->cardHead.setText(WzString::fromUtf8(astringf("%s (%d %%)", armyName(a).c_str(), a.strength)), font_small);
-					texts->cardHead.render(cr.x0 + 10.f, cr.toggle.y1 + 20.f, rgba(255, 236, 170, 255));
+					texts->cardHead.render(cr.x0 + 10.f, imgBottom + 20.f, rgba(255, 236, 170, 255));
 					// Zusammensetzung wie in der Schlacht: die Vorlagenliste des Verbands, reihum
 					std::vector<std::pair<std::string, int>> comp;
 					const auto &list = armyTemplates(s_c.tech)[static_cast<size_t>(std::clamp(a.type, 0, AT_COUNT - 1))];
@@ -2965,19 +3010,20 @@ void WzConquestTitleUI::render()
 						auto f = std::find_if(comp.begin(), comp.end(), [&id](const std::pair<std::string, int> &e) { return e.first == id; });
 						if (f == comp.end()) { comp.push_back({id, 1}); } else { f->second++; }
 					}
-					const float cw = (cr.x1 - cr.x0 - 30.f) / 2.f, chh = cw + 26.f;
+					// (Wunsch 18:19 "Einheiten am rechten Rand viel kleiner") je Einheit eine Zeile: kleines 3D-Bild, daneben Anzahl und Name
+					const float icon = 40.f, rowH = icon + 6.f;
 					for (size_t k = 0; k < comp.size() && k < 12; ++k)
 					{
-						const float cx0 = cr.x0 + 10.f + static_cast<float>(k % 2) * (cw + 10.f), cy0 = cr.toggle.y1 + 32.f + static_cast<float>(k / 2) * (chh + 8.f);
-						if (cy0 + chh > cr.y1 - 6.f) { break; }
+						const float cx0 = cr.x0 + 10.f, cy0 = imgBottom + 30.f + static_cast<float>(k) * rowH;
+						if (cy0 + icon > cr.y1 - 6.f) { break; }
 						const TplInfo *t = tplInfo(comp[k].first);
-						const bool drawn = t != nullptr && modfleetsui::drawUnitPreview(t->body, t->prop, t->turrets, static_cast<int>(cx0), static_cast<int>(cy0), static_cast<int>(cx0 + cw), static_cast<int>(cy0 + cw));
-						if (!drawn) { pie_DrawRoundedBox(cx0, cy0, cx0 + cw, cy0 + cw, rgba(16, 30, 40, 235), 3.f, rgba(90, 160, 200, 200), 1.f); }
+						const bool drawn = t != nullptr && modfleetsui::drawUnitPreview(t->body, t->prop, t->turrets, static_cast<int>(cx0), static_cast<int>(cy0), static_cast<int>(cx0 + icon), static_cast<int>(cy0 + icon));
+						if (!drawn) { pie_DrawRoundedBox(cx0, cy0, cx0 + icon, cy0 + icon, rgba(16, 30, 40, 235), 3.f, rgba(90, 160, 200, 200), 1.f); }
 						std::string nm = t != nullptr ? t->caption : comp[k].first;
-						const size_t maxCh = static_cast<size_t>(std::max(8.f, cw / 5.8f)) - 3;   // passt in die Kartenbreite (kleine Schrift)
+						const size_t maxCh = static_cast<size_t>(std::max(10.f, (cr.x1 - cx0 - icon - 14.f) / 5.8f)) - 3;
 						if (nm.size() > maxCh) { nm = nm.substr(0, maxCh - 1) + "."; }
 						texts->cardText[k].setText(WzString::fromUtf8(astringf("%dx %s", comp[k].second, nm.c_str())), font_small);
-						texts->cardText[k].render(cx0 + 2.f, cy0 + cw + 16.f, rgba(220, 240, 230, 255));
+						texts->cardText[k].render(cx0 + icon + 8.f, cy0 + icon / 2.f + 4.f, rgba(220, 240, 230, 255));
 					}
 				}
 			}
@@ -3020,17 +3066,17 @@ void WzConquestTitleUI::render()
 		texts->alertTitle.render(a.x0 + 22.f, a.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(255, 210, 190, 255));
 		{
 			const int da = armyAt(s_c.alert);
-			std::vector<std::string> mine, theirs;
-			if (da >= 0) { const Army &aa = s_armies[static_cast<size_t>(da)]; mine.push_back(astringf(_("%s - %d units (%d %%)"), armyName(aa).c_str(), armyUnits(aa), aa.strength)); }
-			else { mine.push_back(astringf(_("Militia: %d crew"), std::min(s_c.manpower, ATTACK_CREW))); }
-			if (isBase(s_c.alert)) { mine.push_back(_("Base in the sector: +10 %")); }
-			if (airCover(1, s_c.alert)) { mine.push_back(_("Air cover: +8 %")); }
-			if (as.terrain == "Mountains") { mine.push_back(_("Mountains: +5 %")); }
-			mine.push_back(astringf(_("Battle budget: %d energy"), std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT))));
+			std::vector<std::string> ourSide, theirs;
+			if (da >= 0) { const Army &aa = s_armies[static_cast<size_t>(da)]; ourSide.push_back(astringf(_("%s - %d units (%d %%)"), armyName(aa).c_str(), armyUnits(aa), aa.strength)); }
+			else { ourSide.push_back(astringf(_("Militia: %d crew"), std::min(s_c.manpower, ATTACK_CREW))); }
+			if (isBase(s_c.alert)) { ourSide.push_back(_("Base in the sector: +10 %")); }
+			if (airCover(1, s_c.alert)) { ourSide.push_back(_("Air cover: +8 %")); }
+			if (as.terrain == "Mountains") { ourSide.push_back(_("Mountains: +5 %")); }
+			ourSide.push_back(astringf(_("Battle budget: %d energy"), std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT))));
 			theirs.push_back(astringf("%s %s", ownerName(s_alertOwner).c_str(), gettext(SIZE_NAME[std::clamp(s_alertSize, 1, 4)])));
 			theirs.push_back(astringf(_("about %d units"), SIZE_UNITS[std::clamp(s_alertSize, 1, 4)]));
 			if (as.shelled > 0) { theirs.push_back(astringf(_("Our sector is under fire: -%d %%"), as.shelled * 3 / 10)); }
-			drawForces(a, mine, theirs, autoChance(s_c.alert, true, da), ownerColour(s_alertOwner));
+			drawForces(a, ourSide, theirs, autoChance(s_c.alert, true, da), ownerColour(s_alertOwner));
 		}
 		const BtnRect *br[3] = {&a.defend, &a.autoRes, &a.yield};
 		const char *bl[3] = {_("DEFEND (play)"), _("Calculate"), _("Evacuate")};
@@ -3058,18 +3104,18 @@ void WzConquestTitleUI::render()
 			texts->alertTitle.setText(WzString::fromUtf8(astringf(_("%s at %s (%s)"), armyName(fa).c_str(), ts.name.c_str(), ownerName(ts.owner).c_str())), font_medium_bold);
 			texts->alertTitle.render(a.x0 + 22.f, a.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(255, 235, 170, 255));
 			{
-				std::vector<std::string> mine, theirs;
-				mine.push_back(astringf(_("%s - %d units (%d %%)"), armyName(fa).c_str(), armyUnits(fa), fa.strength));
-				if (fa.type == AT_ARTY && isFaction(ts.owner)) { mine.push_back(_("Artillery against positions: +5 %")); }
-				if (fa.type == AT_AA) { mine.push_back(_("Air defence on the ground: -8 %")); }
-				if (airCover(1, fa.target)) { mine.push_back(_("Air cover: +8 %")); }
-				mine.push_back(astringf(_("Battle budget: %d energy"), std::min(s_c.power, ATTACK_ALLOT)));
+				std::vector<std::string> ourSide, theirs;
+				ourSide.push_back(astringf(_("%s - %d units (%d %%)"), armyName(fa).c_str(), armyUnits(fa), fa.strength));
+				if (fa.type == AT_ARTY && isFaction(ts.owner)) { ourSide.push_back(_("Artillery against positions: +5 %")); }
+				if (fa.type == AT_AA) { ourSide.push_back(_("Air defence on the ground: -8 %")); }
+				if (airCover(1, fa.target)) { ourSide.push_back(_("Air cover: +8 %")); }
+				ourSide.push_back(astringf(_("Battle budget: %d energy"), std::min(s_c.power, ATTACK_ALLOT)));
 				theirs.push_back(isFaction(ts.owner) ? astringf(_("%s - garrison with base"), ownerName(ts.owner).c_str()) : astringf(_("%s - scattered bands"), ownerName(ts.owner).c_str()));
 				if (isFaction(ts.owner)) { theirs.push_back(astringf(_("Neighbouring sectors: %d (-3 %% each)"), enemyNeighbours(fa.target))); }
 				if (enemyBaseVisible(fa.target)) { theirs.push_back(astringf(_("Enemy %s in the sector"), gettext(BASE_NAME[std::clamp(ts.kind, 0, BK_COUNT - 1)]))); }
 				if (ts.shelled > 0) { theirs.push_back(astringf(_("Under our fire: -%d %%"), ts.shelled * 3 / 10)); }
 				if (ts.terrain == "Mountains") { theirs.push_back(_("Mountains: -5 % for the attacker")); }
-				drawForces(a, mine, theirs, autoChance(fa.target, false, s_fight), ownerColour(ts.owner));
+				drawForces(a, ourSide, theirs, autoChance(fa.target, false, s_fight), ownerColour(ts.owner));
 			}
 			const BtnRect *br[3] = {&a.defend, &a.autoRes, &a.yield};
 			const char *bl[3] = {_("ATTACK (play)"), _("Calculate"), _("Hold")};

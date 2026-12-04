@@ -151,6 +151,7 @@ bool combFire(WEAPON *psWeap, BASE_OBJECT *psAttacker, BASE_OBJECT *psTarget, in
 
 	/* See when the weapon last fired to control it's rate of fire */
 	firePause = weaponFirePause(*psStats, psAttacker->player);
+	firePause = modbldfx::firePause(psAttacker, firePause);   // MOD (04.12.): Munitionsdepot - Verteidigung im Umkreis 15 % schneller
 	firePause = std::max(firePause, 1u);  // Don't shoot infinitely many shots at once.
 	if (!bMultiPlayer && getCamTweakOption_heavilyDamagedPenalty() && objectBelowHealthLevel(psAttacker, HEAVY_DAMAGE_LEVEL))
 	{

@@ -250,9 +250,12 @@ struct FactionMenuButton : public W_BUTTON
 		// MOD (16.11. Punkt 8): kein gelbes Quadrat mehr - die gewaehlte Fraktion ist hell und bewegt sich (Animation aus den Videos),
 		// beim Ueberfahren mit der Maus spielt die Animation von vorn; die anderen stehen gedimmt still.
 		const unsigned t = hover ? (realTime - hoverStart) : realTime;
-		if (!modfaction::draw(faction, modfaction::SIZE_S, x0, y0, width(), height(), t, lit, lit ? 255 : 150))
+		// (4.12. "mehr Sci-Fi, ins Fenster"): Kachel mit Eckwinkeln hinter dem Wappen, die gewaehlte leuchtet cyan
+		modcolour::drawTile(x0, y0, x0 + width(), y0 + height(), chosen ? 2 : (hover ? 1 : 0));
+		const int in = 4;
+		if (!modfaction::draw(faction, modfaction::SIZE_S, x0 + in, y0 + in, width() - 2 * in, height() - 2 * in, t, lit, lit ? 255 : 150))
 		{
-			iV_DrawImageImage(lit ? imHi : imNormal, x0, y0, lit ? 255 : 170);
+			iV_DrawImageImage(lit ? imHi : imNormal, x0 + in, y0 + in, lit ? 255 : 170);
 		}
 	}
 };
@@ -271,38 +274,101 @@ static void refreshFactionChoice()
 			button->chosen = (f == chosen);
 		}
 	}
-	widgSetString(psWScreen, FRONTEND_FACTION_LABEL, to_localized_string(static_cast<FactionID>(chosen)));
+	// (4.12.) Statuszeile unter den Kacheln: Fraktion und Farbe
+	const std::string status = std::string(to_localized_string(static_cast<FactionID>(chosen))) + "   \xC2\xB7   " + modcolour::name(modcolour::current(false));
+	widgSetString(psWScreen, FRONTEND_FACTION_LABEL, status.c_str());
 }
 
-static void addFactionChoice()
+namespace {
+// MOD (4.12. 18:30 "Ganz oben kommt das Main Menu (was komischerweise links vertikal ist)"): waagerechte Ueberschrift mit
+// Leuchtlinien links und rechts - fuer den Fenstertitel und die Abschnittsmarke "Kommandant"
+struct MenuRule : public WIDGET
 {
-	WIDGET *topForm = widgGetFromID(psWScreen, FRONTEND_TOPFORM);
-	ASSERT_OR_RETURN(, topForm != nullptr, "Unable to find FRONTEND_TOPFORM?");
+	WzText text;
+	PIELIGHT colour = WZCOL_TEXT_BRIGHT;
 
-	// make room under the logo: the logo shrinks to 96 px height (same aspect), the buttons take the rest
-	WIDGET *logo = widgGetFromID(psWScreen, FRONTEND_LOGO);
-	const int iconSize = 44;
-	const int gap = 14;
-	const int stripY = topForm->height() - iconSize - 4;
-	if (logo != nullptr)
+	void display(int xOffset, int yOffset) override
 	{
-		const int imgW = iV_GetImageWidth(FrontImages, IMAGE_FE_LOGO);
-		const int imgH = iV_GetImageHeight(FrontImages, IMAGE_FE_LOGO);
-		const int h = std::max(stripY - 8, 40);
-		const int w = imgW * h / std::max(imgH, 1);
-		logo->setGeometry((topForm->width() - w) / 2, 2, w, h);
+		const int x0 = xOffset + x(), y0 = yOffset + y();
+		const int w = width(), h = height();
+		const int tw = text.width();
+		const int tx = x0 + (w - tw) / 2;
+		const int ty = y0 + (h - text.lineSize()) / 2 - text.aboveBase();
+		const int my = y0 + h / 2;
+		const int pad = 12;
+		const PIELIGHT line = pal_RGBA(64, 200, 240, 160);
+		const PIELIGHT tick = pal_RGBA(120, 240, 255, 255);
+		if (tx - pad > x0 + 6)
+		{
+			pie_UniTransBoxFill(x0 + 6, my, tx - pad, my + 1, line);
+			pie_BoxFill(x0, my - 2, x0 + 4, my + 3, tick);
+			pie_BoxFill(tx - pad + 2, my - 1, tx - pad + 5, my + 2, tick);
+		}
+		if (tx + tw + pad < x0 + w - 6)
+		{
+			pie_UniTransBoxFill(tx + tw + pad, my, x0 + w - 6, my + 1, line);
+			pie_BoxFill(x0 + w - 4, my - 2, x0 + w, my + 3, tick);
+			pie_BoxFill(tx + tw + pad - 5, my - 1, tx + tw + pad - 2, my + 2, tick);
+		}
+		text.render(tx, ty, colour);
 	}
+};
 
-	const int stripW = NUM_FACTIONS * iconSize + (NUM_FACTIONS - 1) * gap;
-	const int x0 = (topForm->width() - stripW) / 2;
+std::shared_ptr<MenuRule> addMenuRule(WIDGET *parent, int x, int y, int w, int h, const char *txt, iV_fonts font, PIELIGHT colour)
+{
+	auto r = std::make_shared<MenuRule>();
+	parent->attach(r);
+	r->setGeometry(x, y, w, h);
+	r->text.setText(WzString::fromUtf8(txt), font);
+	r->colour = colour;
+	r->setTransparentToClicks(true);
+	r->setTransparentToMouse(true);
+	return r;
+}
+}
+
+// (4.12.) Menuefenster ohne Logo: mittig stellen und den Titel waagerecht oben hineinsetzen (statt senkrecht links daneben);
+// withReturn = links oben sitzt der Zurueck-Knopf, der Titel laesst ihm Platz
+static void addMenuWindowTitle(const char *txt, int formH, bool withReturn)
+{
+	WIDGET *botForm = widgGetFromID(psWScreen, FRONTEND_BOTFORM);
+	ASSERT_OR_RETURN(, botForm != nullptr, "Unable to find FRONTEND_BOTFORM?");
+	botForm->setCalcLayout([formH](WIDGET *psWidget) {
+		psWidget->setGeometry(FRONTEND_BOTFORMX, (HIDDEN_FRONTEND_HEIGHT - formH) / 2, FRONTEND_BOTFORMW, formH);
+	});
+	const int margin = withReturn ? 50 : 20;
+	addMenuRule(botForm, margin, 2, FRONTEND_BOTFORMW - 2 * margin, FRONTEND_BUTHEIGHT - 4, txt, font_large, pal_RGBA(205, 240, 255, 255));
+}
+
+// MOD (4.12. 18:30): Farben und Fraktionen sitzen jetzt IM Menuefenster (Abschnitt "Kommandant" unter den Knoepfen), im Sci-Fi-Stil
+static void addFactionChoice(int y)
+{
+	WIDGET *form = widgGetFromID(psWScreen, FRONTEND_BOTFORM);
+	ASSERT_OR_RETURN(, form != nullptr, "Unable to find FRONTEND_BOTFORM?");
+
+	// TRANSLATORS: main menu, heading above the colour and faction choice
+	addMenuRule(form, 20, y, FRONTEND_BOTFORMW - 40, 14, _("COMMANDER"), font_small, pal_RGBA(120, 210, 240, 255));
+
+	const int iconSize = 44;
+	const int gap = 10;
+	const int chip = 16, chipGap = 4, chipCols = 7;
+	const int chipsW = chipCols * chip + (chipCols - 1) * chipGap;
+	const int factionsW = NUM_FACTIONS * iconSize + (NUM_FACTIONS - 1) * gap;
+	const int between = 36;
+	const int rowX = (FRONTEND_BOTFORMW - (chipsW + between + factionsW)) / 2;
+	const int rowY = y + 20;
+
+	modcolour::addSwatches(form, rowX, rowY + (iconSize - (2 * chip + chipGap)) / 2, chipCols, chip, chipGap, false, [] { refreshFactionChoice(); });
+
+	const int x0 = rowX + chipsW + between;
 	static const int menuImg[NUM_FACTIONS] = {IMAGE_FACTION_MENU_NORMAL, IMAGE_FACTION_MENU_NEXUS, IMAGE_FACTION_MENU_COLLECTIVE, IMAGE_FACTION_MENU_NEWPARADIGM, IMAGE_FACTION_MENU_PROJECT};
 	static const int menuImgHi[NUM_FACTIONS] = {IMAGE_FACTION_MENU_NORMAL_HI, IMAGE_FACTION_MENU_NEXUS_HI, IMAGE_FACTION_MENU_COLLECTIVE_HI, IMAGE_FACTION_MENU_NEWPARADIGM_HI, IMAGE_FACTION_MENU_PROJECT_HI};
 	for (int f = 0; f < NUM_FACTIONS; ++f)
 	{
 		auto button = std::make_shared<FactionMenuButton>();
-		topForm->attach(button);
+		form->attach(button);
 		button->id = FRONTEND_FACTION_0 + f;
-		button->setGeometry(x0 + f * (iconSize + gap), stripY, iconSize, iconSize);
+		button->setGeometry(x0 + f * (iconSize + gap), rowY, iconSize, iconSize);
 		button->imNormal = AtlasImage(FrontImages, menuImg[f]);
 		button->imHi = AtlasImage(FrontImages, menuImgHi[f]);
 		button->faction = f;
@@ -310,15 +376,12 @@ static void addFactionChoice()
 		button->setTip(astringf(_("Play as %s (valid for every game mode)"), to_localized_string(static_cast<FactionID>(f))));
 	}
 
-	// MOD (16.11. Punkt 3): Farbwahl fuer den Einzelspieler - Farbfelder links neben den Fraktionen (2 Reihen)
-	modcolour::addSwatches(topForm, std::max(4, x0 - 8 - 7 * 17), stripY + 2, 7, 14, 3, false);
-
 	auto label = std::make_shared<W_LABEL>();
-	topForm->attach(label);
+	form->attach(label);
 	label->id = FRONTEND_FACTION_LABEL;
-	label->setGeometry(x0 + stripW + 16, stripY, topForm->width() - (x0 + stripW + 16), iconSize);
-	label->setTextAlignment(WLAB_ALIGNLEFT);
-	label->setFont(font_regular, WZCOL_TEXT_BRIGHT);
+	label->setGeometry(20, rowY + iconSize + 4, FRONTEND_BOTFORMW - 40, 16);
+	label->setTextAlignment(WLAB_ALIGNCENTRE);
+	label->setFont(font_small, pal_RGBA(150, 205, 225, 255));
 	label->setTransparentToClicks(true);
 	label->setTransparentToMouse(true);
 
@@ -342,38 +405,47 @@ static void addArtRevolutionButton()
 {
 	const bool have = artRevolutionInstalled();
 	// (19.11. 19:33) lag 6 Pixel ueber "Spiel beenden" -> ein Klick auf den oberen Rand beendete das Spiel; jetzt mit Abstand darunter
-	auto b = addTextButton(FRONTEND_ARGRAPHICS, FRONTEND_POS1X, FRONTEND_POS9Y + 3, artRevolutionLabel(), WBUT_TXTCENTRE | (have ? 0 : WBUT_DISABLE));
+	// (4.12.) die Knoepfe sind eine Zeile nach unten gerutscht (Titel oben im Fenster) -> etwas Abstand unter "Spiel beenden"
+	const int y = FRONTEND_POS9Y + 10;
+	auto b = addTextButton(FRONTEND_ARGRAPHICS, FRONTEND_POS1X, y, artRevolutionLabel(), WBUT_TXTCENTRE | (have ? 0 : WBUT_DISABLE));
 	b->FontID = font_regular;
-	b->setGeometry(FRONTEND_POS1X, FRONTEND_POS9Y + 3, FRONTEND_BUTWIDTH, 21);
+	b->setGeometry(FRONTEND_POS1X, y, FRONTEND_BUTWIDTH, 21);
 	widgSetTip(psWScreen, FRONTEND_ARGRAPHICS, have ? _("Switch between the standard graphics and the Art Revolution models and textures (also in game with the Insert key)")
 	                                                : _("The Art Revolution graphics package is not installed"));
 }
+
+// (4.12.) Hauptmenue-Fenster: Titel (1 Zeile) + 7 Knoepfe + Grafik-Umschalter + Abschnitt "Kommandant"
+static constexpr int MAINMENU_IDENTITY_Y = FRONTEND_POS9Y + 10 + 21 + 12;
+static constexpr int MAINMENU_H = MAINMENU_IDENTITY_Y + 20 + 44 + 4 + 16 + 10;
 
 void startTitleMenu()
 {
 	intRemoveReticule();
 
 	addBackdrop();
-	addTopForm(false);
+	// MOD (4.12. 18:30 "vom Warzone 2100 Logo muessen wir wegkommen"): kein Logo mehr; das Fenster steht mittig und enthaelt
+	// oben den Titel, darunter die (eine Zeile nach unten gerutschten) Knoepfe und unten Farbe + Fraktion
 	addBottomForm();
-	addFactionChoice();
+	addMenuWindowTitle(_("MAIN MENU"), MAINMENU_H, false);
+	addFactionChoice(MAINMENU_IDENTITY_Y);
 
-	addTextButton(FRONTEND_FLEETS, FRONTEND_POS1X, FRONTEND_POS1Y, _("Fleets"), WBUT_TXTCENTRE);   // MOD (17.11.): Flotten-Menue
+	const int dy = FRONTEND_BUTHEIGHT;   // eine Zeile nach unten (Platz fuer den Titel)
+	addTextButton(FRONTEND_FLEETS, FRONTEND_POS1X, FRONTEND_POS1Y + dy, _("Fleets"), WBUT_TXTCENTRE);   // MOD (17.11.): Flotten-Menue
 	widgSetTip(psWScreen, FRONTEND_FLEETS, _("Save your unit designs as named fleets and take them into every game mode"));
-	addTextButton(FRONTEND_SINGLEPLAYER, FRONTEND_POS2X, FRONTEND_POS2Y, _("Single Player"), WBUT_TXTCENTRE);
+	addTextButton(FRONTEND_SINGLEPLAYER, FRONTEND_POS2X, FRONTEND_POS2Y + dy, _("Single Player"), WBUT_TXTCENTRE);
 	// (30.11.) no "Multi Player" any more: the game is single player only (skirmish and its replays are under "Single Player")
-	addTextButton(FRONTEND_TUTORIAL, FRONTEND_POS3X, FRONTEND_POS3Y, _("Tutorial"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_OPTIONS, FRONTEND_POS4X, FRONTEND_POS4Y, _("Options"), WBUT_TXTCENTRE);
+	addTextButton(FRONTEND_TUTORIAL, FRONTEND_POS3X, FRONTEND_POS3Y + dy, _("Tutorial"), WBUT_TXTCENTRE);
+	addTextButton(FRONTEND_OPTIONS, FRONTEND_POS4X, FRONTEND_POS4Y + dy, _("Options"), WBUT_TXTCENTRE);
 	modNotifyPreviousStartCrash();   // MOD (27.11.)
 
 	// check whether video sequences are installed
 	if (seq_hasVideos())
 	{
-		addTextButton(FRONTEND_PLAYINTRO, FRONTEND_POS5X, FRONTEND_POS5Y, _("View Intro"), WBUT_TXTCENTRE);
+		addTextButton(FRONTEND_PLAYINTRO, FRONTEND_POS5X, FRONTEND_POS5Y + dy, _("View Intro"), WBUT_TXTCENTRE);
 	}
 	else
 	{
-		addTextButton(FRONTEND_PLAYINTRO, FRONTEND_POS5X, FRONTEND_POS5Y, _("View Intro"), WBUT_TXTCENTRE | WBUT_DISABLE);
+		addTextButton(FRONTEND_PLAYINTRO, FRONTEND_POS5X, FRONTEND_POS5Y + dy, _("View Intro"), WBUT_TXTCENTRE | WBUT_DISABLE);
 		widgSetTip(psWScreen, FRONTEND_PLAYINTRO, _("Videos are missing, download them from http://wz2100.net"));
 
 		notifyAboutMissingVideos();
@@ -381,15 +453,14 @@ void startTitleMenu()
 
 	if (findLastSave())
 	{
-		addTextButton(FRONTEND_CONTINUE, FRONTEND_POS6X, FRONTEND_POS6Y, _("Continue Last Save"), WBUT_TXTCENTRE);
+		addTextButton(FRONTEND_CONTINUE, FRONTEND_POS6X, FRONTEND_POS6Y + dy, _("Continue Last Save"), WBUT_TXTCENTRE);
 	}
 	else
 	{
-		addTextButton(FRONTEND_CONTINUE, FRONTEND_POS6X, FRONTEND_POS6Y, _("Continue Last Save"), WBUT_TXTCENTRE | WBUT_DISABLE);
+		addTextButton(FRONTEND_CONTINUE, FRONTEND_POS6X, FRONTEND_POS6Y + dy, _("Continue Last Save"), WBUT_TXTCENTRE | WBUT_DISABLE);
 		widgSetTip(psWScreen, FRONTEND_CONTINUE, _("No last save available"));
 	}
-	addTextButton(FRONTEND_QUIT, FRONTEND_POS7X, FRONTEND_POS7Y, _("Quit Game"), WBUT_TXTCENTRE);
-	addSideText(FRONTEND_SIDETEXT, FRONTEND_SIDEX, FRONTEND_SIDEY, _("MAIN MENU"));
+	addTextButton(FRONTEND_QUIT, FRONTEND_POS7X, FRONTEND_POS7Y + dy, _("Quit Game"), WBUT_TXTCENTRE);
 
 	// MOD (Wunsch 18.11. 01:58): keine gelben Links/Schriftzuege mehr im Hauptmenue (Webseite, Spenden, Discord/IRC, Versionspruefung)
 	addArtRevolutionButton();
@@ -510,11 +581,10 @@ void startTutorialMenu()
 	addBackdrop();
 	addTopForm(false);
 	addBottomForm();
-
+	addMenuWindowTitle(_("TUTORIALS"), 5 * FRONTEND_BUTHEIGHT, true);   // (4.12.) Titel oben im Fenster, Fenster nur so hoch wie noetig
 
 	addTextButton(FRONTEND_TUTORIAL, FRONTEND_POS3X, FRONTEND_POS3Y, _("Tutorial"), WBUT_TXTCENTRE);
 	addTextButton(FRONTEND_FASTPLAY, FRONTEND_POS4X, FRONTEND_POS4Y, _("Fast Play"), WBUT_TXTCENTRE);
-	addSideText(FRONTEND_SIDETEXT , FRONTEND_SIDEX, FRONTEND_SIDEY, _("TUTORIALS"));
 	// TRANSLATORS: "Return", in this context, means "return to previous screen/menu"
 	addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_QUIT, 10, 10, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
 }
@@ -571,17 +641,17 @@ void startSinglePlayerMenu()
 	addBackdrop();
 	addTopForm(false);
 	addBottomForm();
+	addMenuWindowTitle(_("SINGLE PLAYER"), FRONTEND_BOTFORMH, true);   // (4.12.) Titel oben, Knoepfe eine Zeile tiefer
 
-	addTextButton(FRONTEND_CONQUEST, FRONTEND_POS1X, FRONTEND_POS1Y, _("Conquest"), WBUT_TXTCENTRE);   // MOD (04.12.): Eroberungskarte
+	const int dy = FRONTEND_BUTHEIGHT;
+	addTextButton(FRONTEND_CONQUEST, FRONTEND_POS1X, FRONTEND_POS1Y + dy, _("Conquest"), WBUT_TXTCENTRE);   // MOD (04.12.): Eroberungskarte
 	widgSetTip(psWScreen, FRONTEND_CONQUEST, _("Conquest map of the western United States in the style of the intro videos"));
-	addTextButton(FRONTEND_NEWGAME,  FRONTEND_POS2X, FRONTEND_POS2Y, _("New Campaign") , WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_SKIRMISH, FRONTEND_POS3X, FRONTEND_POS3Y, _("Start Skirmish Game"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_CHALLENGES, FRONTEND_POS4X, FRONTEND_POS4Y, _("Challenges"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_LOADGAME_MISSION, FRONTEND_POS5X, FRONTEND_POS5Y, _("Load Campaign Game"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_LOADGAME_SKIRMISH, FRONTEND_POS6X, FRONTEND_POS6Y, _("Load Skirmish Game"), WBUT_TXTCENTRE);
-	addTextButton(FRONTEND_REPLAY, FRONTEND_POS7X,FRONTEND_POS7Y, _("View Skirmish Replay"), WBUT_TXTCENTRE);
-
-	addSideText(FRONTEND_SIDETEXT, FRONTEND_SIDEX, FRONTEND_SIDEY, _("SINGLE PLAYER"));
+	addTextButton(FRONTEND_NEWGAME,  FRONTEND_POS2X, FRONTEND_POS2Y + dy, _("New Campaign") , WBUT_TXTCENTRE);
+	addTextButton(FRONTEND_SKIRMISH, FRONTEND_POS3X, FRONTEND_POS3Y + dy, _("Start Skirmish Game"), WBUT_TXTCENTRE);
+	addTextButton(FRONTEND_CHALLENGES, FRONTEND_POS4X, FRONTEND_POS4Y + dy, _("Challenges"), WBUT_TXTCENTRE);
+	addTextButton(FRONTEND_LOADGAME_MISSION, FRONTEND_POS5X, FRONTEND_POS5Y + dy, _("Load Campaign Game"), WBUT_TXTCENTRE);
+	addTextButton(FRONTEND_LOADGAME_SKIRMISH, FRONTEND_POS6X, FRONTEND_POS6Y + dy, _("Load Skirmish Game"), WBUT_TXTCENTRE);
+	addTextButton(FRONTEND_REPLAY, FRONTEND_POS7X,FRONTEND_POS7Y + dy, _("View Skirmish Replay"), WBUT_TXTCENTRE);
 	addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_QUIT, 10, 10, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
 	// MOD (18.11.): kein gelber Hinweis-Link "Campaign videos are missing" mehr
 }
@@ -763,12 +833,6 @@ static void displayTitleBitmap(WZ_DECL_UNUSED WIDGET *psWidget, WZ_DECL_UNUSED U
 	// MOD (Wunsch 18.11. 01:58): keine Schriftzuege (Version, Mod-Liste, Grafikschnittstelle) mehr am Rand des Hauptmenues
 }
 
-// ////////////////////////////////////////////////////////////////////////////
-// show warzone logo
-static void displayLogo(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
-{
-	iV_DrawImage2(WzString::fromUtf8("image_fe_logo.png"), xOffset + psWidget->x(), yOffset + psWidget->y(), psWidget->width(), psWidget->height());
-}
 
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -967,27 +1031,7 @@ void addTopForm(bool wide)
 		}));
 	}
 
-	W_FORMINIT sFormInit;
-	sFormInit.formID = FRONTEND_TOPFORM;
-	sFormInit.id	= FRONTEND_LOGO;
-	int imgW = iV_GetImageWidth(FrontImages, IMAGE_FE_LOGO);
-	int imgH = iV_GetImageHeight(FrontImages, IMAGE_FE_LOGO);
-	int dstW = topForm->width();
-	int dstH = topForm->height();
-	if (imgW * dstH < imgH * dstW) // Want to set aspect ratio dstW/dstH = imgW/imgH.
-	{
-		dstW = imgW * dstH / imgH; // Too wide.
-	}
-	else if (imgW * dstH > imgH * dstW)
-	{
-		dstH = imgH * dstW / imgW; // Too high.
-	}
-	sFormInit.x = (topForm->width()  - dstW) / 2;
-	sFormInit.y = (topForm->height() - dstH) / 2;
-	sFormInit.width  = dstW;
-	sFormInit.height = dstH;
-	sFormInit.pDisplay = displayLogo;
-	widgAddForm(psWScreen, &sFormInit);
+	// MOD (4.12. 18:30 "vom Warzone 2100 Logo muessen wir wegkommen"): kein Logo mehr - die (leere) Kopfleiste bleibt fuer die Untermenues
 }
 
 // ////////////////////////////////////////////////////////////////////////////

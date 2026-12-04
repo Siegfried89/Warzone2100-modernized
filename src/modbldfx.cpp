@@ -158,6 +158,42 @@ int coverArmour(const BASE_OBJECT *psObj, int armour)
 	return armour;
 }
 
+unsigned firePause(const BASE_OBJECT *psAttacker, unsigned pause)
+{
+	if (psAttacker == nullptr || psAttacker->type != OBJ_STRUCTURE || psAttacker->player >= MAX_PLAYERS) { return pause; }
+	const Vector2i t = map_coord(psAttacker->pos.xy());
+	for (int dy = -6; dy <= 6; ++dy)
+	{
+		for (int dx = -6; dx <= 6; ++dx)
+		{
+			const int x = t.x + dx, y = t.y + dy;
+			if (x < 0 || y < 0 || x >= gameWorld.map.width || y >= gameWorld.map.height) { continue; }
+			const STRUCTURE *o = getTileStructure(gameWorld.map, static_cast<UDWORD>(x), static_cast<UDWORD>(y));
+			if (o != nullptr && !o->died && o->player == psAttacker->player && o->status == SS_BUILT && idIs(o, "A0BaBaWarehouse3")) { return pause * 85 / 100; }
+		}
+	}
+	return pause;
+}
+
+unsigned researchPoints(unsigned player, unsigned points)
+{
+	if (player >= MAX_PLAYERS) { return points; }
+	static std::array<int, MAX_PLAYERS> bonus{};
+	static std::array<unsigned, MAX_PLAYERS> stamp{};
+	if (stamp[player] != gameTime || gameTime == 0)
+	{
+		int n = 0;
+		for (const STRUCTURE *s : gameWorld.objects.structures[player])
+		{
+			if (s == nullptr || s->died || s->status != SS_BUILT) { continue; }
+			if (idIs(s, "MFS_X7") || idIs(s, "MFS_Y7") || idIs(s, "MFS_Z7") || idIs(s, "A0LabIndirect") || idIs(s, "A0LabHeavyWeapons") || idIs(s, "A0LabLaserOptics")) { ++n; }
+		}
+		bonus[player] = std::min(50, 10 * n);
+		stamp[player] = gameTime;
+	}
+	return points * static_cast<unsigned>(100 + bonus[player]) / 100;
+}
+
 void onDroidDestroyed(const DROID *psDroid)
 {
 	if (psDroid == nullptr) { return; }
