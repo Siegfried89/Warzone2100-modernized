@@ -2,6 +2,7 @@
 // MOD: Lufttransport wie in Supreme Commander (siehe modairlift.h)
 
 #include "modairlift.h"
+#include "modping.h"
 #include "modbeam.h"
 #include "modglow.h"
 #include "modlayer.h"
@@ -181,6 +182,11 @@ bool evacUnits(GameWorld &world, unsigned p, const std::vector<DROID *> &units)
 	st.evac = true;
 	st.evacSince = gameTime;
 	st.evacDest = evacTarget(world, p, c);
+	if (p == selectedPlayer)   // MOD (05.12.): SupCom-Pings - Abholpunkt und Landezone
+	{
+		modping::add(modping::TRANSPORT, c.x, c.y, "Evakuierung");
+		modping::add(modping::LANDING, st.evacDest.x, st.evacDest.y);
+	}
 	return true;
 }
 
@@ -495,6 +501,7 @@ void onBeamPickup(const DROID *unit, const DROID *transporter)
 void onUnloaded(const DROID *transporter, const std::vector<uint32_t> &cargo)
 {
 	if (transporter == nullptr) { return; }
+	if (transporter->player == selectedPlayer && !cargo.empty()) { modping::add(modping::LANDING, transporter->pos.x, transporter->pos.y); }   // MOD (05.12.)
 	for (uint32_t id : cargo)
 	{
 		Drop d;
@@ -640,7 +647,11 @@ bool ferryClick(const Vector2i &world)
 		st.flyAway = 0;
 		++n;
 	}
-	if (n > 0) { addConsoleMessage(_("Ferry route set: units waiting at the pick-up point are flown to the destination automatically"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE); }
+	if (n > 0)
+	{
+		addConsoleMessage(_("Ferry route set: units waiting at the pick-up point are flown to the destination automatically"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+		modping::add(modping::TRANSPORT, world.x, world.y, "Faehrziel");   // MOD (05.12.): SupCom-Ping
+	}
 	return true;
 }
 

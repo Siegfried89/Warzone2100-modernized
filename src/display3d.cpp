@@ -123,6 +123,7 @@
 #include "modicbm.h"
 #include "modscfx.h"
 #include "modunitbar.h"
+#include "modping.h"
 #include "modsat.h"
 #include "modmines.h"
 #include "modtactical.h"
@@ -1625,7 +1626,8 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	modguard::run("modtracks", [&] { modtracks::draw3D(viewMatrix); });   // MOD (18.11.): Fahrspuren
 	modguard::run("modrocket", [&] { modrocket::draw3D(viewMatrix); });   // MOD (17.11. 20:56): Raketen im Silo, Countdown-Dampf, Start   // MOD (17.11. 20:44): warmweisse Nachtlichter an Masten, Kraenen, Tuermen, Gebaeuden
 	display3DProjectiles(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
-	modguard::run("modbeam", [&] { modbeam::draw(viewMatrix); });   // MOD (03.12.): Laserstrahlen wie Supreme Commander / C&C3
+	modguard::run("modbeam", [&] { modbeam::draw(viewMatrix); });
+	modguard::run("modping3d", [&] { modping::draw3D(viewMatrix); });   // MOD (05.12.): SupCom-Pings im 3D-Bild   // MOD (03.12.): Laserstrahlen wie Supreme Commander / C&C3
 	wzPerfEnd(PERF_MODEL_INIT);
 
 	wzPerfBegin(PERF_PARTICLES, "3D scene - particles");
@@ -6696,7 +6698,8 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 	modguard::run("modtunnel", [&] { modtunnel::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); }); // MOD (22.11.): eigene Tunnel / Grabungen
 	modguard::run("modtactical", [&] { modtactical::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (17.11. 18:48): taktische Symbole statt Modelle
 	modguard::run("modmines", [&] { modmines::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (17.11. 18:48): Shift = gelbe Minen-Zeichen
-	modguard::run("modgroundfire", [&] { modgroundfire::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (27.11. 22:05): rote Fadenkreuze "Boden beschiessen"
+	modguard::run("modgroundfire", [&] { modgroundfire::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });
+	modguard::run("modping", [&] { modping::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (05.12.): Ping-Beschriftung + Randpfeile  // MOD (27.11. 22:05): rote Fadenkreuze "Boden beschiessen"
 	drawDroidAndStructureSelections();
 	modguard::run("modbigmap", [&] { modbigmap::draw(); });   // MOD (17.11. 18:48): strategische Karte (ganzer Bildschirm oder linke Haelfte)
 

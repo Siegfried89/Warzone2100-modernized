@@ -57,6 +57,7 @@
 #include "../modbuild.h"
 #include "../modpaint.h"
 #include "../modcqunits.h"
+#include "../modping.h"
 #include "../mission.h"
 #include "../feature.h"
 #include "../display3d.h"
@@ -666,6 +667,14 @@ bool nextTo(int idx, int owner)
 
 void showMsg(const std::string &m) { s_msg = m; s_msgTime = realTime; }
 
+/// (05.12.) SupCom-Ping in der Mitte eines Sektors der Feldzug-Karte
+void sectorPing(int idx, modping::Type t, const std::string &label = std::string())
+{
+	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size()) || s_d.cols <= 0 || s_d.rows <= 0) { return; }
+	const Sector &q = s_d.sectors[static_cast<size_t>(idx)];
+	modping::addMap(t, (static_cast<float>(q.c) + 0.5f) / static_cast<float>(s_d.cols), (static_cast<float>(q.r) + 0.5f) / static_cast<float>(s_d.rows), label);
+}
+
 // New Paradigm zieht: ein Nachbarsektor seines Gebiets wird angegriffen - eigene Sektoren 3x so oft wie Scavenger-Gebiet. Gegen den
 // Spieler: Meldung mit Wahl (verteidigen = Schlacht, raeumen = Sektor verloren); gegen Scavenger: abstrakt, 65 % Erfolg.
 // eigener Verband im Sektor oder daneben (fuer Sondermissionen), der staerkste zuerst
@@ -751,7 +760,16 @@ void basesDayTick()
 	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i) { sat = sat || hasKind(i, BK_SAT, 1); }
 	if (sat)
 	{
-		for (Sector &q : s_d.sectors) { if (isFaction(q.owner) && q.land >= 0.15f && q.shelled < 24) { q.shelled = std::min(24, q.shelled + 6); } }
+		int pinged = 0;
+		for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+		{
+			Sector &q = s_d.sectors[static_cast<size_t>(i)];
+			if (isFaction(q.owner) && q.land >= 0.15f && q.shelled < 24)
+			{
+				q.shelled = std::min(24, q.shelled + 6);
+				if (pinged < 3 && (i == s_d.hq[q.owner] || q.base)) { sectorPing(i, modping::LASSAT); ++pinged; }   // (05.12.) SupCom-Pings
+			}
+		}
 		for (EnemyArmy &e : s_enemy) { if (e.strength > 40) { e.strength = std::max(40, e.strength - 3); } }
 	}
 	// Atomraketenbasis: alle 8 Tage ein Schlag auf den staerksten Feindsektor (Hauptquartier, sonst der mit den meisten eigenen
@@ -778,6 +796,7 @@ void basesDayTick()
 			q.base = false; q.baseReady = 0.0;
 			for (EnemyArmy &e : s_enemy) { if (e.from == target) { e.strength = std::max(40, e.strength / 2); } }
 			showMsg(hadBase ? astringf(_("Nuclear strike on %s - the enemy base there is destroyed."), q.name.c_str()) : astringf(_("Nuclear strike on %s - its defence is broken."), q.name.c_str()));
+			sectorPing(target, modping::NUKE);
 		}
 	}
 	s_textsDirty = true;
@@ -856,7 +875,12 @@ void enemyTurn(int day, int F)
 	e.from = from; e.target = t; e.arrive = static_cast<double>(day) + 2.0; e.owner = F;
 	e.size = std::clamp(1 + day / 15 + static_cast<int>((h >> 4) % 2u), 1, 4);   // die Gegner werden mit der Zeit staerker
 	s_enemy.push_back(e);
-	if (ts.owner == 1) { showMsg(astringf(_("%s is marching on %s - it arrives on day %d!"), ownerName(F).c_str(), ts.name.c_str(), static_cast<int>(e.arrive))); }
+	if (ts.owner == 1)
+	{
+		showMsg(astringf(_("%s is marching on %s - it arrives on day %d!"), ownerName(F).c_str(), ts.name.c_str(), static_cast<int>(e.arrive)));
+		sectorPing(t, modping::ATTACK, _("Enemy approaching"));
+		sectorPing(from, modping::ALERT, _("Enemy force"));
+	}
 }
 
 // Ankunft eines feindlichen Verbands: gegen den Spieler Entscheidung (die Zeit steht), gegen Scavenger abstrakt (Chance nach Groesse)
@@ -934,7 +958,11 @@ void advanceClock()
 		}
 		basesDayTick();
 		// Forschung des Feldzugs: ein Tag auf allen Forschungsplaetzen
-		for (const std::string &n : modcqunits::advanceDay(s_c.power)) { showMsg(astringf(_("Research complete: %s"), n.c_str())); }
+		for (const std::string &n : modcqunits::advanceDay(s_c.power))
+		{
+			showMsg(astringf(_("Research complete: %s"), n.c_str()));
+			sectorPing(s_d.hq[1], modping::MARKER, _("Research complete"));   // (05.12.) SupCom-Ping am eigenen Hauptquartier
+		}
 		s_c.tech = modcqunits::techLevel();
 		specialTick(d);
 		if (d - s_c.lastEnemyDay >= ENEMY_EVERY_DAYS)
@@ -1136,6 +1164,7 @@ void autoResolve(int idx, bool defend, int army = -1)
 	if (defend)
 	{
 		if (!won) { s.owner = s_alertOwner; }
+		sectorPing(idx, won ? modping::CAPTURE : modping::ATTACK, won ? _("Held") : _("Lost"));
 		showMsg(won ? astringf(_("Calculated: %s held (chance %d %%). Cost: %d energy."), s.name.c_str(), chance, spent)
 		            : astringf(_("Calculated: %s fell to %s (chance was %d %%)."), s.name.c_str(), ownerName(s_alertOwner).c_str(), chance));
 	}
@@ -1146,6 +1175,7 @@ void autoResolve(int idx, bool defend, int army = -1)
 			s.owner = 1;
 			if (alive) { s_armies[static_cast<size_t>(army)].sector = idx; }
 		}
+		sectorPing(idx, won ? modping::CAPTURE : modping::BATTLE, won ? std::string() : std::string(_("Attack failed")));
 		showMsg(won ? astringf(_("Calculated: victory at %s (chance %d %%). Cost: %d energy."), s.name.c_str(), chance, spent)
 		            : astringf(_("Calculated: the attack on %s failed (chance was %d %%)%s."), s.name.c_str(), chance, alive || an.empty() ? "" : _(" - the strike force was wiped out")));
 	}
@@ -2104,6 +2134,7 @@ bool titleReturn()
 			else
 			{
 				s.owner = 1;
+				sectorPing(idx, modping::CAPTURE);   // (05.12.) SupCom-Ping
 				s_msg = astringf(_("Victory! %s (sector %c%d) now belongs to %s. Energy back: %d"), s.name.c_str(), 'A' + s.c, s.r + 1, ownerName(1).c_str(), back);
 			}
 		}
@@ -2591,6 +2622,7 @@ TITLECODE WzConquestTitleUI::run()
 							la.target = s;
 							la.arrive = s_c.day + 1.0;
 							la.air = true;
+							sectorPing(s, modping::LANDING);   // (05.12.) SupCom-Ping: Landezone der Luftbruecke
 							showMsg(hits > 0 ? astringf(_("Airlift to %s - flak hit %d transport(s) on the way."), to.name.c_str(), hits)
 							                 : astringf(_("Airlift to %s - lands on day %d."), to.name.c_str(), static_cast<int>(la.arrive)));
 						}
@@ -2607,6 +2639,7 @@ TITLECODE WzConquestTitleUI::run()
 					// Marschbefehl in den Nachbarsektor: 2 Tage, ins Gebirge 3
 					sa.target = s;
 					sa.arrive = s_c.day + (to.terrain == "Mountains" ? 3.0 : 2.0);
+					sectorPing(s, modping::MOVE, _("March target"));   // (05.12.) SupCom-Ping
 					saveState();
 					textsFor = -2;
 					showMsg(astringf(_("%s marches to %s (arrives on day %d)."), armyName(sa).c_str(), to.name.c_str(), static_cast<int>(sa.arrive)));
@@ -2624,6 +2657,7 @@ TITLECODE WzConquestTitleUI::run()
 				s_selArmy = -1;
 				selected = s;
 				selectTime = realTime;
+				modping::addMap(modping::CLICK_MOVE, (static_cast<float>(x) - l.mx) / l.mw, (static_cast<float>(y) - l.my) / l.mh);   // (05.12.) Klick-Rueckmeldung
 			}
 			else if (s >= 0) { selected = -1; s_selArmy = -1; s_airliftMode = false; }
 		}
@@ -3039,6 +3073,11 @@ void WzConquestTitleUI::render()
 		iV_Lines(d, yc);
 		pie_DrawRoundedBox(cx - 3.f, cy - 3.f, cx + 3.f, cy + 3.f, yc, 3.f);
 	}
+	// --- (05.12.) SupCom-Pings auf der Feldzug-Karte
+	modping::drawMapPings([&l](float u, float v, Vector2i &out) {
+		out = Vector2i(static_cast<int>(l.mx + u * l.mw), static_cast<int>(l.my + v * l.mh));
+		return true;
+	}, std::max(1.f, static_cast<float>(l.H) / 900.f));
 	// --- gewaehlter Sektor: graues Quadrat, das beim Klick hell aufblitzt (wie im Video)
 	if (selected >= 0)
 	{

@@ -4,6 +4,9 @@
 // Energiewaffen (Laser) treffen sofort (Paket lasers.py: sehr hohe Fluggeschwindigkeit); gezeichnet wird statt des Geschosses ein
 // durchgehender leuchtender Strahl von der Muendung bis zum Ziel (heller Kern + farbiger Schein), der der Muendung und dem Ziel folgt und
 // nach dem Schuss kurz nachglueht. Nur Anzeige (kein Spielzustand).
+// (05.12.) Mit dem lokalen Mod-Paket: Strahlen aus den Supreme-Commander-BeamBlueprints (fliessende Strahl-Texturen) samt SupCom-
+// Muendungsfeuer und Einschlag (modscfx::templateFor), Traktorstrahl = UEF-Transportstrahl; ohne Paket der eigene Flimmerstrahl.
+// Sichttest: Umgebungsvariable WZ_MOD_BEAMTEST (jede Sekunde alle Strahl-Arten an der Blickmitte).
 #pragma once
 
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)

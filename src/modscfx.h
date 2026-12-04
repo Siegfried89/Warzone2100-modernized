@@ -20,6 +20,9 @@ bool available();
 void nukeAt(const Vector3i &mapPos);
 /// alle Emitter einer Effekt-Liste (EffectTemplates.lua, z. B. "TNukeRings01") an einer festen Stelle
 void templateAt(const std::string &tmpl, const Vector3i &mapPos, float scale = 1.f);
+/// (05.12.) Effekt-Liste an fester Stelle fuer eine Dauer (endlose Emitter wie Muendungsfeuer laufen so lange, z. B. waehrend ein Laser
+/// strahlt)
+void templateFor(const std::string &tmpl, const Vector3i &mapPos, float seconds, float scale = 1.f);
 /// jedes Bild: Partikel erzeugen, bewegen und zeichnen (nach den Objekten im 3D-Bild)
 void draw3D(const glm::mat4 &viewMatrix);
 /// neues Spiel / Laden / Beenden

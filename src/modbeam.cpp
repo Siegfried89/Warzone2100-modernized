@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: durchgehende Laserstrahlen wie in Supreme Commander / C&C3 - siehe modbeam.h
 #include "modbeam.h"
+#include "modscfx.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <unordered_map>
 #include <unordered_set>
@@ -21,6 +23,7 @@
 #include "lighting.h"
 #include "modlayer.h"
 #include "objmem.h"
+#include "map.h"
 #include "projectiledef.h"
 #include "statsdef.h"
 #include "droid.h"
@@ -51,6 +54,7 @@ struct Beam
 	unsigned t0 = 0;
 	PIELIGHT colour;
 	float radius = 4.f;
+	int style = -1;           // (05.12.) SupCom-Strahl (Index in SC_STYLES), -1 = eigener Flimmerstrahl
 	modlayer::Layer layer;
 };
 std::vector<Beam> s_beams;
@@ -69,6 +73,69 @@ PIELIGHT beamColour(const WEAPON_STATS *st, float &radius)
 	if (id.contains("Collective")) { return pal_RGBA(220, 70, 255, 255); }                          // Kollektiv violett
 	if (id.contains("AMS")) { radius = 3.f; return pal_RGBA(255, 220, 60, 255); }                   // Raketenabwehr gelb
 	return pal_RGBA(255, 50, 40, 255);                                                               // Blitzlicht / Strahl rot
+}
+
+// (Nutzer 04.12. 21:25 "Grafiken/Sounds 1:1 aus SupCom als professionelle Platzhalter (z. B. Laser)"): Strahlen aus den SupCom-
+// BeamBlueprints (Texturen beam_*, quantum_beam, phason ... - lokales Mod-Paket, w/scfx.py) mit Muendungsfeuer und Einschlag aus den
+// SupCom-Effektlisten (modscfx); die Farben je Staerke (Nutzer 04.12. 03:34) bleiben: rote Texturen fuer Rot, sonst passende/getoente.
+struct ScStyle
+{
+	const char *outer, *core;          // Strahl-Texturen (effects/scfx_beam_<tex>.pie)
+	PIELIGHT outerTint, coreTint;
+	float outerW, coreW;               // halbe Breite = radius x Faktor
+	float outerSeg, coreSeg;           // Weltpunkte je Texturlaenge
+	const char *muzzle, *hit;          // SupCom-Effektlisten
+	float fxScale;                     // Groesse der Effekte (SupCom-Einheit = 24 Weltpunkte, Panzer ~ 5 Einheiten)
+};
+const ScStyle SC_STYLES[] = {
+	// 0 rot (Blitzlicht, Strahl, Marine): Mikrowellenlaser des Monkeylord
+	{"beam_red_06", "beam_red_02", {{255, 255, 255, 255}}, {{255, 255, 255, 255}}, 4.0f, 0.9f, 700.f, 180.f, "CMicrowaveLaserMuzzle01", "CMicrowaveLaserEndPoint01", 3.0f},
+	// 1 orange (Mech)
+	{"beam_red_06", "beam_disruptor", {{255, 170, 70, 255}}, {{255, 200, 110, 255}}, 4.0f, 1.0f, 700.f, 240.f, "CMicrowaveLaserMuzzle01", "CMicrowaveLaserEndPoint01", 3.0f},
+	// 2 gruen (Puls): Aeon-Laser-Einschlag
+	{"beam_disruptor", "beam_zapper_01", {{70, 255, 100, 255}}, {{190, 255, 200, 255}}, 2.4f, 1.0f, 300.f, 420.f, "AHighIntensityLaserFlash01", "ALightLaserHit02", 3.0f},
+	// 3 blau (schwer, staerkster): Aeon-Quantenstrahl
+	{"quantum_beam_01", "beam_blue_01", {{255, 255, 255, 255}}, {{255, 255, 255, 255}}, 2.8f, 1.1f, 700.f, 200.f, "APhasonLaserMuzzle01", "TLaserHit02", 3.5f},
+	// 4 tuerkis (Flak-Laser)
+	{"quantum_beam_01", "beam_zapper_01", {{90, 240, 255, 255}}, {{200, 250, 255, 255}}, 2.2f, 0.9f, 700.f, 420.f, "APhasonLaserMuzzle01", "TLaserHit02", 2.5f},
+	// 5 violett (Kollektiv): Phason-Laser
+	{"beam_phason_01", "beam_disruptor", {{255, 255, 255, 255}}, {{230, 140, 255, 255}}, 2.6f, 1.0f, 500.f, 240.f, "APhasonLaserMuzzle01", "APhasonLaserImpact01", 3.0f},
+	// 6 gelb (Raketenabwehr)
+	{"beam_disruptor", "beam_zapper_01", {{255, 220, 70, 255}}, {{255, 245, 190, 255}}, 2.0f, 0.9f, 300.f, 420.f, "CLaserMuzzleFlash02", "ABeamHit01", 2.4f},
+	// 7 weiss-violett (Teilchenkanone)
+	{"beam_phason_01", "beam_zapper_01", {{255, 255, 255, 255}}, {{240, 230, 255, 255}}, 2.4f, 1.0f, 500.f, 420.f, "APhasonLaserMuzzle01", "APhasonLaserImpact01", 3.0f},
+};
+
+int scStyleFor(const WEAPON_STATS *st)
+{
+	const WzString &id = st->id;
+	if (id.contains("HeavyLaser")) { return 3; }
+	if (id.contains("PULSE") || id.contains("Pulse")) { return 2; }
+	if (id.contains("MechLaser")) { return 1; }
+	if (id.contains("ParticleGun")) { return 7; }
+	if (id.contains("AAGunLaser")) { return 4; }
+	if (id.contains("Collective")) { return 5; }
+	if (id.contains("AMS")) { return 6; }
+	return 0;
+}
+
+std::unordered_map<std::string, const iIMDShape *> s_scBeams;
+unsigned s_scGen = 0;
+
+const iIMDShape *scBeam(const char *tex)
+{
+	if (modelCacheStale(s_scGen)) { s_scBeams.clear(); }
+	auto it = s_scBeams.find(tex);
+	if (it != s_scBeams.end()) { return it->second; }
+	const iIMDBaseShape *b = modelGet(WzString::fromUtf8(std::string("scfx_beam_") + tex + ".pie"));
+	const iIMDShape *sh = b != nullptr ? b->displayModel() : nullptr;
+	s_scBeams[tex] = sh;
+	return sh;
+}
+
+bool scReady()
+{
+	return modscfx::available() && scBeam("beam_red_02") != nullptr;
 }
 
 /// Zufall nur fuer die Anzeige (Funkeln): Wert 0..1 aus Zahlen
@@ -141,6 +208,37 @@ void drawRibbon(const iIMDShape *shape, const glm::vec3 &a, const glm::vec3 &b, 
 	pie_Draw3DShape(shape, 0, 0, colour, pie_ADDITIVE, alpha, basis, viewMatrix, 0.f, true);
 }
 
+/// (05.12.) SupCom-Strahl: Band aus Abschnitten (je segLen eine Texturlaenge), Textur fliesst (8 Bilder Textur-Animation)
+void drawScRibbon(const iIMDShape *shape, const glm::vec3 &A, const glm::vec3 &Z, float halfWidth, float segLen, PIELIGHT tint, int alpha,
+                  uint32_t key, const glm::mat4 &viewMatrix, float lift)
+{
+	if (shape == nullptr || alpha <= 0) { return; }
+	const glm::vec3 d = Z - A;
+	const float len = glm::length(d);
+	if (len < 1.f) { return; }
+	const glm::vec3 y = d / len;
+	glm::vec3 x = glm::cross(y, s_camPos - (A + Z) * 0.5f);
+	if (glm::length(x) < 1e-3f) { x = glm::cross(y, glm::vec3(0.f, 1.f, 0.f)); }
+	x = glm::normalize(x);
+	const glm::vec3 z = glm::cross(x, y);
+	const int frame = static_cast<int>((graphicsTime / 45u + key) % 8u);
+	const int n = std::max(1, static_cast<int>(std::ceil(len / std::max(40.f, segLen))));
+	const float sl = len / static_cast<float>(n);
+	for (int i = 0; i < n; ++i)
+	{
+		const glm::vec3 a = A + y * (sl * static_cast<float>(i));
+		const glm::mat4 basis(glm::vec4(x * halfWidth, 0.f), glm::vec4(y * sl, 0.f), glm::vec4(z, 0.f), glm::vec4(a + z * lift, 1.f));
+		pie_Draw3DShape(shape, frame, 0, tint, pie_ADDITIVE, alpha, basis, viewMatrix, 0.f, true);
+	}
+}
+
+void drawScBeam(const ScStyle &st, const glm::vec3 &A, const glm::vec3 &Z, float radius, float k, uint32_t key, const glm::mat4 &viewMatrix)
+{
+	const float fl = 0.85f + 0.3f * twinkle(key, graphicsTime / 40);
+	drawScRibbon(scBeam(st.outer), A, Z, radius * st.outerW, st.outerSeg, st.outerTint, static_cast<int>(255.f * k * fl), key, viewMatrix, 0.f);
+	drawScRibbon(scBeam(st.core), A, Z, radius * st.coreW, st.coreSeg, st.coreTint, static_cast<int>(255.f * k), key * 7u + 3u, viewMatrix, 1.f);
+}
+
 /// (Nutzer 03.12. 18:22 Bilder MechWarrior 5, 18:42 "Die strahlen sollen eigentlich duenn sein ... das Flimmermuster viel schaerfer und
 /// weniger verschwommen"): duenner Strahl aus harten, pixelgenauen Funkel-Koernchen (Textur etwa 1:1 im Bild), schmaler Schein, harter
 /// heller Kern. Das Muster wechselt jedes Bild je Abschnitt (Flimmern).
@@ -205,6 +303,14 @@ void onFired(const PROJECTILE *psProj, const WEAPON_STATS *psStats, const SIMPLE
 	}
 	b.t0 = gameTime;
 	b.colour = beamColour(psStats, b.radius);
+	if (scReady())
+	{
+		b.style = scStyleFor(psStats);
+		const ScStyle &st = SC_STYLES[b.style];
+		const float holdS = static_cast<float>(HOLD_MS) / 1000.f;
+		if (st.muzzle != nullptr) { modscfx::templateFor(st.muzzle, b.src, holdS, st.fxScale); }
+		if (st.hit != nullptr) { modscfx::templateFor(st.hit, b.dst, holdS, st.fxScale); }
+	}
 	b.layer = psAttacker != nullptr ? modlayer::layerOf(psAttacker) : modlayer::HOME;
 	s_beams.push_back(b);
 }
@@ -214,6 +320,29 @@ void drawDesignators(const glm::mat4 &viewMatrix);
 void draw(const glm::mat4 &viewMatrix)
 {
 	s_camPos = glm::vec3(glm::inverse(viewMatrix)[3]);
+	// Sichttest (nur mit Umgebungsvariable WZ_MOD_BEAMTEST): ab 3 s Spielzeit jede Sekunde alle Strahl-Arten nebeneinander an der Blickmitte
+	static const bool beamTest = std::getenv("WZ_MOD_BEAMTEST") != nullptr;
+	static unsigned testNext = 3000;
+	if (beamTest && gameTime >= testNext && scReady())
+	{
+		testNext = gameTime + 1000;
+		const int cx = playerPos.p.x, cy = playerPos.p.z;
+		for (int i = 0; i < static_cast<int>(sizeof(SC_STYLES) / sizeof(SC_STYLES[0])); ++i)
+		{
+			Beam b;
+			const int ox = cx - 700, oy = cy - 560 + i * 160;
+			b.src = Vector3i(ox, oy, map_Height(gameWorld.map, ox, oy) + 40);
+			b.dst = Vector3i(ox + 1400, oy, map_Height(gameWorld.map, ox + 1400, oy) + 20);
+			b.t0 = gameTime;
+			b.style = i;
+			b.radius = i == 3 ? 6.5f : 4.5f;
+			b.layer = modlayer::current();
+			const ScStyle &st = SC_STYLES[i];
+			modscfx::templateFor(st.muzzle, b.src, 0.42f, st.fxScale);
+			modscfx::templateFor(st.hit, b.dst, 0.42f, st.fxScale);
+			s_beams.push_back(b);
+		}
+	}
 	drawDesignators(viewMatrix);
 	if (s_beams.empty()) { return; }
 	// abgelaufene Strahlen entfernen
@@ -244,7 +373,8 @@ void draw(const glm::mat4 &viewMatrix)
 		const auto t = found.find(b.dstId);
 		if (t != found.end()) { z = t->second->pos + Vector3i(0, 0, b.dstHeight); }
 		const glm::vec3 A = toRender(a), Z = toRender(z);
-		drawFlickerBeam(A, Z, b.radius, b.colour, k, b.t0 * 31u + b.srcId, viewMatrix, true);
+		if (b.style >= 0 && scReady()) { drawScBeam(SC_STYLES[b.style], A, Z, b.radius, k, b.t0 * 31u + b.srcId, viewMatrix); }
+		else { drawFlickerBeam(A, Z, b.radius, b.colour, k, b.t0 * 31u + b.srcId, viewMatrix, true); }
 		// Licht an Muendung und Einschlag
 		for (const Vector3i &at : { a, z })
 		{
@@ -287,8 +417,16 @@ void drawDesignators(const glm::mat4 &viewMatrix)
 void drawTractor(const glm::vec3 &top, const glm::vec3 &bottom, float radius, float k, uint32_t key, const glm::mat4 &viewMatrix)
 {
 	// MOD (03.12., SupCom-Lufttransport): Traktorstrahl - breiter weicher hellblauer Schein und flimmernde Koernchen (wie die Laser)
-	if (k <= 0.f || !beamReady()) { return; }
+	if (k <= 0.f) { return; }
 	s_camPos = glm::vec3(glm::inverse(viewMatrix)[3]);
+	if (scReady() && scBeam("terran_transport_beam_01") != nullptr)
+	{
+		// (05.12.) SupCom: Transportstrahl der UEF (terran_transport_beam_01 Funken + _02 Verlauf), hellblau getoent
+		drawScRibbon(scBeam("terran_transport_beam_02"), bottom, top, radius * 2.0f, 400.f, pal_RGBA(140, 210, 255, 255), static_cast<int>(150.f * k), key, viewMatrix, 0.f);
+		drawScRibbon(scBeam("terran_transport_beam_01"), bottom, top, radius * 1.6f, 160.f, pal_RGBA(190, 235, 255, 255), static_cast<int>(255.f * k), key * 5u, viewMatrix, 1.f);
+		return;
+	}
+	if (!beamReady()) { return; }
 	const PIELIGHT c = pal_RGBA(120, 200, 255, 255);
 	drawRibbon(s_glow, top, bottom, radius * 2.2f, c, static_cast<int>(110.f * k), viewMatrix, 0.f);
 	drawGrainBeam(top, bottom, radius * 0.6f, c, k * 0.8f, key, viewMatrix);
