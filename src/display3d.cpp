@@ -121,6 +121,7 @@
 #include "modrocket.h"
 #include "modnuke.h"
 #include "modicbm.h"
+#include "modscfx.h"
 #include "modsat.h"
 #include "modmines.h"
 #include "modtactical.h"
@@ -1616,7 +1617,8 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	modguard::run("modheadlights", [&] { modheadlights::draw3D(viewMatrix); });   // MOD (18.11. 17:09): Scheinwerfer an allen Bodenfahrzeugen bei Nacht
 	modguard::run("modsat", [&] { modsat::draw3D(viewMatrix); });      // MOD (17.11. 21:34): Satelliten-Start von der Orbit-Insel, Satelliten am Orbit-Himmel
 	modguard::run("modnuke", [&] { modnuke::draw3D(viewMatrix); });     // MOD (17.11. 21:13): Dampf ueber den Kuehltuermen laufender Atomkraftwerke
-	modguard::run("modicbm", [&] { modicbm::draw3D(viewMatrix); });     // MOD (18.11.): Atomrakete im Flug, Atompilz
+	modguard::run("modicbm", [&] { modicbm::draw3D(viewMatrix); });     // MOD (18.11.): Atomrakete im Flug
+	modguard::run("modscfx", [&] { modscfx::draw3D(viewMatrix); });     // MOD (04.12.): Supreme-Commander-Partikeleffekte (Atomexplosion ...)
 	modguard::run("modshield", [&] { modshield::draw3D(viewMatrix); });   // MOD (18.11.): Schildkuppeln, Einschlag-Aufblitzen
 	modguard::run("modshockwave", [&] { modshockwave::draw3D(viewMatrix); });   // MOD (22.11. 21:19): Druckwelle grosser Oel-/Munitionsexplosionen
 	modguard::run("modtracks", [&] { modtracks::draw3D(viewMatrix); });   // MOD (18.11.): Fahrspuren

@@ -101,6 +101,7 @@
 #include "modfacing.h"
 #include "modnuke.h"
 #include "modicbm.h"
+#include "modscfx.h"
 #include "modsat.h"
 #include "modmines.h"
 #include "modbigmap.h"
@@ -839,6 +840,7 @@ void interfaceShutDown()
 	modfacing::reset();      // MOD (21.11. 20:22): Ausrichten / Fahren
 	modnuke::reset();        // MOD (17.11. 21:13): Atomkraftwerk
 	modicbm::reset();        // MOD (18.11.): Atomraketen-Silo
+	modscfx::reset();        // MOD (04.12.): SupCom-Partikeleffekte
 	modsat::reset();         // MOD (17.11. 21:34): Lasersatelliten
 	modconcrete::reset();    // MOD: Betonboden unter Gebaeuden
 	modweather::reset();     // MOD
