@@ -272,6 +272,14 @@ void incrementViewDistance(float amount)
 	// kein Abbremsen mehr nahe am Boden
 	static const float MOD_ZOOM_STEP = 150.0f;
 	float target = current + notches * MOD_ZOOM_STEP;
+	// MOD (E1 SupCom-Zoom, 04.12.): an der Kameragrenze weiter herauszoomen oeffnet die strategische Karte (zwei Rasten an der Grenze)
+	static UDWORD s_atMaxSince = 0;
+	if (notches > 0.f && !NETisReplay() && current >= static_cast<float>(MAXDISTANCE) - 1.f)
+	{
+		if (s_atMaxSince != 0 && realTime - s_atMaxSince < 900 && modbigmap::zoomOutFromCamera()) { s_atMaxSince = 0; return; }
+		s_atMaxSince = realTime;
+	}
+	else if (notches < 0.f) { s_atMaxSince = 0; }
 	if (!dbgInputManager.debugMappingsAllowed())
 	{
 		CLIP(target, MOD_ZOOM_MIN_DISTANCE, (!NETisReplay()) ? static_cast<float>(MAXDISTANCE) : static_cast<float>(MAXDISTANCE_REPLAY));

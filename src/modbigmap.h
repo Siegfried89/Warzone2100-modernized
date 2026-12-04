@@ -23,8 +23,11 @@ void tick();
 bool processMouse(bool overUi);
 /// Zeichnen (nach der 3D-Szene, vor den Bedienelementen)
 void draw();
-/// Mausrad-/Zoomtaste: true = die grosse Karte hat gezoomt (die Kamera nicht)
+/// Mausrad-/Zoomtaste: true = die grosse Karte hat gezoomt (die Kamera nicht). (E1 SupCom-Zoom) Hineinzoomen, bis die Karte weniger zeigt
+/// als die Kamera an ihrer Grenze -> Karte zu, 3D-Ansicht an der Mausstelle
 bool zoom(int multiplier);
+/// (E1 SupCom-Zoom) die Kamera steht an ihrer Grenze und es wird weiter herausgezoomt: grosse Karte geht aus dem Kamerabild heraus auf
+bool zoomOutFromCamera();
 /// Klick auf die Minikarte (Kachel tx/ty): grosse Karte oeffnen bzw. schliessen
 void radarClicked(int tileX, int tileY);
 /// Bildmitte der 3D-Ansicht (bei geteiltem Bildschirm in der rechten Haelfte)

@@ -52,6 +52,12 @@ namespace
 int s_mode = 0;                  // 0 zu, 1 ganzer Bildschirm, 2 geteilt (Karte links)
 float s_cx = 0.f, s_cy = 0.f;    // Weltmitte der Kartenansicht
 float s_wpp = 16.f;              // Welteinheiten je Bildpunkt
+// (E1 SupCom-Zoom, 04.12.): Mausrad ueber die Kameragrenze hinaus -> die Karte geht aus dem Kamerabild heraus auf; hineinzoomen bis
+// unter die Kamerasicht -> zurueck in die 3D-Ansicht an der Mausstelle
+UDWORD s_zoomAnimT0 = 0;
+float s_animWpp0 = 0.f, s_animCx0 = 0.f, s_animCy0 = 0.f;
+const UDWORD ZOOM_ANIM_MS = 320;
+bool s_fromZoom = false;         // durch Herauszoomen geoeffnet (Hineinzoomen fuehrt zurueck)
 float s_fit = 16.f;
 // (Wunsch 17.11. 19:42) Anzeigearten wie in Supreme Commander: Gelaende, kartografisch (Papierkarte mit Hoehenlinien), Hoehen
 // (Hoehenschichtfarben), strategisch (dunkel, nur Relief) - dazu die Einblendung der Rohstoffe (Oelquellen)
@@ -875,9 +881,52 @@ void radarClicked(int tileX, int tileY)
 	open(s_mode != 0 ? 0 : 1);
 }
 
+// Breite des Bodens, die die 3D-Kamera an ihrer Grenze zeigt (wie das Sichtfenster auf der Karte)
+float cameraViewWidth(float dist) { return 2.f * std::max(900.f, std::min(3600.f, dist * 0.55f + 640.f)); }
+
+void animateZoom()
+{
+	if (s_zoomAnimT0 == 0) { return; }
+	const float t = std::min(1.f, static_cast<float>(realTime - s_zoomAnimT0) / static_cast<float>(ZOOM_ANIM_MS));
+	const float e = 1.f - (1.f - t) * (1.f - t);
+	s_wpp = std::exp(std::log(s_animWpp0) + (std::log(s_fit) - std::log(s_animWpp0)) * e);
+	s_cx = s_animCx0 + (worldW() * 0.5f - s_animCx0) * e;
+	s_cy = s_animCy0 + (worldH() * 0.5f - s_animCy0) * e;
+	if (t >= 1.f) { s_zoomAnimT0 = 0; }
+}
+
+bool zoomOutFromCamera()
+{
+	if (s_mode != 0 || selectedPlayer >= MAX_PLAYERS || gameWorld.map.width <= 0) { return false; }
+	open(1);
+	const Rect a = mapArea();
+	s_animWpp0 = std::min(s_fit, cameraViewWidth(getViewDistance()) / std::max(1.f, a.x1 - a.x0));
+	s_animCx0 = static_cast<float>(playerPos.p.x); s_animCy0 = static_cast<float>(playerPos.p.z);
+	s_zoomAnimT0 = std::max<UDWORD>(1, realTime);
+	s_fromZoom = true;
+	animateZoom();
+	return true;
+}
+
 bool zoom(int multiplier)
 {
 	if (s_mode == 0 || !inRect(mapArea(), static_cast<float>(mouseX()), static_cast<float>(mouseY()))) { return false; }
+	s_zoomAnimT0 = 0;
+	// SupCom: auf der ganzen Karte so weit hineinzoomen, dass sie weniger zeigt als die Kamera -> zurueck ins 3D-Bild an der Mausstelle
+	if (multiplier < 0 && s_mode == 1)
+	{
+		const Rect a = mapArea();
+		if (s_wpp / 1.18f * (a.x1 - a.x0) < cameraViewWidth(static_cast<float>(MAXDISTANCE)))
+		{
+			const glm::vec2 w = toWorld(static_cast<float>(mouseX()), static_cast<float>(mouseY()));
+			const int tx = std::clamp(map_coord(static_cast<int>(w.x)), 1, gameWorld.map.width - 2), ty = std::clamp(map_coord(static_cast<int>(w.y)), 1, gameWorld.map.height - 2);
+			open(0);
+			setViewPos(static_cast<UDWORD>(tx), static_cast<UDWORD>(ty), false);
+			setViewDistance(static_cast<float>(MAXDISTANCE));
+			s_fromZoom = false;
+			return true;
+		}
+	}
 	const glm::vec2 before = toWorld(static_cast<float>(mouseX()), static_cast<float>(mouseY()));
 	s_wpp *= multiplier > 0 ? 1.18f : (1.f / 1.18f);   // wie die Kamera: positiv = heraus
 	clampView();
@@ -964,6 +1013,7 @@ bool processMouse(bool overUi)
 void draw()
 {
 	if (s_mode == 0 || selectedPlayer >= MAX_PLAYERS || gameWorld.map.width <= 0) { return; }
+	animateZoom();
 	const float sc = modui::uiScale();
 	const Rect p = panel(), a = mapArea();
 	// Grund (Weltraum) und Gelaende mit leuchtendem Rand
