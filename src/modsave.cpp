@@ -10,6 +10,7 @@
 #include "modinertia.h"
 #include "modgroundfire.h"
 #include "modruin.h"
+#include "modrocket.h"
 #include "modcontrol.h"
 #include "modhelp.h"
 #include "move.h"
@@ -202,7 +203,8 @@ static nlohmann::json buildJson()
 		modguard::run("modinertia", [&] { modinertia::saveFull(inertia); });   // Anlass-Verzoegerung beim Losfahren
 		j["inertia"] = inertia;
 		{ std::vector<int64_t> st_modgroundfire; modguard::run("modgroundfire", [&] { modgroundfire::saveFull(st_modgroundfire); }); j["groundfire"] = st_modgroundfire; }   // Bauwerke schiessen auf Bodenpunkt (Ziel, Ende)
-		{ std::vector<int64_t> st_modruin; modguard::run("modruin", [&] { modruin::saveFull(st_modruin); }); j["ruins"] = st_modruin; }   // Ruinen (altes Bauwerk, Entstehungszeit, anstehende)
+		{ std::vector<int64_t> st_modruin; modguard::run("modruin", [&] { modruin::saveFull(st_modruin); }); j["ruins"] = st_modruin; }
+		{ std::vector<int64_t> st_rocket; modguard::run("modrocket", [&] { modrocket::saveFull(st_rocket); }); j["rocketDest"] = st_rocket; }   // (04.12.) Raketenziel je Silo   // Ruinen (altes Bauwerk, Entstehungszeit, anstehende)
 		{ std::vector<int64_t> st_modrecover; modguard::run("modrecover", [&] { modrecover::saveFull(st_modrecover); }); j["turretparts"] = st_modrecover; }   // abgeschossene Tuerme (Teile, wartende Fahrzeuge, Traeger)
 		{ std::vector<int64_t> st_modpaint; modguard::run("modpaint", [&] { modpaint::saveFull(st_modpaint); }); j["paintorders"] = st_modpaint; }   // Schlachtplan-Befehle (Zeichnungen, Planauftraege, Minenraeumen, Bergetrupp)
 		{ std::vector<int64_t> st_modcontrol; modguard::run("modcontrol", [&] { modcontrol::saveFull(st_modcontrol); }); j["playerorders"] = st_modcontrol; }   // Vorrang der Spieler-Befehle: Zeit des letzten Befehls je Einheit
@@ -381,6 +383,7 @@ static void applyJson(const nlohmann::json *j)
 		modguard::run("modinertia", [&] { modinertia::loadFull(inertia); });
 		modguard::run("modgroundfire", [&] { std::vector<int64_t> st_modgroundfire; readArray(*j, "groundfire", st_modgroundfire); modgroundfire::loadFull(st_modgroundfire); });
 		modguard::run("modruin", [&] { std::vector<int64_t> st_modruin; readArray(*j, "ruins", st_modruin); modruin::loadFull(st_modruin); });
+		modguard::run("modrocket", [&] { std::vector<int64_t> st_rocket; readArray(*j, "rocketDest", st_rocket); modrocket::loadFull(st_rocket); });
 		modguard::run("modrecover", [&] { std::vector<int64_t> st_modrecover; readArray(*j, "turretparts", st_modrecover); modrecover::loadFull(st_modrecover); });
 		modguard::run("modpaint", [&] { std::vector<int64_t> st_modpaint; readArray(*j, "paintorders", st_modpaint); modpaint::loadFull(st_modpaint); });
 		modguard::run("modcontrol", [&] { std::vector<int64_t> st_modcontrol; readArray(*j, "playerorders", st_modcontrol); modcontrol::loadFull(st_modcontrol); });

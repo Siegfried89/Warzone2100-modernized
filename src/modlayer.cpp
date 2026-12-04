@@ -103,9 +103,9 @@ const char *layerTip(Kind k)
 {
 	switch (k)
 	{
-	case HIGHORBIT: return "High orbit (space): asteroid platforms between the planets. Spaceships and air transports go here: select them and press this button; with spaceships selected, a planet button below jumps to that planet";
-	case ORBIT: return "Orbit layer: floating asteroids and solar panels, only fliers go here: select Hoverjets (or VTOLs) and press this button to climb, press Surface to descend";
-	case SURFACE: return "Surface layer: the battlefield";
+	case HIGHORBIT: return "High orbit (space): asteroid platforms between the planets. Spaceships and air transports go here: select them and press this button; with spaceships selected, a planet button below jumps to that planet. With a rocket silo selected: its rockets fly here";
+	case ORBIT: return "Orbit layer: floating asteroids and solar panels, only fliers go here: select Hoverjets (or VTOLs) and press this button to climb, press Surface to descend. With a rocket silo selected: its rockets fly here";
+	case SURFACE: return "Surface layer: the battlefield. With a rocket silo selected: the rocket destination is chosen automatically again";
 	default: return "Underground layer: units that drive into a Shaft (build one with a truck) travel here unseen; right-click a Shaft to enter or leave";
 	}
 }
@@ -390,6 +390,8 @@ void drawPlanetButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 void pressLayer(Layer target)
 {
 	if (!exists(target)) { return; }
+	// ausgewaehltes Raketensilo: der Knopf waehlt das Ziel seiner Raketen (Orbit / Hochorbit, Oberflaeche = automatisch)
+	if (modrocket::chooseDestForSelected(static_cast<int>(target.kind()))) { return; }
 	sendSelectedFliers(target);
 	request(target);
 }

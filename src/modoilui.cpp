@@ -469,7 +469,7 @@ void drawWorldIcons(const glm::mat4 &m)
 	const int pulseFast = 130 + static_cast<int>(125.0 * (0.5 + 0.5 * std::sin(t * 10.0)));
 	for (const STRUCTURE *s : gameWorld.objects.structures[selectedPlayer])
 	{
-		if (s->died || s->status != SS_BUILT || !DrawnInLastFrame(s->sDisplay.frameNumber)) { continue; }
+		if (s->died || s->status != SS_BUILT || !DrawnInLastFrame(s->sDisplay.frameNumber) || modlayer::hiddenInView(s)) { continue; }   // (04.12.) nur Bauwerke der angezeigten Ebene
 		const bool down = modgrid::isPoweredDown(s);
 		const bool hungry = s->pStructureType->type == REF_POWER_GEN && modoil::generatorHungry(s);
 		if (!down && !hungry) { continue; }

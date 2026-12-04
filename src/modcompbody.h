@@ -120,6 +120,8 @@ struct Def
 	bool preset = false;              ///< Vorlage aus dem Mod-Paket (noch nicht im Benutzerordner)
 	bool deleted = false;             ///< geloescht: bleibt fuer alte Spielstaende angemeldet, aber nicht mehr baubar
 	int transportSlots = 0;           ///< (03.12.) Lufttransport-Plaetze (0 = wie das Fahrgestell; Courier 6, Starlifter 14)
+	bool hasUnlock = false;           ///< (04.12.) "unlock" gesetzt: nur diese Rumpfe muessen erforscht sein (statt aller Teile; Transporter)
+	std::vector<std::string> unlock;
 };
 
 struct Totals
@@ -167,6 +169,9 @@ glm::mat4 driveMatrix(const Drive &dr);
 bool weaponArc(const BASE_OBJECT *psObj, int weaponSlot, uint16_t &yaw);
 /// Verfuegbarkeit fuer einen Spieler: baubar, wenn alle Teil-Rumpfe erforscht sind (nicht in Netzwerkspielen)
 void refreshAvailability(unsigned player);
+/// (04.12.) im Spielschritt: Verfuegbarkeit aller Spieler alle 2 s nachfuehren (Forschung) - vorher nur beim Oeffnen des Designers fuer den
+/// eigenen Spieler, so dass die KI (und die Fabrikliste) Verbundrumpfe wie die Lufttransporter nie bauen konnte
+void tickAvailability();
 
 // ---------------------------------------------------------------- Rumpf-Katalog (Wunsch 23.11. 17:55)
 /// "Das soll ein reines Menue-UI-Feature sein ... in der Hull Forge SAEMTLICHE Rumpfe verfuegbar machen. Und schoen nach Fraktionen und

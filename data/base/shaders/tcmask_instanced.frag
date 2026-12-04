@@ -191,11 +191,15 @@ void main()
 			vec3 Vw = normalize(cameraPos.xyz - posModelSpace);
 			float NdV = clamp(dot(N, Vw), 0.0, 1.0);
 			float fr = pow(1.0 - NdV, 5.0);
-			float refl = metal * (0.10 + 0.25 * modWet + 0.30 * fr) + wetF * (0.04 + 0.30 * fr);
+			// (04.12. "weisser Schleier bei/nach Regen"): nass heisst dunkler und satter (wie nasse Farbe) - nicht grau ueberblendet.
+			// Der Himmel spiegelt sich nur flach streifend (Fresnel) und auf Metall schwach.
+			float wl = dot(light.rgb, vec3(0.299, 0.587, 0.114));
+			light.rgb = max(mix(vec3(wl), light.rgb, 1.0 + 0.25 * wetF), vec3(0.0)) * (1.0 - 0.22 * wetF);
+			float refl = metal * (0.06 + 0.12 * fr) + wetF * 0.35 * fr;
 			vec3 R = reflect(-Vw, N);
 			float lum = clamp(dot(sceneColor.rgb + ambient.rgb + diffuse.rgb, vec3(0.3333)), 0.08, 1.0);
-			vec3 sky = fogColor.rgb * (0.6 + 0.6 * clamp(R.y, 0.0, 1.0)) * lum;
-			light.rgb = mix(light.rgb, sky, clamp(refl, 0.0, 0.6));
+			vec3 sky = fogColor.rgb * (0.5 + 0.5 * clamp(R.y, 0.0, 1.0)) * lum;
+			light.rgb = mix(light.rgb, sky, clamp(refl, 0.0, 0.3));
 			// nasser Glanz der Sonne: scharf und hell
 			float NdH = max(dot(N, normalize(normalize(lightDir) + Vw)), 0.0);
 			light.rgb += specular.rgb * (pow(NdH, 90.0) * 1.4 * wetF * visibility);

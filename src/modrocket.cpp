@@ -77,10 +77,19 @@ struct Silo
 
 /// (Nutzer 02.12. "Rakete mit Ziel Orbit oder Weltraum/Hochorbit"): Pioniere fliegen in den Orbit; steht dort schon ein eigenes Bauwerk (die
 /// Orbit-Basis ist gegruendet) oder gibt es keinen Orbit, fliegt die naechste Rakete in den Hochorbit. Satelliten immer in den Orbit.
+std::map<uint32_t, int> s_choice;   // Silo -> gewaehltes Ziel (ORBIT / HIGHORBIT); fehlt = automatisch
+
 modlayer::Layer pickDest(const STRUCTURE *silo, bool sat)
 {
 	const modlayer::Layer here = modlayer::layerOf(silo);
 	const modlayer::Layer orbit = here.with(modlayer::ORBIT), high = here.with(modlayer::HIGHORBIT);
+	// vom Spieler gewaehlt (Ebenen-Knopf bei ausgewaehltem Silo) - Satelliten fliegen immer in den Orbit
+	const auto ch = s_choice.find(silo->id);
+	if (!sat && ch != s_choice.end())
+	{
+		const modlayer::Layer want = here.with(static_cast<modlayer::Kind>(ch->second));
+		if (modlayer::exists(want)) { return want; }
+	}
 	if (sat || !modlayer::exists(high)) { return orbit; }
 	if (!modlayer::exists(orbit)) { return high; }
 	for (const STRUCTURE *o : gameWorld.objects.structures[silo->player])
@@ -128,13 +137,31 @@ bool pickLanding(int wx, int wy, Vector2i &out, modlayer::Layer dest)
 	if (!modlayermap::worldsExist() || !modlayer::exists(dest)) { return false; }
 	modlayermap::Scope sc(dest);
 	UDWORD tx = static_cast<UDWORD>(map_coord(wx)), ty = static_cast<UDWORD>(map_coord(wy));
-	if (!pickATileGen(gameWorld, &tx, &ty, LOOK_FOR_EMPTY_TILE, zonedPAT)) { return false; }
+	if (!pickATileGen(gameWorld, &tx, &ty, LOOK_FOR_EMPTY_TILE, zonedPAT))
+	{
+		// (04.12.) keine Insel in der Naehe (Silo am Kartenrand - so stehen die KI-Basen oft): naechster freie Platz auf irgendeiner Insel
+		const int cx = map_coord(wx), cy = map_coord(wy);
+		int64_t best = INT64_MAX;
+		int bx = -1, by = -1;
+		for (int y = 1; y < gameWorld.map.height - 1; y += 2)
+		{
+			for (int x = 1; x < gameWorld.map.width - 1; x += 2)
+			{
+				const int64_t dd = static_cast<int64_t>(x - cx) * (x - cx) + static_cast<int64_t>(y - cy) * (y - cy);
+				if (dd >= best || !zonedPAT(gameWorld, static_cast<UDWORD>(x), static_cast<UDWORD>(y))) { continue; }
+				best = dd; bx = x; by = y;
+			}
+		}
+		if (bx < 0) { return false; }
+		tx = static_cast<UDWORD>(bx); ty = static_cast<UDWORD>(by);
+	}
 	out = Vector2i(world_coord(static_cast<int>(tx)) + TILE_UNITS / 2, world_coord(static_cast<int>(ty)) + TILE_UNITS / 2);
 	return true;
 }
 
 void landCrew(Silo &S, unsigned player)
 {
+	debug(LOG_INFO, "MOD: Rakete von Spieler %u gelandet (%s, %zu Pioniere)", player, S.dest == modlayer::HIGHORBIT ? "Hochorbit" : "Orbit", S.crew.size());
 	int k = 0;
 	for (uint32_t id : S.crew)
 	{
@@ -207,6 +234,7 @@ void tick()
 				{
 					S.stage = ST_READY;
 					S.told = false;
+					debug(LOG_INFO, "MOD: Rakete von Spieler %u bereit", p);
 					if (p == selectedPlayer) { addConsoleMessage(_("Rocket ready: send up to 3 cyborg engineers to the rocket silo"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE); }
 				}
 				break;
@@ -237,7 +265,12 @@ void tick()
 					if (!idle && !toSilo) { continue; }
 					Vector2i land;
 					if (S.crew.empty()) { S.dest = pickDest(s, false); }
-					if (!pickLanding(s->pos.x + static_cast<int>(S.crew.size()) * TILE_UNITS, s->pos.y, land, S.dest)) { continue; }
+					if (!pickLanding(s->pos.x + static_cast<int>(S.crew.size()) * TILE_UNITS, s->pos.y, land, S.dest))
+					{
+						static std::set<uint32_t> s_noLand;
+						if (s_noLand.insert(s->id).second) { debug(LOG_INFO, "MOD: Rakete von Spieler %u findet keinen Landeplatz (%s)", p, S.dest == modlayer::HIGHORBIT ? "Hochorbit" : "Orbit"); }
+						continue;
+					}
 					if (S.crew.empty()) { S.landX = land.x; S.landY = land.y; const Vector2i a = arrivalPoint(land, S.dest); S.arrX = a.x; S.arrY = a.y; }
 					orderDroid(d, DORDER_STOP, ModeImmediate);
 					d->selected = false;
@@ -453,7 +486,38 @@ void draw3D(const glm::mat4 &viewMatrix)
 
 void reset()
 {
+	s_choice.clear();
 	s_silo.clear();
 	s_aboard.clear();
+}
+
+bool chooseDestForSelected(int kind)
+{
+	if (selectedPlayer >= MAX_PLAYERS) { return false; }
+	bool any = false;
+	for (const STRUCTURE *s : gameWorld.objects.structures[selectedPlayer])
+	{
+		if (s == nullptr || s->died || !s->selected || !isSilo(s->pStructureType)) { continue; }
+		if (kind == modlayer::ORBIT || kind == modlayer::HIGHORBIT) { s_choice[s->id] = kind; }
+		else { s_choice.erase(s->id); }
+		any = true;
+	}
+	if (any)
+	{
+		addConsoleMessage(kind == modlayer::HIGHORBIT ? _("Rocket silo: next rockets fly to high orbit") : (kind == modlayer::ORBIT ? _("Rocket silo: next rockets fly to the orbit")
+		                  : _("Rocket silo: destination chosen automatically again")), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+	}
+	return any;
+}
+
+void saveFull(std::vector<int64_t> &out)
+{
+	for (const auto &kv : s_choice) { out.push_back(kv.first); out.push_back(kv.second); }
+}
+
+void loadFull(const std::vector<int64_t> &in)
+{
+	s_choice.clear();
+	for (size_t i = 0; i + 1 < in.size(); i += 2) { s_choice[static_cast<uint32_t>(in[i])] = static_cast<int>(in[i + 1]); }
 }
 }
