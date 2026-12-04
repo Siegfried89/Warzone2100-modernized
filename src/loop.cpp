@@ -157,6 +157,7 @@
 #include "modammo.h"
 #include "modauto.h"
 #include "modcover.h"
+#include "modunitlimit.h"
 #include "modtankguns.h"
 #include "modfuel.h"
 
@@ -649,6 +650,7 @@ static void gameStateUpdate()
 	modguard::run("modairwar", [&] { modairwar::tick(); });           // MOD (18.11. 17:52): Luftkampf zwischen allen Fliegern (Vorbeiflug-Feuer, untaetige Flieger greifen an)
 	modguard::run("modgdiart", [&] { modgdiart::tick(); });           // MOD (18.11. 19:09): GDI-Artillerie verankert sich zum Feuern (Juggernaut)
 	modguard::run("modairlift", [&] { modairlift::tick(gameWorld); });
+	modguard::run("modunitlimit", [&] { modunitlimit::tick(); });   // MOD (04.12., Punkt 22): Einheiten je Spieler
 	modguard::run("modwasdfire", [&] { modwasdfire::tick(); });   // MOD (03.12., Punkt 24): Waffen im WASD-Modus per Taste   // MOD (03.12.): SupCom-Lufttransport (Abholen, Faehre, Evakuierung)
 	modguard::run("modtunnel", [&] { modtunnel::tick(gameWorld); });  // MOD (22.11.): Tunnel wie Nydus-Kanaele (Bohrer graebt, Einheiten reisen durch, Einsturz)
 	modguard::run("modbuild", [&] { modbuild::tick(gameWorld); });   // MOD: Befestigungsbau (Mulden zuschaufeln, Bauplan einreihen)

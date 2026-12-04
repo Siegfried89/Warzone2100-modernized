@@ -41,6 +41,7 @@
 #include "../multiplay.h"
 #include "../warzoneconfig.h"
 #include "../modfleetstyle.h"
+#include "../modunitlimit.h"
 #include "../modbiome.h"
 #include "../modlayer.h"   // MOD (03.12.): Planeten und Ebenen
 #include "../challenge.h"
@@ -594,6 +595,8 @@ void buildAll()
 		{"Scavenger", {{"Aus", NO_SCAVENGERS}, {"Normal", SCAVENGERS}, {"Ultimativ", ULTIMATE_SCAVENGERS}}, [] { return static_cast<int>(game.scavengers); }, [](int v) { modskirmishapi::setScavengers(v); }},
 		{"Bündnisse", {{"Keine", NO_ALLIANCES}, {"Erlaubt", ALLIANCES}, {"Fest", ALLIANCES_TEAMS}}, [] { return static_cast<int>(game.alliance); }, [](int v) { modskirmishapi::setAlliance(v); }},
 		{"Zeitlimit (min)", {{"Aus", 0}, {"30", 30}, {"60", 60}, {"90", 90}}, [] { return static_cast<int>(game.gameTimeLimitMinutes); }, [](int v) { modskirmishapi::setTimeLimit(v); }},
+		// (04.12., Punkt 22) SupCom-Dimensionen: 500 je Spieler wie Supreme Commander (Standard); 150 = WZ-Original
+		{"Einheiten je Spieler", {{"150", 150}, {"300", 300}, {"500", 500}}, [] { return modunitlimit::chosen(); }, [](int v) { modunitlimit::choose(v); modskirmishapi::touch(); }},
 	};
 	// (01.12.) Gelaende-Variante der Wuestenkarten
 	if (modskirmishapi::tileset() == 0)

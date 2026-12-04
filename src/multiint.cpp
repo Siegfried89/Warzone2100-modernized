@@ -110,6 +110,7 @@
 #include "multiplay.h"
 #include "multiint.h"
 #include "titleui/modskirmish.h"   // MOD (01.12.): Gefechts-Menue im Flotten-Stil
+#include "modunitlimit.h"
 #include "modbiome.h"   // MOD (01.12.): Gelaende-Variante
 #include "modlayer.h"   // MOD (03.12.): Welt-Aufbau (Planeten, Ebenen)
 #include "multijoin.h"
@@ -3493,6 +3494,7 @@ void startMultiplayerGame()
 
 	modbiome::startGame(!challengeActive);       // MOD (01.12.): Gelaende-Variante aus dem Gefechtsmenue (Herausforderungen: Standard)
 	modlayer::startGame(!challengeActive);       // MOD (03.12.): Planeten und Ebenen aus dem Gefechtsmenue
+	modunitlimit::startGame(!challengeActive);   // MOD (04.12., Punkt 22): Einheiten je Spieler aus dem Gefechtsmenue
 	decideWRF();										// set up swrf & game.map
 	bMultiPlayer = true;
 	bMultiMessages = true;
@@ -5243,6 +5245,7 @@ void saveSetup()
 	j["alliance"] = static_cast<int>(game.alliance);
 	j["timeLimit"] = static_cast<int>(game.gameTimeLimitMinutes);
 	j["biome"] = static_cast<int>(modbiome::chosen());
+	j["unitLimit"] = modunitlimit::chosen();   // MOD (04.12.)
 	{
 		const modlayer::WorldConfig wc = modlayer::chosenConfig();   // MOD (03.12.)
 		j["world"] = nlohmann::json{ {"planets", wc.planets}, {"underground", wc.underground}, {"orbit", wc.orbit}, {"highOrbit", wc.highOrbit} };
@@ -5283,6 +5286,7 @@ bool loadSetup()
 	setAlliance(j.value("alliance", static_cast<int>(game.alliance)));
 	setTimeLimit(j.value("timeLimit", 0));
 	modbiome::choose(j.value("biome", 0) == static_cast<int>(modbiome::Biome::Gruen) ? modbiome::Biome::Gruen : modbiome::Biome::Standard);
+	modunitlimit::choose(j.value("unitLimit", 500));   // MOD (04.12.)
 	if (j.contains("world") && j["world"].is_object())   // MOD (03.12.)
 	{
 		const nlohmann::json &w = j["world"];
