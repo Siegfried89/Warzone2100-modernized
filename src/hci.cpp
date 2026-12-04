@@ -149,6 +149,7 @@
 #include "modhullforge.h" // MOD (23.11.): Rumpf-Baukasten
 #include "modfleetdesigner.h"
 #include "modunittest.h"
+#include "modtestmap.h"
 #include "modconquest.h"
 #include "modunitstats.h"
 #include "qtscript.h"
@@ -793,6 +794,7 @@ void interfaceShutDown()
 	modpipelink::shutdown();  // MOD (23.11. 19:57)
 	modtutorial::shutdown();  // MOD (22.11.): Tutorial
 	modunittest::shutdown();  // MOD (28.11.): Testgelaende des Einheiten-Designers
+	modtestmap::shutdown();   // MOD (04.12.): leere Testkarte
 	modlayer::shutdown();    // MOD
 	modoil::reset();         // MOD
 	modwreck::reset();       // MOD
@@ -1312,6 +1314,7 @@ INT_RETVAL intRunWidgets()
 	modguard::run("modpipelink", [&] { modpipelink::tick(); });   // MOD (23.11. 19:57): Knopf "Mit naechstem Kraftwerk verbinden" am gewaehlten Oelturm
 	modguard::run("modtutorial", [&] { modtutorial::tick(); });   // MOD (22.11.): Tutorial (nur Herausforderung auf Wuestenland)
 	modguard::run("modunittest", [&] { modunittest::tick(); });   // MOD (28.11.): Testgelaende (Test-Knopf im Einheiten-Designer)
+	modguard::run("modtestmap", [&] { modtestmap::tick(); });     // MOD (04.12.): leere Testkarte (Tutorial-Menue)
 	modguard::run("modconquest", [&] { modconquest::tick(); });   // MOD (04.12.): Schlacht der Eroberungskarte (Startkasse)
 	modguard::run("moddesigner", [&] { moddesigner::tick(); });   // MOD: Combot-Designer
 	modguard::run("modhullforge", [&] { modhullforge::tick(); });  // MOD (23.11.): Rumpf-Baukasten + Verfuegbarkeit der Verbundrumpfe

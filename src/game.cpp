@@ -6826,6 +6826,7 @@ static bool loadSaveStructure2(const char *pFileName, GameWorld& world)
 		ini.endGroup();
 	}
 	resetFactoryNumFlag(world.objects);	//reset flags into the masks
+	structOrientWallStubsAll(world);   // MOD (04.12.): Scav-Mauertuerme: gerades Stueck / Eckstueck nach den geladenen Nachbarmauern
 
 	return true;
 }

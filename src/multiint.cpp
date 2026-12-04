@@ -146,6 +146,7 @@
 #include <set>
 #include "3rdparty/gsl_finally.h"
 #include "modunittest.h"   // MOD (28.11.): Testgelaende startet sofort
+#include "modtestmap.h"    // MOD (04.12.): leere Testkarte startet sofort
 #include "modconquest.h"   // MOD (04.12.): Schlacht der Eroberungskarte startet sofort
 
 #define MAP_PREVIEW_DISPLAY_TIME 2500	// number of milliseconds to show map in preview
@@ -3782,7 +3783,7 @@ TITLECODE WzMultiplayerOptionsTitleUI::run()
 	bool isHeadless = headlessGameMode();
 
 	// MOD (Wunsch 28.11. 17:34): Test-Knopf im Einheiten-Designer - das Testgelaende startet ohne Halt in den Spieleinstellungen
-	if (NetPlay.isHost && (modunittest::consumeAutostart() || modconquest::consumeAutostart()))   // MOD (04.12.): auch Schlacht der Eroberungskarte
+	if (NetPlay.isHost && (modunittest::consumeAutostart() || modconquest::consumeAutostart() || modtestmap::consumeAutostart()))   // MOD (04.12.): auch Schlacht der Eroberungskarte und leere Testkarte
 	{
 		sendReadyRequest(selectedPlayer, true);
 		startMultiplayerGame();

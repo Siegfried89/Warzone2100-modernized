@@ -1548,6 +1548,20 @@ static void wallStubOrient(WorldMapState& mapState, STRUCTURE *psT)
 		}
 	}
 	if (n == 0) { return; }
+	// (Nutzer 04.12. 19:49 "Kanonentuerme in der geraden Mauer mit dem falschen Stueck"): Eckturm zwischen zwei gegenueberliegenden Mauern
+	// (und sonst keiner) -> das gerade Stueck (structureModel[1], Stummel W + O bei Richtung 0), sonst das Eckmodell
+	if (psT->pStructureType->wallStubs == 1 && psT->pStructureType->pIMD.size() > 1 && psT->pStructureType->pIMD[1] != nullptr)
+	{
+		const bool straightWE = wall[0] && wall[2] && !wall[1] && !wall[3];
+		const bool straightNS = wall[1] && wall[3] && !wall[0] && !wall[2];
+		if (straightWE || straightNS)
+		{
+			psT->sDisplay.imd = psT->pStructureType->pIMD[1];
+			psT->rot.direction = static_cast<uint16_t>(DEG(straightWE ? 0 : 90));
+			return;
+		}
+		psT->sDisplay.imd = psT->pStructureType->pIMD[0];
+	}
 	const int cur = static_cast<int>(((static_cast<unsigned>(psT->rot.direction) + 0x2000u) >> 14) & 3u);
 	int best = -1;
 	if (psT->pStructureType->wallStubs == 2)
@@ -1571,6 +1585,17 @@ static void wallStubOrient(WorldMapState& mapState, STRUCTURE *psT)
 	if (best >= 0)
 	{
 		psT->rot.direction = static_cast<uint16_t>(DEG(90 * best));
+	}
+}
+
+void structOrientWallStubsAll(GameWorld& world)
+{
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		for (STRUCTURE *s : world.objects.structures[p])
+		{
+			if (s != nullptr && !s->died && s->pStructureType->wallStubs != 0) { wallStubOrient(world.map, s); }
+		}
 	}
 }
 

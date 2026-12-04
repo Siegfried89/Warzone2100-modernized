@@ -82,7 +82,10 @@ Layer s_target = HOME;    // wohin gewechselt wird
 // (03.12.) Welt-Aufbau
 WorldConfig s_chosen;            // Gefechtsmenue
 WorldConfig s_config;            // laufende Partie
-const WorldConfig kCampaignConfig = { 1, true, true, false };
+// (Nutzer 04.12. 20:40 "warum ist eigentlich der Hochorbit/Weltraum nicht mehr in der Ebenenliste oben rechts?"): Partien ohne das
+// Gefechtsmenue (Schlachten der Eroberungskarte, Testkarte, Testgelaende, Herausforderungen) bekamen den Kampagnen-Aufbau ohne Hochorbit -
+// jetzt alle Ebenen wie im Gefechtsmenue voreingestellt (ein Planet)
+const WorldConfig kChallengeConfig = { 1, true, true, true };
 bool s_extrasPlaced = true;
 std::unordered_map<uint32_t, Layer> s_preload;   // (03.12.) aus dem Spielstand, schon vor dem Laden der Objekte
 bool s_busy = false;
@@ -482,7 +485,7 @@ void chooseConfig(const WorldConfig &c)
 
 void startGame(bool fromSkirmishMenu)
 {
-	setConfig(fromSkirmishMenu ? s_chosen : kCampaignConfig);
+	setConfig(fromSkirmishMenu ? s_chosen : kChallengeConfig);
 	s_extrasPlaced = false;
 	s_preload.clear();   // neue Partie: Rohstoffe auf weiteren Planeten / im Hochorbit setzen (modlayermap::placeExtras)
 }

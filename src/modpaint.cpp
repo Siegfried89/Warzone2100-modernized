@@ -1261,7 +1261,7 @@ std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, i
 	variant = std::clamp(variant, 0, 1);
 	STRUCTURE_STATS *hq = firstAvailable({ "A0CommandCentre", "A0CommandCentreNP", "A0CommandCentreCO", "A0CommandCentreNE" });
 	STRUCTURE_STATS *fac = firstAvailable({ "A0LightFactory", "A0BaBaFactory" });
-	STRUCTURE_STATS *cyb = firstAvailable({ "A0MaydayBarracks", "A0CryoFarm", "A0CyborgFactory" });
+	STRUCTURE_STATS *cyb = firstAvailable({ "A0CryoFarm", "A0CyborgFactory" });
 	STRUCTURE_STATS *res = firstAvailable({ "A0MaydayOffice", "A0ResearchFacility" });
 	STRUCTURE_STATS *pow = firstAvailable({ "A0PowerGenerator", "A0BaBaPowerGenerator" });
 	STRUCTURE_STATS *sub = firstAvailable({ "A0Substation" });

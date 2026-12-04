@@ -21,6 +21,7 @@
  */
 
 #include "faction.h"
+#include <algorithm>
 #include "lib/framework/frame.h"
 #include "lib/netplay/netplay.h"
 #include "lib/ivis_opengl/ivisdef.h"
@@ -193,9 +194,11 @@ void rebuildFactionsFromStats()
 			continue;
 		}
 		addPair(modStats->pBaseIMD, origStats.pBaseIMD);
-		for (size_t k = 0; k < modStats->pIMD.size() && k < origStats.pIMD.size(); ++k)
+		for (size_t k = 0; k < modStats->pIMD.size() && !origStats.pIMD.empty(); ++k)
 		{
-			addPair(modStats->pIMD[k], origStats.pIMD[k]);
+			// MOD (04.12.): zusaetzliche Mod-Modelle (z. B. das gerade Stueck der Scav-Mauertuerme) zeigen bei den anderen Fraktionen das
+			// erste Original-Modell
+			addPair(modStats->pIMD[k], origStats.pIMD[std::min(k, origStats.pIMD.size() - 1)]);
 		}
 	}
 }
