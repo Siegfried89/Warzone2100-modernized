@@ -2475,7 +2475,6 @@ static void missionResetInGameState()
 	intRemoveMissionTimer();
 	intRemoveTransporterTimer();
 	intHideInGameOptionsButton();
-	intHideGroupSelectionMenu();
 }
 
 static void intDestroyMissionResultWidgets()
@@ -2754,7 +2753,6 @@ void intRemoveMissionResultNoAnim()
 	intAddReticule();
 
 	intShowPowerBar();
-	intShowGroupSelectionMenu();
 }
 
 void intRunMissionResult()

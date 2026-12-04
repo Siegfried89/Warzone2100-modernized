@@ -92,7 +92,6 @@
 #include "game.h"
 #include "notifications.h"
 #include "activity.h"
-#include "hci/groups.h"
 #include "lib/exceptionhandler/exceptionhandler.h"   // MOD (27.11.): Hinweis nach stillem Startabsturz
 
 #if defined(__EMSCRIPTEN__)
@@ -609,7 +608,6 @@ bool runTutorialMenu()
 	case FRONTEND_TUTORIAL:
 		SPinit(LEVEL_TYPE::CAMPAIGN);
 		sstrcpy(aLevelName, TUTORIAL_LEVEL);
-		setGroupButtonEnabled(false); // hack to disable the groups UI for the tutorial
 		changeTitleMode(STARTGAME);
 		break;
 

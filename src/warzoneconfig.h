@@ -325,8 +325,6 @@ enum class SSR_MODE : uint8_t
 SSR_MODE war_getSsrMode();
 void war_setSsrMode(SSR_MODE mode);
 
-bool war_getGroupsMenuEnabled();
-void war_setGroupsMenuEnabled(bool enabled);
 uint8_t war_getOptionsButtonVisibility();
 void war_setOptionsButtonVisibility(uint8_t val);
 

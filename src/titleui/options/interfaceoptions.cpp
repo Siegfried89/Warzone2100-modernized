@@ -26,8 +26,8 @@
 
 #include "../../warzoneconfig.h"
 #include "../../display3d.h"
+#include "../../hci.h"
 #include "../../radar.h"
-#include "../../hci/groups.h"
 #include "../../seqdisp.h"
 #include "lib/ivis_opengl/bitimage.h"
 #include "lib/framework/wzapp.h"
@@ -245,26 +245,6 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 			},
 			[](const auto& newValue) -> bool {
 				setRangeOnScreen(newValue);
-				return true;
-			}, true
-		);
-		result->addOption(optionInfo, valueChanger, true);
-	}
-	{
-		auto optionInfo = OptionInfo("interface.game.groupsMenu", N_("Groups Menu"), "");
-		auto valueChanger = OptionsDropdown<bool>::make(
-			[]() {
-				OptionChoices<bool> result;
-				result.choices = {
-					{ _("Off"), "", false },
-					{ _("On"), "", true },
-				};
-				result.setCurrentIdxForValue(getGroupButtonEnabled());
-				return result;
-			},
-			[](const auto& newValue) -> bool {
-				setGroupButtonEnabled(newValue);
-				war_setGroupsMenuEnabled(getGroupButtonEnabled()); // persist
 				return true;
 			}, true
 		);

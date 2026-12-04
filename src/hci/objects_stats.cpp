@@ -24,7 +24,6 @@
 #include "../qtscript.h"
 #include "../warcam.h"
 #include "../geometry.h"
-#include "groups.h"
 
 void BaseObjectsController::clearSelection()
 {
@@ -266,7 +265,7 @@ void ObjectsForm::initialize()
 	// creating an obj stat form
 	id = IDOBJ_FORM;
 	setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		psWidget->setGeometry(OBJ_BACKX, OBJ_BACKY - (getGroupButtonEnabled() ? 80 : 0), OBJ_BACKWIDTH, OBJ_BACKHEIGHT);
+		psWidget->setGeometry(OBJ_BACKX, OBJ_BACKY, OBJ_BACKWIDTH, OBJ_BACKHEIGHT);
 	}));
 
 	addCloseButton();

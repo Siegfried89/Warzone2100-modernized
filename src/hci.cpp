@@ -161,7 +161,6 @@
 #include "hci/commander.h"
 #include "uiobjectrefs.h"
 #include "notifications.h"
-#include "hci/groups.h"
 #include "screens/chatscreen.h"
 #include "screens/guidescreen.h"
 #include "screens/researchtreescreen.h"
@@ -269,7 +268,6 @@ static enum _edit_pos_mode
 
 OBJECT_MODE objMode;
 std::shared_ptr<BaseObjectsController> interfaceController = nullptr;
-std::shared_ptr<GroupsForum> groupsUI = nullptr;
 
 /* The current stats list being used by the stats screen */
 static BASE_STATS		**ppsStatsList;
@@ -859,8 +857,6 @@ void interfaceShutDown()
 
 	destroyReplayControllerOverlay();
 
-	groupsUI = nullptr;
-
 	psWScreen = nullptr;
 
 	free(apsStructStatsList);
@@ -895,7 +891,6 @@ void interfaceShutDown()
 }
 
 static bool IntRefreshPending = false;
-static bool IntGroupsRefreshPending = false;
 
 // Set widget refresh pending flag.
 //
@@ -907,11 +902,6 @@ void intRefreshScreen()
 bool intIsRefreshing()
 {
 	return Refreshing;
-}
-
-void intRefreshGroupsUI()
-{
-	IntGroupsRefreshPending = true;
 }
 
 void intInformInterfaceObjectRemoved(const BASE_OBJECT *psObj)
@@ -975,15 +965,6 @@ static FLAG_POSITION *intFindSelectedDelivPoint()
 //
 void intDoScreenRefresh()
 {
-	if (IntGroupsRefreshPending && getGroupButtonEnabled())
-	{
-		if (groupsUI)
-		{
-			groupsUI->updateData();
-		}
-		IntGroupsRefreshPending = false;
-	}
-
 	if (!IntRefreshPending)
 	{
 		return;
@@ -1172,7 +1153,6 @@ void intResetScreen(bool NoAnim, bool skipMissionResultScreen /*= false*/)
 	intMode = INT_NORMAL;
 	//clearSelelection() sets IntRefreshPending = true by calling intRefreshScreen() but if we're doing this then we won't need to refresh - hopefully!
 	IntRefreshPending = false;
-	intShowGroupSelectionMenu();
 }
 
 void intOpenDebugMenu(OBJECT_TYPE id)
@@ -2088,62 +2068,22 @@ void intAlliedResearchChanged()
 	}
 }
 
-void intGroupsChanged(optional<UBYTE> selectedGroup)
+// MOD (Nutzer 04.12. 20:53 "Das Unit-Groups-UI von WZ brauchen wir nicht mehr - wir machen eh unser eigenes im Supreme-Commander-Stil"):
+// die WZ-Gruppenleiste ist entfernt; diese Meldungen bleiben als Anschluss fuer die eigene Einheiten-Leiste
+void intGroupsChanged(optional<UBYTE>)
 {
-	if (groupsUI)
-	{
-		intRefreshGroupsUI();
-		if (selectedGroup.has_value() && selectedGroup.value() != UBYTE_MAX)
-		{
-			groupsUI->updateSelectedGroup(selectedGroup.value());
-		}
-	}
 }
 
-void intGroupDamaged(UBYTE group, uint64_t additionalDamage, bool unitKilled)
+void intGroupDamaged(UBYTE, uint64_t, bool)
 {
-	if (groupsUI)
-	{
-		groupsUI->addGroupDamageForCurrentTick(group, additionalDamage, unitKilled);
-	}
 }
 
-void intCommanderGroupChanged(const DROID *psCommander) // psCommander may be null!
+void intCommanderGroupChanged(const DROID *)
 {
-	intGroupsChanged(); // just trigger full group change event
 }
 
-void intCommanderGroupDamaged(const DROID *psCommander, uint64_t additionalDamage, bool unitKilled)
+void intCommanderGroupDamaged(const DROID *, uint64_t, bool)
 {
-	if (groupsUI)
-	{
-		groupsUI->addCommanderGroupDamageForCurrentTick(psCommander, additionalDamage, unitKilled);
-	}
-}
-
-bool intShowGroupSelectionMenu()
-{
-	bool isSpectator = (bMultiPlayer && selectedPlayer < NetPlay.players.size() && NetPlay.players[selectedPlayer].isSpectator);
-	if (getGroupButtonEnabled() && !isSpectator)
-	{
-		GroupsForum* groupsUIFormWidg = (GroupsForum*)widgGetFromID(psWScreen, IDOBJ_GROUP);
-		if (!groupsUIFormWidg)
-		{
-			if (!groupsUI)
-			{
-				groupsUI = GroupsForum::make();
-			}
-			psWScreen->psForm->attach(groupsUI);
-		}
-
-		groupsUI->show();
-	}
-	else
-	{
-		widgDelete(psWScreen, IDOBJ_GROUP);
-		groupsUI.reset();
-	}
-	return true;
 }
 
 // MARK: W_INGAMEOPTIONS_BUTTON
@@ -2831,7 +2771,6 @@ void addIntelScreen()
 	}
 
 	intResetScreen(false);
-	intHideGroupSelectionMenu();
 
 	intMode = INT_INTELMAP;
 
@@ -2944,21 +2883,6 @@ void intShowWidget(int buttonID)
 		psCurrentMsg = nullptr;
 		reticuleCallback(RETBUT_CANCEL);
 		break;
-	}
-}
-
-void intHideGroupSelectionMenu()
-{
-	if (groupsUI)
-	{
-		groupsUI->hide();
-	}
-
-	if (bMultiPlayer && selectedPlayer < NetPlay.players.size() && NetPlay.players[selectedPlayer].isSpectator)
-	{
-		// skip showing groups UI if selectedPlayer is spectator
-		widgDelete(psWScreen, IDOBJ_GROUP);
-		groupsUI.reset();
 	}
 }
 
@@ -3256,7 +3180,6 @@ void intShowInterface()
 {
 	intAddReticule();
 	intShowPowerBar();
-	intShowGroupSelectionMenu();
 }
 
 ScriptInterfaceRequest getScriptInterfaceRequest()
@@ -3288,5 +3211,4 @@ void intHideInterface(bool forceHidePowerbar)
 	{
 		intHidePowerBar();
 	}
-	intHideGroupSelectionMenu();
 }

@@ -56,7 +56,6 @@
 #include "keybind.h" // for MAP_ZOOM_RATE_STEP
 #include "loadsave.h" // for autosaveEnabled
 #include "terrain.h"
-#include "hci/groups.h"
 
 #include <type_traits>
 
@@ -447,8 +446,6 @@ bool loadConfig()
 	}
 	setShakeStatus(iniGetBool("shake", false).value());
 	atmosSetWeatherEnabled(iniGetBool("weather", true).value());
-	war_setGroupsMenuEnabled(iniGetBool("groupmenu", true).value());
-	setGroupButtonEnabled(war_getGroupsMenuEnabled());
 	war_setOptionsButtonVisibility(iniGetInteger("optionsButtonVisibility", war_getOptionsButtonVisibility()).value());
 	setCameraAccel(iniGetBool("cameraAccel", true).value());
 	setDrawShadows(iniGetBool("shadows", true).value());
@@ -1039,7 +1036,6 @@ bool saveConfig()
 	iniSetBool("cameraAccel", getCameraAccel());		// camera acceleration
 	iniSetInteger("shake", (int)getShakeStatus());		// screenshake
 	iniSetBool("weather", atmosGetWeatherEnabled());
-	iniSetInteger("groupmenu", (int)war_getGroupsMenuEnabled());		// groups menu
 	iniSetInteger("optionsButtonVisibility", (int)war_getOptionsButtonVisibility());
 	iniSetInteger("mouseflip", (int)(getInvertMouseStatus()));	// flipmouse
 	iniSetInteger("nomousewarp", (int)getMouseWarp());		// mouse warp
@@ -1334,7 +1330,6 @@ bool reloadMPConfig()
 	game.blindMode = BLIND_MODE::NONE;
 
 	// restore group menus enabled setting (as tutorial may override it)
-	setGroupButtonEnabled(war_getGroupsMenuEnabled());
 
 	return true;
 }
