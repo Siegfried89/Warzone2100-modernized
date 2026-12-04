@@ -184,6 +184,18 @@ void textButton(int x0, int y0, int w, int h, const std::string &label, bool sel
 	if (label.empty()) { return; }
 	auto &t = s_text[label];
 	if (!t) { t = std::make_unique<WzText>(WzString::fromUtf8(label), font_regular); }
+	if (t->width() > w - 4)   // (04.12.) passt die Beschriftung nicht (z. B. die Fraktions-Reiter), kleinere Schrift statt Ueberlappen
+	{
+		auto &ts = s_text["\x01small\x01" + label];
+		if (!ts) { ts = std::make_unique<WzText>(WzString::fromUtf8(label), font_small); }
+		if (ts->width() <= w - 2 || ts->width() < t->width())
+		{
+			const int sx = x0 + std::max(1, (w - ts->width()) / 2);
+			const int sy = y0 + (h - ts->lineSize()) / 2 - ts->aboveBase();
+			ts->render(sx, sy, hi ? pal_RGBA(235, 240, 255, 255) : pal_RGBA(190, 196, 236, 255));
+			return;
+		}
+	}
 	const int tx = x0 + (w - t->width()) / 2;
 	const int ty = y0 + (h - t->lineSize()) / 2 - t->aboveBase();
 	t->render(tx, ty, hi ? pal_RGBA(235, 240, 255, 255) : pal_RGBA(190, 196, 236, 255));
