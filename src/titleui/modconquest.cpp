@@ -186,6 +186,13 @@ std::vector<Army> s_armies;
 struct EnemyArmy { int from = -1, target = -1, size = 1; double arrive = 0.0; };
 std::vector<EnemyArmy> s_enemy;
 int s_alertSize = 1;           // Groesse des angreifenden Verbands (Chance, Schwierigkeit)
+// (B8 "Wiederkehrende Sondermissionen wie MechWarrior 4", Konzept-Tabelle): alle 7 Tage in einem Scavenger-Sektor fuer 5 Tage; kein
+// Mindestziel - ein Verband daneben (oder darin) spielt sie oder laesst sie ausrechnen; der Sektor bleibt bei den Scavengern
+enum SpecialType { SP_RESCUE = 0, SP_CONVOY, SP_PILOT, SP_COUNT };
+const char *const SPECIAL_NAME[SP_COUNT] = {N_("Rescue civilians"), N_("Raid oil convoy"), N_("Recover pilot")};
+struct Special { int sector = -1, type = SP_RESCUE; double until = 0.0; };
+Special s_special;
+bool s_battleSpecial = false;  // laufende Schlacht ist eine Sondermission
 int s_selArmy = -1;
 bool s_textsDirty = false;     // Info-Fenster neu beschriften (Verband angekommen usw.)
 // (B11 "Ueber nicht kontrollierte Zonen springen mit Transportern; Abschussgefahr bei Luftabwehr in der Ueberflugzone"): Luftbruecke von
@@ -266,6 +273,7 @@ void saveState()
 	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}}); }
 	j["enemy"] = en;
 	j["alertSize"] = s_alertSize;
+	j["special"] = {{"sector", s_special.sector}, {"type", s_special.type}, {"until", s_special.until}};
 	j["hq"] = {s_d.hq[1], s_d.hq[2]};
 	PHYSFS_mkdir("userdata");
 	saveJSONToFile(j, FILE_STATE);
@@ -277,7 +285,7 @@ void loadState()
 {
 	s_d.strokes.clear();
 	s_fresh = !PHYSFS_exists(FILE_STATE);
-	if (s_fresh) { s_armies.clear(); s_enemy.clear(); return; }
+	if (s_fresh) { s_armies.clear(); s_enemy.clear(); s_special = Special(); return; }
 	auto j = parseJsonFile(FILE_STATE);
 	if (!j.has_value() || !j->is_object()) { return; }
 	for (const auto &a : j->value("strokes", nlohmann::json::array()))
@@ -321,6 +329,13 @@ void loadState()
 		if (ea.target >= 0 && ea.target < static_cast<int>(s_d.sectors.size()) && ea.from >= 0 && ea.from < static_cast<int>(s_d.sectors.size())) { s_enemy.push_back(ea); }
 	}
 	s_alertSize = j->value("alertSize", 1);
+	s_special = Special();
+	if (j->contains("special") && (*j)["special"].is_object())
+	{
+		const auto &sp = (*j)["special"];
+		s_special.sector = sp.value("sector", -1); s_special.type = std::clamp(sp.value("type", 0), 0, SP_COUNT - 1); s_special.until = sp.value("until", 0.0);
+		if (s_special.sector >= static_cast<int>(s_d.sectors.size())) { s_special.sector = -1; }
+	}
 	if (j->contains("hq") && (*j)["hq"].is_array() && (*j)["hq"].size() == 2)
 	{
 		s_d.hq[1] = (*j)["hq"][0].get<int>(); s_d.hq[2] = (*j)["hq"][1].get<int>();
@@ -478,6 +493,54 @@ void showMsg(const std::string &m) { s_msg = m; s_msgTime = realTime; }
 
 // New Paradigm zieht: ein Nachbarsektor seines Gebiets wird angegriffen - eigene Sektoren 3x so oft wie Scavenger-Gebiet. Gegen den
 // Spieler: Meldung mit Wahl (verteidigen = Schlacht, raeumen = Sektor verloren); gegen Scavenger: abstrakt, 65 % Erfolg.
+// eigener Verband im Sektor oder daneben (fuer Sondermissionen), der staerkste zuerst
+int armyNear(int idx)
+{
+	const Sector &t = s_d.sectors[static_cast<size_t>(idx)];
+	int best = -1, bestUnits = -1;
+	for (int i = 0; i < static_cast<int>(s_armies.size()); ++i)
+	{
+		const Army &a = s_armies[static_cast<size_t>(i)];
+		if (a.target >= 0) { continue; }
+		const Sector &h = s_d.sectors[static_cast<size_t>(a.sector)];
+		if (std::abs(h.c - t.c) <= 1 && std::abs(h.r - t.r) <= 1 && armyUnits(a) > bestUnits) { best = i; bestUnits = armyUnits(a); }
+	}
+	return best;
+}
+
+std::string specialReward(int type)
+{
+	switch (type)
+	{
+	case SP_RESCUE: s_c.manpower += 60; return _("+60 manpower (rescued civilians)");
+	case SP_CONVOY: s_c.power += 2000; return _("+2000 energy (captured oil)");
+	default: s_c.manpower += 25; s_c.power += 500; return _("+25 manpower, +500 energy (pilot and intelligence)");
+	}
+}
+
+void specialTick(int day)
+{
+	if (s_special.sector >= 0 && static_cast<double>(day) >= s_special.until)
+	{
+		showMsg(astringf(_("The special mission in %s has expired."), s_d.sectors[static_cast<size_t>(s_special.sector)].name.c_str()));
+		s_special = Special();
+	}
+	if (s_special.sector >= 0 || day % 7 != 0) { return; }
+	std::vector<int> cand;
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+	{
+		const Sector &s = s_d.sectors[static_cast<size_t>(i)];
+		if (s.owner == 3 && s.land >= 0.15f && (nextTo(i, 1) || armyNear(i) >= 0)) { cand.push_back(i); }   // erreichbar: neben eigenem Gebiet
+	}
+	if (cand.empty()) { return; }
+	uint32_t h = static_cast<uint32_t>(day) * 0x9E3779B1u ^ 0xb8u;
+	h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+	s_special.sector = cand[h % cand.size()];
+	s_special.type = static_cast<int>((h >> 7) % SP_COUNT);
+	s_special.until = static_cast<double>(day) + 5.0;
+	showMsg(astringf(_("Special mission in %s: %s (until day %d)."), s_d.sectors[static_cast<size_t>(s_special.sector)].name.c_str(), gettext(SPECIAL_NAME[s_special.type]), static_cast<int>(s_special.until)));
+}
+
 void enemyTurn(int day)
 {
 	std::vector<int> cand;
@@ -589,6 +652,7 @@ void advanceClock()
 			s_c.researchUntil = 0.0;
 			showMsg(astringf(_("Research complete: tech level %d - better units for all strike forces and battles."), s_c.tech));
 		}
+		specialTick(d);
 		if (d - s_c.lastEnemyDay >= ENEMY_EVERY_DAYS)
 		{
 			s_c.lastEnemyDay = d;
@@ -1012,6 +1076,22 @@ bool titleReturn()
 		const int army = s_battleArmy;
 		s_battleArmy = -1;
 		s_fight = -1;
+		if (s_battleSpecial)
+		{
+			// Sondermission: kein Mindestziel - Sieg bringt die Belohnung, der Sektor bleibt bei den Scavengern; der Verband kehrt zurueck
+			s_battleSpecial = false;
+			if (army >= 0 && army < static_cast<int>(s_armies.size())) { armyLosses(army, s_result == 1 ? 15 : (s_result == 0 ? 40 : 0)); }
+			const int type = s_special.type;
+			s_special = Special();
+			s_msg = s_result == 1 ? astringf(_("Special mission accomplished: %s. Energy back: %d"), specialReward(type).c_str(), back)
+			                      : std::string(_("The special mission failed."));
+			s_c.allot = 0; s_c.crew = 0; s_c.defend = false;
+			s_textsDirty = true;
+			saveState();
+			s_msgTime = realTime;
+			s_result = -1;
+			return true;
+		}
 		bool alive = true;
 		if (army >= 0 && army < static_cast<int>(s_armies.size()))
 		{
@@ -1117,7 +1197,7 @@ TITLECODE WzConquestTitleUI::run()
 			const int z = zoomSector;
 			zoomSector = -1;
 			std::string err;
-			if (!launchBattle(z, s_zoomDefend, s_zoomArmy, err)) { s_msg = err; s_msgTime = realTime; }
+			if (!launchBattle(z, s_zoomDefend, s_zoomArmy, err)) { s_msg = err; s_msgTime = realTime; s_battleSpecial = false; }
 		}
 		return TITLECODE_CONTINUE;
 	}
@@ -1204,6 +1284,36 @@ TITLECODE WzConquestTitleUI::run()
 		int hit = -1;
 		for (int i = 0; i < BTN_COUNT; ++i) { if (x >= b[i].x0 && x < b[i].x1 && y >= b[i].y0 && y < b[i].y1) { hit = i; } }
 		// Info-Fenster: Verband verstaerken/verkleinern bzw. am Hauptquartier einen Verband aufstellen
+		// Sondermission im gewaehlten Sektor: spielen / ausrechnen (ein eigener Verband daneben oder darin)
+		if (hit < 0 && s_selArmy < 0 && selected >= 0 && selected == s_special.sector)
+		{
+			const PanelRect pr = infoPanel(l, true);
+			if (x >= pr.x0 && x < pr.x1 && y >= pr.y0 && y < pr.y1)
+			{
+				const int an = armyNear(selected);
+				const auto pb = panelButtons(pr, 2);
+				if (an >= 0 && inBtn(pb[0], x, y))
+				{
+					if (s_c.power < ATTACK_MIN) { showMsg(astringf(_("Not enough energy for the battle (needs %d)"), ATTACK_MIN)); }
+					else { s_battleSpecial = true; s_zoomDefend = false; s_zoomArmy = an; zoomSector = selected; zoomStart = realTime; }
+				}
+				else if (an >= 0 && inBtn(pb[1], x, y))
+				{
+					const Army &na = s_armies[static_cast<size_t>(an)];
+					const int chance = std::clamp(60 + 2 * (armyUnits(na) - 10), 20, 95);
+					uint32_t h = static_cast<uint32_t>(s_c.day * 1000.0) ^ static_cast<uint32_t>(selected) * 2246822519u ^ 0x5ec1a1u;
+					h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12;
+					const bool ok = static_cast<int>(h % 100u) < chance;
+					const int type = s_special.type;
+					s_special = Special();
+					armyLosses(an, ok ? 10 : 30);
+					showMsg(ok ? astringf(_("Special mission accomplished (chance %d %%): %s"), chance, specialReward(type).c_str()) : astringf(_("The special mission failed (chance was %d %%)."), chance));
+					saveState();
+					textsFor = -2;
+				}
+				return TITLECODE_CONTINUE;
+			}
+		}
 		const bool ownSel = selected >= 0 && selected < static_cast<int>(s_d.sectors.size()) && s_d.sectors[static_cast<size_t>(selected)].owner == 1;
 		if (hit < 0 && (s_selArmy >= 0 || ownSel))
 		{
@@ -1719,6 +1829,24 @@ void WzConquestTitleUI::render()
 			iV_Lines(mk, rgba(255, 200, 190, 255));
 		}
 	}
+	// --- Sondermission: pulsierende gelbe Raute im Sektor
+	if (built && s_special.sector >= 0)
+	{
+		float x0, y0, x1, y1; sectorRect(l, s_special.sector, x0, y0, x1, y1);
+		const float cx = (x0 + x1) / 2.f, cy = (y0 + y1) / 2.f, ph = static_cast<float>(realTime % 1200) / 1200.f, r = (x1 - x0) * (0.16f + 0.05f * std::sin(ph * 6.2831853f));
+		const PIELIGHT yc = rgba(255, 220, 60, 255);
+		std::vector<glm::ivec4> d;
+		for (int o = 0; o <= 1; ++o)
+		{
+			const float rr = r + static_cast<float>(o);
+			d.push_back(glm::ivec4(static_cast<int>(cx), static_cast<int>(cy - rr), static_cast<int>(cx + rr), static_cast<int>(cy)));
+			d.push_back(glm::ivec4(static_cast<int>(cx + rr), static_cast<int>(cy), static_cast<int>(cx), static_cast<int>(cy + rr)));
+			d.push_back(glm::ivec4(static_cast<int>(cx), static_cast<int>(cy + rr), static_cast<int>(cx - rr), static_cast<int>(cy)));
+			d.push_back(glm::ivec4(static_cast<int>(cx - rr), static_cast<int>(cy), static_cast<int>(cx), static_cast<int>(cy - rr)));
+		}
+		iV_Lines(d, yc);
+		pie_DrawRoundedBox(cx - 3.f, cy - 3.f, cx + 3.f, cy + 3.f, yc, 3.f);
+	}
 	// --- gewaehlter Sektor: graues Quadrat, das beim Klick hell aufblitzt (wie im Video)
 	if (selected >= 0)
 	{
@@ -1833,6 +1961,7 @@ void WzConquestTitleUI::render()
 		const Sector &s = s_d.sectors[static_cast<size_t>(info)];
 		const bool isHQ = info == selected && isBase(info);
 		const bool canBuildBase = info == selected && s.owner == 1 && !isBase(info);
+		const bool special = info == s_special.sector;
 		if (textsFor != info)
 		{
 			textsFor = info;
@@ -1841,10 +1970,14 @@ void WzConquestTitleUI::render()
 			texts->infoLines[1].setText(WzString::fromUtf8(astringf(_("Terrain: %s"), s.terrain.c_str())), font_regular);
 			texts->infoLines[2].setText(WzString::fromUtf8(astringf(_("Controlled by: %s"), ownerName(s.owner).c_str())), font_regular);
 			texts->infoLines[3].setText(WzString::fromUtf8(astringf(_("Oil fields: %d (+%d energy/day when held)"), s.oil, s.oil * INCOME_PER_OIL)), font_regular);
-			texts->infoLines[4].setText(WzString::fromUtf8(s.owner == 1 ? (info == s_d.hq[1] ? std::string(_("Headquarters: raise a company below")) : (s.base ? std::string(_("Base: raise a company below")) : (s.baseReady > 0.0 ? astringf(_("Base under construction (day %d)"), static_cast<int>(s.baseReady)) : astringf(_("Land: %d %%"), static_cast<int>(s.land * 100.f + 0.5f)))))
+			if (info == s_special.sector)
+			{
+				texts->infoLines[4].setText(WzString::fromUtf8(astringf(_("Special mission: %s (to day %d)"), gettext(SPECIAL_NAME[s_special.type]), static_cast<int>(s_special.until))), font_regular);
+			}
+			else texts->infoLines[4].setText(WzString::fromUtf8(s.owner == 1 ? (info == s_d.hq[1] ? std::string(_("Headquarters: raise a company below")) : (s.base ? std::string(_("Base: raise a company below")) : (s.baseReady > 0.0 ? astringf(_("Base under construction (day %d)"), static_cast<int>(s.baseReady)) : astringf(_("Land: %d %%"), static_cast<int>(s.land * 100.f + 0.5f)))))
 			                                                         : std::string(_("Select a strike force, then click here"))), font_regular);
 		}
-		const PanelRect pr = infoPanel(l, isHQ || canBuildBase);
+		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || (special && info == selected));
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 		const float px = pr.x0, py = pr.y0, ph = pr.y1 - pr.y0;
 		pie_DrawRoundedBox(px, py, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
@@ -1853,6 +1986,14 @@ void WzConquestTitleUI::render()
 		texts->infoName.render(px + 22.f, ty, rgba(150, 255, 170, 255));
 		ty += 10.f;
 		for (auto &t : texts->infoLines) { ty += lh; t.render(px + 22.f, ty, rgba(200, 236, 210, 255)); }
+		if (special && info == selected)
+		{
+			const int an = armyNear(info);
+			const auto pb = panelButtons(pr, 2);
+			const int chance = an >= 0 ? std::clamp(60 + 2 * (armyUnits(s_armies[static_cast<size_t>(an)]) - 10), 20, 95) : 0;
+			drawBtn(pb[0], an >= 0 ? std::string(_("Play mission")) : std::string(_("No strike force near")), an >= 0, rgba(110, 80, 20, 235), rgba(150, 110, 30, 245), texts->armyBtn[0], font_regular_bold);
+			drawBtn(pb[1], an >= 0 ? astringf(_("Calculate (%d %%)"), chance) : std::string("-"), an >= 0, rgba(30, 60, 66, 235), rgba(70, 110, 120, 245), texts->armyBtn[1], font_regular_bold);
+		}
 		if (canBuildBase)
 		{
 			const auto pb = panelButtons(pr, 1);
