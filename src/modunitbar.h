@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// MOD (Nutzer 04.12. 21:25 "Die Modelle werden in einer unteren Leiste (wie bei StarCraft 1) in einem leuchtend gruenen Gitternetz angezeigt.
+// Und klein, sodass 3 uebereinander und viele nebeneinander Platz haben. Im Prinzip genau wie in StarCraft 1."): Auswahl-Leiste unten.
+// Jede ausgewaehlte Einheit als Drahtgitter-Bild ihres echten Modells (Rumpf, Antrieb, Tuerme) - Farbe nach Lebenspunkten wie in StarCraft
+// (gruen -> gelb -> rot). Eine einzelne Einheit gross mit Namen und Lebensbalken. Klick = nur diese Einheit, Umschalt+Klick = abwaehlen,
+// Strg+Klick = alle gleichen Einheiten der Auswahl. Der Rahmen der Leiste kommt spaeter aus Supreme Commander.
+#pragma once
+
+namespace modunitbar
+{
+/// jedes Bild im Spiel (hci): Leiste anlegen/zeigen
+void tick();
+/// Spielende / Menue
+void shutdown();
+}
