@@ -1536,15 +1536,16 @@ static void wallStubOrient(WorldMapState& mapState, STRUCTURE *psT)
 	{
 		return;
 	}
-	const Vector2i m = map_coord(psT->pos.xy());
 	static const int dx[4] = {-1, 0, 1, 0};   // W, S, O, N - Reihenfolge der Vierteldrehungen
 	static const int dy[4] = {0, 1, 0, -1};
 	bool wall[4] = {false, false, false, false};
 	int n = 0;
 	for (int k = 0; k < 4; ++k)
 	{
-		if (!tileOnMap(mapState, m.x + dx[k], m.y + dy[k])) { continue; }
-		const STRUCTURE *s = castStructure(mapTile(mapState, m.x + dx[k], m.y + dy[k])->psObject);
+		// Nachbar eine Original-Kachel weiter (DIST_TILE - auch in der Viertel-Fassung, wo ein Bauwerk mehrere Felder belegt)
+		const Vector2i m = map_coord(psT->pos.xy() + Vector2i(dx[k], dy[k]) * DIST_TILE);
+		if (!tileOnMap(mapState, m.x, m.y)) { continue; }
+		const STRUCTURE *s = castStructure(mapTile(mapState, m.x, m.y)->psObject);
 		if (s == nullptr || s == psT || !aiCheckAlliances(psT->player, s->player)) { continue; }
 		const STRUCTURE_TYPE t = s->pStructureType->type;
 		if (t == REF_WALL || t == REF_WALLCORNER || t == REF_GATE || s->pStructureType->wallStubs != 0)

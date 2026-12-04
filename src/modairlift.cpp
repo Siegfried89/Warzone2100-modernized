@@ -713,7 +713,9 @@ static void drawAtcLights(const glm::mat4 &viewMatrix)
 		if (slice < 800u || slice >= 1200u) { return spec != 2; }
 		return true;
 	};
-	static const int L[9][3] = { {0, 0, 0}, {128, 128, 2}, {128, -128, 2}, {-128, 128, 2}, {-128, -128, 2}, {64, 64, 1}, {64, -64, 1}, {-64, 64, 1}, {-64, -64, 1} };
+	// Lage in Original-Kacheln (DIST_TILE, auch in der Viertel-Fassung): aussen +-1 Kachel, innen +-1/2
+	const int A = DIST_TILE, I = DIST_TILE / 2;
+	const int L[9][3] = { {0, 0, 0}, {A, A, 2}, {A, -A, 2}, {-A, A, 2}, {-A, -A, 2}, {I, I, 1}, {I, -I, 1}, {-I, I, 1}, {-I, -I, 1} };
 	const int frames = std::max(1, static_cast<int>(imd->numFrames));
 	const int frame = static_cast<int>((graphicsTime / 120u) % static_cast<unsigned>(frames));
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
@@ -721,7 +723,7 @@ static void drawAtcLights(const glm::mat4 &viewMatrix)
 		for (const STRUCTURE *s : gameWorld.objects.structures[p])
 		{
 			if (s == nullptr || s->died || !s->pStructureType->transportFactory || s->status != SS_BUILT || !s->visibleForLocalDisplay()) { continue; }
-			const int cx = s->pos.x, cy = s->pos.y + 2 * TILE_UNITS;   // Landezone zwei Felder vor (suedlich) dem Turm
+			const int cx = s->pos.x, cy = s->pos.y + 2 * DIST_TILE;   // Landezone zwei Felder vor (suedlich) dem Turm
 			for (const auto &l : L)
 			{
 				if (!lit(l[2])) { continue; }
