@@ -34,16 +34,22 @@
 #include "hci.h"
 #include "multiplay.h"
 #include "objmem.h"
+#include "order.h"
+#include "radar.h"
+#include "levels.h"
+#include "loop.h"
+#include "scores.h"
+#include "lib/gamelib/gtime.h"
+#include "lib/sound/audio.h"
+#include "lib/sound/audio_id.h"
+#include "lib/ivis_opengl/bitimage.h"
+#include <physfs.h>
 #include "stats.h"
 
 namespace modunitbar
 {
 namespace
 {
-constexpr int ROWS = 3;
-constexpr int CELL = 40;          // Kachel (virtuelle Punkte)
-constexpr int GAP = 3;
-constexpr int PAD = 8;
 
 // ---------------------------------------------------------------- Drahtgitter
 struct Wire { std::vector<glm::vec4> seg; };   // Strecken in -1..1 (y nach unten)
@@ -182,7 +188,142 @@ int healthPct(const DROID *d)
 	return std::clamp(static_cast<int>(static_cast<uint64_t>(d->body) * 100 / mx), 0, 100);
 }
 
-// ---------------------------------------------------------------- Leiste
+// ---------------------------------------------------------------- Supreme-Commander-Bilder (nur im lokalen Mod-Paket)
+// Reihenfolge = w/scui.py (images/scui.img)
+enum Img { I_STRIP, I_STRIPLINE, I_CORNER_L, I_CORNER_R, I_MFD, I_UNITS_L, I_UNITS_M, I_UNITS_R, I_ORDERS, I_EMPTY, I_BTNGLOW, I_UNITGLOW, I_ORDER0 };
+enum Ord { O_STOP, O_PATROL, O_REPAIR, O_FERRY, O_RECLAIM, O_ATTACK, O_RETURNFIRE, O_RETALIATE, O_HOLDFIRE, O_MOVE, O_GUARD, O_STAND, O_COUNT };
+enum Var { V_UP, V_OVER, V_DOWN, V_SEL };
+
+IMAGEFILE *s_img = nullptr;
+bool s_tried = false;
+
+bool art()
+{
+	if (!s_tried)
+	{
+		s_tried = true;
+		if (PHYSFS_exists("images/scui.img"))
+		{
+			s_img = iV_LoadImageFile("images/scui.img");
+			if (s_img != nullptr && s_img->numImages() < static_cast<size_t>(I_ORDER0 + O_COUNT * 4)) { iV_FreeImageFile(s_img); s_img = nullptr; }
+		}
+	}
+	return s_img != nullptr;
+}
+
+void img(int id, int x, int y, int w, int h, uint8_t alpha = 255)
+{
+	if (w <= 0 || h <= 0 || !art()) { return; }
+	iV_DrawImageFileAnisotropic(s_img, static_cast<UWORD>(id), x, y, Vector2f(static_cast<float>(w), static_cast<float>(h)), defaultProjectionMatrix(), alpha);
+}
+
+void box(int x0, int y0, int x1, int y1, PIELIGHT c)
+{
+	if (x1 > x0 && y1 > y0) { pie_UniTransBoxFill(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x1), static_cast<float>(y1), c); }
+}
+
+// ---------------------------------------------------------------- Aufteilung der Leiste (virtuelle Punkte)
+// Supreme Commander (Bildschirm unten): schwarzer Balken ueber die ganze Breite, links das Multifunktionsfeld (hier hinter den
+// Sechseck-Knoepfen), in der Mitte das Einheitenfeld, rechts das Befehlsfeld; die Minikarte behaelt ihren Rahmen ganz rechts.
+constexpr int HS = 160;            // Hoehe des Balkens (SupCom: 216 von 768 Bildpunkten, hier bei 1080 Zeilen rund ein Fuenftel)
+constexpr int ROWS = 3;
+constexpr int CELL = 33;           // Kachel im Gitter
+constexpr int GAP = 3;
+
+struct Layout
+{
+	int W = 0, H = 0, y0 = 0;
+	int mfdX = 0, mfdY = 0, mfdS = 0;
+	int panX0 = 0, panY0 = 0, panX1 = 0, panY1 = 0;
+	int ordX = 0, ordY = 0, ordW = 0, ordH = 0;
+	int gridX0 = 0, gridY0 = 0, gridX1 = 0, gridY1 = 0;
+};
+
+Layout layout()
+{
+	Layout L;
+	L.W = static_cast<int>(screenWidth);
+	L.H = static_cast<int>(screenHeight);
+	L.y0 = L.H - HS;
+	L.mfdS = HS - 8;
+	L.mfdX = std::max(0, RET_X + RET_FORMWIDTH / 2 - L.mfdS / 2);
+	L.mfdY = L.H - L.mfdS - 4;
+	int rx = L.W - 8;
+	if (const std::shared_ptr<WIDGET> r = getRadarWidget())
+	{
+		if (r->visible()) { rx = r->x() + 6; }
+	}
+	L.ordH = HS - 4;
+	L.ordW = static_cast<int>(std::lround(160.0 * L.ordH / 220.0));
+	L.ordX = rx - 6 - L.ordW;
+	L.ordY = L.y0 + 2;
+	L.panX0 = L.mfdX + L.mfdS + 6;
+	L.panX1 = L.ordX - 6;
+	L.panY0 = L.y0 + 4;
+	L.panY1 = L.H - 2;
+	L.gridX0 = L.panX0 + 12;
+	L.gridX1 = L.panX1 - 12;
+	L.gridY0 = L.panY0 + 9;
+	L.gridY1 = L.gridY0 + ROWS * (CELL + GAP) - GAP;   // darunter bleibt der Energiebalken frei
+	return L;
+}
+
+bool stripWanted()
+{
+	return selectedPlayer < MAX_PLAYERS && getWidgetsStatus() && intMode != INT_DESIGN && intMode != INT_INTELMAP && intMode != INT_MISSIONRES;
+}
+
+// ---------------------------------------------------------------- Hintergrund (ganz hinten im Bildschirm der Spieloberflaeche)
+class Strip : public WIDGET
+{
+public:
+	void display(int, int) override
+	{
+		const Layout L = layout();
+		if (!art())
+		{
+			// ohne Mod-Paket: schlichter dunkler Balken
+			box(0, L.y0, L.W, L.H, pal_RGBA(6, 9, 11, 235));
+			box(0, L.y0, L.W, L.y0 + 1, pal_RGBA(70, 110, 115, 255));
+			return;
+		}
+		img(I_STRIP, 0, L.y0 - 1, L.W, HS + 1);
+		const int cs = 33;   // Ecken 48 SupCom-Punkte
+		img(I_STRIPLINE, cs, L.y0 - 6, L.W - 2 * cs, 8);
+		img(I_CORNER_L, 0, L.y0 - cs, cs, cs);
+		img(I_CORNER_R, L.W - cs, L.y0 - cs, cs, cs);
+		img(I_MFD, L.mfdX, L.mfdY, L.mfdS, L.mfdS);
+		// Einheitenfeld: Kappen links/rechts, Mitte gestreckt
+		const int ph = L.panY1 - L.panY0, cw = static_cast<int>(std::lround(80.0 * ph / 132.0));
+		if (L.panX1 - L.panX0 > 2 * cw)
+		{
+			img(I_UNITS_L, L.panX0, L.panY0, cw, ph);
+			img(I_UNITS_M, L.panX0 + cw, L.panY0, L.panX1 - L.panX0 - 2 * cw, ph);
+			img(I_UNITS_R, L.panX1 - cw, L.panY0, cw, ph);
+		}
+		img(I_ORDERS, L.ordX, L.ordY, L.ordW, L.ordH);
+		drawClock(L);
+	}
+
+private:
+	/// Kartenname und Spielzeit oben rechts im Einheitenfeld (lagen frueher links unten im Bild - jetzt unter dem Balken)
+	void drawClock(const Layout &L)
+	{
+		if (gamePaused()) { return; }
+		char t[255];
+		const bool showMs = gameTimeGetMod() < Rational(1, 4);
+		getAsciiTime(t, showMs ? graphicsTime : gameTime, showMs);
+		m_time.setText(WzString::fromUtf8(t), font_small);
+		m_map.setText(WzString::fromUtf8(mapNameWithoutTechlevel(getLevelName())), font_small);
+		const int right = L.panX1 - 14, top = L.panY0 + 4;
+		m_time.render(static_cast<float>(right - m_time.width()), static_cast<float>(top - m_time.aboveBase()), pal_RGBA(150, 200, 205, 255));
+		m_map.render(static_cast<float>(right - m_time.width() - 12 - m_map.width()), static_cast<float>(top - m_map.aboveBase()), pal_RGBA(110, 140, 145, 255));
+	}
+
+	WzText m_time, m_map;
+};
+
+// ---------------------------------------------------------------- Einheiten-Gitter
 class Bar : public WIDGET
 {
 public:
@@ -193,37 +334,37 @@ public:
 	{
 		if (modelCacheStale(s_gen)) { s_cache.clear(); }
 		const int x0 = xOffset + x(), y0 = yOffset + y(), w = width(), h = height();
-		if (ids.empty()) { return; }
-		// Rahmen (Platzhalter, bis die Supreme-Commander-Leiste kommt): dunkles Metall mit hellem Rand
-		pie_UniTransBoxFill(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x0 + w), static_cast<float>(y0 + h), pal_RGBA(10, 18, 14, 215));
-		iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, pal_RGBA(110, 130, 120, 230));
-		iV_Box(x0 + 2, y0 + 2, x0 + w - 3, y0 + h - 3, pal_RGBA(40, 70, 50, 200));
 		std::vector<DROID *> ds;
 		for (uint32_t id : ids) { if (DROID *d = IdToDroid(gameWorld.objects, id, selectedPlayer)) { ds.push_back(d); } }
+		if (ds.empty()) { return; }
 		if (ds.size() == 1)
 		{
 			// eine Einheit: gross mit Namen und Lebensbalken
 			DROID *d = ds[0];
 			const int pct = healthPct(d);
-			const int big = h - 2 * PAD;
-			pie_UniTransBoxFill(static_cast<float>(x0 + PAD), static_cast<float>(y0 + PAD), static_cast<float>(x0 + PAD + big), static_cast<float>(y0 + PAD + big), pal_RGBA(4, 12, 6, 230));
-			drawWire(wireFor(d), x0 + PAD + big / 2, y0 + PAD + big / 2, big * 44 / 100, pct);
+			const int big = h;
+			box(x0, y0, x0 + big, y0 + big, pal_RGBA(2, 8, 4, 200));
+			if (art()) { img(I_UNITGLOW, x0, y0, big, big, 22); }
+			drawWire(wireFor(d), x0 + big / 2, y0 + big / 2, big * 44 / 100, pct);
+			const int tx = x0 + big + 14;
 			m_name.setText(WzString::fromUtf8(droidGetName(d)), font_regular_bold);
-			m_name.render(static_cast<float>(x0 + 2 * PAD + big), static_cast<float>(y0 + PAD + 16), healthColour(pct, 255));
+			m_name.render(static_cast<float>(tx), static_cast<float>(y0 + 18), healthColour(pct, 255));
 			m_info.setText(WzString::fromUtf8(astringf("%d %%  (%u / %u)", pct, d->body, d->originalBody)), font_regular);
-			m_info.render(static_cast<float>(x0 + 2 * PAD + big), static_cast<float>(y0 + PAD + 40), pal_RGBA(200, 230, 210, 255));
-			const int bx0 = x0 + 2 * PAD + big, bx1 = x0 + w - PAD, by = y0 + PAD + 52;
-			pie_UniTransBoxFill(static_cast<float>(bx0), static_cast<float>(by), static_cast<float>(bx1), static_cast<float>(by + 8), pal_RGBA(30, 40, 34, 230));
-			pie_UniTransBoxFill(static_cast<float>(bx0), static_cast<float>(by), static_cast<float>(bx0 + (bx1 - bx0) * pct / 100), static_cast<float>(by + 8), healthColour(pct, 230));
+			m_info.render(static_cast<float>(tx), static_cast<float>(y0 + 42), pal_RGBA(200, 230, 210, 255));
+			const int bx0 = tx, bx1 = std::min(x0 + w, tx + 300), by = y0 + 54;
+			box(bx0, by, bx1, by + 8, pal_RGBA(30, 40, 34, 230));
+			box(bx0, by, bx0 + (bx1 - bx0) * pct / 100, by + 8, healthColour(pct, 230));
 			return;
 		}
 		for (size_t i = 0; i < ds.size(); ++i)
 		{
 			const int c = static_cast<int>(i) / ROWS, r = static_cast<int>(i) % ROWS;
 			if (c >= cols) { break; }
-			const int cx0 = x0 + PAD + c * (CELL + GAP), cy0 = y0 + PAD + r * (CELL + GAP);
+			const int cx0 = x0 + c * (CELL + GAP), cy0 = y0 + r * (CELL + GAP);
 			const bool over = mouseX() >= cx0 && mouseX() < cx0 + CELL && mouseY() >= cy0 && mouseY() < cy0 + CELL;
-			pie_UniTransBoxFill(static_cast<float>(cx0), static_cast<float>(cy0), static_cast<float>(cx0 + CELL), static_cast<float>(cy0 + CELL), over ? pal_RGBA(20, 50, 28, 240) : pal_RGBA(4, 12, 6, 230));
+			box(cx0, cy0, cx0 + CELL, cy0 + CELL, pal_RGBA(3, 12, 6, 220));
+			iV_Box(cx0, cy0, cx0 + CELL - 1, cy0 + CELL - 1, pal_RGBA(30, 70, 40, 200));
+			if (over && art()) { img(I_UNITGLOW, cx0 - 4, cy0 - 4, CELL + 8, CELL + 8, 60); }
 			drawWire(wireFor(ds[i]), cx0 + CELL / 2, cy0 + CELL / 2, CELL * 42 / 100, healthPct(ds[i]));
 		}
 	}
@@ -231,8 +372,8 @@ public:
 	void clicked(W_CONTEXT *psContext, WIDGET_KEY) override
 	{
 		const int mx = psContext->mx - x(), my = psContext->my - y();
-		const int c = (mx - PAD) / (CELL + GAP), r = (my - PAD) / (CELL + GAP);
-		if (mx < PAD || my < PAD || c < 0 || r < 0 || r >= ROWS) { return; }
+		const int c = mx / (CELL + GAP), r = my / (CELL + GAP);
+		if (mx < 0 || my < 0 || r >= ROWS) { return; }
 		const size_t i = static_cast<size_t>(c * ROWS + r);
 		if (i >= ids.size() || ids.size() == 1) { return; }
 		DROID *d = IdToDroid(gameWorld.objects, ids[i], selectedPlayer);
@@ -254,46 +395,208 @@ private:
 	WzText m_name, m_info;
 };
 
-std::shared_ptr<W_SCREEN> s_screen;
-std::shared_ptr<Bar> s_bar;
+// ---------------------------------------------------------------- Befehlsfeld (4 Reihen x 3, Platz-Lage wie orders_bmp_layout.lua)
+struct Slot { Ord ord; int lx, ly; const char *tip; };
+const Slot SLOTS[12] = {
+	{O_STOP, 7, 12, "Stopp – alle Befehle abbrechen"},
+	{O_PATROL, 57, 12, "Patrouille – der nächste Bewegungsbefehl wird eine Patrouille zwischen beiden Punkten"},
+	{O_GUARD, 106, 12, "Diese Stelle bewachen"},
+	{O_REPAIR, 7, 63, "Zur Reparatur fahren"},
+	{O_FERRY, 57, 63, "Zurück zur Basis"},
+	{O_RECLAIM, 106, 63, "Recyceln (braucht eine Fabrik oder Reparaturanlage)"},
+	{O_RETURNFIRE, 6, 111, "Feuer frei"},
+	{O_RETALIATE, 56, 111, "Nur das Feuer erwidern"},
+	{O_HOLDFIRE, 106, 111, "Feuer einstellen"},
+	{O_ATTACK, 6, 161, "Verfolgen – Ziele verfolgen"},
+	{O_MOVE, 56, 161, "Nur kurz nachsetzen"},
+	{O_STAND, 106, 161, "Position halten – nie verfolgen"},
+};
 
-void ensureScreen()
+template <typename F>
+void forEachSelected(F f)
 {
-	if (s_screen) { return; }
-	auto screen = W_SCREEN::make();
-	screen->psForm->hide();   // verborgene Wurzel = durchlaessig fuer Mausklicks
-	auto bar = std::make_shared<Bar>();
-	screen->psForm->attach(bar);
-	widgRegisterOverlayScreenOnTopOfScreen(screen, psWScreen);
-	s_screen = screen;
-	s_bar = bar;
+	if (selectedPlayer >= MAX_PLAYERS) { return; }
+	for (DROID *d : gameWorld.objects.droids[selectedPlayer])
+	{
+		if (d != nullptr && !d->died && d->selected && !d->isTransporter()) { f(d); }
+	}
+}
+
+bool anySelected()
+{
+	bool any = false;
+	forEachSelected([&](DROID *) { any = true; });
+	return any;
+}
+
+/// Zustandsknopf: leuchtet, wenn alle ausgewaehlten Einheiten so eingestellt sind
+bool ordActive(Ord o)
+{
+	SECONDARY_ORDER sec;
+	SECONDARY_STATE st;
+	switch (o)
+	{
+	case O_PATROL: sec = DSO_PATROL; st = DSS_PATROL_SET; break;
+	case O_RETURNFIRE: sec = DSO_ATTACK_LEVEL; st = DSS_ALEV_ALWAYS; break;
+	case O_RETALIATE: sec = DSO_ATTACK_LEVEL; st = DSS_ALEV_ATTACKED; break;
+	case O_HOLDFIRE: sec = DSO_ATTACK_LEVEL; st = DSS_ALEV_NEVER; break;
+	case O_ATTACK: sec = DSO_HALTTYPE; st = DSS_HALT_PURSUE; break;
+	case O_MOVE: sec = DSO_HALTTYPE; st = DSS_HALT_GUARD; break;
+	case O_STAND: sec = DSO_HALTTYPE; st = DSS_HALT_HOLD; break;
+	case O_REPAIR: sec = DSO_RETURN_TO_LOC; st = DSS_RTL_REPAIR; break;
+	case O_FERRY: sec = DSO_RETURN_TO_LOC; st = DSS_RTL_BASE; break;
+	default: return false;
+	}
+	bool all = true, any = false;
+	forEachSelected([&](DROID *d) { any = true; all = all && secondaryGetState(d, sec, ModeQueue) == st; });
+	return any && all;
+}
+
+void setSecondary(SECONDARY_ORDER sec, SECONDARY_STATE st)
+{
+	forEachSelected([&](DROID *d) { secondarySetState(d, gameWorld.objects, sec, st); });
+}
+
+void runOrd(Ord o)
+{
+	switch (o)
+	{
+	case O_STOP: forEachSelected([](DROID *d) { orderDroid(d, DORDER_STOP, ModeQueue); }); break;
+	case O_PATROL: setSecondary(DSO_PATROL, ordActive(O_PATROL) ? DSS_NONE : DSS_PATROL_SET); break;
+	case O_GUARD: forEachSelected([](DROID *d) { orderDroidLoc(d, DORDER_GUARD, d->pos.x, d->pos.y, ModeQueue); }); break;
+	case O_REPAIR: setSecondary(DSO_RETURN_TO_LOC, DSS_RTL_REPAIR); break;
+	case O_FERRY: setSecondary(DSO_RETURN_TO_LOC, DSS_RTL_BASE); break;
+	case O_RECLAIM: setSecondary(DSO_RECYCLE, DSS_RECYCLE_SET); break;
+	case O_RETURNFIRE: setSecondary(DSO_ATTACK_LEVEL, DSS_ALEV_ALWAYS); break;
+	case O_RETALIATE: setSecondary(DSO_ATTACK_LEVEL, DSS_ALEV_ATTACKED); break;
+	case O_HOLDFIRE: setSecondary(DSO_ATTACK_LEVEL, DSS_ALEV_NEVER); break;
+	case O_ATTACK: setSecondary(DSO_HALTTYPE, DSS_HALT_PURSUE); break;
+	case O_MOVE: setSecondary(DSO_HALTTYPE, DSS_HALT_GUARD); break;
+	case O_STAND: setSecondary(DSO_HALTTYPE, DSS_HALT_HOLD); break;
+	default: break;
+	}
+}
+
+class OrderBtn : public WIDGET
+{
+public:
+	explicit OrderBtn(int slot) : m_slot(slot) {}
+
+	void display(int xOffset, int yOffset) override
+	{
+		const int x0 = xOffset + x(), y0 = yOffset + y(), w = width(), h = height();
+		if (!anySelected())
+		{
+			img(I_EMPTY, x0, y0, w, h);
+			return;
+		}
+		const Ord o = SLOTS[m_slot].ord;
+		const bool over = mouseX() >= x0 && mouseX() < x0 + w && mouseY() >= y0 && mouseY() < y0 + h;
+		const bool down = over && mouseDown(MOUSE_LMB);
+		const Var v = down ? V_DOWN : (ordActive(o) ? V_SEL : (over ? V_OVER : V_UP));
+		if (!art())
+		{
+			box(x0, y0, x0 + w, y0 + h, v == V_SEL ? pal_RGBA(40, 120, 90, 230) : pal_RGBA(20, 30, 34, 230));
+			iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, over ? pal_RGBA(150, 230, 220, 255) : pal_RGBA(70, 110, 115, 255));
+			return;
+		}
+		img(I_ORDER0 + static_cast<int>(o) * 4 + static_cast<int>(v), x0, y0, w, h);
+	}
+
+	void clicked(W_CONTEXT *, WIDGET_KEY key) override
+	{
+		if (key != WKEY_PRIMARY || !anySelected()) { return; }
+		runOrd(SLOTS[m_slot].ord);
+		audio_PlayTrack(ID_SOUND_SELECT);
+	}
+
+	std::string getTip() override { return anySelected() ? std::string(SLOTS[m_slot].tip) : std::string(); }
+
+private:
+	int m_slot;
+};
+
+// ---------------------------------------------------------------- Anlegen im Bildschirm der Spieloberflaeche
+std::weak_ptr<W_SCREEN> s_owner;
+std::shared_ptr<Strip> s_strip;
+std::shared_ptr<Bar> s_bar;
+std::vector<std::shared_ptr<OrderBtn>> s_btns;
+
+void detach()
+{
+	for (const std::shared_ptr<WIDGET> &w : std::vector<std::shared_ptr<WIDGET>>{s_strip, s_bar})
+	{
+		if (w && w->parent()) { w->parent()->detach(w.get()); }
+	}
+	for (const auto &b : s_btns) { if (b && b->parent()) { b->parent()->detach(b.get()); } }
+	s_strip.reset();
+	s_bar.reset();
+	s_btns.clear();
+	s_owner.reset();
+}
+
+void ensureWidgets()
+{
+	if (!psWScreen) { return; }
+	if (s_strip && s_owner.lock() == psWScreen) { return; }
+	detach();
+	s_strip = std::make_shared<Strip>();
+	s_strip->id = 0x5C0B0000;
+	psWScreen->psForm->attach(s_strip, WIDGET::ChildZPos::Back);   // unter allen Knoepfen und Fenstern
+	s_bar = std::make_shared<Bar>();
+	s_bar->id = 0x5C0B0001;
+	psWScreen->psForm->attach(s_bar);
+	for (int i = 0; i < 12; ++i)
+	{
+		auto b = std::make_shared<OrderBtn>(i);
+		b->id = static_cast<UDWORD>(0x5C0B0010 + i);
+		psWScreen->psForm->attach(b);
+		s_btns.push_back(b);
+	}
+	s_owner = psWScreen;
 }
 } // namespace
 
 void tick()
 {
-	if (selectedPlayer >= MAX_PLAYERS || !getWidgetsStatus()) { if (s_bar) { s_bar->hide(); } return; }
-	ensureScreen();
+	if (!stripWanted())
+	{
+		if (s_strip) { s_strip->hide(); s_bar->hide(); for (auto &b : s_btns) { b->hide(); } }
+		return;
+	}
+	ensureWidgets();
+	if (!s_strip) { return; }
+	const Layout L = layout();
+	s_strip->setGeometry(0, L.y0, L.W, HS);   // Ecken und Kante darueber zeichnet display() ausserhalb (Klicks dort gehen in die Welt)
+	s_strip->show();
+	const double k = L.ordH / 220.0;
+	for (int i = 0; i < 12; ++i)
+	{
+		const int bs = static_cast<int>(std::lround(48 * k));
+		s_btns[static_cast<size_t>(i)]->setGeometry(L.ordX + static_cast<int>(std::lround(SLOTS[i].lx * k)), L.ordY + static_cast<int>(std::lround(SLOTS[i].ly * k)), bs, bs);
+		s_btns[static_cast<size_t>(i)]->show();
+	}
 	std::vector<uint32_t> ids;
 	for (const DROID *d : gameWorld.objects.droids[selectedPlayer]) { if (d != nullptr && d->selected && !d->died) { ids.push_back(d->id); } }
 	Bar &b = *s_bar;
-	if (ids.empty()) { b.ids.clear(); b.hide(); return; }
-	const int W = static_cast<int>(screenWidth), H = static_cast<int>(screenHeight);
-	const int maxCols = std::max(4, (W * 55 / 100 - 2 * PAD) / (CELL + GAP));
-	const int need = (static_cast<int>(ids.size()) + ROWS - 1) / ROWS;
-	b.cols = std::min(maxCols, need);
-	const int bw = ids.size() == 1 ? 360 : 2 * PAD + std::max(b.cols, 4) * (CELL + GAP) - GAP;
-	const int bh = 2 * PAD + ROWS * (CELL + GAP) - GAP;
-	b.setGeometry((W - bw) / 2, H - bh - 30, bw, bh);   // ueber dem Energiebalken
+	// SupCom: im Einheitenfeld stehen beim Bauen die Bauoptionen - das WZ-Bau-/Fabrikfenster liegt dort, dann ruht das Gitter
+	if (ids.empty() || widgGetFromID(psWScreen, IDOBJ_FORM) != nullptr) { b.ids.clear(); b.hide(); return; }
+	b.cols = std::max(1, (L.gridX1 - L.gridX0 + GAP) / (CELL + GAP));
+	b.setGeometry(L.gridX0, L.gridY0, L.gridX1 - L.gridX0, L.gridY1 - L.gridY0);
 	b.ids.swap(ids);
 	b.show();
 }
 
+bool ownsClock()
+{
+	return s_strip != nullptr && s_strip->visible();
+}
+
 void shutdown()
 {
-	if (s_screen) { widgRemoveOverlayScreen(s_screen); }
-	s_bar.reset();
-	s_screen.reset();
+	detach();
 	s_cache.clear();
+	if (s_img != nullptr) { iV_FreeImageFile(s_img); s_img = nullptr; }
+	s_tried = false;
 }
 }
