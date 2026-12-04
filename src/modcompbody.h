@@ -240,6 +240,8 @@ Totals totals(const Def &d);
 /// speichern (Datei im Benutzerordner) und - im Spiel - sofort als Rumpf anmelden bzw. aktualisieren; d.id wird bei neuen Entwuerfen vergeben
 bool save(Def &d, std::string &err);
 /// loeschen (Datei weg, Rumpf nicht mehr baubar)
+/// (04.12.) geloeschten Rumpf aus dem Papierkorb zurueckholen
+bool undelete(const std::string &id, std::string &err);
 bool remove(const std::string &id, std::string &err);
 /// (Wunsch 27.11. 23:19 "alle Animationen, auch ganze Animationssets, in einer aufploppenden Liste"): eigene Saetze im Benutzerordner
 /// (userdata/animsets/<name>.json) - die ganze Animation eines Rumpfes (je Teil: haengt an, Drehpunkt, Baustein, Posen), Teile wie beim Speichern

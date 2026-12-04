@@ -17,6 +17,7 @@
 #include <nlohmann/json.hpp> // Must come before WZ includes
 
 #include "titleui.h"
+#include "../modbackup.h"   // MOD (04.12.): automatische Sicherungen
 #include "lib/framework/frame.h"
 #include "lib/framework/file.h"
 #include "lib/framework/physfs_ext.h"
@@ -56,6 +57,12 @@ constexpr unsigned ID_NEW = 4599400, ID_UPDATE = 4599401, ID_RENAME = 4599402, I
 constexpr unsigned ID_PREV = 4599406, ID_NEXT = 4599407, ID_BACK = 4599408, ID_EDIT = 4599409, ID_INFO = 4599410, ID_DESIGNER = 4599411, ID_HEAD = 4599500;
 constexpr unsigned ID_FORGE = 4599412;   // (23.11. 04:23) Rumpf-Baukasten
 constexpr unsigned ID_DIM = 4599590;
+// (Wunsch 04.12. 14:19 "Sicherheitsabfrage zum Loeschen ... automatische Backup-Sicherungsfunktion fuer Flotten und Designs"):
+// Rueckfrage vor dem Loeschen, Papierkorb fuer Flotten und Rumpfe, Sicherungen zum Zurueckspielen (modbackup)
+constexpr unsigned ID_ASK_YES = 4599430, ID_ASK_NO = 4599431, ID_ASK_BG = 4599432, ID_VIEW_BIN = 4599433, ID_VIEW_BK = 4599434;
+constexpr unsigned ID_BK_AREA = 4599440;   // + Bereich (4)
+constexpr unsigned ID_ROW = 4599700;       // + Zeile (Papierkorb / Sicherungen)
+constexpr unsigned ID_LPREV = 4599436, ID_LNEXT = 4599437;
 constexpr int LINE_H = 22;
 constexpr int DESIGN_ROWS = 15;
 const char *const FILE_FLEETS = "userdata/fleets.json";
@@ -64,6 +71,19 @@ const char *const TAGS[] = {"mp", "campaign"};
 nlohmann::json s_doc;          // {"version":1, "active":"Name", "fleets":[{"name":..., "fav":bool, "designs":[...]}]}
 std::string s_info;
 std::vector<int> s_lineToDesign;   // Zeile -> Index in designs der gewaehlten Flotte
+
+// (04.12.) Rueckfrage, Papierkorb, Sicherungen
+enum AskKind { ASK_NONE = 0, ASK_DEL_FLEET, ASK_RESTORE };
+int s_ask = ASK_NONE;
+int s_view = 0;          // rechte Seite: 0 Entwuerfe, 1 Papierkorb, 2 Sicherungen
+int s_bkArea = 0;        // Sicherungen: 0 Flotten, 1 Entwuerfe Gefecht, 2 Entwuerfe Kampagne, 3 Rumpfe
+int s_listPage = 0;
+struct RowAct { int kind; int index; std::string id; };   // kind 0 Flotte aus dem Papierkorb, 1 Rumpf aus dem Papierkorb, 2 Sicherung
+std::vector<RowAct> s_sideRows;
+std::vector<modbackup::Entry> s_bk;
+modbackup::Entry s_askEntry;
+constexpr int TRASH_KEEP = 30;
+const char *const BK_AREA[4] = {"fleets", "designs-mp", "designs-campaign", "hulls"};
 
 void load()
 {
@@ -76,6 +96,7 @@ void load()
 void save()
 {
 	PHYSFS_mkdir("userdata");
+	modbackup::snapshot(FILE_FLEETS, "fleets");   // MOD (04.12.): bisherige Fassung sichern
 	if (!saveJSONToFile(s_doc, FILE_FLEETS)) { s_info = _("Could not save the fleets file"); }
 }
 
@@ -276,6 +297,28 @@ public:
 };
 
 /// Zeile: Leuchtbalken beim Ueberfahren, gewaehlte Zeile mit hellem Balken und Akzentstreifen links
+/// (04.12.) Rueckfrage: dunkelt alles ab und schluckt die Klicks daneben
+class FleetAskDim : public WIDGET
+{
+public:
+	void display(int xOffset, int yOffset) override
+	{
+		const int x0 = xOffset + x(), y0 = yOffset + y();
+		pie_UniTransBoxFill(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x0 + width()), static_cast<float>(y0 + height()), pal_RGBA(0, 0, 0, 150));
+	}
+};
+class FleetAskBox : public W_FORM
+{
+public:
+	bool danger = false;
+	void display(int xOffset, int yOffset) override
+	{
+		const int x0 = xOffset + x(), y0 = yOffset + y(), x1 = x0 + width(), y1 = y0 + height();
+		gradientBox(x0, y0, x1, y1, pal_RGBA(30, 36, 62, 252), pal_RGBA(10, 12, 22, 254), 12);
+		glowFrame(x0, y0, x1, y1, danger ? pal_RGBA(255, 110, 80, 255) : pal_RGBA(90, 190, 255, 255), 6, 0.6f + 0.3f * pulse(1600));
+	}
+};
+
 void displayFleetLine(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 {
 	const int x0 = static_cast<int>(xOffset) + psWidget->x() - 6, y0 = static_cast<int>(yOffset) + psWidget->y();
@@ -446,9 +489,166 @@ int updateFleet(int index)
 
 namespace { int s_fleetReturnSelect = -1; }   // (18.11.) Rueckkehr aus dem Hauptmenue-Editor: diese Flotte wieder waehlen
 
+// ---- (04.12.) Papierkorb und Sicherungen
+std::string areaName(int a)
+{
+	switch (a)
+	{
+	case 0: return _("Fleets");
+	case 1: return _("Designs (skirmish)");
+	case 2: return _("Designs (campaign)");
+	default: return _("Hulls");
+	}
+}
+
+std::string areaPath(int a, const std::string &stem)
+{
+	switch (a)
+	{
+	case 0: return FILE_FLEETS;
+	case 1: return "userdata/mp/templates.json";
+	case 2: return "userdata/campaign/templates.json";
+	default: return "userdata/composites/" + stem + ".json";
+	}
+}
+
+nlohmann::json &trash()
+{
+	if (!s_doc.contains("trash") || !s_doc["trash"].is_array()) { s_doc["trash"] = nlohmann::json::array(); }
+	return s_doc["trash"];
+}
+
+int trashCount()
+{
+	int n = static_cast<int>(trash().size());
+	for (const auto &d : modcompbody::defs()) { if (d.deleted) { ++n; } }
+	return n;
+}
+
+/// Flotte in den Papierkorb (statt endgueltig zu loeschen)
+void trashFleet(int idx)
+{
+	if (idx < 0 || idx >= static_cast<int>(fleets().size())) { return; }
+	const std::string name = fleets()[idx].value("name", std::string());
+	trash().push_back(nlohmann::json{{"fleet", fleets()[idx]}, {"when", modbackup::nowLabel()}});
+	while (static_cast<int>(trash().size()) > TRASH_KEEP) { trash().erase(trash().begin()); }
+	if (s_doc.value("active", std::string()) == name) { s_doc["active"] = ""; }
+	fleets().erase(fleets().begin() + idx);
+	s_info = astringf(_("\"%s\" moved to the bin (top right)"), name.c_str());
+	save();
+}
+
+/// Flotte aus dem Papierkorb zurueck (bei gleichem Namen mit Zusatz)
+int untrashFleet(int i)
+{
+	if (i < 0 || i >= static_cast<int>(trash().size())) { return -1; }
+	nlohmann::json f = trash()[i].value("fleet", nlohmann::json::object());
+	std::string name = f.value("name", std::string(_("Fleet")));
+	auto taken = [](const std::string &n) {
+		for (const auto &x : fleets()) { if (x.value("name", std::string()) == n) { return true; } }
+		return false;
+	};
+	const std::string base = name;
+	for (int k = 2; taken(name); ++k) { name = base + " (" + std::to_string(k) + ")"; }
+	f["name"] = name;
+	fleets().push_back(f);
+	trash().erase(trash().begin() + i);
+	s_info = astringf(_("Fleet \"%s\" restored"), name.c_str());
+	save();
+	return static_cast<int>(fleets().size()) - 1;
+}
+
+constexpr int BIN_ROWS = 15, BK_ROWS = 13;
+
+/// rechte Seite im Papierkorb bzw. bei den Sicherungen
+void buildSidePane(WIDGET *form, int X, int RW, int fy)
+{
+	s_sideRows.clear();
+	struct L { bool head; std::string text; RowAct act; };
+	std::vector<L> lines;
+	int y0 = 0, rowsPerPage = 0;
+	if (s_view == 1)
+	{
+		s_iconSpots.push_back({IC_DELETE, X, 63, 20});
+		headLabel(form, ID_HEAD + 3, X + 24, 62, RW - 24, _("Bin - click to restore"), pal_RGBA(255, 214, 110, 255));
+		if (!trash().empty())
+		{
+			lines.push_back(L{true, _("Fleets"), RowAct{}});
+			for (int i = static_cast<int>(trash().size()) - 1; i >= 0; --i)
+			{
+				const nlohmann::json &t = trash()[i];
+				const nlohmann::json f = t.value("fleet", nlohmann::json::object());
+				const int n = f.contains("designs") && f["designs"].is_array() ? static_cast<int>(f["designs"].size()) : 0;
+				lines.push_back(L{false, astringf(_("%s  (%d designs, deleted %s)"), f.value("name", std::string("?")).c_str(), n, t.value("when", std::string()).c_str()), RowAct{0, i, std::string()}});
+			}
+		}
+		bool hullHead = false;
+		for (const auto &d : modcompbody::defs())
+		{
+			if (!d.deleted) { continue; }
+			if (!hullHead) { lines.push_back(L{true, _("Hulls"), RowAct{}}); hullHead = true; }
+			lines.push_back(L{false, d.name.empty() ? d.id : d.name, RowAct{1, -1, d.id}});
+		}
+		if (lines.empty()) { headLabel(form, ID_HEAD + 9, X, 62 + LINE_H + 4, RW, _("The bin is empty."), WZCOL_TEXT_MEDIUM, font_regular); }
+		y0 = 62 + LINE_H + 4;
+		rowsPerPage = BIN_ROWS;
+	}
+	else
+	{
+		s_iconSpots.push_back({IC_UPDATE, X, 63, 20});
+		headLabel(form, ID_HEAD + 3, X + 24, 62, RW - 24, _("Backups - click a point in time to restore it"), pal_RGBA(255, 214, 110, 255));
+		const int cw = (RW - 3 * 6) / 4;
+		for (int a = 0; a < 4; ++a)
+		{
+			static const char *const CHIP[4] = {N_("Fleets"), N_("Skirmish"), N_("Campaign"), N_("Hulls")};
+			auto b = wzTextButton(form, ID_BK_AREA + static_cast<unsigned>(a), X + a * (cw + 6), 62 + LINE_H + 4, cw, 26, gettext(CHIP[a]), nullptr);
+			b->setTip(areaName(a));
+			if (a == s_bkArea) { b->setState(WBUT_CLICKLOCK); }
+		}
+		s_bk = s_bkArea == 3 ? modbackup::listAll(BK_AREA[3]) : modbackup::list(areaPath(s_bkArea, std::string()), BK_AREA[s_bkArea]);
+		for (int i = 0; i < static_cast<int>(s_bk.size()); ++i) { lines.push_back(L{false, s_bk[i].label, RowAct{2, i, std::string()}}); }
+		y0 = 62 + LINE_H + 4 + 34;
+		rowsPerPage = BK_ROWS;
+		if (s_bk.empty()) { headLabel(form, ID_HEAD + 9, X, y0, RW, _("No backups yet - one is made automatically with every change."), WZCOL_TEXT_MEDIUM, font_regular); }
+	}
+	const int pages = std::max(1, (static_cast<int>(lines.size()) + rowsPerPage - 1) / rowsPerPage);
+	s_listPage = std::clamp(s_listPage, 0, pages - 1);
+	int y = y0;
+	for (int k = s_listPage * rowsPerPage; k < static_cast<int>(lines.size()) && k < (s_listPage + 1) * rowsPerPage; ++k)
+	{
+		const L &l = lines[k];
+		if (l.head)
+		{
+			headLabel(form, ID_HEAD + 30 + static_cast<unsigned>(k - s_listPage * rowsPerPage), X + 6, y, RW - 6, l.text, pal_RGBA(120, 210, 255, 255), font_regular_bold);
+		}
+		else
+		{
+			std::string text = l.text;
+			if (l.act.kind == 2 && s_bkArea == 3)   // Rumpf-Sicherung: Name aus der Datei
+			{
+				auto j = parseJsonFile(s_bk[static_cast<size_t>(l.act.index)].file.c_str());
+				const std::string nm = j.has_value() && j->is_object() ? j->value("name", s_bk[static_cast<size_t>(l.act.index)].stem) : s_bk[static_cast<size_t>(l.act.index)].stem;
+				text = nm + "  -  " + text;
+			}
+			lineButton(form, ID_ROW + static_cast<unsigned>(s_sideRows.size()), X + 30, y, RW - 30, text);
+			s_sideRows.push_back(l.act);
+		}
+		y += LINE_H;
+	}
+	if (pages > 1)
+	{
+		wzNamedButton(form, ID_LPREV, X, fy - 2, 36, 24, "wz_left", _("Previous page"), IC_LEFT);
+		headLabel(form, ID_HEAD + 4, X + 52, fy, 60, astringf("%d / %d", s_listPage + 1, pages), WZCOL_TEXT_MEDIUM, font_regular, 22);
+		wzNamedButton(form, ID_LNEXT, X + 112, fy - 2, 36, 24, "wz_right", _("Next page"), IC_RIGHT);
+	}
+	headLabel(form, ID_HEAD + 22, X + 170, fy, RW - 170, s_view == 1 ? _("Click: restore") : _("Automatic - the 40 newest are kept"), WZCOL_TEXT_MEDIUM, font_small, 22);
+}
+
 WzFleetTitleUI::WzFleetTitleUI()
 {
 	load();
+	modcompbody::refreshDefs();   // (04.12.) fuer den Papierkorb (geloeschte Rumpfe)
+	s_ask = ASK_NONE;
 	if (s_fleetReturnSelect >= 0) { selected = s_fleetReturnSelect; s_fleetReturnSelect = -1; }
 }
 
@@ -470,6 +670,49 @@ void WzFleetTitleUI::start()
 }
 
 void WzFleetTitleUI::build()
+{
+	buildBody();
+	if (s_ask == ASK_NONE) { return; }
+	// (04.12.) Rueckfrage ueber allem
+	WIDGET *backdrop = widgGetFromID(psWScreen, FRONTEND_BACKDROP);
+	if (backdrop == nullptr) { s_ask = ASK_NONE; return; }
+	auto dim = std::make_shared<FleetAskDim>();
+	backdrop->attach(dim);
+	dim->id = ID_ASK_BG;
+	dim->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
+		psWidget->setGeometry(-(static_cast<int>(pie_GetVideoBufferWidth()) - HIDDEN_FRONTEND_WIDTH) / 2 - 2, -(static_cast<int>(pie_GetVideoBufferHeight()) - HIDDEN_FRONTEND_HEIGHT) / 2 - 2,
+		                      static_cast<int>(pie_GetVideoBufferWidth()) + 4, static_cast<int>(pie_GetVideoBufferHeight()) + 4);
+	}));
+	auto box = std::make_shared<FleetAskBox>();
+	backdrop->attach(box);
+	const int BW = 380, BH = 156;
+	box->setGeometry(PANEL_X + (PANEL_W - BW) / 2, PANEL_Y + 150, BW, BH);
+	box->danger = s_ask == ASK_DEL_FLEET;
+	std::string title, line1, line2, yes;
+	if (s_ask == ASK_DEL_FLEET && !fleets().empty())
+	{
+		const nlohmann::json &f = fleets()[selected];
+		const int n = f.contains("designs") && f["designs"].is_array() ? static_cast<int>(f["designs"].size()) : 0;
+		title = _("Delete this fleet?");
+		line1 = astringf(_("\"%s\" - %d designs"), f.value("name", std::string()).c_str(), n);
+		line2 = _("It goes to the bin and can be restored there.");
+		yes = _("Delete");
+	}
+	else
+	{
+		title = _("Restore this backup?");
+		line1 = areaName(s_bkArea) + ": " + s_askEntry.label;
+		line2 = _("The current state is backed up first.");
+		yes = _("Restore");
+	}
+	headLabel(box.get(), ID_HEAD + 80, 16, 14, BW - 32, title, box->danger ? pal_RGBA(255, 170, 140, 255) : pal_RGBA(255, 214, 110, 255), font_large, 30, true);
+	headLabel(box.get(), ID_HEAD + 81, 16, 52, BW - 32, line1, WZCOL_TEXT_BRIGHT, font_regular_bold, 22, true);
+	headLabel(box.get(), ID_HEAD + 82, 16, 76, BW - 32, line2, WZCOL_TEXT_MEDIUM, font_regular, 22, true);
+	wzTextButton(box.get(), ID_ASK_YES, 40, BH - 46, 130, 30, yes, nullptr);
+	wzTextButton(box.get(), ID_ASK_NO, BW - 170, BH - 46, 130, 30, _("Cancel"), _("Keep everything as it is [Esc]"));
+}
+
+void WzFleetTitleUI::buildBody()
 {
 	widgDelete(psWScreen, FRONTEND_BACKDROP);
 	W_FORM *backdrop = addBackdrop();
@@ -497,6 +740,14 @@ void WzFleetTitleUI::build()
 	s_iconSpots.push_back({IC_FLEET, 14, 10, 40});
 	headLabel(form, ID_HEAD + 20, 60, 8, 300, _("FLEETS"), pal_RGBA(200, 240, 255, 255), font_large, 30);
 	headLabel(form, ID_HEAD + 21, 60, 34, 330, _("Your unit designs - for every game mode"), pal_RGBA(130, 180, 220, 255), font_regular, 18);
+	{
+		// (04.12.) Papierkorb und Sicherungen (oben rechts; nochmal klicken = zurueck zu den Entwuerfen)
+		const int nTrash = trashCount();
+		auto b1 = wzTextButton(form, ID_VIEW_BIN, W - 222, 14, 100, 30, nTrash > 0 ? astringf(_("Bin (%d)"), nTrash) : std::string(_("Bin")), _("Deleted fleets and hulls - click one to restore it"));
+		auto b2 = wzTextButton(form, ID_VIEW_BK, W - 116, 14, 100, 30, _("Backups"), _("Automatic backups - go back to an earlier state"));
+		if (s_view == 1) { b1->setState(WBUT_CLICKLOCK); }
+		if (s_view == 2) { b2->setState(WBUT_CLICKLOCK); }
+	}
 
 	// ---- links: Flotten
 	const std::string active = s_doc.value("active", std::string());
@@ -571,6 +822,7 @@ void WzFleetTitleUI::build()
 	// ---- rechts: Entwuerfe der gewaehlten Flotte, nach Art (Favoriten zuerst)
 	const int X = 244, RW = W - X - 16;
 	s_lineToDesign.clear();
+	if (s_view != 0) { buildSidePane(form, X, RW, 62 + LINE_H + 4 + DESIGN_ROWS * LINE_H + 2); return; }
 	if (fleets().empty())
 	{
 		s_iconSpots.push_back({IC_DESIGNER, X, 62, 20});
@@ -650,6 +902,33 @@ TITLECODE WzFleetTitleUI::run()
 	screen_disableMapPreview();
 	WidgetTriggers const &triggers = widgRunScreen(psWScreen);
 	const unsigned id = triggers.empty() ? 0 : triggers.front().widget->id;
+	if (s_ask != ASK_NONE)   // (04.12.) Rueckfrage offen: nur Ja / Abbrechen (Esc)
+	{
+		if (id == 0 && !CancelPressed()) { return TITLECODE_CONTINUE; }
+		if (id != 0 && id != ID_ASK_YES && id != ID_ASK_NO) { return TITLECODE_CONTINUE; }
+		const int ask = s_ask;
+		s_ask = ASK_NONE;
+		s_info.clear();
+		if (id == ID_ASK_YES && ask == ASK_DEL_FLEET && !fleets().empty())
+		{
+			trashFleet(selected);
+			selected = std::max(0, selected - 1);
+			page = 0;
+		}
+		else if (id == ID_ASK_YES && ask == ASK_RESTORE)
+		{
+			const std::string path = areaPath(s_bkArea, s_askEntry.stem);
+			if (modbackup::restore(s_askEntry, path, BK_AREA[s_bkArea]))
+			{
+				if (s_bkArea == 0) { load(); selected = 0; page = 0; }
+				if (s_bkArea == 3) { modcompbody::refreshDefs(); }
+				s_info = astringf(_("Restored: %s from %s"), areaName(s_bkArea).c_str(), s_askEntry.label.c_str());
+			}
+			else { s_info = _("Could not restore the backup"); }
+		}
+		build();
+		return TITLECODE_CONTINUE;
+	}
 	if (id == 0)
 	{
 		if (CancelPressed()) { changeTitleMode(TITLE); }
@@ -725,10 +1004,25 @@ TITLECODE WzFleetTitleUI::run()
 	}
 	else if (!fleets().empty() && id == ID_DEL)
 	{
-		s_info = astringf(_("Fleet \"%s\" deleted"), fleets()[selected].value("name", std::string()).c_str());
-		fleets().erase(fleets().begin() + selected);
-		selected = std::max(0, selected - 1);
-		save();
+		s_ask = ASK_DEL_FLEET;   // (Wunsch 04.12. 14:19) erst nachfragen, dann in den Papierkorb
+	}
+	else if (id == ID_VIEW_BIN) { s_view = s_view == 1 ? 0 : 1; s_listPage = 0; }
+	else if (id == ID_VIEW_BK) { s_view = s_view == 2 ? 0 : 2; s_listPage = 0; }
+	else if (id >= ID_BK_AREA && id < ID_BK_AREA + 4) { s_bkArea = static_cast<int>(id - ID_BK_AREA); s_listPage = 0; }
+	else if (id == ID_LPREV) { --s_listPage; }
+	else if (id == ID_LNEXT) { ++s_listPage; }
+	else if (id >= ID_ROW && id < ID_ROW + 100 && id - ID_ROW < s_sideRows.size())
+	{
+		const RowAct a = s_sideRows[id - ID_ROW];
+		if (a.kind == 0) { const int idx = untrashFleet(a.index); if (idx >= 0) { selected = idx; page = 0; } }
+		else if (a.kind == 1)
+		{
+			std::string err;
+			const modcompbody::Def *d = modcompbody::find(a.id);
+			const std::string nm = d != nullptr ? d->name : a.id;
+			s_info = modcompbody::undelete(a.id, err) ? astringf(_("Hull \"%s\" restored"), nm.c_str()) : err;
+		}
+		else if (a.kind == 2 && a.index >= 0 && a.index < static_cast<int>(s_bk.size())) { s_askEntry = s_bk[static_cast<size_t>(a.index)]; s_ask = ASK_RESTORE; }
 	}
 	else if (!fleets().empty() && id == ID_USE)
 	{
@@ -745,6 +1039,7 @@ TITLECODE WzFleetTitleUI::run()
 		{
 			PHYSFS_mkdir((std::string("userdata/") + tag).c_str());
 			const nlohmann::json doc = nlohmann::json{{"version", 1}, {"templates", list}};
+			modbackup::snapshot(std::string("userdata/") + tag + "/templates.json", (std::string("designs-") + tag).c_str());   // MOD (04.12.)
 			ok = saveJSONToFile(doc, (std::string("userdata/") + tag + "/templates.json").c_str()) && ok;
 		}
 		s_doc["active"] = fleets()[selected].value("name", std::string());
@@ -2529,6 +2824,7 @@ TITLECODE WzUnitDesignTitleUI::run()
 				}
 				if (!have) { doc["templates"].push_back(t); }
 				PHYSFS_mkdir((std::string("userdata/") + tag).c_str());
+				modbackup::snapshot(path, (std::string("designs-") + tag).c_str());   // MOD (04.12.)
 				ok = saveJSONToFile(doc, path.c_str()) && ok;
 			}
 			s_ds.info = ok ? astringf(_("Saved \"%s\" - in \"%s\" and in every game mode"), name.c_str(), fleets()[fleet].value("name", std::string()).c_str())

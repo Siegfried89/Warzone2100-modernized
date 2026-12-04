@@ -107,6 +107,7 @@ public:
 	virtual void render() override;
 private:
 	void build();
+	void buildBody();   // MOD (04.12.): build() = buildBody() + Rueckfrage darueber
 	int selected = 0;
 	int page = 0;
 };

@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp> // Must come before WZ includes
 
 #include "modcompbody.h"
+#include "modbackup.h"   // MOD (04.12.): automatische Sicherungen
 #include "lib/gamelib/gtime.h"
 
 #include "lib/framework/frame.h"
@@ -2005,6 +2006,7 @@ bool save(Def &d, std::string &err)
 	PHYSFS_mkdir("userdata");
 	PHYSFS_mkdir(USER_DIR);
 	const std::string path = std::string(USER_DIR) + "/" + slug(d.id) + ".json";
+	modbackup::snapshot(path, "hulls");   // MOD (04.12.): vor dem Ueberschreiben sichern
 	if (!saveJSONToFile(toJson(d), path.c_str())) { err = "Could not write " + path; return false; }
 	d.preset = false;
 	bool known = false;
@@ -2080,7 +2082,27 @@ bool loadAnimSet(const std::string &path, Def &out)
 
 bool deleteAnimSet(const std::string &path)
 {
+	modbackup::snapshot(path, "animsets");   // MOD (04.12.): geloeschte Animations-Saetze bleiben in den Sicherungen
 	return path.compare(0, std::strlen(SET_DIR), SET_DIR) == 0 && PHYSFS_delete(path.c_str()) != 0;
+}
+
+bool undelete(const std::string &id, std::string &err)
+{
+	Def *d = nullptr;
+	for (Def &x : s_defs) { if (x.id == id) { d = &x; break; } }
+	if (d == nullptr) { err = "Unknown hull."; return false; }
+	d->deleted = false;
+	PHYSFS_mkdir("userdata");
+	PHYSFS_mkdir(USER_DIR);
+	const std::string path = std::string(USER_DIR) + "/" + slug(d->id) + ".json";
+	modbackup::snapshot(path, "hulls");
+	if (!saveJSONToFile(toJson(*d), path.c_str())) { err = "Could not write " + path; return false; }
+	for (Slot &sl : s_slots)
+	{
+		if (sl.defId == id && sl.bodyIdx < asBodyStats.size()) { asBodyStats[sl.bodyIdx].designable = true; }
+	}
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p) { refreshAvailability(p); }
+	return true;
 }
 
 bool remove(const std::string &id, std::string &err)
@@ -2093,6 +2115,7 @@ bool remove(const std::string &id, std::string &err)
 	PHYSFS_mkdir("userdata");
 	PHYSFS_mkdir(USER_DIR);
 	const std::string path = std::string(USER_DIR) + "/" + slug(d->id) + ".json";
+	modbackup::snapshot(path, "hulls");   // MOD (04.12.)
 	if (!saveJSONToFile(toJson(*d), path.c_str())) { err = "Could not write " + path; return false; }
 	for (Slot &sl : s_slots)
 	{

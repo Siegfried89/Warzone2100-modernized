@@ -32,6 +32,7 @@
 #include "lib/framework/strres.h"
 #include "lib/netplay/netplay.h"
 #include "template.h"
+#include "modbackup.h"   // MOD (04.12.): automatische Sicherungen
 #include <cctype>
 #include "cmddroiddef.h"
 #include "mission.h"
@@ -530,6 +531,7 @@ static bool templateStoreFlush()
 		return false;
 	}
 	PHYSFS_mkdir(("userdata/" + WzString(rulesettag)).toUtf8().c_str());
+	modbackup::snapshot(templateStorePath.toUtf8(), templateStorePath.contains("campaign") ? "designs-campaign" : "designs-mp");   // MOD (04.12.)
 	const bool saved = saveJSONToFile(templateStore, templateStorePath.toUtf8().c_str());
 	templateStoreDirty = !saved;
 #if defined(__EMSCRIPTEN__)

@@ -300,6 +300,10 @@ bool s_statusBad = false;
 unsigned s_statusUntil = 0;
 bool s_closeArmed = false;      // ungespeichert: zweiter Klick auf "Schliessen" verwirft
 unsigned s_closeArmedAt = 0;
+// (Wunsch 04.12. 14:19 "Sicherheitsabfrage zum Loeschen"): Rueckfrage-Fenster vor "Delete"
+bool s_askDel = false;
+std::vector<size_t> s_askBtns;   // Fenster + Ja + Nein
+constexpr float ASK_X = 160, ASK_Y = 150, ASK_W = 320, ASK_H = 120;
 
 // Rumpf-Liste: Herkunfts-Reiter und Eintraege (Ueberschrift oder Zeile mit bis zu zwei Rumpfen)
 std::vector<std::string> s_sources;
@@ -1799,8 +1803,22 @@ void doDeleteHull()
 {
 	if (s_def.id.empty()) { newHull(); return; }
 	std::string err;
-	if (modcompbody::remove(s_def.id, err)) { setStatus("Deleted: " + s_def.name); newHull(); }
+	const std::string name = s_def.name;
+	if (modcompbody::remove(s_def.id, err)) { newHull(); setStatus("Moved to the bin: " + name + " - restore it in Fleets > Bin"); }
 	else { setStatus(err, true); }
+}
+
+void askShow(bool on)
+{
+	s_askDel = on;
+	for (size_t k : s_askBtns) { if (k < s_btns.size()) { if (on) { s_btns[k].w->show(); } else { s_btns[k].w->hide(); } } }
+}
+
+/// "Delete": erst nachfragen (gespeicherter Rumpf -> Papierkorb; ungespeicherte Arbeit -> verwerfen)
+void askDeleteHull()
+{
+	if (s_def.id.empty() && s_def.parts.empty()) { newHull(); return; }
+	askShow(true);
 }
 
 void requestClose()
@@ -2609,6 +2627,25 @@ void hotDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 /// unsichtbar (die Reiter zeichnet drawHullList)
 void noDisplay(WIDGET *, UDWORD, UDWORD) {}
 
+/// (04.12.) Rueckfrage-Fenster: Bild abdunkeln, Rahmen, Text
+void drawAskBox(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
+{
+	const Ctx c = ctx();
+	const float S = c.S;
+	pie_UniTransBoxFill(0.f, 0.f, static_cast<float>(screenWidth), static_cast<float>(screenHeight), pal_RGBA(0, 0, 0, 140));
+	const int x0 = static_cast<int>(xOffset) + psWidget->x(), y0 = static_cast<int>(yOffset) + psWidget->y(), w = psWidget->width(), h = psWidget->height();
+	pie_UniTransBoxFill(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x0 + w), static_cast<float>(y0 + h), pal_RGBA(8, 12, 30, 245));
+	wzFrame(x0, y0, w, h);
+	const bool saved = !s_def.id.empty();
+	const std::string name = s_def.name.empty() ? std::string("(no name)") : s_def.name;
+	const std::string title = saved ? "Delete this hull?" : "Discard this unsaved hull?";
+	const std::string line2 = saved ? "It goes to the bin - restore it in Fleets > Bin." : "It was never saved - this cannot be undone.";
+	const int tw = w - c.L(20);
+	wzText(fitW(title, tw, TK_HEAD, S), x0 + c.L(10), y0 + c.L(10), pal_RGBA(255, 170, 140, 255), TK_HEAD, S);
+	wzText(fitW("\"" + name + "\"" + (saved ? "  (" + std::to_string(s_def.parts.size()) + " parts)" : std::string()), tw, TK_ROW, S), x0 + c.L(10), y0 + c.L(36), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+	wzText(fitW(line2, tw, TK_ROW, S), x0 + c.L(10), y0 + c.L(54), pal_RGBA(170, 190, 215, 255), TK_ROW, S);
+}
+
 // ---------------------------------------------------------------- Aufbau
 /// onClick bekommt true bei Rechtsklick (nur wenn secondary gesetzt ist)
 std::shared_ptr<W_BUTTON> addBtn(const std::shared_ptr<WIDGET> &parent, float x, float y, float w, float h, int icon, const std::string &label, const char *tip,
@@ -2622,9 +2659,14 @@ std::shared_ptr<W_BUTTON> addBtn(const std::shared_ptr<WIDGET> &parent, float x,
 	b.w->displayFunction = display != nullptr ? display : btnDisplay;
 	b.w->UserData = static_cast<UDWORD>(s_btns.size());
 	if (tip != nullptr) { b.w->setTip(tip); }
-	b.w->addOnClickHandler([onClick](W_BUTTON &btn) {
+	const size_t idx = s_btns.size();
+	b.w->addOnClickHandler([onClick, idx](W_BUTTON &btn) {
 		const bool right = btn.getOnClickButtonPressed() == WKEY_SECONDARY;
-		widgScheduleTask([onClick, right]() { onClick(right); });
+		widgScheduleTask([onClick, right, idx]() {
+			// (04.12.) Rueckfrage offen: jeder andere Knopf bricht sie ab
+			if (s_askDel && std::find(s_askBtns.begin(), s_askBtns.end(), idx) == s_askBtns.end()) { askShow(false); setStatus("Cancelled."); return; }
+			onClick(right);
+		});
 	});
 	s_btns.push_back(b);
 	return b.w;
@@ -2659,7 +2701,7 @@ void buildScreen()
 	root->backgroundColor = pal_RGBA(0, 0, 0, 0);
 	root->displayFunction = drawScreen;
 	root->onClickedFunc = []() {};
-	root->onCancelPressed = []() { widgScheduleTask([]() { if (s_texPick || s_drivePick || s_parentPick) { s_texPick = false; s_drivePick = false; s_parentPick = false; setStatus("Cancelled."); return; } requestClose(); }); };
+	root->onCancelPressed = []() { widgScheduleTask([]() { if (s_askDel) { askShow(false); setStatus("Cancelled."); return; } if (s_texPick || s_drivePick || s_parentPick) { s_texPick = false; s_drivePick = false; s_parentPick = false; setStatus("Cancelled."); return; } requestClose(); }); };
 	screen->psForm->attach(root);
 	const std::shared_ptr<WIDGET> parent = root;
 	s_btns.clear();
@@ -2972,7 +3014,7 @@ void buildScreen()
 	addBtn0(parent, 306, ROW_B + 13, 44, 42, FI_SAVE, "Save", "Save hull", []() { doSave(); });
 	addBtn0(parent, 352, ROW_B + 13, 44, 42, FI_COPY, "Copy", "Save as a copy with a new name - the original stays as it was saved, you keep working on the copy",
 	        []() { doCopyHull(); });   // (Wunsch 28.11. 20:56)
-	addBtn0(parent, 398, ROW_B + 13, 44, 42, FI_DELETE, "Delete", "Delete hull", []() { doDeleteHull(); });
+	addBtn0(parent, 398, ROW_B + 13, 44, 42, FI_DELETE, "Delete", "Delete hull (asks first; it goes to the bin)", []() { askDeleteHull(); });
 	// ---- ANSICHT
 	addBtn0(parent, 448, ROW_B + 13, 30, 42, FI_VIEW_FRONT, "Front", "Front view", []() { s_yaw = 180.f; s_pitch = 8.f; });
 	addBtn0(parent, 479, ROW_B + 13, 30, 42, FI_VIEW_SIDE, "Side", "Side view", []() { s_yaw = 270.f; s_pitch = 4.f; });
@@ -2980,6 +3022,17 @@ void buildScreen()
 	addBtn0(parent, 541, ROW_B + 13, 30, 42, FI_AUTO, "Spin", "Spin view", []() { s_autoRot = !s_autoRot; }, []() { return s_autoRot; });
 	addBtn0(parent, 572, ROW_B + 13, 30, 42, FI_VIEW_RESET, "Center", "Center view", []() { s_zoom = 1.f; s_panX = 0.f; s_panY = 0.f; s_yaw = 215.f; s_pitch = 24.f; });
 	addBtn0(parent, 603, ROW_B + 13, 32, 42, FI_CLOSE, "Close", "Close [Esc]", []() { requestClose(); });
+
+	// ---- (04.12.) Rueckfrage "Rumpf loeschen?" (zuletzt angelegt = liegt ueber allen Knoepfen)
+	s_askBtns.clear();
+	{
+		const size_t first = s_btns.size();
+		addBtn(parent, ASK_X, ASK_Y, ASK_W, ASK_H, -1, "", nullptr, [](bool) {}, nullptr, drawAskBox);
+		addBtn0(parent, ASK_X + 30, ASK_Y + ASK_H - 34, 110, 24, -1, "Delete", "Yes, delete it", []() { askShow(false); doDeleteHull(); });
+		addBtn0(parent, ASK_X + ASK_W - 140, ASK_Y + ASK_H - 34, 110, 24, -1, "Cancel", "Keep it [Esc]", []() { askShow(false); setStatus("Cancelled."); });
+		for (size_t k = first; k < s_btns.size(); ++k) { s_askBtns.push_back(k); }
+		askShow(false);
+	}
 
 	// ---- Name
 	s_nameBox = std::make_shared<W_EDITBOX>();
@@ -3196,6 +3249,7 @@ void tick()
 	if (static_cast<int>(screenWidth) != s_lastW || static_cast<int>(screenHeight) != s_lastH) { layout(); s_texts.clear(); }
 	if (modcompbody::catalog().size() != s_catSize) { rebuildSources(); }
 	if (s_autoRot) { s_yaw = std::fmod(s_yaw + 0.35f, 360.f); }
+	if (s_askDel) { return; }   // (04.12.) Rueckfrage offen: Ansicht und Tasten ruhen
 	// Mausrad: in der Ansicht Zoom, sonst Listen blaettern
 	const Vector2i wheel = getMouseWheelSpeed();
 	const Ctx c = ctx();
