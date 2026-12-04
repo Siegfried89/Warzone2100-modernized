@@ -127,6 +127,7 @@ PIELIGHT clanColours[] =
 	{{64, 0, 128, 255}},            // ultraviolet Player E
 	{{128, 128, 0, 255}},           // brown       Player F
 	{{214, 186, 128, 255}},         // MOD: Wuestentarn (Farbe 16)
+	{{170, 170, 176, 255}},         // MOD (04.12.): keine Spielerfarbe (Farbe 17)
 };
 
 static PIELIGHT flashColours[] =
@@ -149,6 +150,7 @@ static PIELIGHT flashColours[] =
 	{{254, 37, 37, 200}},   // Player E
 	{{254, 37, 37, 200}},   // Player F
 	{{254, 37, 37, 200}},   // MOD: Wuestentarn (Farbe 16)
+	{{254, 37, 37, 200}},   // MOD: keine Spielerfarbe (Farbe 17)
 };
 
 static size_t radarWidth, radarHeight, radarTexWidth, radarTexHeight;

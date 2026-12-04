@@ -351,7 +351,7 @@ static void addFactionChoice(int y)
 
 	const int iconSize = 44;
 	const int gap = 10;
-	const int chip = 16, chipGap = 4, chipCols = 7;
+	const int chip = 16, chipGap = 4, chipCols = 8;   // (04.12.) 15 Farben (mit "keine Spielerfarbe") in 2 Reihen
 	const int chipsW = chipCols * chip + (chipCols - 1) * chipGap;
 	const int factionsW = NUM_FACTIONS * iconSize + (NUM_FACTIONS - 1) * gap;
 	const int between = 36;
