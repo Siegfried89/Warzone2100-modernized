@@ -49,7 +49,7 @@ struct Info
 std::vector<Pending> s_pending;
 std::map<uint32_t, Info> s_info;                       // Merkmal-Kennung -> altes Bauwerk (sortiert: feste Reihenfolge)
 std::unordered_map<uint32_t, unsigned> s_nextSmoke;   // Anzeige: naechster Rauch je Ruine (Echtzeit)
-constexpr unsigned SMOKE_MS = 240000;                  // 4 Minuten schwarzer Rauch
+constexpr unsigned SMOKE_MS = 35000;                   // (04.12.: vorher 4 Minuten) gut eine halbe Minute schwarzer Rauch
 constexpr unsigned LIFE_MS = 900000;                   // 15 Minuten, dann weg
 
 bool leavesRuin(const STRUCTURE *s)
@@ -240,7 +240,7 @@ void tick()
 		if (tile == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(tile)) { continue; }
 		unsigned &next = s_nextSmoke[it->first];
 		if (realTime < next) { continue; }
-		next = realTime + 120 + age / 900;   // am Anfang dicht, dann seltener
+		next = realTime + 220 + age / 120;   // am Anfang dicht, dann rasch seltener (04.12.: weniger Rauch)
 		const int spread = it->second.spread;
 		const Vector2i fp = it->second.fpos;
 		const int fz = map_Height(gameWorld.map, fp.x, fp.y);

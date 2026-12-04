@@ -1091,6 +1091,7 @@ struct DesignPart
 	float legLift = 0.f;       // (28.11.) Verbundrumpf: Hub mit "Own Legs" (tiefster Punkt auf dem Boden)
 	int kind = 0, power = 0, weight = 0, hp = 0, armour = 0, engine = 0, speed = 0, slots = 1, damage = 0, range = 0, firePause = 0, wsize = 2;
 	bool vtolWeapon = false, direct = true;
+	int wcat = -1;             // (04.12.) Kategorie in der Turm-Liste (wcatOf)
 	nlohmann::json extra;      // Rumpf: propulsionExtraModels
 	glm::mat4 propM = glm::mat4(1.f);   // Verbundrumpf: Lage des Fahrgestells (Laufwerk folgt ihm)
 	float lift = 0.f;                   // Verbundrumpf: Hub ueber dem Laufwerk (modcompbody::liftOf)
@@ -1128,6 +1129,7 @@ struct DesignState
 	bool edited = false;
 	std::string info;
 	int driveProp[8];              // (27.11.) Antrieb je Antriebsplatz (Index in s_parts; -1 = wie Antrieb 1 = prop)
+	int openCat = -2;              // (04.12.) gewaehlte Kategorie der Turm-Liste (-2 = die des gewaehlten Turms)
 	int curDrive = 0;              // (27.11.) gewaehlter Antriebsplatz (Reiter Antrieb)
 	DesignState() { for (int &v : slot) { v = -1; } for (int &v : driveProp) { v = -1; } }
 };
@@ -1139,6 +1141,7 @@ const bool s_slotShowInit = []() { for (bool &b : s_slotShow) { b = true; } retu
 constexpr unsigned ID_D_TAB = 4599600, ID_D_ITEM = 4599620, ID_D_PREV = 4599660, ID_D_NEXT = 4599661, ID_D_SAVE = 4599662, ID_D_BACK = 4599663;
 constexpr unsigned ID_D_NAME = 4599664, ID_D_VIEW = 4599665, ID_D_INFO = 4599666, ID_D_HEAD = 4599700, ID_D_SUB = 4599680;
 constexpr unsigned ID_D_FORGE = 4599667;   // (23.11. 04:23) Rumpf-Baukasten
+constexpr unsigned ID_D_CAT = 4599780;     // (04.12.) + Kategorie (Turm-Liste)
 constexpr unsigned ID_D_COPY = 4599668;    // (Wunsch 28.11. 20:56) Entwurf kopieren
 constexpr unsigned ID_D_SLOT = 4599800, ID_D_SPREV = 4599840, ID_D_SNEXT = 4599841, ID_D_SCLEAR = 4599842, ID_D_SFILL = 4599843;
 constexpr unsigned ID_D_SLOTEYE = 4599844;   // (27.11.) alle Plaetze anzeigen/ausblenden
@@ -1249,6 +1252,21 @@ void loadParts()
 				p.direct = mv.empty() || mv == "DIRECT" || mv == "HOMING-DIRECT";
 				p.damage = jsonInt(e, "damage"); p.range = jsonInt(e, "longRange"); p.firePause = jsonInt(e, "firePause");
 				p.wsize = jsonInt(e, "weaponSize", 2);
+				// (Wunsch 04.12. 15:57 "Die Waffenkategorien deutlich uebersichtlicher gestalten und auch beisammen. Schoen geordnet")
+				{
+					const std::string sub = jsonStr(e, "weaponSubClass"), eff = jsonStr(e, "weaponEffect");
+					const std::string fl = e.contains("flags") ? e["flags"].dump() : std::string();
+					if (fl.find("AirOnly") != std::string::npos || sub == "A-A GUN" || eff == "ANTI AIRCRAFT") { p.wcat = 4; }
+					else if (sub == "BOMB") { p.wcat = 8; }
+					else if (sub == "FLAME") { p.wcat = 6; }
+					else if (sub == "ENERGY" || sub == "GAUSS") { p.wcat = 5; }
+					else if (sub == "EMP" || sub == "ELECTRONIC" || sub == "LAS_SAT" || sub == "COMMAND") { p.wcat = 7; }
+					else if (!p.direct || sub == "MORTARS" || sub == "HOWITZERS") { p.wcat = 3; }
+					else if (sub == "MACHINE GUN") { p.wcat = 0; }
+					else if (sub == "CANNON") { p.wcat = 1; }
+					else if (sub == "ROCKET" || sub == "SLOW ROCKET" || sub == "MISSILE" || sub == "SLOW MISSILE") { p.wcat = 2; }
+					else { p.wcat = 7; }
+				}
 				break;
 			}
 			case PK_REPAIR:
@@ -1655,6 +1673,75 @@ std::vector<int> candidates(int tab)
 	return out;
 }
 
+// ---- (Wunsch 04.12. 15:57) Turm-Liste nach Kategorien: Kategorie-Knoepfe ueber der Liste, die Liste zeigt die gewaehlte Kategorie
+constexpr int WCAT_COUNT = 15;   // 0..8 Waffen, 10..14 Systeme
+PIELIGHT wcatColour(int c)
+{
+	static const uint8_t C[WCAT_COUNT][3] = {{240, 220, 120}, {255, 170, 80}, {255, 110, 90}, {210, 160, 110}, {110, 220, 255},
+	                                         {200, 140, 255}, {255, 130, 40}, {120, 240, 160}, {190, 190, 200}, {255, 255, 255},
+	                                         {120, 210, 255}, {140, 240, 140}, {255, 210, 90}, {230, 150, 230}, {255, 230, 140}};
+	const int k = std::clamp(c, 0, WCAT_COUNT - 1);
+	return pal_RGBA(C[k][0], C[k][1], C[k][2], 255);
+}
+const char *wcatShort(int c)
+{
+	static const char *const N[WCAT_COUNT] = {"MG", "Kanonen", "Raketen", "Artillerie", "Flak", "Energie", "Flammen", "Spezial", "Bomben", "",
+	                                          "Sensoren", "Reparatur", "Bau", "St\xc3\xb6rsender", "Kommando"};
+	return c >= 0 && c < WCAT_COUNT ? N[c] : "?";
+}
+const char *wcatTip(int c)
+{
+	static const char *const N[WCAT_COUNT] = {"Maschinengewehre", "Kanonen", "Raketen und Lenkraketen", "Artillerie: M\xc3\xb6rser, Haubitzen, Raketenwerfer",
+	                                          "Flugabwehr", "Energiewaffen: Laser, Schienen- und Pulswaffen", "Flammenwerfer", "Spezial: EMP, Nexus-Link, Satellit",
+	                                          "Bomben (nur Flugzeuge)", "", "Sensoren", "Reparatur", "Bau", "St\xc3\xb6rsender", "Kommando"};
+	return c >= 0 && c < WCAT_COUNT ? N[c] : "?";
+}
+int partCat(const DesignPart &p)
+{
+	switch (p.kind)
+	{
+	case PK_WEAPON: return std::clamp(p.wcat, 0, 8);
+	case PK_SENSOR: return 10;
+	case PK_REPAIR: return 11;
+	case PK_CONSTRUCT: return 12;
+	case PK_ECM: return 13;
+	default: return 14;
+	}
+}
+/// Anzahl der passenden Teile je Kategorie (Reiter Tuerme)
+std::array<int, WCAT_COUNT> catCounts()
+{
+	std::array<int, WCAT_COUNT> n {};
+	for (int i : candidates(2)) { ++n[static_cast<size_t>(partCat(s_parts[static_cast<size_t>(i)]))]; }
+	return n;
+}
+/// gewaehlte Kategorie: die gesetzte, sonst die des gewaehlten Turms, sonst die erste mit Teilen
+int selectedCat(const std::array<int, WCAT_COUNT> &n)
+{
+	if (s_ds.openCat >= 0 && s_ds.openCat < WCAT_COUNT && n[static_cast<size_t>(s_ds.openCat)] > 0) { return s_ds.openCat; }
+	const DesignPart *t = partAt(s_ds.slot[std::clamp(s_ds.cur, 0, MAX_DSLOTS - 1)]);
+	if (t != nullptr && t->kind >= PK_WEAPON && n[static_cast<size_t>(partCat(*t))] > 0) { return partCat(*t); }
+	for (int c = 0; c < WCAT_COUNT; ++c) { if (n[static_cast<size_t>(c)] > 0) { return c; } }
+	return -1;
+}
+/// Zeilen der Teile-Liste: -1 = "(keiner)", >= 0 Teil; Reiter Tuerme: nur die gewaehlte Kategorie, nach Preis
+std::vector<int> designRows(bool allowNone)
+{
+	const std::vector<int> cand = candidates(s_ds.tab);
+	std::vector<int> rows;
+	if (allowNone) { rows.push_back(-1); }
+	if (s_ds.tab != 2)
+	{
+		rows.insert(rows.end(), cand.begin(), cand.end());
+		return rows;
+	}
+	const int sel = selectedCat(catCounts());
+	std::vector<int> v;
+	for (int i : cand) { if (partCat(s_parts[static_cast<size_t>(i)]) == sel) { v.push_back(i); } }
+	std::stable_sort(v.begin(), v.end(), [](int x, int y) { return s_parts[static_cast<size_t>(x)].power < s_parts[static_cast<size_t>(y)].power; });
+	rows.insert(rows.end(), v.begin(), v.end());
+	return rows;
+}
 /// kurze Herkunft eines Rumpfes fuer die Liste (WZ-Fraktion bzw. Mod-Quelle)
 std::string bodyTag(const DesignPart &p)
 {
@@ -2107,6 +2194,31 @@ public:
 };
 
 /// Knopf der Platz-Leiste: Nummer im WZ-Stil, darunter ein Strich in der Farbe des Inhalts (Waffe orange, System gruen, leer ohne)
+std::map<std::string, WzText> s_catHeadTexts;
+
+/// (04.12.) Kategorie-Knopf ueber der Turm-Liste: Name + Anzahl in der Kategoriefarbe, gewaehlt = farbig hinterlegt
+void displayCatChip(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
+{
+	W_BUTTON *b = static_cast<W_BUTTON *>(psWidget);
+	const int x0 = static_cast<int>(xOffset) + psWidget->x(), y0 = static_cast<int>(yOffset) + psWidget->y();
+	const int w = psWidget->width(), h = psWidget->height();
+	const int c = static_cast<int>(psWidget->UserData & 0xff);
+	const bool sel = (psWidget->UserData & 0x100) != 0;
+	const bool hover = b->isMouseOverWidget();
+	const PIELIGHT col = wcatColour(c);
+	PIELIGHT fill = sel ? col : pal_RGBA(24, 30, 56, 230);
+	if (sel) { fill.byte.r = static_cast<uint8_t>(fill.byte.r * 2 / 5); fill.byte.g = static_cast<uint8_t>(fill.byte.g * 2 / 5); fill.byte.b = static_cast<uint8_t>(fill.byte.b * 2 / 5); fill.byte.a = 255; }
+	if (hover && !sel) { fill = pal_RGBA(44, 58, 100, 240); }
+	pie_UniTransBoxFill(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x0 + w), static_cast<float>(y0 + h), fill);
+	pie_UniTransBoxFill(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x0 + 3), static_cast<float>(y0 + h), col);
+	iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, sel ? col : pal_RGBA(70, 80, 130, 255));
+	const std::string label = b->getString().toUtf8();
+	auto it = s_catHeadTexts.find("chip:" + label);
+	if (it == s_catHeadTexts.end()) { it = s_catHeadTexts.emplace("chip:" + label, WzText(WzString::fromUtf8(label), font_small)).first; }
+	WzText &tx = it->second;
+	tx.render(x0 + 6 + std::max(0, (w - 6 - tx.width()) / 2), y0 + (h - tx.lineSize()) / 2 - tx.aboveBase(), sel ? pal_RGBA(255, 255, 255, 255) : col);
+}
+
 void displaySlotButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 {
 	W_BUTTON *b = static_cast<W_BUTTON *>(psWidget);
@@ -2396,26 +2508,59 @@ void WzUnitDesignTitleUI::build()
 	}
 
 	// ---- links: Liste der Teile des Unterreiters
-	const std::vector<int> cand = candidates(s_ds.tab);
 	const bool allowNone = (s_ds.tab == 2 && (freeSlots() || s_ds.cur > 0)) || (s_ds.tab == 1 && bodyDrives() > 0 && s_ds.curDrive > 0);   // Plaetze duerfen leer bleiben (ohne freie Belegung nicht Platz 1); (27.11.) Antriebsplatz 2..n: wie Antrieb 1
-	std::vector<int> rows;
-	if (allowNone) { rows.push_back(-1); }
-	rows.insert(rows.end(), cand.begin(), cand.end());
+	// (Wunsch 04.12. 15:57 "Die Waffenkategorien deutlich uebersichtlicher ... beisammen. Schoen geordnet"): Kategorie-Knoepfe (3 je Zeile)
+	// ueber der Liste; die Liste zeigt nur die gewaehlte Kategorie, nach Preis
+	if (s_ds.tab == 2)
+	{
+		const std::array<int, WCAT_COUNT> n = catCounts();
+		const int sel = selectedCat(n);
+		int col = 0;
+		const int cw = 70, ch = 22;
+		for (int c = 0; c < WCAT_COUNT; ++c)
+		{
+			if (n[static_cast<size_t>(c)] <= 0) { continue; }
+			W_BUTINIT init;
+			init.formID = FRONTEND_BOTFORM;
+			init.id = ID_D_CAT + static_cast<unsigned>(c);
+			init.x = static_cast<short>(18 + col * (cw + 2)); init.y = static_cast<short>(listY);
+			init.width = cw; init.height = ch;
+			init.pDisplay = displayCatChip;
+			init.UserData = static_cast<UDWORD>(c) | (c == sel ? 0x100u : 0u);
+			const std::string label = astringf("%s %d", wcatShort(c), n[static_cast<size_t>(c)]);
+			init.pText = label.c_str();
+			auto cb = std::make_shared<W_BUTTON>(&init);
+			form->attach(cb);
+			cb->setTip(wcatTip(c));
+			if (++col == 3) { col = 0; listY += ch + 2; }
+		}
+		if (col != 0) { listY += ch + 2; }
+		listY += 4;
+	}
+	const std::vector<int> rows = designRows(allowNone);
 	const int pagerY = PANEL_H - 66;
-	s_rows = std::clamp((pagerY - 2 - listY) / LINE_H, 4, D_ROWS);
+	s_rows = std::clamp((pagerY - 2 - listY) / LINE_H, 3, D_ROWS);
 	const int pages = std::max(1, (static_cast<int>(rows.size()) + s_rows - 1) / s_rows);
+	if (s_ds.tab == 2 && s_ds.openCat == -2)   // zuerst die Seite mit dem gewaehlten Turm
+	{
+		const int curPart = s_ds.slot[std::clamp(s_ds.cur, 0, MAX_DSLOTS - 1)];
+		const auto f = std::find(rows.begin(), rows.end(), curPart);
+		s_ds.page = (curPart >= 0 && f != rows.end()) ? static_cast<int>(f - rows.begin()) / std::max(1, s_rows) : 0;
+		s_ds.openCat = selectedCat(catCounts());
+	}
 	s_ds.page = std::clamp(s_ds.page, 0, pages - 1);
+	const int rowBase = s_ds.page * s_rows;
 	const int current = s_ds.tab == 0 ? s_ds.body : (s_ds.tab == 1 ? ((bodyDrives() > 0 && s_ds.curDrive > 0) ? s_ds.driveProp[std::clamp(s_ds.curDrive, 0, 7)] : s_ds.prop) : s_ds.slot[std::clamp(s_ds.cur, 0, MAX_DSLOTS - 1)]);
 	s_selectedButton = 0;
 	int y = listY;
-	for (int k = s_ds.page * s_rows; k < static_cast<int>(rows.size()) && k < (s_ds.page + 1) * s_rows; ++k)
+	for (int k = rowBase; k < static_cast<int>(rows.size()) && k < rowBase + s_rows; ++k)
 	{
 		const int idx = rows[static_cast<size_t>(k)];
 		const DesignPart *p = partAt(idx);
 		std::string t = p ? p->name : std::string(s_ds.tab == 1 ? _("(like drive 1)") : _("(none)"));
 		if (p && p->power > 0) { t += astringf("  (%d)", p->power); }
 		if (p && p->kind == PK_BODY) { const std::string tag = bodyTag(*p); if (!tag.empty()) { t += "  - " + tag; } }   // (23.11. 23:24) Herkunft
-		const unsigned id = ID_D_ITEM + static_cast<unsigned>(k - s_ds.page * s_rows);
+		const unsigned id = ID_D_ITEM + static_cast<unsigned>(k - rowBase);
 		lineButton(form, id, 24, y, 210, t);
 		if (idx == current) { s_selectedButton = id; }
 		y += LINE_H;
@@ -2607,10 +2752,10 @@ TITLECODE WzUnitDesignTitleUI::run()
 	}
 	else if (id >= ID_D_TAB && id < ID_D_TAB + 3)
 	{
-		s_ds.tab = static_cast<int>(id - ID_D_TAB); s_ds.page = 0;
+		s_ds.tab = static_cast<int>(id - ID_D_TAB); s_ds.page = 0; s_ds.openCat = -2;
 		s_ds.sub[s_ds.tab] = subOfCurrent(s_ds.tab);   // Unterreiter des gewaehlten Teils
 	}
-	else if (id >= ID_D_SUB && id < ID_D_SUB + 4) { s_ds.sub[std::clamp(s_ds.tab, 0, 2)] = static_cast<int>(id - ID_D_SUB); s_ds.page = 0; }
+	else if (id >= ID_D_SUB && id < ID_D_SUB + 4) { s_ds.sub[std::clamp(s_ds.tab, 0, 2)] = static_cast<int>(id - ID_D_SUB); s_ds.page = 0; s_ds.openCat = -2; }
 	else if (id >= ID_D_SLOT && id < ID_D_SLOT + MAX_DSLOTS)
 	{
 		// (Wunsch 27.11. 19:24) Klick: Platz waehlen und anzeigen; Klick auf den schon gewaehlten Platz: Anzeige an/aus; Rechtsklick: nur Anzeige an/aus
@@ -2619,7 +2764,7 @@ TITLECODE WzUnitDesignTitleUI::run()
 		else if (k == s_ds.cur) { s_slotShow[k] = !s_slotShow[k]; }
 		else
 		{
-			s_ds.cur = k; s_ds.page = 0;
+			s_ds.cur = k; s_ds.page = 0; s_ds.openCat = -2;
 			s_ds.sub[2] = subOfCurrent(2);
 			s_slotShow[k] = true;
 		}
@@ -2711,10 +2856,8 @@ TITLECODE WzUnitDesignTitleUI::run()
 	}
 	else if (id >= ID_D_ITEM && id < ID_D_ITEM + D_ROWS)
 	{
-		const std::vector<int> cand = candidates(s_ds.tab);
-		std::vector<int> rows;
-		if ((s_ds.tab == 2 && (freeSlots() || s_ds.cur > 0)) || (s_ds.tab == 1 && bodyDrives() > 0 && s_ds.curDrive > 0)) { rows.push_back(-1); }
-		rows.insert(rows.end(), cand.begin(), cand.end());
+		const bool allowNone = (s_ds.tab == 2 && (freeSlots() || s_ds.cur > 0)) || (s_ds.tab == 1 && bodyDrives() > 0 && s_ds.curDrive > 0);
+		const std::vector<int> rows = designRows(allowNone);
 		const size_t k = static_cast<size_t>(s_ds.page * s_rows) + (id - ID_D_ITEM);
 		if (k < rows.size())
 		{
@@ -2744,6 +2887,7 @@ TITLECODE WzUnitDesignTitleUI::run()
 			if (s_ds.tab != 2) { defaultTurret(); }
 		}
 	}
+	else if (id >= ID_D_CAT && id < ID_D_CAT + WCAT_COUNT) { s_ds.openCat = static_cast<int>(id - ID_D_CAT); s_ds.page = 0; }   // (04.12.) Kategorie
 	else if (id == ID_D_PREV) { --s_ds.page; }
 	else if (id == ID_D_NEXT) { ++s_ds.page; }
 	else if (id == ID_D_SAVE || id == ID_D_COPY)

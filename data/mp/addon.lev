@@ -492,4 +492,16 @@ players 8
 type    14
 dataset MULTI_CAM_3
 game    "multiplay/maps/8c-Zufall-Rockies.gam"
+
+level   Feldzug-Arizona
+players 2
+type    14
+dataset MULTI_CAM_1
+game    "multiplay/maps/2c-Feldzug-Arizona.gam"
+
+level   Feldzug-Rockies
+players 2
+type    14
+dataset MULTI_CAM_3
+game    "multiplay/maps/2c-Feldzug-Rockies.gam"
 /* MOD Zufallskarten (genmaps.py) - Ende */

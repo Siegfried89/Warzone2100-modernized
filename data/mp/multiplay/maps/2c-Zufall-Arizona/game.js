@@ -254,7 +254,7 @@ function doSmooth(factor) {
 	for (var y = 0; y < mapHeight; ++y) {
 		for (var x = 0; x < mapWidth; ++x) {
 			var i = mapWidth*y + x;
-			var s = smoothDirs[i];
+			var s = smoothDirs[i]|0;
 			var n = ((s & 1) && height[i + 1]) + ((s & 2) && height[i + mapWidth]) + ((s & 4) && height[i - 1]) + ((s & 8) && height[i - mapWidth]);
 			var d = bits[s];
 			newHeight[i] = (factor*height[i] + n)/(factor + d);
