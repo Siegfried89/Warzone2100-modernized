@@ -3066,17 +3066,17 @@ void WzConquestTitleUI::render()
 		texts->alertTitle.render(a.x0 + 22.f, a.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(255, 210, 190, 255));
 		{
 			const int da = armyAt(s_c.alert);
-			std::vector<std::string> mine, theirs;
-			if (da >= 0) { const Army &aa = s_armies[static_cast<size_t>(da)]; mine.push_back(astringf(_("%s - %d units (%d %%)"), armyName(aa).c_str(), armyUnits(aa), aa.strength)); }
-			else { mine.push_back(astringf(_("Militia: %d crew"), std::min(s_c.manpower, ATTACK_CREW))); }
-			if (isBase(s_c.alert)) { mine.push_back(_("Base in the sector: +10 %")); }
-			if (airCover(1, s_c.alert)) { mine.push_back(_("Air cover: +8 %")); }
-			if (as.terrain == "Mountains") { mine.push_back(_("Mountains: +5 %")); }
-			mine.push_back(astringf(_("Battle budget: %d energy"), std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT))));
+			std::vector<std::string> ourSide, theirs;
+			if (da >= 0) { const Army &aa = s_armies[static_cast<size_t>(da)]; ourSide.push_back(astringf(_("%s - %d units (%d %%)"), armyName(aa).c_str(), armyUnits(aa), aa.strength)); }
+			else { ourSide.push_back(astringf(_("Militia: %d crew"), std::min(s_c.manpower, ATTACK_CREW))); }
+			if (isBase(s_c.alert)) { ourSide.push_back(_("Base in the sector: +10 %")); }
+			if (airCover(1, s_c.alert)) { ourSide.push_back(_("Air cover: +8 %")); }
+			if (as.terrain == "Mountains") { ourSide.push_back(_("Mountains: +5 %")); }
+			ourSide.push_back(astringf(_("Battle budget: %d energy"), std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT))));
 			theirs.push_back(astringf("%s %s", ownerName(s_alertOwner).c_str(), gettext(SIZE_NAME[std::clamp(s_alertSize, 1, 4)])));
 			theirs.push_back(astringf(_("about %d units"), SIZE_UNITS[std::clamp(s_alertSize, 1, 4)]));
 			if (as.shelled > 0) { theirs.push_back(astringf(_("Our sector is under fire: -%d %%"), as.shelled * 3 / 10)); }
-			drawForces(a, mine, theirs, autoChance(s_c.alert, true, da), ownerColour(s_alertOwner));
+			drawForces(a, ourSide, theirs, autoChance(s_c.alert, true, da), ownerColour(s_alertOwner));
 		}
 		const BtnRect *br[3] = {&a.defend, &a.autoRes, &a.yield};
 		const char *bl[3] = {_("DEFEND (play)"), _("Calculate"), _("Evacuate")};
@@ -3104,18 +3104,18 @@ void WzConquestTitleUI::render()
 			texts->alertTitle.setText(WzString::fromUtf8(astringf(_("%s at %s (%s)"), armyName(fa).c_str(), ts.name.c_str(), ownerName(ts.owner).c_str())), font_medium_bold);
 			texts->alertTitle.render(a.x0 + 22.f, a.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(255, 235, 170, 255));
 			{
-				std::vector<std::string> mine, theirs;
-				mine.push_back(astringf(_("%s - %d units (%d %%)"), armyName(fa).c_str(), armyUnits(fa), fa.strength));
-				if (fa.type == AT_ARTY && isFaction(ts.owner)) { mine.push_back(_("Artillery against positions: +5 %")); }
-				if (fa.type == AT_AA) { mine.push_back(_("Air defence on the ground: -8 %")); }
-				if (airCover(1, fa.target)) { mine.push_back(_("Air cover: +8 %")); }
-				mine.push_back(astringf(_("Battle budget: %d energy"), std::min(s_c.power, ATTACK_ALLOT)));
+				std::vector<std::string> ourSide, theirs;
+				ourSide.push_back(astringf(_("%s - %d units (%d %%)"), armyName(fa).c_str(), armyUnits(fa), fa.strength));
+				if (fa.type == AT_ARTY && isFaction(ts.owner)) { ourSide.push_back(_("Artillery against positions: +5 %")); }
+				if (fa.type == AT_AA) { ourSide.push_back(_("Air defence on the ground: -8 %")); }
+				if (airCover(1, fa.target)) { ourSide.push_back(_("Air cover: +8 %")); }
+				ourSide.push_back(astringf(_("Battle budget: %d energy"), std::min(s_c.power, ATTACK_ALLOT)));
 				theirs.push_back(isFaction(ts.owner) ? astringf(_("%s - garrison with base"), ownerName(ts.owner).c_str()) : astringf(_("%s - scattered bands"), ownerName(ts.owner).c_str()));
 				if (isFaction(ts.owner)) { theirs.push_back(astringf(_("Neighbouring sectors: %d (-3 %% each)"), enemyNeighbours(fa.target))); }
 				if (enemyBaseVisible(fa.target)) { theirs.push_back(astringf(_("Enemy %s in the sector"), gettext(BASE_NAME[std::clamp(ts.kind, 0, BK_COUNT - 1)]))); }
 				if (ts.shelled > 0) { theirs.push_back(astringf(_("Under our fire: -%d %%"), ts.shelled * 3 / 10)); }
 				if (ts.terrain == "Mountains") { theirs.push_back(_("Mountains: -5 % for the attacker")); }
-				drawForces(a, mine, theirs, autoChance(fa.target, false, s_fight), ownerColour(ts.owner));
+				drawForces(a, ourSide, theirs, autoChance(fa.target, false, s_fight), ownerColour(ts.owner));
 			}
 			const BtnRect *br[3] = {&a.defend, &a.autoRes, &a.yield};
 			const char *bl[3] = {_("ATTACK (play)"), _("Calculate"), _("Hold")};
