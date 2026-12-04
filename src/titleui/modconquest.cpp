@@ -224,6 +224,10 @@ UDWORD s_newClick = 0;         // "Neuer Feldzug" muss zweimal geklickt werden
 // Schlacht um einen Sektor (B3/B6): -1 = keine
 const char *const FILE_BATTLE = "userdata/conquest-battle.json";
 int s_battle = -1;
+// (Wunsch 04.12. 16:43 "Die Moeglichkeit, die Basen (auch wenn nichts passiert) in der 3D-Map anzugucken - Knopf 'inspect base'"):
+// Besichtigung - dieselbe Schlachtkarte mit der eigenen Basis und den Verbaenden im Sektor, ohne Gegner; kostet nichts, aendert nichts
+bool s_inspect = false;
+bool s_zoomInspect = false;
 int s_result = -1;            // -1 nichts, 0 verloren, 1 gewonnen
 bool s_autostart = false;
 bool s_green = false;         // Wald-Sektor: Gefecht mit dem gruenen Biom
@@ -776,8 +780,8 @@ void autoResolve(int idx, bool defend, int army = -1)
 bool launchBattle(int idx, bool defend, int army, std::string &err)
 {
 	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
-	if (!defend && s_c.power < ATTACK_MIN) { err = astringf(_("Not enough energy for an attack (needs %d)"), ATTACK_MIN); return false; }
-	if (!defend && army < 0 && s_c.manpower < ATTACK_CREW) { err = astringf(_("Not enough manpower for an attack (needs %d)"), ATTACK_CREW); return false; }
+	if (!s_inspect && !defend && s_c.power < ATTACK_MIN) { err = astringf(_("Not enough energy for an attack (needs %d)"), ATTACK_MIN); return false; }
+	if (!s_inspect && !defend && army < 0 && s_c.manpower < ATTACK_CREW) { err = astringf(_("Not enough manpower for an attack (needs %d)"), ATTACK_CREW); return false; }
 	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
 	rebuildSearchPath(mod_multiplay, true);
 	levShutDown();
@@ -825,8 +829,19 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	j["locked"] = {{"position", true}};
 	// (Wunsch 04.12. 14:15) Kanon-Farben: Project gruen (0), New Paradigm sanftes Kampagnen-Gelb (1), Scavenger grelles Gelb (8)
 	j["player_0"] = {{"team", 0}, {"position", 0}, {"colour", 0}};
-	j["player_1"] = {{"ai", "semperfi.js"}, {"difficulty", diff}, {"team", 1}, {"position", 1},
-	                 {"name", ownerName(defend ? 2 : s.owner)}, {"colour", np ? 1 : 8}};
+	if (s_inspect)
+	{
+		// Besichtigung: Platz 2 bleibt geschlossen (kein Gegner, keine Scavenger) - die Partie endet erst, wenn der Spieler sie verlaesst
+		j["challenge"]["name"] = astringf("Conquest: %s (inspection)", s.name.c_str());
+		j["challenge"]["description"] = astringf("Base at sector %c%d", 'A' + s.c, s.r + 1);
+		j["challenge"]["scavengers"] = 0;
+		j["challenge"]["bases"] = 2;
+	}
+	else
+	{
+		j["player_1"] = {{"ai", "semperfi.js"}, {"difficulty", diff}, {"team", 1}, {"position", 1},
+		                 {"name", ownerName(defend ? 2 : s.owner)}, {"colour", np ? 1 : 8}};
+	}
 	PHYSFS_mkdir("userdata");
 	if (!saveJSONToFile(j, FILE_BATTLE)) { err = _("Could not write the battle setup"); return false; }
 	debug(LOG_INFO, "Eroberungskarte: Schlacht um %s (Sektor %c%d) auf %s, Gegner %s %s", s.name.c_str(), 'A' + s.c, s.r + 1, map.c_str(), np ? "New Paradigm" : "Scavenger", diff);
@@ -840,10 +855,14 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	s_result = -1;
 	s_autostart = true;
 	s_c.defend = defend;
-	s_c.allot = defend ? std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)) : std::min(s_c.power, ATTACK_ALLOT);   // Verteidigung: Mindestkasse
-	s_c.power = std::max(0, s_c.power - std::min(s_c.power, s_c.allot));
-	s_c.crew = army >= 0 ? 0 : std::min(s_c.manpower, ATTACK_CREW);   // mit Verband kommt die Mannschaft aus dem Verband
-	s_c.manpower -= s_c.crew;
+	if (s_inspect) { s_c.allot = 0; s_c.crew = 0; }   // Besichtigung: keine Kasse, keine Mannschaft
+	else
+	{
+		s_c.allot = defend ? std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)) : std::min(s_c.power, ATTACK_ALLOT);   // Verteidigung: Mindestkasse
+		s_c.power = std::max(0, s_c.power - std::min(s_c.power, s_c.allot));
+		s_c.crew = army >= 0 ? 0 : std::min(s_c.manpower, ATTACK_CREW);   // mit Verband kommt die Mannschaft aus dem Verband
+		s_c.manpower -= s_c.crew;
+	}
 	s_battleArmy = army;
 	s_armySpawned = false;
 	s_lastPower = -1;
@@ -888,6 +907,68 @@ void sectorRect(const Layout &l, int idx, float &x0, float &y0, float &x1, float
 	y0 = l.my + l.mh * static_cast<float>(s.r) / static_cast<float>(s_d.rows); y1 = l.my + l.mh * static_cast<float>(s.r + 1) / static_cast<float>(s_d.rows);
 }
 
+// (Wunsch 04.12. 16:41/16:42 "das UI verdeckt oft die Karte, Einheiten, Sektoren ... sollte der Bereich, um den es geht, verdeckt werden,
+// dann einfach in diesem Fall etwas verschieben. Bisher mag ich das mit in der Mitte"): Fenster bleiben an ihrem gewohnten Platz; nur wenn
+// sie den Sektor verdecken, um den es gerade geht (gewaehlter Sektor, gewaehlter Verband und sein Ziel, Angriffs-/Kampfmeldung), werden sie
+// so wenig wie moeglich daneben geschoben (darueber/darunter/links/rechts, innerhalb des Bildschirms zwischen den Leisten)
+int s_uiSelected = -1;   // Spiegel von WzConquestTitleUI::selected fuer die Platz-Rechnung
+int s_uiHover = -1;      // Sektor unter der Maus
+
+/// withHover: ist nichts gewaehlt, weicht das Info-Fenster auch dem Sektor unter der Maus aus (es zeigt dann genau diesen Sektor an -
+/// ohne Wahl hat es keine Knoepfe, also springt nie ein Knopf unter dem Mauszeiger weg)
+std::vector<int> focusSectors(bool withHover = false)
+{
+	std::vector<int> f;
+	auto add = [&f](int s) { if (s >= 0 && s < static_cast<int>(s_d.sectors.size()) && std::find(f.begin(), f.end(), s) == f.end()) { f.push_back(s); } };
+	if (s_c.alert >= 0) { add(s_c.alert); }
+	if (s_fight >= 0 && s_fight < static_cast<int>(s_armies.size())) { add(s_armies[static_cast<size_t>(s_fight)].sector); add(s_armies[static_cast<size_t>(s_fight)].target); }
+	add(s_uiSelected);
+	if (s_selArmy >= 0 && s_selArmy < static_cast<int>(s_armies.size())) { add(s_armies[static_cast<size_t>(s_selArmy)].sector); add(s_armies[static_cast<size_t>(s_selArmy)].target); }
+	if (withHover && s_uiSelected < 0 && s_selArmy < 0) { add(s_uiHover); }
+	return f;
+}
+
+/// Verschiebung (dx, dy), damit das Rechteck keinen der Fokus-Sektoren verdeckt; (0, 0), wenn es nichts verdeckt oder kein Platz ist
+Vector2f avoidFocus(const Layout &l, float x0, float y0, float x1, float y1, const std::vector<int> &focus)
+{
+	if (focus.empty() || s_d.sectors.empty()) { return Vector2f(0.f, 0.f); }
+	std::vector<std::array<float, 4>> fr;
+	std::array<float, 4> uni = {1e9f, 1e9f, -1e9f, -1e9f};
+	for (int s : focus)
+	{
+		float a, b, c, d; sectorRect(l, s, a, b, c, d);
+		fr.push_back({a - 6.f, b - 6.f, c + 6.f, d + 6.f});
+		uni = {std::min(uni[0], a - 6.f), std::min(uni[1], b - 6.f), std::max(uni[2], c + 6.f), std::max(uni[3], d + 6.f)};
+	}
+	auto hits = [&fr](float ax0, float ay0, float ax1, float ay1) {
+		for (const auto &r : fr) { if (ax0 < r[2] && ax1 > r[0] && ay0 < r[3] && ay1 > r[1]) { return true; } }
+		return false;
+	};
+	if (!hits(x0, y0, x1, y1)) { return Vector2f(0.f, 0.f); }
+	const float w = x1 - x0, h = y1 - y0;
+	const float minX = 8.f, maxX = static_cast<float>(l.W) - 8.f, minY = static_cast<float>(l.barH) + 6.f, maxY = static_cast<float>(l.H - l.barH) - 6.f;
+	std::vector<Vector2f> cand;
+	fr.push_back(uni);
+	for (const auto &r : fr)
+	{
+		cand.push_back(Vector2f(0.f, r[1] - 4.f - y1));   // darueber
+		cand.push_back(Vector2f(0.f, r[3] + 4.f - y0));   // darunter
+		cand.push_back(Vector2f(r[0] - 4.f - x1, 0.f));   // links
+		cand.push_back(Vector2f(r[2] + 4.f - x0, 0.f));   // rechts
+	}
+	fr.pop_back();
+	Vector2f best(0.f, 0.f);
+	float bestCost = 1e9f;
+	for (Vector2f d : cand)
+	{
+		float nx0 = std::clamp(x0 + d.x, minX, std::max(minX, maxX - w)), ny0 = std::clamp(y0 + d.y, minY, std::max(minY, maxY - h));
+		if (hits(nx0, ny0, nx0 + w, ny0 + h)) { continue; }
+		const float cost = std::fabs(nx0 - x0) + std::fabs(ny0 - y0);
+		if (cost < bestCost) { bestCost = cost; best = Vector2f(nx0 - x0, ny0 - y0); }
+	}
+	return best;
+}
+
 // Knoepfe in der unteren Leiste (selbst gezeichnet, Stil wie die Balken im Video)
 enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_COUNT };
 struct BtnRect { float x0, y0, x1, y1; };
@@ -924,6 +1005,10 @@ AlertRect alertPanel(const Layout &l)
 	a.defend = {a.x0 + 20.f, by0, a.x0 + 20.f + bw, by1};
 	a.autoRes = {a.x0 + 40.f + bw, by0, a.x0 + 40.f + 2.f * bw, by1};
 	a.yield = {a.x1 - 20.f - bw, by0, a.x1 - 20.f, by1};
+	const Vector2f d = avoidFocus(l, a.x0, a.y0, a.x1, a.y1, focusSectors());
+	auto mv = [&d](BtnRect &r) { r.x0 += d.x; r.x1 += d.x; r.y0 += d.y; r.y1 += d.y; };
+	a.x0 += d.x; a.x1 += d.x; a.y0 += d.y; a.y1 += d.y;
+	mv(a.defend); mv(a.autoRes); mv(a.yield);
 	return a;
 }
 
@@ -940,7 +1025,19 @@ PanelRect infoPanel(const Layout &l, bool withButton)
 	r.x0 = l.mx + l.mw - pw - 14.f; r.y0 = l.my + 14.f; r.x1 = r.x0 + pw; r.y1 = r.y0 + ph;
 	r.bx0 = r.x0 + 22.f; r.bx1 = r.x1 - 14.f; r.by1 = r.y1 - 10.f; r.by0 = r.by1 - (lh + 8.f);
 	r.ax1 = r.bx1; r.ax0 = r.bx0 + (r.bx1 - r.bx0) * 0.56f; r.bx1 = r.ax0 - 8.f;   // links selbst spielen, rechts abstrakt rechnen
+	const float phMax = static_cast<float>(iV_GetTextLineSize(font_large)) + 5.f * lh + 30.f + lh + 22.f;
+	const Vector2f d = avoidFocus(l, r.x0, r.y0, r.x1, r.y0 + phMax, focusSectors(true));
+	r.x0 += d.x; r.x1 += d.x; r.bx0 += d.x; r.bx1 += d.x; r.ax0 += d.x; r.ax1 += d.x;
+	r.y0 += d.y; r.y1 += d.y; r.by0 += d.y; r.by1 += d.y;
 	return r;
+}
+
+// (04.12.) Knopf "Basis ansehen" oben rechts im Info-Fenster (eigene Basis / Hauptquartier gewaehlt)
+BtnRect inspectButton(const PanelRect &pr)
+{
+	const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
+	const float w = std::max(150.f, static_cast<float>(iV_GetTextWidth(_("Inspect base"), font_regular_bold)) + 28.f);
+	return {pr.x1 - 12.f - w, pr.y0 + 10.f, pr.x1 - 12.f, pr.y0 + 10.f + lh + 8.f};
 }
 
 // Verbands-Zeichen im Sektor: bis zu 4 je Sektor (2 x 2)
@@ -1055,13 +1152,18 @@ void tick()
 	// Startkasse der Schlacht = zugeteilte Energie (L4); danach laufend merken, was der Spieler hat (Rueckbuchung beim Verlassen)
 	if (!s_powerSet && gameTime > 1500)
 	{
-		setPower(selectedPlayer, s_c.allot);
+		if (!s_inspect) { setPower(selectedPlayer, s_c.allot); }
 		s_powerSet = true;
 	}
 	if (!s_armySpawned && gameTime > 2000)
 	{
 		s_armySpawned = true;
-		if (s_battleArmy >= 0 && s_battleArmy < static_cast<int>(s_armies.size())) { spawnArmyUnits(s_armies[static_cast<size_t>(s_battleArmy)], selectedPlayer); }
+		if (s_inspect)
+		{
+			// Besichtigung: alle Verbaende, die im Sektor stehen, aufstellen
+			for (const Army &a : s_armies) { if (a.sector == s_battle) { spawnArmyUnits(a, selectedPlayer); } }
+		}
+		else if (s_battleArmy >= 0 && s_battleArmy < static_cast<int>(s_armies.size())) { spawnArmyUnits(s_armies[static_cast<size_t>(s_battleArmy)], selectedPlayer); }
 	}
 	if (s_powerSet) { s_lastPower = getPower(selectedPlayer); }
 }
@@ -1081,6 +1183,19 @@ bool titleReturn()
 	s_battle = -1;
 	challengeActive = false;
 	challengeFileName = "";
+	if (s_inspect)
+	{
+		// Besichtigung beendet: nichts wird verrechnet
+		s_inspect = false;
+		s_battleArmy = -1;
+		s_result = -1;
+		if (loadData() && idx >= 0 && idx < static_cast<int>(s_d.sectors.size()))
+		{
+			showMsg(astringf(_("Back from inspecting %s."), s_d.sectors[static_cast<size_t>(idx)].name.c_str()));
+		}
+		s_textsDirty = true;
+		return true;
+	}
 	if (loadData() && idx < static_cast<int>(s_d.sectors.size()))
 	{
 		Sector &s = s_d.sectors[static_cast<size_t>(idx)];
@@ -1169,7 +1284,7 @@ bool titleReturn()
 
 struct WzConquestTitleUI::Texts
 {
-	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark;
+	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark, inspectBtn;
 };
 
 WzConquestTitleUI::WzConquestTitleUI() : texts(std::make_unique<Texts>())
@@ -1200,6 +1315,8 @@ TITLECODE WzConquestTitleUI::run()
 	widgRunScreen(psWScreen);
 	const Layout l = layout();
 	const int x = mouseX(), y = mouseY();
+	s_uiSelected = selected;
+	s_uiHover = sectorAt(l, x, y);
 	if (keyPressed(KEY_ESC)) { changeTitleMode(SINGLE); return TITLECODE_CONTINUE; }
 	if (!s_d.loaded)
 	{
@@ -1213,7 +1330,9 @@ TITLECODE WzConquestTitleUI::run()
 			const int z = zoomSector;
 			zoomSector = -1;
 			std::string err;
-			if (!launchBattle(z, s_zoomDefend, s_zoomArmy, err)) { s_msg = err; s_msgTime = realTime; s_battleSpecial = false; }
+			s_inspect = s_zoomInspect;
+			s_zoomInspect = false;
+			if (!launchBattle(z, s_zoomDefend, s_zoomArmy, err)) { s_msg = err; s_msgTime = realTime; s_battleSpecial = false; s_inspect = false; }
 		}
 		return TITLECODE_CONTINUE;
 	}
@@ -1336,6 +1455,16 @@ TITLECODE WzConquestTitleUI::run()
 			const PanelRect pr = infoPanel(l, true);
 			if (x >= pr.x0 && x < pr.x1 && y >= pr.y0 && y < pr.y1)
 			{
+				if (s_selArmy < 0 && ownSel && isBase(selected) && inBtn(inspectButton(pr), x, y))
+				{
+					// Basis in 3D ansehen (mit derselben Zoom-Einblendung wie vor einer Schlacht)
+					s_zoomInspect = true;
+					s_zoomDefend = false;
+					s_zoomArmy = -1;
+					zoomSector = selected;
+					zoomStart = realTime;
+					return TITLECODE_CONTINUE;
+				}
 				if (s_selArmy >= 0 && s_selArmy < static_cast<int>(s_armies.size()))
 				{
 					Army &sa = s_armies[static_cast<size_t>(s_selArmy)];
@@ -1545,6 +1674,9 @@ TITLECODE WzConquestTitleUI::run()
 	}
 	// selbst auf die Karte zeichnen: rechte Maustaste gedrueckt halten und ziehen
 	const bool inMap = x >= l.mx && y >= l.my && x < l.mx + l.mw && y < l.my + l.mh;
+	// (Wunsch 04.12. 16:41 "Rechtsklick soll im Feldzugmodus abwaehlen koennen"): kurzer Rechtsklick (ohne Ziehen) waehlt Sektor und Verband ab
+	auto deselect = [&]() { selected = -1; s_uiSelected = -1; s_selArmy = -1; s_airliftMode = false; textsFor = -2; };
+	if (mousePressed(MOUSE_RMB) && !inMap) { deselect(); }
 	if (mousePressed(MOUSE_RMB) && inMap)
 	{
 		drawing = true;
@@ -1564,8 +1696,8 @@ TITLECODE WzConquestTitleUI::run()
 		else
 		{
 			drawing = false;
-			if (s_d.strokes.back().pts.size() < 2) { s_d.strokes.pop_back(); }
-			saveState();
+			if (s_d.strokes.back().pts.size() < 2) { s_d.strokes.pop_back(); deselect(); }   // nur geklickt, nicht gezogen: abwaehlen
+			else { saveState(); }
 		}
 	}
 	return TITLECODE_CONTINUE;
@@ -1574,6 +1706,7 @@ TITLECODE WzConquestTitleUI::run()
 void WzConquestTitleUI::render()
 {
 	if (s_textsDirty) { s_textsDirty = false; textsFor = -2; }
+	s_uiSelected = selected;
 	const Layout l = layout();
 	const float W = static_cast<float>(l.W), H = static_cast<float>(l.H), bar = static_cast<float>(l.barH);
 	pie_UniTransBoxFill(0, 0, W, H, rgba(10, 20, 22, 255));
@@ -1625,7 +1758,8 @@ void WzConquestTitleUI::render()
 		pie_UniTransBoxFill(0, 0, W, bar, rgba(30, 70, 80, 235));
 		pie_UniTransBoxFill(0, H - bar, W, H, rgba(30, 70, 80, 235));
 		const Sector &zs = s_d.sectors[static_cast<size_t>(zoomSector)];
-		texts->msg.setText(WzString::fromUtf8(astringf(_("Battle for %s - sector %c%d"), zs.name.c_str(), 'A' + zs.c, zs.r + 1)), font_large);
+		texts->msg.setText(WzString::fromUtf8(s_zoomInspect ? astringf(_("Inspecting the base at %s - sector %c%d"), zs.name.c_str(), 'A' + zs.c, zs.r + 1)
+		                                                    : astringf(_("Battle for %s - sector %c%d"), zs.name.c_str(), 'A' + zs.c, zs.r + 1)), font_large);
 		texts->msg.render((W - static_cast<float>(texts->msg.width())) / 2.f, bar / 2.f + static_cast<float>(iV_GetTextLineSize(font_large)) / 3.f, rgba(210, 240, 220, 255));
 		return;
 	}
@@ -1881,6 +2015,7 @@ void WzConquestTitleUI::render()
 	// --- Fadenkreuz: Linien ueber den ganzen Bildschirm an den Kanten des Sektors unter der Maus, Ring am Mauszeiger
 	const int mxp = mouseX(), myp = mouseY();
 	const int hover = built ? sectorAt(l, mxp, myp) : -1;
+	s_uiHover = hover;
 	if (hover >= 0)
 	{
 		float x0, y0, x1, y1; sectorRect(l, hover, x0, y0, x1, y1);
@@ -1932,7 +2067,9 @@ void WzConquestTitleUI::render()
 	{
 		texts->msg.setText(WzString::fromUtf8(s_msg), font_medium_bold);
 		const float tw = static_cast<float>(texts->msg.width()) + 40.f, th = static_cast<float>(iV_GetTextLineSize(font_medium_bold)) + 18.f;
-		const float tx = l.mx + (l.mw - tw) / 2.f, tyy = l.my + l.mh - th - 16.f;   // unten mittig - oben rechts liegt das Info-Fenster
+		float tx = l.mx + (l.mw - tw) / 2.f, tyy = l.my + l.mh - th - 16.f;   // unten mittig - oben rechts liegt das Info-Fenster
+		const Vector2f md = avoidFocus(l, tx, tyy, tx + tw, tyy + th, focusSectors());   // (04.12.) nie ueber dem Sektor, um den es geht
+		tx += md.x; tyy += md.y;
 		pie_DrawRoundedBox(tx, tyy, tx + tw, tyy + th, rgba(12, 40, 38, 225), 2.f, rgba(240, 236, 170, 230), 1.5f);
 		texts->msg.render(tx + 20.f, tyy + th / 2.f + static_cast<float>(iV_GetTextLineSize(font_medium_bold)) / 3.f, rgba(250, 245, 200, 255));
 	}
@@ -2015,6 +2152,10 @@ void WzConquestTitleUI::render()
 			const auto pb = panelButtons(pr, 1);
 			drawBtn(pb[0], s.baseReady > 0.0 ? astringf(_("Base ready on day %d"), static_cast<int>(s.baseReady)) : astringf(_("Build base (%d energy, %d days)"), BASE_COST, BASE_DAYS),
 			        s.baseReady <= 0.0 && s_c.power >= BASE_COST, rgba(50, 70, 40, 235), rgba(80, 110, 60, 245), texts->armyBtn[0], font_regular_bold);
+		}
+		if (isHQ && s.owner == 1)
+		{
+			drawBtn(inspectButton(pr), _("Inspect base"), true, rgba(30, 60, 80, 235), rgba(60, 110, 140, 245), texts->inspectBtn, font_regular_bold);
 		}
 		if (isHQ)
 		{
