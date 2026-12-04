@@ -307,7 +307,7 @@ void tick(GameWorld &world)
 				moveReallyStopDroid(d);
 			}
 			// qualmt (nur Anzeige); mit zerstoertem Turm zusaetzlich dichter
-			if (visibleAt(d->pos.x, d->pos.y) && ((s_smokeRound + d->id) % (s.turretGone ? 2u : 3u)) == 0)
+			if (visibleAt(d->pos.x, d->pos.y) && ((s_smokeRound + d->id) % (s.turretGone ? 5u : 8u)) == 0)   // (04.12.) seltener
 			{
 				const Vector3i p(d->pos.x + rand() % 50 - 25, d->pos.z + 25, d->pos.y + rand() % 50 - 25);
 				addEffect(&p, EFFECT_SMOKE, s.turretGone ? SMOKE_TYPE_BILLOW : SMOKE_TYPE_DRIFTING, false, nullptr, 0);

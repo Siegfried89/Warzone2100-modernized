@@ -4019,7 +4019,7 @@ static bool modWallShear(const STRUCTURE *psStructure, float &outY, glm::mat4 &s
 	const float gx = ((h10 + h11) - (h00 + h01)) / (2.f * DIST_TILE);   // Anstieg je Welteinheit in x
 	const float gy = ((h01 + h11) - (h00 + h10)) / (2.f * DIST_TILE);   // ... in Karten-y (Anzeige-z = -y)
 	const float hc = (h00 + h10 + h01 + h11) * 0.25f;
-	constexpr float MAX_SLOPE = 0.466f;   // tan(25 Grad)
+	constexpr float MAX_SLOPE = 1.19f;    // tan(50 Grad) - (04.12.: vorher 25 Grad; darueber stufig eben, darunter folgt die Krone dem Hang)
 	if (std::max(std::fabs(gx), std::fabs(gy)) > MAX_SLOPE)
 	{
 		const float hMax = std::max({h00, h10, h01, h11}), hMin = std::min({h00, h10, h01, h11});
@@ -4039,8 +4039,6 @@ static bool modWallShear(const STRUCTURE *psStructure, float &outY, glm::mat4 &s
 		const STRUCTURE_TYPE t = n->pStructureType->type;
 		return t == REF_WALL || t == REF_WALLCORNER || t == REF_GATE || n->pStructureType->combinesWithWall;
 	};
-	const bool alongX = wallLike(psStructure->pos.x - DIST_TILE, psStructure->pos.y) || wallLike(psStructure->pos.x + DIST_TILE, psStructure->pos.y);
-	const bool alongY = wallLike(psStructure->pos.x, psStructure->pos.y - DIST_TILE) || wallLike(psStructure->pos.x, psStructure->pos.y + DIST_TILE);
 	// Kantenhoehe quer zur Mauer (hoechster der beiden Eckpunkte); schmale Graeben/Mulden (bis 3 Felder) ueberbrueckt die Krone wie eine
 	// Bruecke: eine Kante steht mindestens so hoch wie die niedrigere der beiden Seiten daneben. Die Rechnung haengt nur von der Lage der
 	// Kante ab - beide Nachbarstuecke kommen an ihrer gemeinsamen Kante auf dieselbe Hoehe.
@@ -4051,30 +4049,38 @@ static bool modWallShear(const STRUCTURE *psStructure, float &outY, glm::mat4 &s
 		const float before = std::max(e(k - DIST_TILE), e(k - 2 * DIST_TILE)), after = std::max(e(k + DIST_TILE), e(k + 2 * DIST_TILE));
 		return std::max(e(k), std::min(before, after));
 	};
-	float sx = 0.f, sy = 0.f;
-	if (alongX && !alongY)
+	// (Wunsch 04.12. 15:57 "Die Scav Mauern sind sehr unterschiedlich hoch und die Teile passen oft nicht"): auch Ecken, T-Stuecke und
+	// Kreuzungen folgen jetzt dem Boden - jeder Arm endet genau auf der Hoehe seiner Feldkante, die der Nachbar teilt (vorher standen
+	// Ecken eben auf dem hoechsten Punkt -> Stufen in Zickzack-Mauern). Ebene y = c + sx*dx + sy*dy durch die Arm-Enden.
+	const bool armW = wallLike(psStructure->pos.x - DIST_TILE, psStructure->pos.y), armE = wallLike(psStructure->pos.x + DIST_TILE, psStructure->pos.y);
+	const bool armN = wallLike(psStructure->pos.x, psStructure->pos.y - DIST_TILE), armS = wallLike(psStructure->pos.x, psStructure->pos.y + DIST_TILE);
+	const float d = static_cast<float>(half);
+	const float eW = armW ? bridged(edgeX, x0) : 0.f, eE = armE ? bridged(edgeX, x1) : 0.f;
+	const float eN = armN ? bridged(edgeY, y0) : 0.f, eS = armS ? bridged(edgeY, y1) : 0.f;
+	const bool twoX = armW && armE, twoY = armN && armS, oneX = armW != armE, oneY = armN != armS;
+	float sx = 0.f, sy = 0.f, c = 0.f;
+	if (twoX || twoY)
 	{
-		const float eA = bridged(edgeX, x0), eB = bridged(edgeX, x1);   // westliche / oestliche Kante
-		outY = 0.5f * (eA + eB);
-		sx = (eB - eA) / static_cast<float>(DIST_TILE);
+		const float cx = 0.5f * (eW + eE), cy = 0.5f * (eN + eS);
+		c = (twoX && twoY) ? 0.5f * (cx + cy) : (twoX ? cx : cy);
+		if (twoX) { sx = (eE - eW) / (2.f * d); }
+		if (twoY) { sy = (eS - eN) / (2.f * d); }
 	}
-	else if (alongY && !alongX)
+	else if (oneX && oneY)
 	{
-		const float eA = bridged(edgeY, y0), eB = bridged(edgeY, y1);   // noerdliche / suedliche Kante
-		outY = 0.5f * (eA + eB);
-		sy = (eB - eA) / static_cast<float>(DIST_TILE);
+		c = std::max(armW ? eW : eE, armN ? eN : eS);   // Ecke: Mitte auf dem hoeheren Arm-Ende
 	}
-	else
-	{
-		// Kreuzung/Ecke/Einzelstueck: eben auf dem hoechsten Punkt - auch ueberbrueckt in beiden Richtungen (passt zu den Nachbarn)
-		outY = std::max({h00, h10, h01, h11, bridged(edgeX, x0), bridged(edgeX, x1), bridged(edgeY, y0), bridged(edgeY, y1)});
-	}
+	else if (oneX) { c = armW ? eW : eE; }
+	else if (oneY) { c = armN ? eN : eS; }
+	else { c = std::max({h00, h10, h01, h11}); }      // Einzelstueck: eben auf dem hoechsten Punkt
+	if (oneX) { sx = armW ? (c - eW) / d : (eE - c) / d; }
+	if (oneY) { sy = armN ? (c - eN) / d : (eS - c) / d; }
+	outY = c;
 	(void)hc;
 	shear = glm::mat4(1.f);
 	shear[0][1] = sx;    // Anzeige-x hebt y
 	shear[2][1] = -sy;   // Anzeige-z = -Karten-y
 	// wo der Boden unter der Krone liegt, die Unterkante bis dorthin ziehen (kein Schweben)
-	const float d = static_cast<float>(half);
 	const float r00 = (outY - sx * d - sy * d) - h00, r10 = (outY + sx * d - sy * d) - h10;
 	const float r01 = (outY - sx * d + sy * d) - h01, r11 = (outY + sx * d + sy * d) - h11;
 	outStretch = std::max({0.f, r00, r10, r01, r11}) + 2.f;

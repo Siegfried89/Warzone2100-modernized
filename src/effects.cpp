@@ -125,8 +125,9 @@ static const PIELIGHT FIRE_LIGHT_COLOUR = pal_Colour(255, 120, 30);
 #define SET_SCALED(x)			((x.control) = (UBYTE)(x.control | EFFECT_SCALED))
 #define SET_LIT(x)				((x.control) = (UBYTE)(x.control | EFFECT_LIT))
 
-#define	NORMAL_SMOKE_LIFESPAN		(6000 + rand()%3000)
-#define SMALL_SMOKE_LIFESPAN		(3000 + rand()%3000)
+// MOD (Wunsch 04.12. 15:57 "Die Rauchwolken viel weniger lang rauchen lassen (nur kurz). Es lenkt extrem ab"): etwa ein Drittel der alten Dauer
+#define	NORMAL_SMOKE_LIFESPAN		(2400 + rand()%1200)
+#define SMALL_SMOKE_LIFESPAN		(1400 + rand()%900)
 #define	TRAIL_SMOKE_LIFESPAN		(1200)
 #define	CONSTRUCTION_LIFESPAN		(5000)
 
@@ -1819,7 +1820,10 @@ static void renderConstructionEffect(const EFFECT *psEffect, const glm::mat4 &vi
 static void renderSmokeEffect(const EFFECT *psEffect, const glm::mat4 &viewMatrix)
 {
 	int transparency = 0;
-	const PIELIGHT brightness = WZCOL_WHITE;
+	// MOD (Wunsch 04.12. 15:57 "Es raucht hauptsaechlich schwarz, weniger hellgrau"): Brand- und Truemmerrauch dunkel, Dampf und
+	// Raketenspuren bleiben hell
+	const bool modDark = psEffect->type != SMOKE_TYPE_STEAM && psEffect->type != SMOKE_TYPE_TRAIL;
+	const PIELIGHT brightness = modDark ? pal_RGBA(58, 55, 52, 255) : WZCOL_WHITE;
 
 	glm::mat4 modelMatrix = positionEffect(psEffect);
 
