@@ -49,6 +49,7 @@
 #include "lib/sound/audio.h"
 
 #include "intdisplay.h"
+#include "modfleetstyle.h"   // MOD: Energiebalken im Flotten-Stil
 #include "modwzhd.h"   // MOD (18.11.)
 
 #include "objects.h"
@@ -228,56 +229,39 @@ void PowerBar::display(int xOffset, int yOffset)
 
 	pie_SetFogStatus(false);
 
-	int top_x0 = x0;
-	int top_y0 = y0;
-
-	iX = x0 + 3;
+	// MOD (Gesamtliste D "Oel & Strom-Leiste im eigenen Design"): Energiebalken im Flotten-Stil - dunkler Glaskoerper mit leuchtendem
+	// Rahmen und Eckwinkeln; verfuegbare Energie als goldener Verlauf, fuer die Bauliste gebundene Energie gruen bzw. rot (fehlt)
+	{
+		const int bx0 = x0, by0 = y0, bx1 = x0 + this->width(), by1 = y0 + this->height();
+		modfleet::gradientBox(bx0, by0, bx1, by1, modfleet::rgba(20, 30, 58, 230), modfleet::rgba(8, 12, 28, 238), 4);
+		const int fx0 = bx0 + textWidth + 8, fy0 = by0 + 3, fy1 = by1 - 3, fxMax = bx1 - 3;
+		const int scaleW = std::max(1, BarWidth), roomW = std::max(1, fxMax - fx0);   // Balkenlaenge auf den Platz hinter der Zahl
+		ManPow = ManPow * roomW / scaleW; Avail = Avail * roomW / scaleW;
+		int fx = fx0;
+		if (ManPow > Avail)
+		{
+			modfleet::gradientBox(fx, fy0, fx + ManPow, fy1, modfleet::rgba(255, 110, 90, 235), modfleet::rgba(150, 30, 24, 235), 3);
+			fx += ManPow;
+		}
+		else
+		{
+			modfleet::gradientBox(fx, fy0, fx + ManPow, fy1, modfleet::rgba(140, 255, 160, 235), modfleet::rgba(40, 130, 60, 235), 3);
+			fx += ManPow;
+		}
+		if (Avail - ManPow > 0)
+		{
+			modfleet::gradientBox(fx, fy0, fx + Avail - ManPow, fy1, modfleet::rgba(255, 226, 120, 240), modfleet::rgba(170, 110, 20, 240), 3);
+			fx += Avail - ManPow;
+		}
+		modfleet::fillBox(fx0, fy0, fx > fx0 ? fx : fx0, fy0 + 1, modfleet::rgba(255, 255, 255, 70));   // Glanzkante
+		modfleet::fillBox(bx0 + 1, by0 + 1, bx1 - 1, by0 + 2, modfleet::rgba(140, 215, 255, 70));
+		iV_Box(bx0 - 1, by0 - 1, bx1, by1, modfleet::rgba(70, 150, 220, 70));
+		iV_Box(bx0, by0, bx1 - 1, by1 - 1, modfleet::rgba(78, 150, 214, 235));
+		modfleet::cornerAccents(bx0, by0, bx1, by1, 6, modfleet::COL_ACCENT);
+		(void)Empty;
+	}
+	iX = x0 + 5;
 	iY = y0 + 10;
-
-	x0 += iV_GetImageWidth(IntImages, IMAGE_PBAR_TOP);
-
-	BatchedImageDrawRequests imageDrawBatch(true); // defer drawing
-
-	//fill in the empty section behind text
-	if (textWidth > 0)
-	{
-		iV_DrawImageRepeatX(IntImages, IMAGE_PBAR_EMPTY, x0 - 1, y0, textWidth + 1, defaultProjectionMatrix(), true, &imageDrawBatch); // Overdraw by 1 to reduce seam with left-beginning-piece when scaling
-		x0 += textWidth;
-	}
-
-	//draw the left-most beginning tip
-	//to reduce a visible seam when scaling, this must come *after* the empty / text section above
-	iV_DrawImage(IntImages, IMAGE_PBAR_TOP, top_x0, top_y0, defaultProjectionMatrix(), &imageDrawBatch);
-
-	//draw required section
-	if (ManPow > Avail)
-	{
-		//draw the required in red
-		iV_DrawImageRepeatX(IntImages, IMAGE_PBAR_USED, x0, y0, ManPow, defaultProjectionMatrix(), true, &imageDrawBatch);
-	}
-	else
-	{
-		iV_DrawImageRepeatX(IntImages, IMAGE_PBAR_REQUIRED, x0, y0, ManPow, defaultProjectionMatrix(), true, &imageDrawBatch);
-	}
-	x0 += ManPow;
-
-	//draw the available section if any!
-	if (Avail - ManPow > 0)
-	{
-		iV_DrawImageRepeatX(IntImages, IMAGE_PBAR_AVAIL, x0, y0, Avail - ManPow, defaultProjectionMatrix(), true, &imageDrawBatch);
-		x0 += Avail - ManPow;
-	}
-
-	//fill in the rest with empty section
-	if (Empty > 0)
-	{
-		iV_DrawImageRepeatX(IntImages, IMAGE_PBAR_EMPTY, x0, y0, Empty + 1, defaultProjectionMatrix(), true, &imageDrawBatch); // Overdraw by 1 to reduce seam with right-end-piece when scaling
-		x0 += Empty;
-	}
-
-	iV_DrawImage(IntImages, IMAGE_PBAR_BOTTOM, x0, y0, defaultProjectionMatrix(), &imageDrawBatch);
-
-	imageDrawBatch.draw(true);
 
 	auto unusedDerricks = countPlayerUnusedDerricks(gameWorld.objects);
 
@@ -306,7 +290,7 @@ void PowerBar::display(int xOffset, int yOffset)
 	}
 
 	// draw text value
-	cache.wzText.render(iX, iY, Avail < 0 ? WZCOL_RED : WZCOL_TEXT_BRIGHT);
+	cache.wzText.render(iX, iY, Avail < 0 ? WZCOL_RED : modfleet::COL_GOLD);
 }
 
 IntFancyButton::IntFancyButton()
