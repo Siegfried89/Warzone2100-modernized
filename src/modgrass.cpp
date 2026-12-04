@@ -21,6 +21,9 @@
 #include "modlayermap.h"
 #include "modterrain.h"
 #include "modspacemap.h"
+#include "modbiome.h"
+#include "lighting.h"
+#include "lib/framework/fixedpoint.h"
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
@@ -70,6 +73,61 @@ inline uint32_t hash3(int x, int y, int k)
 }
 }
 
+/// (Wunsch 04.12. 14:15 "Deko-Pflanzen auf gruenen Karten - ja"): auf gruenen Karten stehen zwischen dem Gras vereinzelt kleine
+/// Buesche und junge Baeume (die gruenen Mayday-Aufsteller der Baeume, verkleinert), mit flachem Schatten. Reine Anzeige, fest nach der
+/// Lage gestreut (ueberall gleich, kein Einfluss auf das Spiel).
+void drawPlants(const glm::mat4 &viewMatrix, int cx, int cy)
+{
+	constexpr int PRADIUS = 20 * 128;
+	WorldMapState &m = gameWorld.map;
+	const int tx0 = std::max(1, map_coord(cx - PRADIUS)), tx1 = std::min(m.width - 2, map_coord(cx + PRADIUS));
+	const int ty0 = std::max(1, map_coord(cy - PRADIUS)), ty1 = std::min(m.height - 2, map_coord(cy + PRADIUS));
+	const int areaScale = (TILE_UNITS * TILE_UNITS * 100) / (128 * 128);
+	const Vector3f sun = getTheSun();
+	const float sdx = -sun.x, sdz = -sun.z;
+	const float shadowAng = (sdx * sdx + sdz * sdz > 1e-6f) ? std::atan2(-sdz, sdx) : 0.f;
+	// nur um die Hochachse zur Kamera drehen (stehen senkrecht - nach hinten gekippt verschwaenden kleine Aufsteller im Boden)
+	const glm::mat4 face = glm::rotate(UNDEG(-playerPos.r.y), glm::vec3(0.f, 1.f, 0.f));
+	for (int ty = ty0; ty <= ty1; ++ty)
+	{
+		for (int tx = tx0; tx <= tx1; ++tx)
+		{
+			MAPTILE *tile = mapTile(m, tx, ty);
+			if (tile == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(tile) || TileHasStructure(tile) || TileHasFeature(tile)) { continue; }
+			const unsigned char ter = terrainType(tile);
+			// je 128er-Flaeche in Promille: Gras-/Buschboden 100, roter Busch 60, Lehm 20 (Sand, Fels, Strasse, Wasser: keine)
+			const int perMille = (ter == TER_GREENMUD || ter == TER_SANDYBRUSH) ? 100 : (ter == TER_REDBRUSH ? 60 : (ter == TER_BAKEDEARTH ? 20 : 0));
+			if (perMille <= 0) { continue; }
+			const uint32_t h = hash3(tx, ty, 777);
+			if (static_cast<int>(h % 1000u) >= perMille * areaScale / 100) { continue; }
+			if (modterrain::centerSink(m, tx, ty) > 0) { continue; }
+			const int px = world_coord(tx) + TILE_UNITS / 4 + static_cast<int>((h >> 10) % static_cast<uint32_t>(TILE_UNITS / 2));
+			const int py = world_coord(ty) + TILE_UNITS / 4 + static_cast<int>((h >> 18) % static_cast<uint32_t>(TILE_UNITS / 2));
+			const float dx = static_cast<float>(px - cx), dy = static_cast<float>(py - cy);
+			const float dist = std::sqrt(dx * dx + dy * dy);
+			if (dist >= static_cast<float>(PRADIUS)) { continue; }
+			const float edge = std::clamp((static_cast<float>(PRADIUS) - dist) / (static_cast<float>(PRADIUS) * 0.2f), 0.f, 1.f);
+			// vier von fuenf: Busch (100-140 %), sonst junger Baum (60-80 % - kleiner als die Kartenbaeume)
+			const bool sapling = (h >> 5) % 5u == 0;
+			modbiome::GreenTree g;
+			if (!modbiome::greenTree(WzString::fromUtf8(sapling ? "arizonatree1" : "arizonabush1"), h >> 3, g) || g.sprite == nullptr) { continue; }
+			const float sc = (sapling ? 0.60f + 0.20f * static_cast<float>((h >> 24) % 100u) / 100.f
+			                          : 1.00f + 0.40f * static_cast<float>((h >> 24) % 100u) / 100.f) * edge;
+			if (sc < 0.06f) { continue; }
+			const float y = static_cast<float>(map_Height(m, px, py));
+			const glm::mat4 base = glm::translate(glm::vec3(static_cast<float>(px), y, -static_cast<float>(py)));
+			if (g.shadow != nullptr)
+			{
+				pie_Draw3DShape(g.shadow, 0, 0, WZCOL_WHITE, pie_PREMULTIPLIED | pie_NODEPTHWRITE, 0,
+				                base * glm::rotate(shadowAng, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(sc)), viewMatrix);
+			}
+			PIELIGHT tint = WZCOL_WHITE;
+			if (!hasSensorOnTile(tile, selectedPlayer)) { tint.byte.r /= 2; tint.byte.g /= 2; tint.byte.b /= 2; }   // wie die Baeume im Nebel
+			pie_Draw3DShape(g.sprite, 0, 0, tint, 0, 0, base * face * glm::scale(glm::vec3(sc)), viewMatrix);
+		}
+	}
+}
+
 void draw(const glm::mat4 &viewMatrix)
 {
 	if (selectedPlayer >= MAX_PLAYERS || getViewDistance() > MAX_VIEW_DISTANCE) { return; }
@@ -91,6 +149,7 @@ void draw(const glm::mat4 &viewMatrix)
 			shapes[biome][v] = b != nullptr ? b->displayModel() : nullptr;
 		}
 	}
+	if (biome == 0 && modbiome::greenTiles()) { drawPlants(viewMatrix, playerPos.p.x, playerPos.p.z); }   // (04.12.) Deko-Pflanzen
 	if (shapes[biome][0] == nullptr) { return; }   // altes Mod-Paket ohne Gras
 
 	WorldMapState &m = gameWorld.map;
