@@ -39,9 +39,9 @@ namespace modgrid
 namespace
 {
 
-constexpr int LINK_RANGE = 6 * 128;        // Masten bis 6 Felder voneinander werden verbunden
+constexpr int LINK_RANGE = 9 * 128;        // Masten bis 9 Felder voneinander werden verbunden (Nutzer 04.12. 19:51 "noch weiter auseinander", vorher 6)
 constexpr int SUPPLY_RANGE = 448;          // 3,5 Felder Versorgungsradius um Mast und Kraftwerk
-constexpr int GEN_LINK_RANGE = 576;        // Kraftwerk speist Masten bis zu dieser Entfernung ein
+constexpr int GEN_LINK_RANGE = 6 * 128;    // Kraftwerk speist Masten bis zu dieser Entfernung ein (04.12.: 6 Felder, vorher 4,5)
 constexpr int MAX_LINKS_PER_POLE = 3;
 constexpr int CABLE_HEIGHT = 150;          // Hoehe der Kabelanschluesse am Mast (16.11. 19:07: WZ-Stahlgittermast in voller Groesse - Ausleger bei 150)
 constexpr int GEN_CABLE_HEIGHT = 90;
@@ -636,6 +636,14 @@ bool project(const Vector3i &world, const glm::mat4 &m, Vector2i &out)
 	return pie_RotateProjectWithPerspective(&pos, m, &out) > 0;
 }
 
+// (Nutzer 04.12. 19:51 "Die schwarzen Leitungen nicht so schwarz, eher dunkelgrau matt, damit sie nicht so hervorstechen, und duenner"):
+// eine Linie statt drei
+void addThin(std::vector<glm::ivec4> &lines, const Vector2i &a, const Vector2i &b)
+{
+	lines.emplace_back(a.x, a.y, b.x, b.y);
+}
+
+/// dicke Linie (Kreuze der Versorgungs-Anzeige)
 void addThick(std::vector<glm::ivec4> &lines, const Vector2i &a, const Vector2i &b)
 {
 	lines.emplace_back(a.x, a.y, b.x, b.y);
@@ -648,7 +656,7 @@ void addThick(std::vector<glm::ivec4> &lines, const Vector2i &a, const Vector2i 
 void drawOverlay(const glm::mat4 &m)
 {
 	if (s_cables.empty() && s_markers.empty()) { return; }
-	std::vector<glm::ivec4> black, grey;
+	std::vector<glm::ivec4> live, dead;
 	const int view = modlayer::current().index();
 	for (const Cable &c : s_cables)
 	{
@@ -665,13 +673,13 @@ void drawOverlay(const glm::mat4 &m)
 			           static_cast<int>(c.az + (c.bz - c.az) * t - sag * 4.0 * t * (1.0 - t)));
 			Vector2i s(0, 0);
 			const bool ok = project(w, m, s);
-			if (ok && havePrev) { addThick(c.energized ? black : grey, prev, s); }
+			if (ok && havePrev) { addThin(c.energized ? live : dead, prev, s); }
 			prev = s;
 			havePrev = ok;
 		}
 	}
-	if (!black.empty()) { iV_Lines(black, pal_RGBA(0, 0, 0, 255)); }
-	if (!grey.empty()) { iV_Lines(grey, pal_RGBA(70, 70, 76, 255)); }
+	if (!live.empty()) { iV_Lines(live, pal_RGBA(58, 60, 64, 255)); }    // unter Strom: dunkelgrau, matt
+	if (!dead.empty()) { iV_Lines(dead, pal_RGBA(96, 96, 100, 255)); }   // ohne Strom: heller grau
 
 	if (range_rings::getMode() != 4) { return; }
 	// Anzeigemodus "Stromnetz": Verbraucher als Kreuz (gruen = gespeist, rot = ohne Strom). (Wunsch 26.11.) Die Versorgungskreise der

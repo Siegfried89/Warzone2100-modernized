@@ -1751,29 +1751,28 @@ Vector2i placeTemplateBase(int tpl, int tech, unsigned player, bool own)
 	}
 	for (STRUCTURE *st : old) { removeStruct(st, true, gameWorld); }
 	placePlan(modpaint::conquestTemplate(tpl, c, tech), player);
-	// Landezone vor einem Tor (zuerst Sueden) mit Flugleitturm daneben, Baracken im Innenhof
+	// (Nutzer 04.12. 19:49 "Die LZ soll in der Basis sein"): Landezone innen vor einem Tor - Festung zwischen den beiden Mauerringen,
+	// Bunkerring zwischen Mauer und Bunkerlinie; Flugleitturm und Landeplatz daneben; zuerst die Seite zur Kartenmitte. Baracken im Innenhof.
 	const Vector2i ct(c.x / DIST_TILE, c.y / DIST_TILE);   // Vorlagen-Kacheln (Original-Kachel)
-	const int lzOff = tpl == TPL_FORTRESS ? 22 : 16;
-	// zuerst die Seite zur Kartenmitte (dort ist Platz), dann die anderen
+	const int lzK = tpl == TPL_FORTRESS ? 11 : 9;          // Abstand der Landezonen-Mitte von der Basismitte
+	const int atcK = tpl == TPL_FORTRESS ? 12 : 10;
 	std::vector<Vector2i> sideDir = { Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0) };
 	const Vector2i toMid = map_coord(Vector2i(world_coord(gameWorld.map.width) / 2, world_coord(gameWorld.map.height) / 2)) - map_coord(c);
 	std::stable_sort(sideDir.begin(), sideDir.end(), [&](const Vector2i &a, const Vector2i &b) { return a.x * toMid.x + a.y * toMid.y > b.x * toMid.x + b.y * toMid.y; });
 	for (const Vector2i &d : sideDir)
 	{
-		const Vector2i lz = ct + d * lzOff;
+		const Vector2i lz = ct + d * lzK;
 		const Vector2i g = map_coord(planWorld(lz));   // Rasterkachel
 		if (!paintLandingZone(g.x, g.y)) { continue; }
 		debug(LOG_INFO, "Eroberungskarte: Landezone bei (%d, %d)", g.x, g.y);
 		if (own && player == selectedPlayer) { setNoGoArea(static_cast<uint16_t>(g.x - 1), static_cast<uint16_t>(g.y - 1), static_cast<uint16_t>(g.x + 1), static_cast<uint16_t>(g.y + 1), 0); }
-		const Vector2i side(d.y != 0 ? 1 : 0, d.x != 0 ? 1 : 0);   // quer zur Anflugrichtung
-		if (!putAtWorld(structByName({"A0BaBaATC"}), planWorld(lz + side * 3), 0, player)) { putAtWorld(structByName({"A0BaBaATC"}), planWorld(lz - side * 3), 0, player); }
-		putAtWorld(structByName({"A0BaBaVtolPad", "A0VtolPad"}), planWorld(lz - side * 3), 0, player);
+		const Vector2i side(d.y != 0 ? 1 : 0, d.x != 0 ? 1 : 0);   // entlang der Mauer
+		putAtWorld(structByName({"A0BaBaATC"}), planWorld(ct + d * atcK + side * 3), 0, player);
+		putAtWorld(structByName({"A0BaBaVtolPad", "A0VtolPad"}), planWorld(ct + d * atcK - side * 3), 0, player);
 		break;
 	}
-	const std::vector<std::pair<Vector2i, const char *>> barracks = tpl == TPL_FORTRESS
-		? std::vector<std::pair<Vector2i, const char *>>{ { Vector2i(-6, -6), "A0CryoFarm" }, { Vector2i(6, 6), "A0CryoFarmOlive" }, { Vector2i(-6, -4), "A0MaydayTentG" } }
-		: std::vector<std::pair<Vector2i, const char *>>{ { Vector2i(-4, -4), "A0CryoFarm" }, { Vector2i(4, 4), "A0MaydayTentG" } };
-	for (const auto &b : barracks) { putAtWorld(structByName({b.second, "A0CyborgFactory"}), planWorld(ct + b.first), 0, player); }
+	const std::vector<Vector2i> barracks = tpl == TPL_FORTRESS ? std::vector<Vector2i>{ Vector2i(-6, -6), Vector2i(6, 6) } : std::vector<Vector2i>{ Vector2i(-4, -4), Vector2i(4, 4) };
+	for (const Vector2i &b : barracks) { putAtWorld(structByName({"A0CryoFarm", "A0CyborgFactory"}), planWorld(ct + b), 0, player); }
 	bMultiMessages = oldMulti;
 	debug(LOG_INFO, "Eroberungskarte: Vorlage %d (Technik %d) fuer Spieler %u bei (%d, %d) aufgestellt", tpl, tech, player, ct.x, ct.y);
 	return map_coord(c);
@@ -1811,8 +1810,9 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player, int owner = 1)
 		STRUCTURE_STATS *gun = tech >= 3 ? structByName({"Emplacement-HvART-pit", "Emplacement-MdART-pit", "Emplacement-Rocket06-IDF", "Emplacement-MortarPit01"})
 		                                 : (tech == 2 ? structByName({"Emplacement-Rocket06-IDF", "Emplacement-MortarPit01"}) : structByName({"Emplacement-MortarPit01"}));
 		for (int dy = -1; dy <= 0; ++dy) { for (int dx = -1; dx <= 0; ++dx) { putStruct(gun, cx + dx, cy + dy, 0, player); } }
-		STRUCTURE_STATS *wall = structByName({"A0MaydayWall", "A0HardcreteMk1Wall"});
-		STRUCTURE_STATS *gate = structByName({"A0MaydayGate", "A0HardcreteMk1Gate"});
+		// (Nutzer 04.12. 19:49 "Fuer Artillerie-Basen mit T3 auch die Hardcrete-Mauern verwenden, aber nur mit 1 Ring")
+		STRUCTURE_STATS *wall = tech >= 3 ? structByName({"A0HardcreteMk1Wall"}) : structByName({"A0MaydayWall", "A0HardcreteMk1Wall"});
+		STRUCTURE_STATS *gate = tech >= 3 ? structByName({"A0HardcreteMk1Gate"}) : structByName({"A0MaydayGate", "A0HardcreteMk1Gate"});
 		for (int x = cx - 3; x <= cx + 2; ++x)
 		{
 			putStruct(wall, x, cy - 3, 0, player);

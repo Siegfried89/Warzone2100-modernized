@@ -130,6 +130,8 @@ bool destroyStruct(STRUCTURE *psDel, unsigned impactTime, GameWorld& world);
 // bDestroy = true if the object is to be destroyed
 // (for example used to change the type of wall at a location)
 bool removeStruct(STRUCTURE *psDel, bool bDestroy, GameWorld& world);
+/// MOD (04.12.): nach dem Laden alle Scav-Mauertuerme mit Mauerstummeln zu ihren Nachbarmauern drehen (gerades Stueck / Eckstueck)
+void structOrientWallStubsAll(GameWorld& world);
 
 //fills the list with Structures that can be built
 std::vector<STRUCTURE_STATS *> fillStructureList(const WorldObjectState& objState, UDWORD selectedPlayer, UDWORD limit, bool showFavorites);

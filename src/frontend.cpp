@@ -62,6 +62,7 @@
 #include "modfaction.h"
 #include "modfleetdesigner.h"
 #include "modunittest.h"
+#include "modtestmap.h"
 #include "modconquest.h"   // MOD (04.12.): Eroberungskarte
 #include "frontend.h"
 #include "modfleetstyle.h"   // MOD (01.12.): Standard-Design
@@ -487,6 +488,12 @@ bool runTitleMenu()
 		changeTitleUI(std::make_shared<WzConquestTitleUI>());
 		return true;
 	}
+	// MOD (04.12.): zurueck von der leeren Testkarte -> wieder ins Tutorial-Menue
+	if (modtestmap::titleReturn())
+	{
+		changeTitleMode(TUTORIAL);
+		return true;
+	}
 	// MOD (28.11.): zurueck vom Testgelaende -> wieder in den Einheiten-Designer, der Entwurf steht noch da
 	if (modunittest::titleReturn())
 	{
@@ -581,10 +588,13 @@ void startTutorialMenu()
 	addBackdrop();
 	addTopForm(false);
 	addBottomForm();
-	addMenuWindowTitle(_("TUTORIALS"), 5 * FRONTEND_BUTHEIGHT, true);   // (4.12.) Titel oben im Fenster, Fenster nur so hoch wie noetig
+	addMenuWindowTitle(_("TUTORIALS"), 6 * FRONTEND_BUTHEIGHT, true);   // (4.12.) Titel oben im Fenster, Fenster nur so hoch wie noetig
 
 	addTextButton(FRONTEND_TUTORIAL, FRONTEND_POS3X, FRONTEND_POS3Y, _("Tutorial"), WBUT_TXTCENTRE);
 	addTextButton(FRONTEND_FASTPLAY, FRONTEND_POS4X, FRONTEND_POS4Y, _("Fast Play"), WBUT_TXTCENTRE);
+	// (Nutzer 04.12. 19:49) leere, helle Testkarte zum Zeigen von Vorlagen (setzen per Cheat)
+	addTextButton(FRONTEND_TESTMAP, FRONTEND_POS5X, FRONTEND_POS5Y, _("Test"), WBUT_TXTCENTRE);
+	widgSetTip(psWScreen, FRONTEND_TESTMAP, _("Empty, bright test map: no enemy, everything revealed, full power and technology"));
 	// TRANSLATORS: "Return", in this context, means "return to previous screen/menu"
 	addMultiBut(psWScreen, FRONTEND_BOTFORM, FRONTEND_QUIT, 10, 10, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
 }
@@ -608,6 +618,13 @@ bool runTutorialMenu()
 		sstrcpy(aLevelName, "FASTPLAY");
 		changeTitleMode(STARTGAME);
 		break;
+
+	case FRONTEND_TESTMAP:
+	{
+		std::string err;
+		if (!modtestmap::launch(err)) { debug(LOG_ERROR, "Testkarte: %s", err.c_str()); }
+		return true;
+	}
 
 	case FRONTEND_QUIT:
 		changeTitleMode(TITLE);

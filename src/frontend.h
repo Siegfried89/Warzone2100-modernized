@@ -200,6 +200,7 @@ enum
 	FRONTEND_OPTIONS,
 	FRONTEND_QUIT,
 	FRONTEND_FASTPLAY,					//tutorial menu option
+	FRONTEND_TESTMAP,					// MOD (04.12.): leere Testkarte im Tutorial-Menue
 	FRONTEND_CONTINUE,
 	FRONTEND_FLEETS,					// MOD (17.11.): Flotten-Menue (titleui/modfleets.cpp)
 	FRONTEND_ARGRAPHICS,				// MOD (18.11.): Grafik Standard / Art Revolution umschalten
