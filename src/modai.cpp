@@ -580,6 +580,7 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 		Vector2i at;
 		if (st != nullptr && findSpotIn(w, modlayer::ORBIT, p, st, idleUp->pos.xy(), 1, 7, at))
 		{
+			debug(LOG_INFO, "MOD-KI Spieler %u: baut %s im Orbit (%d Solar stehen)", p, getID(st), countOwn(w, p, "A0SolarPanel", false, modlayer::ORBIT));
 			orderDroidStatsLocDir(idleUp, DORDER_BUILD, st, at.x, at.y, 0, ModeImmediate);
 			s_nextUp[p] = gameTime + 30000;
 			return true;
@@ -606,6 +607,8 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 		Vector2i at;
 		if (st != nullptr && findSpotIn(w, hl, p, st, idleHigh->pos.xy(), 1, 8, at))
 		{
+			debug(LOG_INFO, "MOD-KI Spieler %u: baut %s im Hochorbit (%d Werft, %d Solar stehen)", p, getID(st),
+			      countOwn(w, p, "A0SpaceYard", false, hl.index()), countOwn(w, p, "A0SolarPanel", false, hl.index()));
 			orderDroidStatsLocDir(idleHigh, DORDER_BUILD, st, at.x, at.y, 0, ModeImmediate);
 			s_nextUp[p] = gameTime + 30000;
 			return true;

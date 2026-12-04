@@ -54,6 +54,7 @@
 #include "wrappers.h"
 #include "titleui/titleui.h"
 #include "stdinreader.h"
+#include "modconquest.h"   // MOD (04.12.): Eroberungskarte (Ergebnis der Schlacht)
 
 #include <vector>
 
@@ -409,6 +410,7 @@ void closeLoadingScreen()
 
 bool displayGameOver(bool bDidit, bool showBackDrop)
 {
+	modconquest::onGameOver(bDidit);   // MOD (04.12.): Ergebnis einer Schlacht der Eroberungskarte
 	bool isFirstCallForThisGame = !testPlayerHasLost() && !testPlayerHasWon();
 	if (bMultiPlayer)
 	{

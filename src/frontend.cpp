@@ -62,6 +62,7 @@
 #include "modfaction.h"
 #include "modfleetdesigner.h"
 #include "modunittest.h"
+#include "modconquest.h"   // MOD (04.12.): Eroberungskarte
 #include "frontend.h"
 #include "modfleetstyle.h"   // MOD (01.12.): Standard-Design
 #include "group.h"
@@ -407,6 +408,12 @@ bool runTitleMenu()
 	if (modfleetdesigner::titleReturn())
 	{
 		changeTitleUI(std::make_shared<WzFleetTitleUI>());
+		return true;
+	}
+	// MOD (04.12.): nach einer Schlacht der Eroberungskarte zurueck auf die Karte (Sieg: Sektor gehoert jetzt dem Projekt)
+	if (modconquest::titleReturn())
+	{
+		changeTitleUI(std::make_shared<WzConquestTitleUI>());
 		return true;
 	}
 	// MOD (28.11.): zurueck vom Testgelaende -> wieder in den Einheiten-Designer, der Entwurf steht noch da

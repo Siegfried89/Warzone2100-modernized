@@ -32,9 +32,18 @@
 #include "lib/widget/widget.h"
 #include "lib/gamelib/gtime.h"
 #include "../hci.h"
+#include "lib/ivis_opengl/piepalette.h"
+#include "lib/netplay/netplay.h"
+#include "../challenge.h"
 #include "../frontend.h"
 #include "../frend.h"
 #include "../game.h"
+#include "../init.h"
+#include "../levels.h"
+#include "../loadsave.h"
+#include "../modconquest.h"
+#include "../multiplay.h"
+#include "multiplayer.h"
 
 #include <algorithm>
 #include <array>
@@ -50,6 +59,7 @@ const char *const FILE_STATE = "userdata/conquest.json";
 const int LEVELS = 4;                              // Mosaik-Stufen: 3 grobe + die fertige Karte
 const UDWORD BUILD_MS[LEVELS] = {0, 650, 1250, 1850};
 const UDWORD BUILD_END_MS = 2500;
+const UDWORD ZOOM_MS = 1700;                       // Zoom in den Sektor vor der Schlacht
 
 struct Sector
 {
@@ -85,6 +95,15 @@ struct Data
 	std::vector<Stroke> strokes;
 };
 Data s_d;
+
+// Schlacht um einen Sektor (B3/B6): -1 = keine
+const char *const FILE_BATTLE = "userdata/conquest-battle.json";
+int s_battle = -1;
+int s_result = -1;            // -1 nichts, 0 verloren, 1 gewonnen
+bool s_autostart = false;
+bool s_green = false;         // Wald-Sektor: Gefecht mit dem gruenen Biom
+std::string s_msg;            // Meldung nach der Rueckkehr auf die Karte
+UDWORD s_msgTime = 0;
 
 PIELIGHT rgba(int r, int g, int b, int a) { PIELIGHT p; p.byte.r = static_cast<uint8_t>(r); p.byte.g = static_cast<uint8_t>(g); p.byte.b = static_cast<uint8_t>(b); p.byte.a = static_cast<uint8_t>(std::clamp(a, 0, 255)); return p; }
 
@@ -213,6 +232,103 @@ void findHQs()
 	}
 }
 
+// eigener Sektor in der Nachbarschaft (8 Richtungen)? - angegriffen wird von eigenem Gebiet aus (Spruenge ueber fremde Zonen erst mit
+// Transportern, B11)
+bool adjacentToOwn(int idx)
+{
+	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+	for (int dr = -1; dr <= 1; ++dr)
+	{
+		for (int dc = -1; dc <= 1; ++dc)
+		{
+			const int c = s.c + dc, r = s.r + dr;
+			if ((dc == 0 && dr == 0) || c < 0 || r < 0 || c >= s_d.cols || r >= s_d.rows) { continue; }
+			if (s_d.sectors[static_cast<size_t>(r * s_d.cols + c)].owner == 1) { return true; }
+		}
+	}
+	return false;
+}
+
+int enemyNeighbours(int idx)
+{
+	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+	int n = 0;
+	for (int dr = -1; dr <= 1; ++dr)
+	{
+		for (int dc = -1; dc <= 1; ++dc)
+		{
+			const int c = s.c + dc, r = s.r + dr;
+			if ((dc == 0 && dr == 0) || c < 0 || r < 0 || c >= s_d.cols || r >= s_d.rows) { continue; }
+			n += s_d.sectors[static_cast<size_t>(r * s_d.cols + c)].owner == s.owner ? 1 : 0;
+		}
+	}
+	return n;
+}
+
+// (B3) Schlacht um den Sektor starten: Gefechtskarte nach dem Gelaende (Wueste/Hochebene -> Arizona, Gebirge/Wald -> Rockies), Gegner
+// nach dem Besitzer (Scavenger: leichte KI + Scavenger an, New Paradigm: mittlere/schwere KI mit Basis - schwerer, je mehr Nachbar-
+// sektoren ihm gehoeren). Startet wie das Testgelaende ohne Halt in den Spieleinstellungen.
+bool launchBattle(int idx, std::string &err)
+{
+	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
+	rebuildSearchPath(mod_multiplay, true);
+	levShutDown();
+	levInitialise();
+	pal_Init();
+	if (!buildMapList(false)) { debug(LOG_ERROR, "Eroberungskarte: Kartenliste konnte nicht neu aufgebaut werden"); }
+	SPinit(LEVEL_TYPE::SKIRMISH);
+	// Kartensatz steht im Basis-Datensatz der Karte (MULTI_CAM_1 Arizona, _2 Stadt, _3 Rockies), nicht im Kartentyp
+	auto tilesetOf = [](const LEVEL_DATASET *lev) {
+		const std::string b = lev->psBaseData != nullptr ? lev->psBaseData->pName : std::string();
+		return b.find("CAM_3") != std::string::npos ? 3 : (b.find("CAM_2") != std::string::npos ? 2 : 1);
+	};
+	const int pref = s.terrain == "Mountains" ? 3 : 1;          // Wald: Wuesten-Kartensatz mit dem gruenen Biom
+	std::vector<std::string> maps;
+	for (int want : {pref, pref == 1 ? 3 : 1, 2})
+	{
+		for (int cam = 1; cam <= 3; ++cam)
+		{
+			for (LEVEL_DATASET *lev : enumerateMultiMaps(cam, 2))
+			{
+				if (lev != nullptr && tilesetOf(lev) == want && lev->pName.find("Testgelaende") == std::string::npos) { maps.push_back(lev->pName); }
+			}
+		}
+		if (!maps.empty()) { break; }
+	}
+	if (maps.empty()) { err = _("No 2-player skirmish map found"); return false; }
+	std::sort(maps.begin(), maps.end());
+	maps.erase(std::unique(maps.begin(), maps.end()), maps.end());
+	const std::string map = maps[static_cast<size_t>(s.c * 7 + s.r * 13) % maps.size()];
+	const bool np = s.owner == 2;
+	const int nb = enemyNeighbours(idx);
+	const char *diff = np ? (nb >= 4 ? "Hard" : "Medium") : "Easy";
+	nlohmann::json j = nlohmann::json::object();
+	j["challenge"] = {{"name", astringf("Conquest: %s", s.name.c_str())}, {"description", astringf("Battle for sector %c%d", 'A' + s.c, s.r + 1)},
+	                  {"difficulty", diff}, {"map", map}, {"maxPlayers", 2}, {"bases", np ? 2 : 1}, {"powerLevel", 2},
+	                  {"scavengers", np ? 0 : 2}, {"techLevel", 1}, {"version", 2}};
+	j["locked"] = {{"position", true}};
+	j["player_0"] = {{"team", 0}, {"position", 0}};
+	j["player_1"] = {{"ai", "semperfi.js"}, {"difficulty", diff}, {"team", 1}, {"position", 1},
+	                 {"name", s.owner >= 0 && s.owner < static_cast<int>(s_d.owners.size()) ? s_d.owners[static_cast<size_t>(s.owner)].name : std::string("Enemy")}};
+	PHYSFS_mkdir("userdata");
+	if (!saveJSONToFile(j, FILE_BATTLE)) { err = _("Could not write the battle setup"); return false; }
+	debug(LOG_INFO, "Eroberungskarte: Schlacht um %s (Sektor %c%d) auf %s, Gegner %s %s", s.name.c_str(), 'A' + s.c, s.r + 1, map.c_str(), np ? "New Paradigm" : "Scavenger", diff);
+	sstrcpy(game.map, map.c_str());
+	game.hash = levGetMapNameHash(game.map);
+	game.maxPlayers = 2;
+	sstrcpy(sRequestResult, FILE_BATTLE);
+	challengeFileName = sRequestResult;
+	challengeActive = true;
+	s_battle = idx;
+	s_result = -1;
+	s_autostart = true;
+	s_green = s.terrain == "Forest";
+	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
+	changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
+	return true;
+}
+
 struct Layout
 {
 	int W = 0, H = 0, barH = 0;
@@ -260,6 +376,19 @@ std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 	return b;
 }
 
+// Info-Fenster oben rechts im Kartenbild; mit Knopf "Angreifen" darunter, wenn ein fremder Sektor gewaehlt ist
+struct PanelRect { float x0, y0, x1, y1, bx0, by0, bx1, by1; };
+PanelRect infoPanel(const Layout &l, bool withButton)
+{
+	PanelRect r;
+	const float pw = std::max(300.f, static_cast<float>(l.W) * 0.24f), lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
+	const float bh = withButton ? lh + 22.f : 0.f;
+	const float ph = static_cast<float>(iV_GetTextLineSize(font_large)) + 4.f * lh + 30.f + bh;
+	r.x0 = l.mx + l.mw - pw - 14.f; r.y0 = l.my + 14.f; r.x1 = r.x0 + pw; r.y1 = r.y0 + ph;
+	r.bx0 = r.x0 + 22.f; r.bx1 = r.x1 - 14.f; r.by1 = r.y1 - 10.f; r.by0 = r.by1 - (lh + 8.f);
+	return r;
+}
+
 std::string latLon(float lat, float lon)
 {
 	return astringf("%.0f%s %s  %.0f%s %s", std::fabs(lat), "\xc2\xb0", lat >= 0 ? "N" : "S", std::fabs(lon), "\xc2\xb0", lon < 0 ? "W" : "E");
@@ -274,9 +403,63 @@ void shutdown()
 }
 }
 
+namespace modconquest
+{
+bool consumeAutostart()
+{
+	const bool r = s_autostart && s_battle >= 0 && challengeActive;
+	s_autostart = false;
+	return r;
+}
+
+bool battleGreen()
+{
+	return s_battle >= 0 && s_green && challengeActive;
+}
+
+void onGameOver(bool won)
+{
+	if (s_battle < 0) { return; }
+	if (won) { s_result = 1; }
+	else if (s_result < 0) { s_result = 0; }
+}
+
+bool titleReturn()
+{
+	if (s_battle < 0 || s_autostart) { return false; }
+	const int idx = s_battle;
+	s_battle = -1;
+	challengeActive = false;
+	challengeFileName = "";
+	if (loadData() && idx < static_cast<int>(s_d.sectors.size()))
+	{
+		Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+		const std::string before = s.owner >= 0 && s.owner < static_cast<int>(s_d.owners.size()) ? s_d.owners[static_cast<size_t>(s.owner)].name : std::string();
+		if (s_result == 1)
+		{
+			s.owner = 1;
+			saveState();
+			findHQs();
+			s_msg = astringf(_("Victory! %s (sector %c%d) now belongs to %s."), s.name.c_str(), 'A' + s.c, s.r + 1, s_d.owners.size() > 1 ? s_d.owners[1].name.c_str() : "");
+		}
+		else if (s_result == 0)
+		{
+			s_msg = astringf(_("Defeat - %s stays with %s."), s.name.c_str(), before.c_str());
+		}
+		else
+		{
+			s_msg = astringf(_("The battle for %s was broken off - nothing changes."), s.name.c_str());
+		}
+		s_msgTime = realTime;
+	}
+	s_result = -1;
+	return true;
+}
+}
+
 struct WzConquestTitleUI::Texts
 {
-	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[4], noData;
+	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[4], noData, attack, msg;
 };
 
 WzConquestTitleUI::WzConquestTitleUI() : texts(std::make_unique<Texts>())
@@ -311,12 +494,36 @@ TITLECODE WzConquestTitleUI::run()
 		if (mouseReleased(MOUSE_LMB)) { changeTitleMode(SINGLE); }
 		return TITLECODE_CONTINUE;
 	}
+	if (zoomSector >= 0)
+	{
+		if (realTime - zoomStart >= ZOOM_MS + 600)
+		{
+			const int z = zoomSector;
+			zoomSector = -1;
+			std::string err;
+			if (!launchBattle(z, err)) { s_msg = err; s_msgTime = realTime; }
+		}
+		return TITLECODE_CONTINUE;
+	}
 	if (keyPressed(KEY_T)) { showRelief = !showRelief; }
 	if (mouseReleased(MOUSE_LMB))
 	{
 		const auto b = buttons(l);
 		int hit = -1;
 		for (int i = 0; i < BTN_COUNT; ++i) { if (x >= b[i].x0 && x < b[i].x1 && y >= b[i].y0 && y < b[i].y1) { hit = i; } }
+		if (hit < 0 && selected >= 0 && s_d.sectors[static_cast<size_t>(selected)].owner != 1)
+		{
+			const PanelRect pr = infoPanel(l, true);
+			if (x >= pr.x0 && x < pr.x1 && y >= pr.y0 && y < pr.y1)
+			{
+				if (x >= pr.bx0 && x < pr.bx1 && y >= pr.by0 && y < pr.by1 && adjacentToOwn(selected))
+				{
+					zoomSector = selected;   // erst hineinzoomen (Gitter, Lupe), dann startet die Schlacht
+					zoomStart = realTime;
+				}
+				return TITLECODE_CONTINUE;   // Klick ins Fenster waehlt keinen Sektor darunter
+			}
+		}
 		if (hit == BTN_BACK) { changeTitleMode(SINGLE); return TITLECODE_CONTINUE; }
 		if (hit == BTN_TOPO) { showRelief = !showRelief; }
 		else if (hit == BTN_OWNERS) { showOwners = !showOwners; }
@@ -372,6 +579,51 @@ void WzConquestTitleUI::render()
 		return;
 	}
 	const UDWORD age = realTime - startTime;
+	// --- Zoom in den gewaehlten Sektor vor der Schlacht (Video 186,8 s: Quadrat -> schwarzes Gitter -> Lupe)
+	if (zoomSector >= 0 && s_d.tex[LEVELS - 1] != nullptr)
+	{
+		const float t = std::min(1.f, static_cast<float>(realTime - zoomStart) / static_cast<float>(ZOOM_MS));
+		const float e = t * t * (3.f - 2.f * t);
+		float x0, y0, x1, y1; sectorRect(l, zoomSector, x0, y0, x1, y1);
+		const float side = std::min(W, H - 2.f * bar) * 0.86f;
+		const float k = 1.f + (side / (x1 - x0) - 1.f) * e;                 // Vergroesserung
+		const float cx0 = (x0 + x1) / 2.f, cy0 = (y0 + y1) / 2.f;
+		const float cx = cx0 + (W / 2.f - cx0) * e, cy = cy0 + (H / 2.f - cy0) * e;
+		const float nmx = cx - (cx0 - l.mx) * k, nmy = cy - (cy0 - l.my) * k;
+		gfx_api::texture *tx = (showRelief && s_d.relief != nullptr) ? s_d.relief : s_d.tex[LEVELS - 1];
+		iV_DrawImageAnisotropic(*tx, Vector2i(static_cast<int>(nmx), static_cast<int>(nmy)), Vector2f(0.f, 0.f), Vector2f(l.mw * k, l.mh * k), 0.f, rgba(255, 255, 255, 255));
+		const float hs = (x1 - x0) * k / 2.f;
+		const float sx0 = cx - hs, sy0 = cy - hs, sx1 = cx + hs, sy1 = cy + hs;
+		// alles ausser dem Sektor abdunkeln, schwarzes Gitter im Sektor
+		const PIELIGHT dim = rgba(6, 14, 16, static_cast<int>(200.f * e));
+		pie_UniTransBoxFill(0, 0, W, sy0, dim); pie_UniTransBoxFill(0, sy1, W, H, dim);
+		pie_UniTransBoxFill(0, sy0, sx0, sy1, dim); pie_UniTransBoxFill(sx1, sy0, W, sy1, dim);
+		std::vector<glm::ivec4> grid;
+		for (int i = 1; i < 8; ++i)
+		{
+			const int gx = static_cast<int>(sx0 + (sx1 - sx0) * static_cast<float>(i) / 8.f), gy = static_cast<int>(sy0 + (sy1 - sy0) * static_cast<float>(i) / 8.f);
+			grid.push_back(glm::ivec4(gx, static_cast<int>(sy0), gx, static_cast<int>(sy1)));
+			grid.push_back(glm::ivec4(static_cast<int>(sx0), gy, static_cast<int>(sx1), gy));
+		}
+		iV_Lines(grid, rgba(0, 0, 0, static_cast<int>(170.f * e)));
+		iV_Box(static_cast<int>(sx0), static_cast<int>(sy0), static_cast<int>(sx1), static_cast<int>(sy1), rgba(240, 240, 220, 255));
+		// Lupe: gruener Ring in der Mitte, waechst zum Schluss auf
+		if (t > 0.55f)
+		{
+			const float u = std::min(1.f, (t - 0.55f) / 0.45f), rr = hs * (0.25f + 0.55f * u);
+			pie_DrawRoundedBox(cx - rr, cy - rr, cx + rr, cy + rr, rgba(0, 0, 0, 0), rr, rgba(90, 255, 130, static_cast<int>(230.f * u)), 3.f);
+			pie_DrawRoundedBox(cx - rr * 0.3f, cy - rr * 0.3f, cx + rr * 0.3f, cy + rr * 0.3f, rgba(0, 0, 0, 0), rr * 0.3f, rgba(90, 255, 130, static_cast<int>(200.f * u)), 2.f);
+		}
+		std::vector<glm::ivec4> scan;
+		for (int y = 0; y < l.H; y += 3) { scan.push_back(glm::ivec4(0, y, l.W, y)); }
+		iV_Lines(scan, rgba(0, 0, 0, 38));
+		pie_UniTransBoxFill(0, 0, W, bar, rgba(30, 70, 80, 235));
+		pie_UniTransBoxFill(0, H - bar, W, H, rgba(30, 70, 80, 235));
+		const Sector &zs = s_d.sectors[static_cast<size_t>(zoomSector)];
+		texts->msg.setText(WzString::fromUtf8(astringf(_("Battle for %s - sector %c%d"), zs.name.c_str(), 'A' + zs.c, zs.r + 1)), font_large);
+		texts->msg.render((W - static_cast<float>(texts->msg.width())) / 2.f, bar / 2.f + static_cast<float>(iV_GetTextLineSize(font_large)) / 3.f, rgba(210, 240, 220, 255));
+		return;
+	}
 	// --- Karte: Mosaik-Aufbau in Stufen (grob -> fein), anfangs gruenlich wie im Video
 	int lvl = 0;
 	for (int i = 0; i < LEVELS; ++i) { if (age >= BUILD_MS[i]) { lvl = i; } }
@@ -524,6 +776,15 @@ void WzConquestTitleUI::render()
 		texts->btn[i].setText(labels[i], font_regular);
 		texts->btn[i].render((b[i].x0 + b[i].x1 - static_cast<float>(texts->btn[i].width())) / 2.f, (b[i].y0 + b[i].y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular)) / 3.f, rgba(225, 245, 230, 255));
 	}
+	// --- Meldung nach einer Schlacht (Sieg/Niederlage/abgebrochen), unten in der Mitte des Kartenbilds
+	if (!s_msg.empty() && realTime - s_msgTime < 9000)
+	{
+		texts->msg.setText(WzString::fromUtf8(s_msg), font_medium_bold);
+		const float tw = static_cast<float>(texts->msg.width()) + 40.f, th = static_cast<float>(iV_GetTextLineSize(font_medium_bold)) + 18.f;
+		const float tx = l.mx + (l.mw - tw) / 2.f, tyy = l.my + l.mh - th - 16.f;   // unten mittig - oben rechts liegt das Info-Fenster
+		pie_DrawRoundedBox(tx, tyy, tx + tw, tyy + th, rgba(12, 40, 38, 225), 2.f, rgba(240, 236, 170, 230), 1.5f);
+		texts->msg.render(tx + 20.f, tyy + th / 2.f + static_cast<float>(iV_GetTextLineSize(font_medium_bold)) / 3.f, rgba(250, 245, 200, 255));
+	}
 	// --- Info-Fenster oben rechts (wie das Einblendfenster im Video): Name, Lage, Gelaende, Besitzer
 	const int info = selected >= 0 ? selected : hover;
 	if (info >= 0 && s_d.sectors[static_cast<size_t>(info)].land >= 0.15f)
@@ -539,14 +800,25 @@ void WzConquestTitleUI::render()
 			texts->infoLines[2].setText(WzString::fromUtf8(astringf(_("Controlled by: %s"), own.c_str())), font_regular);
 			texts->infoLines[3].setText(WzString::fromUtf8(astringf(_("Land: %d %%"), static_cast<int>(s.land * 100.f + 0.5f))), font_regular);
 		}
-		const float pw = std::max(300.f, W * 0.24f), lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
-		const float ph = static_cast<float>(iV_GetTextLineSize(font_large)) + 4.f * lh + 30.f;
-		const float px = l.mx + l.mw - pw - 14.f, py = l.my + 14.f;
-		pie_DrawRoundedBox(px, py, px + pw, py + ph, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
+		const bool attackable = info == selected && s.owner != 1;
+		const PanelRect pr = infoPanel(l, attackable);
+		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
+		const float px = pr.x0, py = pr.y0, ph = pr.y1 - pr.y0;
+		pie_DrawRoundedBox(px, py, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
 		pie_UniTransBoxFill(px + 6.f, py + 6.f, px + 12.f, py + ph - 6.f, rgba(90, 230, 130, 200));
 		float ty = py + 10.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f;
 		texts->infoName.render(px + 22.f, ty, rgba(150, 255, 170, 255));
 		ty += 10.f;
+		if (attackable)
+		{
+			const bool can = adjacentToOwn(info);
+			const bool over = can && mxp >= pr.bx0 && mxp < pr.bx1 && myp >= pr.by0 && myp < pr.by1;
+			pie_DrawRoundedBox(pr.bx0, pr.by0, pr.bx1, pr.by1, can ? (over ? rgba(150, 60, 40, 245) : rgba(110, 40, 28, 235)) : rgba(40, 46, 46, 220), 3.f,
+			                   can ? rgba(255, 170, 120, 230) : rgba(120, 130, 130, 200), 1.f);
+			texts->attack.setText(can ? _("ATTACK SECTOR") : _("Out of reach - no own sector next to it"), can ? font_regular_bold : font_small);
+			texts->attack.render((pr.bx0 + pr.bx1 - static_cast<float>(texts->attack.width())) / 2.f, (pr.by0 + pr.by1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular)) / 3.f,
+			                     can ? rgba(255, 230, 210, 255) : rgba(170, 180, 180, 255));
+		}
 		for (auto &t : texts->infoLines) { ty += lh; t.render(px + 22.f, ty, rgba(200, 236, 210, 255)); }
 	}
 }
