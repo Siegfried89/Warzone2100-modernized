@@ -55,13 +55,16 @@ struct Beam
 };
 std::vector<Beam> s_beams;
 
-// (Nutzer 03.12. 18:10 "In allen Farben erstellen. Gruen, rot, blau (staerkstes) usw.") - je Laser eine Farbe, der staerkste blau
+// (Nutzer 03.12. 18:10 "In allen Farben erstellen. Gruen, rot, blau (staerkstes) usw.") - je Laser eine Farbe, der staerkste blau;
+// (04.12. 03:34 "die Farben passend zu den Staerken verteilen"): rot (Blitzlicht, Marine) < orange (Mech) < gruen (Puls) < blau (schwer)
 PIELIGHT beamColour(const WEAPON_STATS *st, float &radius)
 {
 	const WzString &id = st->id;
 	radius = 4.f;
 	if (id.contains("HeavyLaser")) { radius = 6.5f; return pal_RGBA(70, 140, 255, 255); }           // schwerer Laser: blau, dick (staerkster)
-	if (id.contains("PULSE") || id.contains("PulseLsr")) { radius = 4.5f; return pal_RGBA(60, 255, 90, 255); }   // Pulslaser gruen
+	if (id.contains("PULSE") || id.contains("Pulse")) { radius = 4.5f; return pal_RGBA(60, 255, 90, 255); }    // Pulslaser gruen (auch Cyborg-/NEXUS-Puls)
+	if (id.contains("MechLaser")) { radius = 4.5f; return pal_RGBA(255, 140, 30, 255); }           // (04.12.) Mech-Laser orange (zwischen Blitzlicht und Puls)
+	if (id.contains("ParticleGun")) { radius = 5.f; return pal_RGBA(225, 215, 255, 255); }         // (04.12.) Teilchenkanone weiss-violett (kein Laser)
 	if (id.contains("AAGunLaser")) { radius = 3.5f; return pal_RGBA(70, 240, 255, 255); }           // Flak-Laser tuerkis
 	if (id.contains("Collective")) { return pal_RGBA(220, 70, 255, 255); }                          // Kollektiv violett
 	if (id.contains("AMS")) { radius = 3.f; return pal_RGBA(255, 220, 60, 255); }                   // Raketenabwehr gelb

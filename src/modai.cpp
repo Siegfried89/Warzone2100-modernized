@@ -840,11 +840,11 @@ bool landReach(const Vector2i &a, const Vector2i &b)
 	return fpathCheck(gameWorld.map, Position(a.x, a.y, 0), Position(b.x, b.y, 0), PROPULSION_TYPE_WHEELED);
 }
 
-/// freies Land nahe "near", von "reachFrom" aus zu Land erreichbar (Ringe bis 10 Original-Felder)
-bool landSpot(GameWorld &w, const Vector2i &near, const Vector2i &reachFrom, Vector2i &out)
+/// freies Land nahe "around", von "reachFrom" aus zu Land erreichbar (Ringe bis 10 Original-Felder)
+bool landSpot(GameWorld &w, const Vector2i &around, const Vector2i &reachFrom, Vector2i &out)
 {
 	const int step = std::max(1, DIST_TILE / TILE_UNITS);
-	const int cx = map_coord(near.x), cy = map_coord(near.y);
+	const int cx = map_coord(around.x), cy = map_coord(around.y);
 	for (int r = 0; r <= 10 * step; r += step)
 	{
 		for (int dy = -r; dy <= r; dy += step)

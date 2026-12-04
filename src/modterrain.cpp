@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "modterrain.h"
+#include "modcraterdecal.h"
 #include "modroad.h"
 #include "modclock.h"
 #include "modbiome.h"
@@ -59,11 +60,6 @@ constexpr int SINK_EDGE = 14;          // Uebergangsbreite je Kachelseite (Weltm
 constexpr int MAX_CRATER_SINK = 64;    // tiefer werden Krater auch bei vielen Treffern nicht
 constexpr int COVER_DEPTH = 10;        // ab dieser Tiefe gibt die Mulde Deckung
 constexpr int CRATER_DEPTH = 26;       // (17.11.) ein Krater = ein Schuetzenloch tief
-// (Wunsch 01.12. 20:24 "Viele Treffer auf dieselbe Stelle vertiefen den bestehenden Krater statt neue zu erzeugen; alte Krater verblassen")
-constexpr int CRATER_DEEPEN = 7;       // je weiterem Treffer auf/neben einen Krater
-constexpr int CRATER_MAX_DEEP = 44;    // tiefer wird ein Krater durch Treffer nicht
-constexpr uint32_t CRATER_FADE_AFTER = 300000;   // ab 5 Minuten Alter ...
-constexpr int CRATER_FADE_STEP_MS = 9000;        // ... jede 9 Sekunden eine Einheit flacher (26 -> eben in etwa 3 Minuten)
 
 struct Cell
 {
@@ -205,26 +201,6 @@ int cellDyn(int layer, int x, int y);
 int cellFixed(int layer, int x, int y);
 int visFixed(int fixed);
 
-// Zusatzkacheln fuer die Kratertextur (mf/crater.txt: erste Nummer, Anzahl) - sonst die alte Schutt-Kachel
-int s_craterFirst = -2, s_craterCount = 0;
-void loadCraterTiles()
-{
-	if (s_craterFirst != -2) { return; }
-	s_craterFirst = -1;
-	s_craterCount = 0;
-	char *buf = nullptr;
-	UDWORD size = 0;
-	if (!PHYSFS_exists("mf/crater.txt") || !loadFile("mf/crater.txt", &buf, &size) || buf == nullptr) { return; }
-	const std::string txt(buf, size);
-	free(buf);
-	int first = 0, count = 0;
-	if (sscanf(txt.c_str(), "%d %d", &first, &count) == 2 && first >= 256 && count > 0 && first + count - 1 <= static_cast<int>(TILE_NUMMASK))
-	{
-		s_craterFirst = first;
-		s_craterCount = count;
-	}
-}
-
 int cellDepth(int layer, int x, int y)
 {
 	const auto it = s_cells.find(keyOf(layer, x, y));
@@ -288,31 +264,14 @@ void dirtyAround(int x, int y)
 	}
 }
 
-/// Kratertextur setzen (Original merken) bzw. wiederherstellen
-void swapTexture(Cell &c, int x, int y, bool crater)
+/// Kachel-Textur aus aelteren Spielstaenden zurueck (frueher bekamen Krater eine eigene Kratertextur - gibt es seit 04.12. nicht mehr)
+void restoreTexture(Cell &c, int x, int y)
 {
+	if (!c.texSwapped) { return; }
 	MAPTILE *t = mapTile(gameWorld.map, x, y);
-	if (crater && !c.texSwapped)
-	{
-		c.origTexture = t->texture;
-		c.origDecal = TILE_HAS_DECAL(t) != 0;
-		c.texSwapped = true;
-		// Drehung/Spiegelung aus der Lage ableiten (deterministisch) - nicht jeder Krater sieht gleich aus
-		// (Kachel-Viertelung: gleiche Drehung fuer alle Feinfelder einer Original-Kachel, sonst passen die Viertel nicht zusammen)
-		const int cx = x / (DIST_TILE / TILE_UNITS), cy = y / (DIST_TILE / TILE_UNITS);
-		const unsigned rot = static_cast<unsigned>(cx * 7 + cy * 13) & 3u;
-		loadCraterTiles();
-		// (17.11.) verbrannte Kratertextur: schwarz und schwarzbraun im Wechsel (Schachbrett nach Original-Kachel)
-		const int tileNo = (s_craterFirst >= 0) ? s_craterFirst + ((cx + cy) & 1) % s_craterCount : static_cast<int>(RUBBLE_TILE);
-		t->texture = static_cast<uint16_t>((static_cast<unsigned>(tileNo) & TILE_NUMMASK) | (rot << TILE_ROTSHIFT));
-		SET_TILE_DECAL(t);
-	}
-	else if (!crater && c.texSwapped)
-	{
-		t->texture = c.origTexture;
-		if (c.origDecal) { SET_TILE_DECAL(t); } else { CLEAR_TILE_DECAL(t); }
-		c.texSwapped = false;
-	}
+	t->texture = c.origTexture;
+	if (c.origDecal) { SET_TILE_DECAL(t); } else { CLEAR_TILE_DECAL(t); }
+	c.texSwapped = false;
 }
 
 /// Kachel loeschen, wenn nichts mehr abgesenkt ist (Textur zurueck)
@@ -320,7 +279,7 @@ void tidy(uint64_t k, int x, int y)
 {
 	const auto it = s_cells.find(k);
 	if (it == s_cells.end()) { return; }
-	if (it->second.dyn <= 0) { swapTexture(it->second, x, y, false); }
+	if (it->second.dyn <= 0) { restoreTexture(it->second, x, y); }
 	if (it->second.dyn <= 0 && it->second.fixed <= 0) { s_cells.erase(it); }
 }
 
@@ -392,23 +351,6 @@ void dust(int wx, int wy, int size)
 			Vector3f vel(static_cast<float>(rand() % 90 - 45), static_cast<float>(420 + rand() % 260 + size * 60), static_cast<float>(rand() % 90 - 45));
 			addEffect(&p, EFFECT_GRAVITON, GRAVITON_TYPE_DIRT, true, s_clod->displayModel(), 0, graphicsTime, nullptr, &vel);
 		}
-	}
-}
-
-struct PendingCrater
-{
-	int x, y, size;
-	unsigned at;
-};
-std::vector<PendingCrater> s_pending;   // Reihenfolge = Einschlagsreihenfolge (auf allen Rechnern gleich)
-
-[[maybe_unused]] int craterDepth(int size)
-{
-	switch (size)
-	{
-	case 1: return 16;
-	case 2: return 26;
-	default: return 36;
 	}
 }
 
@@ -620,104 +562,6 @@ int centerSink(const WorldMapState &mapState, int x, int y)
 	return d > f ? d - f : 0;   // die Ecken sind um die Grabentiefe schon abgesenkt
 }
 
-bool addCrater(int worldX, int worldY, int size)
-{
-	WorldMapState &m = gameWorld.map;
-	size = std::clamp(size, 1, 3);
-	(void)size;   // (17.11.) alle Krater gleich gross/tief
-	if (!worldOnMap(m, worldX, worldY))
-	{
-		return false;
-	}
-	// (Wunsch 01.12. 20:50 "Krater sollen immer 1 Tile Abstand voneinander haben - im X-Schema (Wuerfel-5er) entstehen, nicht im
-	// Wuerfel-4er. Trifft die Granate ein Feld, auf dem kein Krater entstehen kann, bekommt ihn das naechste Feld, das dafuer geht;
-	// der Krater schiebt sich so weit wie moeglich in die Richtung, bleibt aber auf seinem Feld"): Krater nur auf jedem zweiten Feld im
-	// Schachbrett ((x + y) gerade) - nebeneinander liegen nie zwei, schraeg schon. Gesucht wird bis 2 Felder weit das Feld, dessen
-	// Mitte der Einschlagstelle am naechsten liegt (feste Reihenfolge bei Gleichstand). Hat es schon einen Krater, wird der tiefer
-	// (20:24: keine Kraterteppiche).
-	// Feinraster (Zweig viertel): ein Krater = NB x NB Feinfelder einer Original-Kachel - Schachbrett, Suche und Abstand gelten fuer die
-	// Original-Kacheln (Bloecke), damit die Kratertextur ganz zu sehen ist.
-	const int layer = layerTag();
-	constexpr int NB = DIST_TILE / TILE_UNITS;
-	const int ix = map_coord(worldX) / NB, iy = map_coord(worldY) / NB;
-	auto blockHas = [&](int bx, int by) {
-		for (int j = 0; j < NB; ++j) { for (int i = 0; i < NB; ++i) { if (cellDyn(layer, bx * NB + i, by * NB + j) > 0) { return true; } } }
-		return false;
-	};
-	auto blockOk = [&](int bx, int by) {
-		bool any = false;
-		for (int j = 0; j < NB; ++j)
-		{
-			for (int i = 0; i < NB; ++i)
-			{
-				if (!tileOnMap(m, bx * NB + i, by * NB + j)) { return false; }
-				any = any || tileOk(m, bx * NB + i, by * NB + j);
-			}
-		}
-		return any;
-	};
-	int best = -1, bx = 0, by = 0;
-	for (int dy = -2; dy <= 2; ++dy)
-	{
-		for (int dx = -2; dx <= 2; ++dx)
-		{
-			const int tx = ix + dx, ty = iy + dy;
-			if (((tx + ty) & 1) != 0 || tx < 0 || ty < 0) { continue; }
-			const bool has = blockHas(tx, ty);
-			if (!has)
-			{
-				if (!blockOk(tx, ty)) { continue; }
-				// aeltere Krater (vor dem Schachbrett) duerfen keinen direkten Nachbarn bekommen
-				if (blockHas(tx - 1, ty) || blockHas(tx + 1, ty) || blockHas(tx, ty - 1) || blockHas(tx, ty + 1)) { continue; }
-			}
-			const int cx = world_coord(tx * NB) + NB * TILE_UNITS / 2, cy = world_coord(ty * NB) + NB * TILE_UNITS / 2;
-			const int d2 = (cx - worldX) * (cx - worldX) + (cy - worldY) * (cy - worldY);
-			if (best < 0 || d2 < best) { best = d2; bx = tx; by = ty; }
-		}
-	}
-	if (best < 0)
-	{
-		return false;
-	}
-	const int cx = world_coord(bx * NB) + NB * TILE_UNITS / 2, cy = world_coord(by * NB) + NB * TILE_UNITS / 2;
-	const int8_t ox = static_cast<int8_t>(std::clamp(worldX - cx, -14, 14)), oy = static_cast<int8_t>(std::clamp(worldY - cy, -14, 14));
-	bool changed = false;
-	if (blockHas(bx, by))
-	{
-		for (int j = 0; j < NB; ++j)
-		{
-			for (int i = 0; i < NB; ++i)
-			{
-				const int xx = bx * NB + i, yy = by * NB + j;
-				if (cellDyn(layer, xx, yy) <= 0) { continue; }
-				Cell &c = s_cells[keyOf(layer, xx, yy)];
-				const int before = c.dyn;
-				c.dyn = static_cast<int16_t>(std::min(CRATER_MAX_DEEP, std::max<int>(c.dyn, CRATER_DEPTH) + CRATER_DEEPEN));
-				c.born = gameTime;   // frisch getroffen: verblasst wieder erst nach 5 Minuten
-				if (c.dyn != before) { dirtyAround(xx, yy); changed = true; }
-			}
-		}
-		return changed;
-	}
-	for (int j = 0; j < NB; ++j)
-	{
-		for (int i = 0; i < NB; ++i)
-		{
-			const int xx = bx * NB + i, yy = by * NB + j;
-			modroad::onCrater(xx, yy);   // MOD (22.11. 20:50): Krater zerstoert Strassen (das Strassen-Bauwerk weicht, dann entsteht der Krater)
-			if (!tileOk(m, xx, yy)) { continue; }
-			Cell &c = s_cells[keyOf(layer, xx, yy)];
-			// (17.11.) jeder neue Krater ist gleich: eine Original-Kachel, so tief wie ein Schuetzenloch
-			c.dyn = static_cast<int16_t>(CRATER_DEPTH);
-			c.born = gameTime;
-			c.offX = ox; c.offY = oy; c.hasOff = true;   // jedes Feinfeld traegt den Versatz (der Fleck sitzt am ersten Feld des Blocks)
-			dirtyAround(xx, yy);
-			changed = true;
-		}
-	}
-	return changed;
-}
-
 void onProjectileImpact(const PROJECTILE *psProj)
 {
 	if (psProj == nullptr || psProj->psWStats == nullptr)
@@ -759,9 +603,10 @@ void onProjectileImpact(const PROJECTILE *psProj)
 			return;
 		}
 	}
-	// erst die Staubwolke, der Krater sinkt 0,35 s spaeter darunter ein (kein sichtbares "Aufploppen")
+	// Staubwolke, darunter blendet der Krater ein (kein sichtbares "Aufploppen"). (Wunsch 04.12.) Krater nur noch als Bodenbild im Stil
+	// der Mars-Krater (modcraterdecal) - das Gelaende bleibt unveraendert
 	dust(psProj->pos.x, psProj->pos.y, size);
-	s_pending.push_back({ psProj->pos.x, psProj->pos.y, size, gameTime + 350 });
+	modcraterdecal::add(psProj->pos.x, psProj->pos.y, size, rad);
 }
 
 int craterSpeedPercent(const DROID *psDroid)
@@ -784,42 +629,6 @@ int craterSpeedPercent(const DROID *psDroid)
 	// tiefere Krater bremsen mehr, flache (verblassende) weniger
 	const int deep = std::clamp(d * 100 / CRATER_DEPTH, 30, 140);
 	return std::clamp(100 - (100 - pct) * deep / 100, 25, 100);
-}
-
-void tick()
-{
-	// (01.12. 20:24) alte Krater verblassen: ab 5 Minuten Alter wird jeder Krater langsam flacher, bis er eben ist (Originalzustand).
-	// Jede Zelle nur aus ihrem eigenen Zustand - unabhaengig von der Reihenfolge, auf allen Rechnern gleich.
-	if (modclock::every(CRATER_FADE_STEP_MS, 2100) && !s_cells.empty())
-	{
-		std::vector<std::pair<uint64_t, Vector2i>> flat;
-		for (auto &kv : s_cells)
-		{
-			Cell &c = kv.second;
-			if (c.dyn <= 0 || c.born == 0 || gameTime < c.born || gameTime - c.born < CRATER_FADE_AFTER) { continue; }
-			c.dyn = static_cast<int16_t>(c.dyn - 1);
-			const int x = static_cast<int>((kv.first >> 24) & 0xffffff), y = static_cast<int>(kv.first & 0xffffff);
-			if (c.dyn <= 6) { c.dyn = 0; flat.emplace_back(kv.first, Vector2i(x, y)); }
-			dirtyAround(x, y);
-		}
-		std::sort(flat.begin(), flat.end(), [](const std::pair<uint64_t, Vector2i> &a, const std::pair<uint64_t, Vector2i> &b) { return a.first < b.first; });
-		for (const auto &f : flat) { tidy(f.first, f.second.x, f.second.y); }
-	}
-	if (s_pending.empty()) { return; }
-	size_t keep = 0;
-	for (size_t i = 0; i < s_pending.size(); ++i)
-	{
-		const PendingCrater pc = s_pending[i];
-		if (gameTime >= pc.at)
-		{
-			addCrater(pc.x, pc.y, pc.size);
-		}
-		else
-		{
-			s_pending[keep++] = pc;
-		}
-	}
-	s_pending.resize(keep);
 }
 
 int depthAtTile(int tileX, int tileY)
@@ -917,48 +726,6 @@ bool dig(int tileX, int tileY, int depth, int bermHeight, unsigned dirAngle)
 	return true;
 }
 
-void craterPiles(std::vector<CraterPile> &out)
-{
-	out.clear();
-	if (s_cells.empty()) { return; }
-	const uint64_t layer = static_cast<uint64_t>(layerTag());
-	constexpr int N = DIST_TILE / TILE_UNITS;   // ein Krater = N x N Felder (Feinraster 2x2)
-	static const int DX[8] = {1, 1, 0, -1, -1, -1, 0, 1};
-	static const int DY[8] = {0, 1, 1, 1, 0, -1, -1, -1};
-	for (const auto &kv : s_cells)
-	{
-		if ((kv.first >> 48) != layer || kv.second.dyn <= 0) { continue; }
-		const int x = static_cast<int>((kv.first >> 24) & 0xffffff), y = static_cast<int>(kv.first & 0xffffff);
-		// je Krater nur ein Haufen: das Feld links oben des Blocks (links und oben kein Krater)
-		if (N > 1 && (cellDyn(static_cast<int>(layer), x - 1, y) > 0 || cellDyn(static_cast<int>(layer), x, y - 1) > 0)) { continue; }
-		const unsigned h = static_cast<unsigned>(x) * 73856093u ^ static_cast<unsigned>(y) * 19349663u;
-		const int d = static_cast<int>(h % 8u);
-		const float diag = (DX[d] != 0 && DY[d] != 0) ? 0.7071f : 1.f;
-		const float cx = static_cast<float>(world_coord(x)) + static_cast<float>(N * TILE_UNITS) * 0.5f;
-		const float cy = static_cast<float>(world_coord(y)) + static_cast<float>(N * TILE_UNITS) * 0.5f;
-		const float off = (N > 1 ? static_cast<float>(DIST_TILE) * 0.47f : 38.f) * diag;   // (18.11.) direkt am Rand des kleinen Kraterflecks
-		CraterPile p;
-		p.worldX = static_cast<int>(cx + static_cast<float>(DX[d]) * off);
-		p.worldY = static_cast<int>(cy + static_cast<float>(DY[d]) * off);
-		// (18.11. 12:18) kein Erdhaufen auf/an einem Bauwerk (Krater neben einem Bauplatz, Haufen ragte in das Gebaeude)
-		if (worldOnMap(gameWorld.map, p.worldX, p.worldY))
-		{
-			const MAPTILE *pt = worldTile(gameWorld.map, p.worldX, p.worldY);
-			if (pt != nullptr && TileHasStructure(pt)) { continue; }
-		}
-		const float depth = static_cast<float>(kv.second.dyn) / static_cast<float>(CRATER_DEPTH);
-		p.scale = std::clamp(depth, 0.f, 1.f) * (0.78f + 0.32f * static_cast<float>((h >> 8) % 100u) / 100.f) * 0.6f;
-		{
-			// sichtbarer Trichter (Mitte des Kraters tief, zu den Kanten des 128er-Feldes hin flach)
-			const float cs = static_cast<float>(N > 1 ? cornerTotal(static_cast<int>(layer), x + 1, y + 1) : centerSink(gameWorld.map, x, y));
-			const float ex = std::fabs(static_cast<float>(p.worldX) - cx), ey = std::fabs(static_cast<float>(p.worldY) - cy);
-			p.funnel = cs * std::max(0.f, 1.f - std::max(ex, ey) / (static_cast<float>(N * TILE_UNITS) * 0.5f));
-		}
-		p.rotDeg = static_cast<int>((h >> 16) % 360u);
-		if (p.scale >= 0.08f) { out.push_back(p); }
-	}
-}
-
 void craterDecals(std::vector<CraterDecal> &out)
 {
 	out.clear();
@@ -1045,8 +812,7 @@ void reset()
 	s_trenchTiles.clear();
 	s_trenchLayer = -1;
 	s_cells.clear();
-	s_pending.clear();
-	s_craterFirst = -2;
+	modcraterdecal::reset();
 }
 
 void saveState(std::vector<int> &out)
@@ -1083,23 +849,14 @@ void loadState(const std::vector<int> &in)
 		c.origTexture = static_cast<uint16_t>(in[i + 3]);
 		c.texSwapped = in[i + 4] != 0;
 		c.origDecal = in[i + 5] != 0;
-		swapTexture(c, x, y, false);   // (18.11.) alte ganze Krater-Kacheln zurueck - der Krater ist jetzt ein Fleck in der Kachelmitte
+		restoreTexture(c, x, y);   // (18.11.) alte ganze Krater-Kacheln zurueck
 		dirtyAround(x, y);
 	}
 }
 
 void saveFull(std::vector<int64_t> &out)
 {
-	// Krater, die erst noch einsinken: Reihenfolge = Einschlagsreihenfolge (wie s_pending)
-	for (size_t i = 0; i < s_pending.size(); ++i)
-	{
-		const PendingCrater &pc = s_pending[i];
-		const int64_t id = static_cast<int64_t>(i);
-		out.push_back(20); out.push_back(id); out.push_back(pc.x);
-		out.push_back(21); out.push_back(id); out.push_back(pc.y);
-		out.push_back(22); out.push_back(id); out.push_back(pc.size);
-		out.push_back(23); out.push_back(id); out.push_back(pc.at);
-	}
+	modcraterdecal::saveFull(out);   // (04.12.) Mars-Krater (Bodenbilder), Marken 30-33
 	const int surface = static_cast<int>(modlayer::SURFACE);
 	std::vector<std::pair<uint64_t, uint32_t>> born;
 	for (const auto &kv : s_cells)
@@ -1130,22 +887,12 @@ void saveFull(std::vector<int64_t> &out)
 
 void loadFull(const std::vector<int64_t> &in)
 {
-	std::map<int64_t, PendingCrater> pend;
+	modcraterdecal::loadFull(in);   // (04.12.) Marken 30-33; alte Marken 20-23 (noch nicht eingesunkene 3D-Krater) gibt es nicht mehr
 	const int surface = static_cast<int>(modlayer::SURFACE);
 	for (size_t i = 0; i + 3 <= in.size(); i += 3)
 	{
 		const int64_t tag = in[i], id = in[i + 1], v = in[i + 2];
-		if (tag >= 20 && tag <= 23)
-		{
-			if (id < 0 || id > 100000) { continue; }
-			auto it = pend.find(id);
-			if (it == pend.end()) { it = pend.emplace(id, PendingCrater{0, 0, 1, 0}).first; }
-			PendingCrater &pc = it->second;
-			if (tag == 20) { pc.x = static_cast<int>(v); }
-			else if (tag == 21) { pc.y = static_cast<int>(v); }
-			else if (tag == 22) { pc.size = std::clamp(static_cast<int>(v), 1, 3); }
-			else { pc.at = static_cast<unsigned>(std::max<int64_t>(0, v)); }
-		}
+		if (tag >= 20 && tag <= 23) { continue; }
 		else if (tag == 10 && id >= 0)
 		{
 			const int x = static_cast<int>(id / 65536), y = static_cast<int>(id % 65536);
@@ -1164,7 +911,5 @@ void loadFull(const std::vector<int64_t> &in)
 			}
 		}
 	}
-	s_pending.clear();
-	for (const auto &kv : pend) { s_pending.push_back(kv.second); }
 }
 } // namespace modterrain
