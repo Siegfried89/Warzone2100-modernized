@@ -209,6 +209,7 @@ enum
 	FRONTEND_REPLAY,
 	FRONTEND_SKIRMISH,
 	FRONTEND_CHALLENGES,
+	FRONTEND_CONQUEST,					// MOD (04.12.): Eroberungskarte (titleui/modconquest.cpp)
 	FE_P0					= 20300,	// player 0 buton
 	FE_P1,								// player 1 buton
 	FE_P2,								// player 2 buton

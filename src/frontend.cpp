@@ -565,6 +565,8 @@ void startSinglePlayerMenu()
 	addTopForm(false);
 	addBottomForm();
 
+	addTextButton(FRONTEND_CONQUEST, FRONTEND_POS1X, FRONTEND_POS1Y, _("Conquest"), WBUT_TXTCENTRE);   // MOD (04.12.): Eroberungskarte
+	widgSetTip(psWScreen, FRONTEND_CONQUEST, _("Conquest map of the western United States in the style of the intro videos"));
 	addTextButton(FRONTEND_NEWGAME,  FRONTEND_POS2X, FRONTEND_POS2Y, _("New Campaign") , WBUT_TXTCENTRE);
 	addTextButton(FRONTEND_SKIRMISH, FRONTEND_POS3X, FRONTEND_POS3Y, _("Start Skirmish Game"), WBUT_TXTCENTRE);
 	addTextButton(FRONTEND_CHALLENGES, FRONTEND_POS4X, FRONTEND_POS4Y, _("Challenges"), WBUT_TXTCENTRE);
@@ -632,6 +634,10 @@ bool runSinglePlayerMenu()
 
 		switch (id)
 		{
+		case FRONTEND_CONQUEST:   // MOD (04.12.)
+			changeTitleUI(std::make_shared<WzConquestTitleUI>());
+			break;
+
 		case FRONTEND_NEWGAME:
 			ActivityManager::instance().navigateToMenu("Campaign");
 			changeTitleUI(std::make_shared<WzCampaignSelectorTitleUI>(wzTitleUICurrent));

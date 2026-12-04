@@ -123,6 +123,24 @@ private:
 	std::shared_ptr<WzTitleUI> next;
 };
 
+// - modconquest.cpp - MOD (Wunsch 01.12./04.12.): Eroberungskarte (Feldzug) im Stil der Karte aus den Intro-Videos, zuerst Westamerika
+namespace modconquestui { void shutdown(); }   // Kartentexturen freigeben (frontendShutdown)
+class WzConquestTitleUI: public WzTitleUI
+{
+public:
+	WzConquestTitleUI();
+	~WzConquestTitleUI();
+	virtual void start() override;
+	virtual TITLECODE run() override;
+	virtual void render() override;
+private:
+	struct Texts;
+	std::unique_ptr<Texts> texts;
+	UDWORD startTime = 0, selectTime = 0;
+	int selected = -1, textsFor = -2;
+	bool showRelief = false, showOwners = true, drawing = false;
+};
+
 // - modfleets.cpp - MOD (Wunsch 18.11. 00:51): Einheiteneditor direkt im Hauptmenue (ohne Karte, alle Teile frei); speichert in die Flotte
 namespace modfleetsui { void shutdown(); }   // MOD (18.11.): Flotten-Sinnbilder freigeben (frontendShutdown)
 

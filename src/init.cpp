@@ -1404,6 +1404,7 @@ bool frontendShutdown()
 
 	modfaction::shutdown();   // MOD: animierte Fraktionssymbole freigeben (sonst Textur-Leck -> Absturzmeldung beim Beenden)
 	modfleetsui::shutdown();
+	modconquestui::shutdown();   // MOD (04.12.): Eroberungskarte
 	modwzhd::shutdown();      // MOD (18.11.): WZ-Knoepfe in HD freigeben  // MOD (18.11.): Flotten-Sinnbilder freigeben (sonst Absturz beim naechsten Oeffnen des Flotten-Menues)
 	//do this before shutting down the iV library
 	resReleaseAllData();
