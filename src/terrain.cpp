@@ -330,6 +330,9 @@ static void averagePos(Vector3i *center, Vector3i *a, Vector3i *b, Vector3i *c, 
 /// Is this position next to a water tile?
 static bool isWater(WorldMapState& mapState, int x, int y)
 {
+	// MOD (04.12. "graue Flaeche im Orbit"): Orbit, Hochorbit und Untergrund haben kein Wasser - die Leere-/Raster-Felder traegen sonst je
+	// nach Tileset die Bodenart Wasser, und die Wasserflaeche lag als graue Platte zwischen den Inseln
+	if (!(modlayermap::resident() == modlayer::SURFACE)) { return false; }
 	bool result = false;
 	result = result || (tileOnMap(mapState, x  , y) && terrainType(mapTile(mapState, x  , y)) == TER_WATER);
 	result = result || (tileOnMap(mapState, x - 1, y) && terrainType(mapTile(mapState, x - 1, y)) == TER_WATER);
@@ -341,6 +344,7 @@ static bool isWater(WorldMapState& mapState, int x, int y)
 /// Is this position an *actual* water-only tile?
 static bool isOnlyWater(WorldMapState& mapState, int x, int y)
 {
+	if (!(modlayermap::resident() == modlayer::SURFACE)) { return false; }   // MOD (04.12.) wie isWater
 	bool result = true;
 	result = result && (tileOnMap(mapState, x  , y) && terrainType(mapTile(mapState, x  , y)) == TER_WATER);
 	result = result && (tileOnMap(mapState, x - 1, y) && terrainType(mapTile(mapState, x - 1, y)) == TER_WATER);

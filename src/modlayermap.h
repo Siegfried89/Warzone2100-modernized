@@ -66,6 +66,9 @@ void tick();
 int32_t heightAt(Layer l, int worldX, int worldY);
 /// Feld ist massiver Fels / Leere (nicht begehbar) in dieser Ebene
 bool isSolid(Layer l, int tileX, int tileY);
+/// (04.12.) Untergrund: liegt zwischen zwei Weltpunkten eine Felswand? (die Gaenge haben eine Decke: kein Sehen, kein Schuss - auch kein
+/// Moerser - durch oder ueber die Wand; nur im selben Gang ohne Wand dazwischen)
+bool caveWallBetween(Layer l, const Vector2i &a, const Vector2i &b);
 
 /// Im Untergrund eine Kammer (Radius rad, Felder) um (tx,ty) freilegen, an das Gangnetz anbinden und fuer den Spieler (und Verbuendete)
 /// im Umkreis revealRad als erkundet markieren. Fuer Schaechte und die Kammer unter jeder Basis. Deterministisch.

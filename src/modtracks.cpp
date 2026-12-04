@@ -34,9 +34,9 @@ namespace
 enum Kind : uint8_t { TANK = 0, HALF = 1, TYRE = 2 };
 
 constexpr float SEG = 16.f;                 // Abschnittslaenge (Welteinheiten) = ein Viertel der WZ-Kettenkachel (Muster 64 Einheiten)
-constexpr size_t MAX_MARKS = 20000;         // Ringspeicher (je Laufwerk ein Eintrag); bei sehr vielen Fahrzeugen verschwinden die aeltesten zuerst
+constexpr size_t MAX_MARKS = 30000;         // Ringspeicher (je Laufwerk ein Eintrag); bei sehr vielen Fahrzeugen verschwinden die aeltesten zuerst
 constexpr float DRAW_RANGE = 5200.f;        // weiter weg nicht zeichnen
-constexpr uint32_t LIFE_MS[3] = { 120000, 100000, 80000 };   // Kette, Halbkette, Reifen
+constexpr uint32_t LIFE_MS[3] = { 180000, 150000, 120000 };   // Kette, Halbkette, Reifen (04.12. "etwas laenger": +50 %)
 
 struct Mark
 {

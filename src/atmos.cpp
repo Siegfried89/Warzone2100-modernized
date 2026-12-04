@@ -38,6 +38,8 @@
 #include "profiling.h"
 #include "lib/gamelib/gtime.h"
 #include "game_world.h"
+#include "modlayer.h"
+#include "modlayermap.h"
 #include <cmath>
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
@@ -382,6 +384,8 @@ void atmosDrawParticles(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiv
 {
 	WZ_PROFILE_SCOPE(atmosDrawParticles);
 	UDWORD	i;
+	// MOD (04.12.): Regen/Schnee nur an der Oberflaeche - nicht im Untergrund, Orbit oder Hochorbit
+	if (!(modlayermap::viewLayer() == modlayer::SURFACE)) { return; }
 
 	if (weather == WT_NONE || !asAtmosParts || !weatherEnabled)
 	{

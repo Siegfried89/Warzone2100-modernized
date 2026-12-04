@@ -419,7 +419,8 @@ constexpr int MARGIN = 3;
 /// gut eine Feldhoehe (vorher 340..363), die Felsdecke bekommt kein Licht (shadeUnderground)
 int32_t undergroundHeight(bool low, uint32_t hv)
 {
-	return low ? 8 : static_cast<int32_t>(150u + (hv >> 8) % 12u);
+	// (Wunsch 04.12. "Waende im Untergrund jetzt zu niedrig, wieder doppelt so hoch"): 300..311 (vorher 150..161, davor 340..363)
+	return low ? 8 : static_cast<int32_t>(300u + (hv >> 8) % 12u);
 }
 
 /// Untergrund-Licht wie in MF: Eckpunkte oben auf dem Fels bekommen kein Licht (die Wand laeuft vom beleuchteten Boden nach oben ins
@@ -1560,6 +1561,25 @@ int32_t heightAt(Layer l, int worldX, int worldY)
 	// fremde Karte kurz hineinschalten
 	Scope sc(l);
 	return map_Height(gameWorld.map, worldX, worldY);
+}
+
+bool caveWallBetween(Layer l, const Vector2i &a, const Vector2i &b)
+{
+	if (!s_built || !(l == modlayer::UNDERGROUND)) { return false; }
+	Scope sc(l);
+	const int dx = b.x - a.x, dy = b.y - a.y;
+	const int len = std::max(std::abs(dx), std::abs(dy));
+	const int steps = len / (TILE_UNITS / 2);
+	const int ta = map_coord(a.x) + map_coord(a.y) * 65536, tb = map_coord(b.x) + map_coord(b.y) * 65536;
+	for (int i = 1; i < steps; ++i)
+	{
+		const int x = a.x + static_cast<int>(static_cast<int64_t>(dx) * i / steps), y = a.y + static_cast<int>(static_cast<int64_t>(dy) * i / steps);
+		const int tx = map_coord(x), ty = map_coord(y);
+		const int key = tx + ty * 65536;
+		if (key == ta || key == tb || !tileOnMap(gameWorld.map, tx, ty)) { continue; }   // Start-/Zielfeld zaehlt nicht (Rand eines Gangs)
+		if (mapTile(gameWorld.map, tx, ty)->height > 64) { return true; }   // Fels (wie shadeUnderground)
+	}
+	return false;
 }
 
 bool isSolid(Layer l, int tileX, int tileY)

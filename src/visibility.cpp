@@ -588,6 +588,10 @@ int visibleObject(const BASE_OBJECT *psViewer, const BASE_OBJECT *psTarget, bool
 	{
 		return 0;
 	}
+	if (modlayer::layerOf(psViewer) == modlayer::UNDERGROUND && modlayermap::caveWallBetween(modlayer::layerOf(psViewer), psViewer->pos.xy(), psTarget->pos.xy()))
+	{
+		return 0;   // (04.12.) Untergrund: nicht durch Felswaende sehen
+	}
 
 	int range = objSensorRange(psViewer);
 
@@ -1166,6 +1170,11 @@ bool lineOfFire(const SIMPLE_OBJECT *psViewer, const BASE_OBJECT *psTarget, int 
 	if (modlayer::layerOf(psViewer) != modlayer::SURFACE)
 	{
 		wallsBlock = false;
+	}
+	// (04.12.) Untergrund: kein Schuss durch oder ueber Felswaende (die Gaenge haben eine Decke) - auch nicht indirekt (Moerser)
+	if (modlayer::layerOf(psViewer) == modlayer::UNDERGROUND && modlayermap::caveWallBetween(modlayer::layerOf(psViewer), psViewer->pos.xy(), psTarget->pos.xy()))
+	{
+		return false;
 	}
 
 	if (psViewer->type == OBJ_DROID)

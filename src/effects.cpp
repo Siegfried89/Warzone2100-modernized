@@ -75,6 +75,8 @@
 #include "modgrid.h"
 #include "modoil.h"
 #include "effects.h"
+#include "modlayer.h"
+#include "modlayermap.h"
 #include <set>
 
 #include "miscimd.h"
@@ -416,6 +418,9 @@ void addEffect(const Vector3i *pos, EFFECT_GROUP group, EFFECT_TYPE type, bool s
 	// and if the effect needs the player's color for certain things
 	effect.player = EffectForPlayer;
 	SetEffectForPlayer(0);	// reset it
+	// MOD (04.12. "vom Orbit/Hochorbit sieht man Sachen anderer Ebenen"): der Effekt gehoert zu der Ebene, deren Karte gerade aktiv ist
+	// (Spielschritt: Ebene des Ereignisses; Zeichnen: angezeigte Ebene)
+	effect.layer = modlayermap::resident().id;
 
 	/* Set when it entered the world */
 	effect.birthTime = effect.lastFrame = effectTime;
@@ -524,12 +529,16 @@ void processEffects(const glm::mat4 &perspectiveViewMatrix, LightingData& lightD
 
 		if (e.birthTime <= graphicsTime)  // Don't process, if it doesn't exist yet
 		{
-			if (!updateEffect(&e, lightData))
+			// MOD (04.12.): Effekte anderer Ebenen laufen weiter (altern), werden aber nicht gezeigt und werfen kein Licht
+			const bool otherLayer = e.layer != 0xFF && e.layer != modlayermap::viewLayer().id;
+			static LightingData s_hiddenLights;
+			s_hiddenLights.lights.clear();
+			if (!updateEffect(&e, otherLayer ? s_hiddenLights : lightData))
 			{
 				gActiveEffects.erase(it);
 				continue;
 			}
-			if (e.group != EFFECT_FREED && clipXY(static_cast<SDWORD>(e.position.x), static_cast<SDWORD>(e.position.z)))
+			if (!otherLayer && e.group != EFFECT_FREED && clipXY(static_cast<SDWORD>(e.position.x), static_cast<SDWORD>(e.position.z)))
 			{
 				bucketAddTypeToList(RENDER_EFFECT, &e, perspectiveViewMatrix);
 			}
@@ -2437,7 +2446,8 @@ static void effectStructureUpdates()
 				continue;
 			}
 
-			if (psStructure->status != SS_BUILT || !psStructure->visibleForLocalDisplay() || psStructure->isMobileCore())   // MOD: Fabrik-Kern (Fatboy) qualmt nicht
+			if (psStructure->status != SS_BUILT || !psStructure->visibleForLocalDisplay() || psStructure->isMobileCore()   // MOD: Fabrik-Kern (Fatboy) qualmt nicht
+			    || modlayer::hiddenInView(psStructure))   // MOD (04.12.): nur Bauwerke der angezeigten Ebene
 			{
 				continue;
 			}

@@ -153,6 +153,7 @@ struct EFFECT
 	uint8_t      frameNumber = 0;             // what frame number is the imd on?
 	uint8_t      baseScale = 0;               // if scaled, what's bottom line?
 	uint8_t      specific = 0;                // how many times has it bounced?
+	uint8_t      layer = 0xFF;                // MOD (04.12.): Ebene (modlayer::Layer::id), in der der Effekt entstand; 0xFF = ueberall
 };
 
 /* Maximum number of effects in the world - need to investigate what this should be */
