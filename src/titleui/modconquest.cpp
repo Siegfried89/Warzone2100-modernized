@@ -60,6 +60,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <cctype>
+#include <map>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -90,11 +92,23 @@ struct Sector
 // (Wunsch 04.12. 14:28/14:31/14:37 "Feuerbasen ... vorgelagerte Sensorbase ... Flugbasen influencen das Gebiet drumherum ... Beschuss soll
 // Sektoren nur schwaechen, nie allein erobern ... New Paradigm baut ebenfalls Sensor- und Feuerbasen" und 16:02 "Neue Basenart:
 // Siedlung/Stadt - Huetten, mit hoeherer Techstufe Hochhaeuser, erhoeht Manpower"): Basenarten
-enum BaseKind { BK_BASE = 0, BK_SENSOR, BK_FIRE, BK_AIR, BK_TOWN, BK_COUNT };
-const char *const BASE_NAME[BK_COUNT] = {N_("Base"), N_("Sensor base"), N_("Fire base"), N_("Air base"), N_("Settlement")};
-const char *const BASE_SHORT[BK_COUNT] = {N_("Base"), N_("Sensor"), N_("Fire"), N_("Air"), N_("Town")};
-const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600};
-const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2};
+// (Wunsch 04.12. 18:09 "Nukleare Missile Base als Variante und NASDA-Satellitenzentrale fuer Lasersatelliten, die alle Feindregionen
+// schwaechen"): Atomraketenbasis (ab T3) - alle 8 Tage ein Atomschlag auf den staerksten Feindsektor, egal wie weit; Satellitenzentrale
+// (ab T4) - der Lasersatellit schwaecht jeden Tag alle Feindsektoren ein wenig. Beides erobert nie.
+enum BaseKind { BK_BASE = 0, BK_SENSOR, BK_FIRE, BK_AIR, BK_TOWN, BK_NUKE, BK_SAT, BK_COUNT };
+const char *const BASE_NAME[BK_COUNT] = {N_("Base"), N_("Sensor base"), N_("Fire base"), N_("Air base"), N_("Settlement"), N_("Nuclear missile base"), N_("Satellite centre (NASDA)")};
+const char *const BASE_SHORT[BK_COUNT] = {N_("Base"), N_("Sensor"), N_("Fire"), N_("Air"), N_("Town"), N_("Nuke"), N_("Sat")};
+const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600, 6000, 8000};
+const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2, 6, 8};
+const int BASE_KIND_TECH[BK_COUNT] = {1, 1, 1, 1, 1, 3, 4};   // ab dieser Technikstufe baubar
+const int NUKE_EVERY_DAYS = 8;
+/// Basenarten, die bei dieser Technikstufe baubar sind (Reihenfolge der Knoepfe)
+std::vector<int> buildableKinds(int tech)
+{
+	std::vector<int> v;
+	for (int k = 0; k < BK_COUNT; ++k) { if (tech >= BASE_KIND_TECH[k]) { v.push_back(k); } }
+	return v;
+}
 const int AIR_RANGE = 2;
 
 struct Owner
@@ -145,10 +159,10 @@ struct Camp
 	bool defend = false;      // laufende Schlacht ist eine Verteidigung
 	int tech = 1;             // Technikstufe des Feldzugs (B5 "Forschung findet auf der Kampagnenkarte statt"): Schlachten und Verbaende
 	double researchUntil = 0; // laufende Forschung fertig an diesem Tag (0 = keine)
-	// (Wunsch 04.12. 14:15 "Feldzug-Modus: Gegner zuschaltbar ... reiner Kartenmodus"): Bits je Besitzer (1 << 2 New Paradigm,
-	// 1 << 3 Scavenger, 1 << 4 Kollektiv, 1 << 5 Nexus); mapOnly = jede Schlacht wird ausgerechnet (keine 3D-Schlachten)
+	// (Wunsch 04.12. 14:15 "Feldzug-Modus: Gegner zuschaltbar"): Bits je Besitzer (1 << 2 New Paradigm, 1 << 3 Scavenger,
+	// 1 << 4 Kollektiv, 1 << 5 Nexus)
 	int enemies = (1 << 2) | (1 << 3);
-	bool mapOnly = false;
+	int lastNukeDay = 0;      // (04.12.) letzter Atomschlag
 };
 const int RESEARCH_COST[5] = {0, 0, 3000, 6000, 10000};   // Energie fuer Technikstufe 2/3/4
 const int RESEARCH_DAYS[5] = {0, 0, 8, 12, 16};
@@ -190,6 +204,52 @@ const std::vector<std::vector<const char *>> ARMY_TEMPLATES_T3 = {
 	{"A-Veng-Trk-Rail", "Cyb-Hvy-RailGunner", "SK-Retre-Htrk-Pepper", "A-Veng-Trk-Scourge", "Cyb-Hvy-PulseLsr", "P0cam3PyFlakHT", "A-Tiger-Trk-HC", "MP-Cyb-Needle-GRD", "SK-Retre-Track-RailGun", "SK-Retre-Track-PulseLsr"},
 };
 const std::vector<std::vector<const char *>> &armyTemplates(int tech) { return tech >= 3 ? ARMY_TEMPLATES_T3 : (tech == 2 ? ARMY_TEMPLATES_T2 : ARMY_TEMPLATES_T1); }
+
+// (Wunsch 04.12. 14:15 "3D-Einheitenkarten in einer einklappbaren Leiste"): Bauteile der Vorlagen aus stats/templates.json (einmal gelesen)
+struct TplInfo { std::string name, body, prop, caption; std::vector<std::string> turrets; };
+const TplInfo *tplInfo(const std::string &id)
+{
+	static std::map<std::string, TplInfo> cache;
+	static bool loaded = false;
+	if (!loaded)
+	{
+		loaded = true;
+		auto j = parseJsonFile("stats/templates.json");
+		auto jw = parseJsonFile("stats/weapons.json");
+		if (j.has_value() && j->is_object())
+		{
+			for (auto it = j->begin(); it != j->end(); ++it)
+			{
+				if (!it->is_object()) { continue; }
+				TplInfo t;
+				t.name = it->value("name", it.key());
+				t.body = it->value("body", std::string());
+				t.prop = it->value("propulsion", std::string());
+				for (const auto &w : it->value("weapons", nlohmann::json::array())) { if (w.is_string()) { t.turrets.push_back(w.get<std::string>()); } }
+				for (const char *k : {"sensor", "repair", "construct", "ecm", "brain"})
+				{
+					const std::string v = it->value(k, std::string());
+					if (!v.empty() && v.rfind("ZNULL", 0) != 0 && t.turrets.empty()) { t.turrets.push_back(v); }
+				}
+				// Beschriftung: der Vorlagenname, bei Kennungs-Namen ("P6-M-QMG1-HT HT", "CobraMedCnTrks") der Name des ersten Turms
+				t.caption = t.name;
+				bool inner = false;   // Grossbuchstabe oder Ziffer mitten im Wort ("CobraMedCnTrks") - "Grenadier" ist ein echter Name
+				for (size_t q = 1; q < t.name.size(); ++q) { inner = inner || std::isupper(static_cast<unsigned char>(t.name[q])) || std::isdigit(static_cast<unsigned char>(t.name[q])); }
+				const bool idLike = t.name.find('-') != std::string::npos || (t.name.find(' ') == std::string::npos && inner);
+				if (idLike && !t.turrets.empty() && jw.has_value() && jw->contains(t.turrets[0]))
+				{
+					std::string wn = (*jw)[t.turrets[0]].value("name", t.turrets[0]);
+					wn.erase(std::remove(wn.begin(), wn.end(), '*'), wn.end());
+					t.caption = wn;
+				}
+				cache[it.key()] = t;
+			}
+		}
+	}
+	auto f = cache.find(id);
+	return f == cache.end() ? nullptr : &f->second;
+}
+bool s_cardsOpen = true;
 
 struct Army
 {
@@ -293,7 +353,7 @@ void saveState()
 	for (size_t i = 0; i < s_d.sectors.size(); ++i) { if (s_d.sectors[i].shelled > 0) { sh.push_back({static_cast<int>(i), s_d.sectors[i].shelled}); } }
 	j["shelled"] = sh;
 	j["camp"] = {{"day", s_c.day}, {"speed", s_c.speed}, {"power", s_c.power}, {"manpower", s_c.manpower}, {"lastEnemyDay", s_c.lastEnemyDay},
-	             {"alert", s_c.alert}, {"fight", s_fight}, {"tech", s_c.tech}, {"researchUntil", s_c.researchUntil}, {"enemies", s_c.enemies}, {"mapOnly", s_c.mapOnly}};
+	             {"alert", s_c.alert}, {"fight", s_fight}, {"tech", s_c.tech}, {"researchUntil", s_c.researchUntil}, {"enemies", s_c.enemies}, {"lastNukeDay", s_c.lastNukeDay}};
 	nlohmann::json ar = nlohmann::json::array();
 	for (const Army &a : s_armies) { ar.push_back({{"sector", a.sector}, {"type", a.type}, {"size", a.size}, {"strength", a.strength}, {"target", a.target}, {"arrive", a.arrive}, {"air", a.air}}); }
 	j["armies"] = ar;
@@ -335,7 +395,7 @@ void loadState()
 		s_c.manpower = c.value("manpower", 300); s_c.lastEnemyDay = c.value("lastEnemyDay", 1); s_c.alert = c.value("alert", -1);
 		s_fight = c.value("fight", -1);
 		s_c.tech = std::clamp(c.value("tech", 1), 1, 4); s_c.researchUntil = c.value("researchUntil", 0.0);
-		s_c.enemies = c.value("enemies", (1 << 2) | (1 << 3)); s_c.mapOnly = c.value("mapOnly", false);
+		s_c.enemies = c.value("enemies", (1 << 2) | (1 << 3)); s_c.lastNukeDay = c.value("lastNukeDay", 0);
 	}
 	s_armies.clear();
 	if (j->contains("armies") && (*j)["armies"].is_array())
@@ -709,6 +769,40 @@ void basesDayTick()
 	{
 		if (hasKind(i, BK_TOWN, 1)) { s_c.manpower += townManpower(s_c.tech); }
 	}
+	// Lasersatellit: jeden Tag jeder Feindsektor ein wenig (bis 24 = Verteidigung -7 %), egal wie weit
+	bool sat = false;
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i) { sat = sat || hasKind(i, BK_SAT, 1); }
+	if (sat)
+	{
+		for (Sector &q : s_d.sectors) { if (isFaction(q.owner) && q.land >= 0.15f && q.shelled < 24) { q.shelled = std::min(24, q.shelled + 6); } }
+		for (EnemyArmy &e : s_enemy) { if (e.strength > 40) { e.strength = std::max(40, e.strength - 3); } }
+	}
+	// Atomraketenbasis: alle 8 Tage ein Schlag auf den staerksten Feindsektor (Hauptquartier, sonst der mit den meisten eigenen
+	// Nachbarn) - Verteidigung am Boden (-18 %), eine Basis dort zerstoert, Verbaende von dort halbiert. Erobert nie.
+	bool nuke = false;
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i) { nuke = nuke || hasKind(i, BK_NUKE, 1); }
+	const int today = static_cast<int>(s_c.day);
+	if (nuke && today - s_c.lastNukeDay >= NUKE_EVERY_DAYS)
+	{
+		int target = -1, best = -1;
+		for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+		{
+			const Sector &q = s_d.sectors[static_cast<size_t>(i)];
+			if (!isFaction(q.owner) || q.land < 0.15f) { continue; }
+			const int score = (i == s_d.hq[q.owner] ? 100 : 0) + (q.base ? 20 : 0) + enemyNeighbours(i);
+			if (score > best) { best = score; target = i; }
+		}
+		if (target >= 0)
+		{
+			s_c.lastNukeDay = today;
+			Sector &q = s_d.sectors[static_cast<size_t>(target)];
+			q.shelled = 60;
+			const bool hadBase = q.base;
+			q.base = false; q.baseReady = 0.0;
+			for (EnemyArmy &e : s_enemy) { if (e.from == target) { e.strength = std::max(40, e.strength / 2); } }
+			showMsg(hadBase ? astringf(_("Nuclear strike on %s - the enemy base there is destroyed."), q.name.c_str()) : astringf(_("Nuclear strike on %s - its defence is broken."), q.name.c_str()));
+		}
+	}
 	s_textsDirty = true;
 }
 
@@ -946,23 +1040,52 @@ bool armyLosses(int army, int lossPct)
 	return true;
 }
 
+// (Wunsch 04.12. 14:15 "Auto-Resolve wie in Rome Total War"): Gefechtsbericht nach dem Ausrechnen - Ausgang (entscheidend/knapp),
+// eigene und feindliche Verluste, Kosten, was aus dem Sektor wird; "Weiter" schliesst ihn
+struct Report
+{
+	bool open = false, won = false;
+	int chance = 0;
+	std::string head, sector;
+	std::vector<std::string> lines;
+};
+Report s_report;
+
 void autoResolve(int idx, bool defend, int army = -1)
 {
 	Sector &s = s_d.sectors[static_cast<size_t>(idx)];
 	const int chance = autoChance(idx, defend, army);
 	uint32_t h = static_cast<uint32_t>(s_c.day * 1000.0) * 2246822519u ^ static_cast<uint32_t>(idx) * 3266489917u ^ 0xa11ce5u;
 	h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12;
-	const bool won = static_cast<int>(h % 100u) < chance;
+	const int roll = static_cast<int>(h % 100u);
+	const bool won = roll < chance;
+	// Bericht vorbereiten (Werte vor den Verlusten)
+	Report rep;
+	rep.open = true; rep.won = won; rep.chance = chance; rep.sector = s.name;
+	rep.head = won ? (roll < chance / 2 ? _("Decisive victory") : _("Close victory")) : (roll >= (chance + 100) / 2 ? _("Crushing defeat") : _("Narrow defeat"));
+	const int enemyOwner = defend ? s_alertOwner : s.owner;
+	const int enemyUnits = defend ? SIZE_UNITS[std::clamp(s_alertSize, 1, 4)] : (isFaction(s.owner) ? 10 + 2 * enemyNeighbours(idx) : 8);
+	const int armyBefore = army >= 0 ? s_armies[static_cast<size_t>(army)].strength : 0;
 	const int allot = defend ? std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)) : std::min(s_c.power, ATTACK_ALLOT);
 	const int spent = std::min(s_c.power, won ? allot * 4 / 10 : allot * 8 / 10);
 	s_c.power -= spent;
 	const std::string an = army >= 0 ? armyName(s_armies[static_cast<size_t>(army)]) : std::string();
+	int militiaLost = 0;
 	if (army < 0)   // ohne Verband: Miliz aus der Mannstaerke
 	{
 		const int crew = std::min(s_c.manpower, ATTACK_CREW);
-		s_c.manpower -= won ? crew * 3 / 10 : crew * 7 / 10;
+		militiaLost = won ? crew * 3 / 10 : crew * 7 / 10;
+		s_c.manpower -= militiaLost;
 	}
 	const bool alive = army >= 0 && armyLosses(army, won ? 30 : 70);
+	if (army >= 0)
+	{
+		rep.lines.push_back(alive ? astringf(_("Your losses: %s - strength %d %% -> %d %%"), an.c_str(), armyBefore, s_armies[static_cast<size_t>(army)].strength)
+		                          : astringf(_("Your losses: %s was wiped out"), an.c_str()));
+	}
+	else { rep.lines.push_back(astringf(_("Your losses: %d militia (manpower)"), militiaLost)); }
+	rep.lines.push_back(astringf(_("Enemy losses (%s): about %d of %d units"), ownerName(enemyOwner).c_str(), enemyUnits * (won ? 7 : 3) / 10, enemyUnits));
+	rep.lines.push_back(astringf(_("Energy spent: %d   -   chance was %d %%"), spent, chance));
 	if (defend)
 	{
 		if (!won) { s.owner = s_alertOwner; }
@@ -980,6 +1103,9 @@ void autoResolve(int idx, bool defend, int army = -1)
 		            : astringf(_("Calculated: the attack on %s failed (chance was %d %%)%s."), s.name.c_str(), chance, alive || an.empty() ? "" : _(" - the strike force was wiped out")));
 	}
 	if (army >= 0 && alive) { s_armies[static_cast<size_t>(army)].target = -1; }
+	rep.lines.push_back(defend ? (won ? astringf(_("%s is held."), s.name.c_str()) : astringf(_("%s is lost to %s."), s.name.c_str(), ownerName(s_alertOwner).c_str()))
+	                           : (won ? astringf(_("%s now belongs to you."), s.name.c_str()) : astringf(_("%s stays with %s."), s.name.c_str(), ownerName(s.owner).c_str())));
+	s_report = rep;
 	s_c.alert = -1;
 	s_fight = -1;
 	s_textsDirty = true;
@@ -1218,7 +1344,7 @@ struct AlertRect { float x0, y0, x1, y1; BtnRect defend, autoRes, yield; };
 AlertRect alertPanel(const Layout &l)
 {
 	AlertRect a;
-	const float w = std::max(520.f, static_cast<float>(l.W) * 0.37f), h = 200.f;
+	const float w = std::max(640.f, static_cast<float>(l.W) * 0.42f), h = 320.f;   // (04.12.) Rome-TW-Stil: beide Seiten und Kraefteverhaeltnis
 	a.x0 = (static_cast<float>(l.W) - w) / 2.f; a.y0 = (static_cast<float>(l.H) - h) / 2.f; a.x1 = a.x0 + w; a.y1 = a.y0 + h;
 	const float bw = (w - 80.f) / 3.f, by0 = a.y1 - 60.f, by1 = a.y1 - 18.f;
 	a.defend = {a.x0 + 20.f, by0, a.x0 + 20.f + bw, by1};
@@ -1236,22 +1362,43 @@ bool inBtn(const BtnRect &r, int x, int y) { return x >= r.x0 && x < r.x1 && y >
 // (Wunsch 04.12. 14:15 "Gegner zuschaltbar, reiner Kartenmodus"): Fenster "Neuer Feldzug" - Gegner an/aus, nur Karte, Start/Abbrechen
 bool s_setupOpen = false;
 int s_setupEnemies = (1 << 2) | (1 << 3);
-bool s_setupMapOnly = false;
 const int SETUP_OWNER[4] = {2, 4, 5, 3};   // New Paradigm, Kollektiv, Nexus, Scavenger
-struct SetupRect { float x0, y0, x1, y1; BtnRect tog[4], mapOnly, start, cancel; };
+struct SetupRect { float x0, y0, x1, y1; BtnRect tog[4], start, cancel; };
 SetupRect setupPanel(const Layout &l)
 {
 	SetupRect r;
-	const float w = std::max(600.f, static_cast<float>(l.W) * 0.38f), h = 300.f;
+	const float w = std::max(600.f, static_cast<float>(l.W) * 0.38f), h = 240.f;
 	r.x0 = (static_cast<float>(l.W) - w) / 2.f; r.y0 = (static_cast<float>(l.H) - h) / 2.f; r.x1 = r.x0 + w; r.y1 = r.y0 + h;
 	const float bw = (w - 40.f - 30.f) / 4.f, ty0 = r.y0 + 92.f, ty1 = ty0 + 40.f;
 	for (int k = 0; k < 4; ++k) { r.tog[k] = {r.x0 + 20.f + static_cast<float>(k) * (bw + 10.f), ty0, r.x0 + 20.f + static_cast<float>(k) * (bw + 10.f) + bw, ty1}; }
-	r.mapOnly = {r.x0 + 20.f, ty1 + 46.f, r.x1 - 20.f, ty1 + 86.f};
 	const float cw = (w - 60.f) / 2.f;
 	r.start = {r.x0 + 20.f, r.y1 - 58.f, r.x0 + 20.f + cw, r.y1 - 18.f};
 	r.cancel = {r.x1 - 20.f - cw, r.y1 - 58.f, r.x1 - 20.f, r.y1 - 18.f};
 	return r;
 }
+struct ReportRect { float x0, y0, x1, y1; BtnRect ok; };
+ReportRect reportPanel(const Layout &l)
+{
+	ReportRect r;
+	const float w = std::max(600.f, static_cast<float>(l.W) * 0.38f), h = 250.f;
+	r.x0 = (static_cast<float>(l.W) - w) / 2.f; r.y0 = (static_cast<float>(l.H) - h) / 2.f; r.x1 = r.x0 + w; r.y1 = r.y0 + h;
+	r.ok = {r.x0 + w / 2.f - 120.f, r.y1 - 58.f, r.x0 + w / 2.f + 120.f, r.y1 - 18.f};
+	return r;
+}
+
+struct CardsRect { bool ok = false; float x0 = 0, y0 = 0, x1 = 0, y1 = 0; BtnRect toggle{0, 0, 0, 0}; };
+/// einklappbare Einheiten-Leiste rechts neben dem Kartenbild (Wunsch 18:11 "bitte rechts"; nur wenn dort Platz ist)
+CardsRect cardsPanel(const Layout &l)
+{
+	CardsRect r;
+	const float right = static_cast<float>(l.W) - (l.mx + l.mw);
+	r.ok = right >= 200.f;
+	r.x0 = l.mx + l.mw + 10.f; r.x1 = static_cast<float>(l.W) - 8.f; r.y0 = static_cast<float>(l.barH) + 12.f;
+	r.toggle = {r.x0, r.y0, r.x1, r.y0 + 30.f};
+	r.y1 = s_cardsOpen ? static_cast<float>(l.H - l.barH) - 12.f : r.y0 + 30.f;
+	return r;
+}
+
 bool setupValid() { return (s_setupEnemies & ((1 << 2) | (1 << 3) | (1 << 4) | (1 << 5))) != 0; }
 
 /// Gebiete nach der Wahl verteilen: Kollektiv im Nordwesten, Nexus im Norden (aus Scavenger-Land); New Paradigm aus -> Scavenger-Land;
@@ -1322,6 +1469,8 @@ std::string sectorStatus(int idx)
 			case BK_AIR: return astringf(_("Air base: air cover up to %d sectors away"), AIR_RANGE);
 			case BK_TOWN: return s_c.tech >= 3 ? astringf(_("City with high-rises: +%d manpower per day"), townManpower(3))
 			                                   : astringf(_("Settlement with huts: +%d manpower per day"), townManpower(1));
+			case BK_NUKE: return astringf(_("Nuclear missile base: next strike on day %d"), std::max(static_cast<int>(s_c.day) + 1, s_c.lastNukeDay + NUKE_EVERY_DAYS));
+			case BK_SAT: return _("Laser satellite: weakens every enemy sector each day");
 			default: return _("Base: raise a company below");
 			}
 		}
@@ -1343,6 +1492,8 @@ std::string baseKindHint(int k)
 	case BK_FIRE: return astringf(_("%s: %d energy, %d days - shells seen sectors up to %d away"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], fireRange(1));
 	case BK_AIR: return astringf(_("%s: %d energy, %d days - air cover %d around, airlifts"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], AIR_RANGE);
 	case BK_TOWN: return astringf(_("%s: %d energy, %d days - +%d manpower per day"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], townManpower(s_c.tech));
+	case BK_NUKE: return astringf(_("%s: %d energy, %d days - every %d days a nuclear strike on the strongest enemy sector"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], NUKE_EVERY_DAYS);
+	case BK_SAT: return astringf(_("%s: %d energy, %d days - laser satellite weakens all enemy sectors"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	default: return astringf(_("%s: %d energy, %d days - raise companies, +10 %% defence"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	}
 }
@@ -1479,7 +1630,7 @@ void putStruct(STRUCTURE_STATS *st, int tx, int ty, uint16_t dir, unsigned playe
 }
 
 /// gibt die Mitte des Aufbaus zurueck (Kachel), (-1, -1) wenn kein Platz war
-Vector2i placeBaseKind(int kind, int tech, unsigned player)
+Vector2i placeBaseKind(int kind, int tech, unsigned player, int owner = 1)
 {
 	if (player >= MAX_PLAYERS) { return Vector2i(-1, -1); }
 	Vector2i c(-1, -1);
@@ -1488,7 +1639,7 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player)
 		if (st != nullptr && !st->died && st->pStructureType->type == REF_HQ) { c = map_coord(st->pos.xy()); break; }
 	}
 	if (c.x < 0) { return Vector2i(-1, -1); }
-	const int R = (kind == BK_FIRE || kind == BK_TOWN) ? 3 : 2;
+	const int R = (kind == BK_FIRE || kind == BK_TOWN || kind == BK_NUKE) ? 3 : 2;
 	Vector2i at(-1, -1);
 	for (int ring = R + 5; ring <= 24 && at.x < 0; ring += 2)
 	{
@@ -1525,6 +1676,8 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player)
 		break;
 	}
 	case BK_SENSOR:
+		// (C2 Variante 2: "MF-Teleport ... im Feldzug: 3D-Modell der Sensorbasis") Gegner-Fraktionen zeigen ihren MF-Teleport daneben
+		if (owner == 2 || owner == 4 || owner == 5) { putStruct(structByName({owner == 2 ? "MFS_X9" : (owner == 4 ? "MFS_Y9" : "MFS_Z9")}), cx - 2, cy, 0, player); }
 		putStruct(tech >= 3 ? structByName({"Sys-SensoTowerWS", "Sys-SensoTower02"}) : structByName({"Sys-SensoTower02", "Sys-SensoTower01"}), cx, cy, 0, player);
 		if (tech >= 2) { putStruct(structByName({"Sys-CB-Tower01"}), cx + 2, cy, 0, player); }
 		break;
@@ -1543,6 +1696,18 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player)
 			STRUCTURE_STATS *hut = structByName({"A0BaBaHut"});
 			for (int k = 0; k < 6; ++k) { putStruct(hut, cx - 2 + (k % 3) * 2, cy - 2 + (k / 3) * 3, static_cast<uint16_t>((k * 0x4000) & 0xffff), player); }
 		}
+		break;
+	case BK_NUKE:   // Atomraketen-Silo im Betonring
+	{
+		putStruct(structByName({"A0NukeSilo", "A0RocketSilo"}), cx - 1, cy - 1, 0, player);
+		STRUCTURE_STATS *wall = structByName({"A0MaydayWall", "A0HardcreteMk1Wall"});
+		for (int x = cx - 3; x <= cx + 2; ++x) { putStruct(wall, x, cy - 3, 0, player); putStruct(x == cx - 1 || x == cx ? structByName({"A0MaydayGate", "A0HardcreteMk1Gate"}) : wall, x, cy + 2, 0, player); }
+		for (int y = cy - 2; y <= cy + 1; ++y) { putStruct(wall, cx - 3, y, 0x4000, player); putStruct(wall, cx + 2, y, 0x4000, player); }
+		break;
+	}
+	case BK_SAT:    // NASDA: Lasersatelliten-Kommandoposten mit Uplink
+		putStruct(structByName({"A0LasSatCommand"}), cx - 2, cy - 1, 0, player);
+		putStruct(structByName({"A0MaydaySatStation", "A0Sat-linkCentre"}), cx + 1, cy - 1, 0, player);
 		break;
 	default: break;
 	}
@@ -1606,7 +1771,7 @@ void tick()
 				if (s_inspect && at.x >= 0) { setViewPos(static_cast<UDWORD>(at.x), static_cast<UDWORD>(at.y), true); }   // Besichtigung: Blick auf den Aufbau
 			}
 			// Sensor-/Feuerbasis von New Paradigm im angegriffenen Sektor: beim Gegner (Platz 2) aufbauen
-			else if (q.base && isFaction(q.baseOwner) && q.owner == q.baseOwner && !s_inspect) { placeBaseKind(q.kind, techOf(q.baseOwner), selectedPlayer == 0 ? 1u : 0u); }
+			else if (q.base && isFaction(q.baseOwner) && q.owner == q.baseOwner && !s_inspect) { placeBaseKind(q.kind, techOf(q.baseOwner), selectedPlayer == 0 ? 1u : 0u, q.baseOwner); }
 		}
 	}
 	if (s_powerSet) { s_lastPower = getPower(selectedPlayer); }
@@ -1728,7 +1893,7 @@ bool titleReturn()
 
 struct WzConquestTitleUI::Texts
 {
-	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark, inspectBtn, hintLine, kindBtn[BK_COUNT], setupTitle, setupText, setupTog[4], setupMap, setupBtn[2];
+	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark, inspectBtn, hintLine, kindBtn[BK_COUNT], setupTitle, setupText, setupTog[4], setupBtn[2], forceHead[2], forceL[5], forceR[5], forceBar, reportHead, reportLine[5], reportOk, cardToggle, cardHead, cardText[12];
 };
 
 WzConquestTitleUI::WzConquestTitleUI() : texts(std::make_unique<Texts>())
@@ -1761,6 +1926,12 @@ TITLECODE WzConquestTitleUI::run()
 	const int x = mouseX(), y = mouseY();
 	s_uiSelected = selected;
 	s_uiHover = sectorAt(l, x, y);
+	if (s_report.open)
+	{
+		// Gefechtsbericht: "Weiter" (oder Esc/Enter/Leertaste) schliesst ihn; bis dahin steht die Zeit
+		if (keyPressed(KEY_ESC) || keyPressed(KEY_RETURN) || keyPressed(KEY_SPACE) || (mouseReleased(MOUSE_LMB) && inBtn(reportPanel(l).ok, x, y))) { s_report.open = false; }
+		return TITLECODE_CONTINUE;
+	}
 	if (s_setupOpen && keyPressed(KEY_ESC)) { s_setupOpen = false; return TITLECODE_CONTINUE; }
 	if (keyPressed(KEY_ESC)) { changeTitleMode(SINGLE); return TITLECODE_CONTINUE; }
 	if (!s_d.loaded)
@@ -1787,14 +1958,12 @@ TITLECODE WzConquestTitleUI::run()
 		{
 			const SetupRect r = setupPanel(l);
 			for (int k = 0; k < 4; ++k) { if (inBtn(r.tog[k], x, y)) { s_setupEnemies ^= (1 << SETUP_OWNER[k]); } }
-			if (inBtn(r.mapOnly, x, y)) { s_setupMapOnly = !s_setupMapOnly; }
 			if (inBtn(r.cancel, x, y)) { s_setupOpen = false; }
 			if (inBtn(r.start, x, y) && setupValid())
 			{
 				s_setupOpen = false;
 				resetCampaign();
 				s_c.enemies = s_setupEnemies;
-				s_c.mapOnly = s_setupMapOnly;
 				applySetupTerritory();
 				ensureTextures();
 				findHQs();
@@ -1805,7 +1974,7 @@ TITLECODE WzConquestTitleUI::run()
 				s_uiSelected = -1;
 				textsFor = -2;
 				startTime = realTime;
-				showMsg(s_c.mapOnly ? std::string(_("A new campaign has begun - map only: every battle is calculated.")) : std::string(_("A new campaign has begun.")));
+				showMsg(_("A new campaign has begun."));
 			}
 		}
 		return TITLECODE_CONTINUE;
@@ -1822,8 +1991,7 @@ TITLECODE WzConquestTitleUI::run()
 		if (mouseReleased(MOUSE_LMB))
 		{
 			const AlertRect a = alertPanel(l);
-			if (inBtn(a.defend, x, y) && s_c.mapOnly) { showMsg(_("Map-only campaign: battles are calculated.")); }
-			else if (inBtn(a.defend, x, y))
+			if (inBtn(a.defend, x, y))
 			{
 				selected = s_c.alert;
 				selectTime = realTime;
@@ -1857,8 +2025,7 @@ TITLECODE WzConquestTitleUI::run()
 		{
 			const AlertRect a = alertPanel(l);
 			Army &fa = s_armies[static_cast<size_t>(s_fight)];
-			if (inBtn(a.defend, x, y) && s_c.mapOnly) { showMsg(_("Map-only campaign: battles are calculated.")); }
-			else if (inBtn(a.defend, x, y))
+			if (inBtn(a.defend, x, y))
 			{
 				if (s_c.power < ATTACK_MIN) { showMsg(astringf(_("Not enough energy for the battle (needs %d)"), ATTACK_MIN)); }
 				else
@@ -1886,6 +2053,11 @@ TITLECODE WzConquestTitleUI::run()
 	if (keyPressed(KEY_T)) { showRelief = !showRelief; }
 	if (mouseReleased(MOUSE_LMB))
 	{
+		const CardsRect cr = cardsPanel(l);
+		if (cr.ok && inBtn(cr.toggle, x, y)) { s_cardsOpen = !s_cardsOpen; return TITLECODE_CONTINUE; }   // (04.12.) Einheiten-Leiste auf/zu
+	}
+	if (mouseReleased(MOUSE_LMB))
+	{
 		const auto tb = timeButtons(l);
 		for (int i = 0; i < 4; ++i)
 		{
@@ -1903,8 +2075,7 @@ TITLECODE WzConquestTitleUI::run()
 			{
 				const int an = armyNear(selected);
 				const auto pb = panelButtons(pr, 2);
-				if (an >= 0 && inBtn(pb[0], x, y) && s_c.mapOnly) { showMsg(_("Map-only campaign: battles are calculated.")); }
-				else if (an >= 0 && inBtn(pb[0], x, y))
+				if (an >= 0 && inBtn(pb[0], x, y))
 				{
 					if (s_c.power < ATTACK_MIN) { showMsg(astringf(_("Not enough energy for the battle (needs %d)"), ATTACK_MIN)); }
 					else { s_battleSpecial = true; s_zoomDefend = false; s_zoomArmy = an; zoomSector = selected; zoomStart = realTime; }
@@ -1996,10 +2167,12 @@ TITLECODE WzConquestTitleUI::run()
 					}
 					else
 					{
-						const auto pb = panelButtons(pr, BK_COUNT);
-						for (int k = 0; k < BK_COUNT; ++k)
+						const std::vector<int> kinds = buildableKinds(s_c.tech);
+						const auto pb = panelButtons(pr, static_cast<int>(kinds.size()));
+						for (size_t kb = 0; kb < kinds.size(); ++kb)
 						{
-							if (!inBtn(pb[static_cast<size_t>(k)], x, y)) { continue; }
+							const int k = kinds[kb];
+							if (!inBtn(pb[kb], x, y)) { continue; }
 							if (s_c.power < BASE_KIND_COST[k]) { showMsg(astringf(_("A %s needs %d energy."), gettext(BASE_NAME[k]), BASE_KIND_COST[k])); }
 							else
 							{
@@ -2060,7 +2233,6 @@ TITLECODE WzConquestTitleUI::run()
 			// (04.12.) Fenster "Neuer Feldzug": Gegner und Kartenmodus waehlen, dann Start
 			s_newClick = 0;
 			s_setupEnemies = s_c.enemies;
-			s_setupMapOnly = s_c.mapOnly;
 			s_setupOpen = true;
 		}
 		else
@@ -2451,6 +2623,15 @@ void WzConquestTitleUI::render()
 					       glm::ivec4(mx + u / 2, my + u, mx + u / 2, my), glm::ivec4(mx + u / 2, my, mx + 2 * u, my - u), glm::ivec4(mx + 2 * u, my - u, mx + 2 * u, my + u), glm::ivec4(mx - 2 * u, my + u, mx + 2 * u, my + u)};
 					break;
 				}
+				case BK_NUKE:     // Rakete
+					sym = {glm::ivec4(mx, my - 2 * u, mx - u, my), glm::ivec4(mx, my - 2 * u, mx + u, my), glm::ivec4(mx - u, my, mx - u, my + 2 * u), glm::ivec4(mx + u, my, mx + u, my + 2 * u),
+					       glm::ivec4(mx - 2 * u, my + 2 * u, mx + 2 * u, my + 2 * u)};
+					break;
+				case BK_SAT:      // Satellit mit Sonnenflaechen
+					sym = {glm::ivec4(mx - 2 * u, my - u, mx - u, my - u), glm::ivec4(mx - 2 * u, my + u, mx - u, my + u), glm::ivec4(mx - 2 * u, my - u, mx - 2 * u, my + u),
+					       glm::ivec4(mx + u, my - u, mx + 2 * u, my - u), glm::ivec4(mx + u, my + u, mx + 2 * u, my + u), glm::ivec4(mx + 2 * u, my - u, mx + 2 * u, my + u),
+					       glm::ivec4(mx - u, my, mx + u, my), glm::ivec4(mx, my - u, mx, my + u)};
+					break;
 				default:          // Basis: Fahne
 					sym = {glm::ivec4(mx, static_cast<int>(by0) - 8, mx, static_cast<int>(by0)), glm::ivec4(mx, static_cast<int>(by0) - 8, mx + 6, static_cast<int>(by0) - 5), glm::ivec4(mx + 6, static_cast<int>(by0) - 5, mx, static_cast<int>(by0) - 3)};
 					break;
@@ -2684,8 +2865,9 @@ void WzConquestTitleUI::render()
 		ty += 10.f;
 		if (canBuildBase && s.baseReady <= 0.0)
 		{
-			const auto pbk = panelButtons(pr, BK_COUNT);
-			for (int k = 0; k < BK_COUNT; ++k) { if (inBtn(pbk[static_cast<size_t>(k)], mxp, myp)) { hoverKind = k; } }
+			const std::vector<int> kinds = buildableKinds(s_c.tech);
+			const auto pbk = panelButtons(pr, static_cast<int>(kinds.size()));
+			for (size_t k = 0; k < kinds.size(); ++k) { if (inBtn(pbk[k], mxp, myp)) { hoverKind = kinds[k]; } }
 		}
 		for (int li = 0; li < 5; ++li)
 		{
@@ -2704,7 +2886,7 @@ void WzConquestTitleUI::render()
 			const int an = armyNear(info);
 			const auto pb = panelButtons(pr, 2);
 			const int chance = an >= 0 ? std::clamp(60 + 2 * (armyUnits(s_armies[static_cast<size_t>(an)]) - 10), 20, 95) : 0;
-			drawBtn(pb[0], an >= 0 ? std::string(s_c.mapOnly ? _("Map only") : _("Play mission")) : std::string(_("No strike force near")), an >= 0 && !s_c.mapOnly, rgba(110, 80, 20, 235), rgba(150, 110, 30, 245), texts->armyBtn[0], font_regular_bold);
+			drawBtn(pb[0], an >= 0 ? std::string(_("Play mission")) : std::string(_("No strike force near")), an >= 0, rgba(110, 80, 20, 235), rgba(150, 110, 30, 245), texts->armyBtn[0], font_regular_bold);
 			drawBtn(pb[1], an >= 0 ? astringf(_("Calculate (%d %%)"), chance) : std::string("-"), an >= 0, rgba(30, 60, 66, 235), rgba(70, 110, 120, 245), texts->armyBtn[1], font_regular_bold);
 		}
 		if (canBuildBase)
@@ -2717,10 +2899,12 @@ void WzConquestTitleUI::render()
 			else
 			{
 				// (04.12.) Basenart waehlen: Basis, Sensor-, Feuer-, Flugbasis, Siedlung (Zeigen erklaert Kosten und Wirkung)
-				const auto pb = panelButtons(pr, BK_COUNT);
-				for (int k = 0; k < BK_COUNT; ++k)
+				const std::vector<int> kinds = buildableKinds(s_c.tech);
+				const auto pb = panelButtons(pr, static_cast<int>(kinds.size()));
+				for (size_t k = 0; k < kinds.size(); ++k)
 				{
-					drawBtn(pb[static_cast<size_t>(k)], gettext(BASE_SHORT[k]), s_c.power >= BASE_KIND_COST[k], rgba(50, 70, 40, 235), rgba(80, 110, 60, 245), texts->kindBtn[k], font_small);
+					const int kk = kinds[k];
+					drawBtn(pb[k], gettext(BASE_SHORT[kk]), s_c.power >= BASE_KIND_COST[kk], kk >= BK_NUKE ? rgba(80, 40, 30, 235) : rgba(50, 70, 40, 235), kk >= BK_NUKE ? rgba(120, 60, 40, 245) : rgba(80, 110, 60, 245), texts->kindBtn[kk], font_small);
 				}
 			}
 		}
@@ -2748,6 +2932,80 @@ void WzConquestTitleUI::render()
 		pie_DrawRoundedBox(tx, ty, tx + tw, ty + th, rgba(10, 30, 32, 235), 3.f, mine == 0 ? rgba(255, 110, 90, 240) : rgba(120, 255, 150, 240), 2.f);
 		texts->banner.render(tx + 30.f, ty + th / 2.f + static_cast<float>(iV_GetTextLineSize(font_large)) / 3.f, mine == 0 ? rgba(255, 190, 170, 255) : rgba(190, 255, 200, 255));
 	}
+	// --- (04.12.) Einheiten-Leiste: 3D-Karten der Einheiten des gewaehlten Verbands (einklappbar)
+	{
+		const CardsRect cr = cardsPanel(l);
+		if (cr.ok && zoomSector < 0)
+		{
+			const bool over = inBtn(cr.toggle, mxp, myp);
+			pie_DrawRoundedBox(cr.x0, cr.y0, cr.x1, cr.y1, rgba(10, 26, 28, 225), 3.f, rgba(120, 200, 170, 200), 1.f);
+			pie_DrawRoundedBox(cr.toggle.x0, cr.toggle.y0, cr.toggle.x1, cr.toggle.y1, over ? rgba(40, 90, 80, 240) : rgba(20, 50, 48, 235), 3.f, rgba(150, 230, 190, 220), 1.f);
+			const int army = (s_selArmy >= 0 && s_selArmy < static_cast<int>(s_armies.size())) ? s_selArmy : (selected >= 0 ? armyAt(selected) : -1);
+			texts->cardToggle.setText(WzString::fromUtf8(astringf("%s %s", s_cardsOpen ? "[-]" : "[+]", _("Units"))), font_regular_bold);
+			texts->cardToggle.render(cr.toggle.x0 + 10.f, (cr.toggle.y0 + cr.toggle.y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, rgba(220, 255, 230, 255));
+			if (s_cardsOpen)
+			{
+				if (army < 0)
+				{
+					texts->cardHead.setText(_("Select a strike force to see its units."), font_small);
+					texts->cardHead.render(cr.x0 + 10.f, cr.toggle.y1 + 22.f, rgba(200, 220, 210, 255));
+				}
+				else
+				{
+					const Army &a = s_armies[static_cast<size_t>(army)];
+					texts->cardHead.setText(WzString::fromUtf8(astringf("%s (%d %%)", armyName(a).c_str(), a.strength)), font_small);
+					texts->cardHead.render(cr.x0 + 10.f, cr.toggle.y1 + 20.f, rgba(255, 236, 170, 255));
+					// Zusammensetzung wie in der Schlacht: die Vorlagenliste des Verbands, reihum
+					std::vector<std::pair<std::string, int>> comp;
+					const auto &list = armyTemplates(s_c.tech)[static_cast<size_t>(std::clamp(a.type, 0, AT_COUNT - 1))];
+					const int n = armyUnits(a);
+					for (int k = 0; k < n; ++k)
+					{
+						const std::string id = list[static_cast<size_t>(k) % list.size()];
+						auto f = std::find_if(comp.begin(), comp.end(), [&id](const std::pair<std::string, int> &e) { return e.first == id; });
+						if (f == comp.end()) { comp.push_back({id, 1}); } else { f->second++; }
+					}
+					const float cw = (cr.x1 - cr.x0 - 30.f) / 2.f, chh = cw + 26.f;
+					for (size_t k = 0; k < comp.size() && k < 12; ++k)
+					{
+						const float cx0 = cr.x0 + 10.f + static_cast<float>(k % 2) * (cw + 10.f), cy0 = cr.toggle.y1 + 32.f + static_cast<float>(k / 2) * (chh + 8.f);
+						if (cy0 + chh > cr.y1 - 6.f) { break; }
+						const TplInfo *t = tplInfo(comp[k].first);
+						const bool drawn = t != nullptr && modfleetsui::drawUnitPreview(t->body, t->prop, t->turrets, static_cast<int>(cx0), static_cast<int>(cy0), static_cast<int>(cx0 + cw), static_cast<int>(cy0 + cw));
+						if (!drawn) { pie_DrawRoundedBox(cx0, cy0, cx0 + cw, cy0 + cw, rgba(16, 30, 40, 235), 3.f, rgba(90, 160, 200, 200), 1.f); }
+						std::string nm = t != nullptr ? t->caption : comp[k].first;
+						const size_t maxCh = static_cast<size_t>(std::max(8.f, cw / 5.8f)) - 3;   // passt in die Kartenbreite (kleine Schrift)
+						if (nm.size() > maxCh) { nm = nm.substr(0, maxCh - 1) + "."; }
+						texts->cardText[k].setText(WzString::fromUtf8(astringf("%dx %s", comp[k].second, nm.c_str())), font_small);
+						texts->cardText[k].render(cx0 + 2.f, cy0 + cw + 16.f, rgba(220, 240, 230, 255));
+					}
+				}
+			}
+		}
+	}
+	// (04.12.) Rome-TW-Stil: links die eigene Seite, rechts der Gegner, darunter das Kraefteverhaeltnis als Balken
+	auto ownerColour = [](int o) { return o >= 0 && o < static_cast<int>(s_d.owners.size()) ? s_d.owners[static_cast<size_t>(o)].colour : rgba(255, 140, 120, 255); };
+	auto drawForces = [&](const AlertRect &a, const std::vector<std::string> &mine, const std::vector<std::string> &theirs, int chance, PIELIGHT ec) {
+		const float lh2 = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f, colW = (a.x1 - a.x0 - 60.f) / 2.f;
+		const float cy0 = a.y0 + 70.f;
+		texts->forceHead[0].setText(_("Your side"), font_regular_bold);
+		texts->forceHead[0].render(a.x0 + 22.f, cy0, rgba(150, 255, 170, 255));
+		texts->forceHead[1].setText(_("Enemy"), font_regular_bold);
+		texts->forceHead[1].render(a.x0 + 38.f + colW, cy0, rgba(ec.byte.r, ec.byte.g, ec.byte.b, 255));
+		for (size_t k = 0; k < 5; ++k)
+		{
+			const float yy = cy0 + lh2 * static_cast<float>(k + 1) + 4.f;
+			if (k < mine.size()) { texts->forceL[k].setText(WzString::fromUtf8(mine[k]), font_regular); texts->forceL[k].render(a.x0 + 22.f, yy, rgba(220, 240, 225, 255)); }
+			if (k < theirs.size()) { texts->forceR[k].setText(WzString::fromUtf8(theirs[k]), font_regular); texts->forceR[k].render(a.x0 + 38.f + colW, yy, rgba(240, 225, 215, 255)); }
+		}
+		pie_UniTransBoxFill(a.x0 + 30.f + colW, cy0 - 14.f, a.x0 + 31.f + colW, cy0 + lh2 * 5.5f, rgba(200, 200, 180, 120));
+		const float bx0 = a.x0 + 22.f, bx1 = a.x1 - 22.f, by0 = a.y1 - 100.f, by1 = a.y1 - 76.f, mid = bx0 + (bx1 - bx0) * static_cast<float>(chance) / 100.f;
+		pie_UniTransBoxFill(bx0, by0, mid, by1, rgba(60, 170, 90, 235));
+		pie_UniTransBoxFill(mid, by0, bx1, by1, rgba(ec.byte.r / 2 + 60, ec.byte.g / 3 + 20, ec.byte.b / 3 + 20, 235));
+		iV_Box(static_cast<int>(bx0), static_cast<int>(by0), static_cast<int>(bx1), static_cast<int>(by1), rgba(230, 230, 210, 220));
+		texts->forceBar.setText(WzString::fromUtf8(astringf(_("Balance of power - chance %d %%"), chance)), font_regular_bold);
+		texts->forceBar.render((bx0 + bx1 - static_cast<float>(texts->forceBar.width())) / 2.f, (by0 + by1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, rgba(255, 255, 245, 255));
+	};
 	// --- Angriff von New Paradigm: Entscheidung
 	if (s_c.alert >= 0 && s_c.alert < static_cast<int>(s_d.sectors.size()) && zoomSector < 0)
 	{
@@ -2760,16 +3018,26 @@ void WzConquestTitleUI::render()
 		pie_DrawRoundedBox(a.x0, a.y0, a.x1, a.y1, rgba(28, 14, 12, 240), 3.f, rgba(255, 120, 100, 240), 2.f);
 		texts->alertTitle.setText(WzString::fromUtf8(astringf(_("%s attacks %s! (%s)"), ownerName(s_alertOwner).c_str(), as.name.c_str(), gettext(SIZE_NAME[std::clamp(s_alertSize, 1, 4)]))), font_medium_bold);
 		texts->alertTitle.render(a.x0 + 22.f, a.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(255, 210, 190, 255));
-		texts->alertText.setText(WzString::fromUtf8(astringf(_("Defend: play the battle yourself (%d energy from the treasury)."), std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)))), font_regular);
-		texts->alertText.render(a.x0 + 22.f, a.y0 + 86.f, rgba(240, 220, 210, 255));
-		texts->alertText2.setText(WzString::fromUtf8(astringf(_("Calculate: %d %% chance to hold it.   Evacuate: the sector is lost."), autoChance(s_c.alert, true, armyAt(s_c.alert)))), font_regular);
-		texts->alertText2.render(a.x0 + 22.f, a.y0 + 86.f + static_cast<float>(iV_GetTextLineSize(font_regular)) + 6.f, rgba(240, 220, 210, 255));
+		{
+			const int da = armyAt(s_c.alert);
+			std::vector<std::string> mine, theirs;
+			if (da >= 0) { const Army &aa = s_armies[static_cast<size_t>(da)]; mine.push_back(astringf(_("%s - %d units (%d %%)"), armyName(aa).c_str(), armyUnits(aa), aa.strength)); }
+			else { mine.push_back(astringf(_("Militia: %d crew"), std::min(s_c.manpower, ATTACK_CREW))); }
+			if (isBase(s_c.alert)) { mine.push_back(_("Base in the sector: +10 %")); }
+			if (airCover(1, s_c.alert)) { mine.push_back(_("Air cover: +8 %")); }
+			if (as.terrain == "Mountains") { mine.push_back(_("Mountains: +5 %")); }
+			mine.push_back(astringf(_("Battle budget: %d energy"), std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT))));
+			theirs.push_back(astringf("%s %s", ownerName(s_alertOwner).c_str(), gettext(SIZE_NAME[std::clamp(s_alertSize, 1, 4)])));
+			theirs.push_back(astringf(_("about %d units"), SIZE_UNITS[std::clamp(s_alertSize, 1, 4)]));
+			if (as.shelled > 0) { theirs.push_back(astringf(_("Our sector is under fire: -%d %%"), as.shelled * 3 / 10)); }
+			drawForces(a, mine, theirs, autoChance(s_c.alert, true, da), ownerColour(s_alertOwner));
+		}
 		const BtnRect *br[3] = {&a.defend, &a.autoRes, &a.yield};
-		const char *bl[3] = {s_c.mapOnly ? _("Map only") : _("DEFEND (play)"), _("Calculate"), _("Evacuate")};
+		const char *bl[3] = {_("DEFEND (play)"), _("Calculate"), _("Evacuate")};
 		for (int i = 0; i < 3; ++i)
 		{
 			const bool over = inBtn(*br[i], mxp, myp);
-			pie_DrawRoundedBox(br[i]->x0, br[i]->y0, br[i]->x1, br[i]->y1, (i == 0 && !s_c.mapOnly) ? (over ? rgba(150, 60, 40, 245) : rgba(110, 40, 28, 235)) : (over ? rgba(70, 90, 90, 240) : rgba(40, 50, 50, 230)), 3.f, rgba(255, 190, 160, 220), 1.f);
+			pie_DrawRoundedBox(br[i]->x0, br[i]->y0, br[i]->x1, br[i]->y1, i == 0 ? (over ? rgba(150, 60, 40, 245) : rgba(110, 40, 28, 235)) : (over ? rgba(70, 90, 90, 240) : rgba(40, 50, 50, 230)), 3.f, rgba(255, 190, 160, 220), 1.f);
 			texts->alertBtn[i].setText(bl[i], font_regular_bold);
 			texts->alertBtn[i].render((br[i]->x0 + br[i]->x1 - static_cast<float>(texts->alertBtn[i].width())) / 2.f, (br[i]->y0 + br[i]->y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, rgba(255, 240, 230, 255));
 		}
@@ -2789,20 +3057,50 @@ void WzConquestTitleUI::render()
 			pie_DrawRoundedBox(a.x0, a.y0, a.x1, a.y1, rgba(14, 30, 22, 240), 3.f, rgba(240, 210, 110, 240), 2.f);
 			texts->alertTitle.setText(WzString::fromUtf8(astringf(_("%s at %s (%s)"), armyName(fa).c_str(), ts.name.c_str(), ownerName(ts.owner).c_str())), font_medium_bold);
 			texts->alertTitle.render(a.x0 + 22.f, a.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(255, 235, 170, 255));
-			texts->alertText.setText(WzString::fromUtf8(astringf(_("Attack: play the battle with %d units and %d energy."), armyUnits(fa), std::min(s_c.power, ATTACK_ALLOT))), font_regular);
-			texts->alertText.render(a.x0 + 22.f, a.y0 + 86.f, rgba(230, 236, 210, 255));
-			texts->alertText2.setText(WzString::fromUtf8(astringf(_("Calculate: %d %% chance.   Hold: stay where you are."), autoChance(fa.target, false, s_fight))), font_regular);
-			texts->alertText2.render(a.x0 + 22.f, a.y0 + 86.f + static_cast<float>(iV_GetTextLineSize(font_regular)) + 6.f, rgba(230, 236, 210, 255));
+			{
+				std::vector<std::string> mine, theirs;
+				mine.push_back(astringf(_("%s - %d units (%d %%)"), armyName(fa).c_str(), armyUnits(fa), fa.strength));
+				if (fa.type == AT_ARTY && isFaction(ts.owner)) { mine.push_back(_("Artillery against positions: +5 %")); }
+				if (fa.type == AT_AA) { mine.push_back(_("Air defence on the ground: -8 %")); }
+				if (airCover(1, fa.target)) { mine.push_back(_("Air cover: +8 %")); }
+				mine.push_back(astringf(_("Battle budget: %d energy"), std::min(s_c.power, ATTACK_ALLOT)));
+				theirs.push_back(isFaction(ts.owner) ? astringf(_("%s - garrison with base"), ownerName(ts.owner).c_str()) : astringf(_("%s - scattered bands"), ownerName(ts.owner).c_str()));
+				if (isFaction(ts.owner)) { theirs.push_back(astringf(_("Neighbouring sectors: %d (-3 %% each)"), enemyNeighbours(fa.target))); }
+				if (enemyBaseVisible(fa.target)) { theirs.push_back(astringf(_("Enemy %s in the sector"), gettext(BASE_NAME[std::clamp(ts.kind, 0, BK_COUNT - 1)]))); }
+				if (ts.shelled > 0) { theirs.push_back(astringf(_("Under our fire: -%d %%"), ts.shelled * 3 / 10)); }
+				if (ts.terrain == "Mountains") { theirs.push_back(_("Mountains: -5 % for the attacker")); }
+				drawForces(a, mine, theirs, autoChance(fa.target, false, s_fight), ownerColour(ts.owner));
+			}
 			const BtnRect *br[3] = {&a.defend, &a.autoRes, &a.yield};
-			const char *bl[3] = {s_c.mapOnly ? _("Map only") : _("ATTACK (play)"), _("Calculate"), _("Hold")};
+			const char *bl[3] = {_("ATTACK (play)"), _("Calculate"), _("Hold")};
 			for (int i = 0; i < 3; ++i)
 			{
 				const bool over = inBtn(*br[i], mxp, myp);
-				pie_DrawRoundedBox(br[i]->x0, br[i]->y0, br[i]->x1, br[i]->y1, (i == 0 && !s_c.mapOnly) ? (over ? rgba(150, 60, 40, 245) : rgba(110, 40, 28, 235)) : (over ? rgba(70, 90, 90, 240) : rgba(40, 50, 50, 230)), 3.f, rgba(255, 220, 160, 220), 1.f);
+				pie_DrawRoundedBox(br[i]->x0, br[i]->y0, br[i]->x1, br[i]->y1, i == 0 ? (over ? rgba(150, 60, 40, 245) : rgba(110, 40, 28, 235)) : (over ? rgba(70, 90, 90, 240) : rgba(40, 50, 50, 230)), 3.f, rgba(255, 220, 160, 220), 1.f);
 				texts->alertBtn[i].setText(bl[i], font_regular_bold);
 				texts->alertBtn[i].render((br[i]->x0 + br[i]->x1 - static_cast<float>(texts->alertBtn[i].width())) / 2.f, (br[i]->y0 + br[i]->y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, rgba(255, 240, 230, 255));
 			}
 		}
+	}
+	// --- (04.12.) Gefechtsbericht nach dem Ausrechnen (Rome-TW-Stil)
+	if (s_report.open)
+	{
+		pie_UniTransBoxFill(0.f, 0.f, W, H, rgba(0, 0, 0, 110));
+		const ReportRect r = reportPanel(l);
+		const PIELIGHT hc = s_report.won ? rgba(150, 255, 170, 255) : rgba(255, 150, 130, 255);
+		pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, s_report.won ? rgba(12, 36, 24, 245) : rgba(36, 16, 14, 245), 3.f, hc, 2.f);
+		texts->reportHead.setText(WzString::fromUtf8(astringf("%s - %s", s_report.head.c_str(), s_report.sector.c_str())), font_large);
+		texts->reportHead.render(r.x0 + 22.f, r.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, hc);
+		const float lh3 = static_cast<float>(iV_GetTextLineSize(font_regular)) + 6.f;
+		for (size_t k = 0; k < s_report.lines.size() && k < 5; ++k)
+		{
+			texts->reportLine[k].setText(WzString::fromUtf8(s_report.lines[k]), font_regular);
+			texts->reportLine[k].render(r.x0 + 26.f, r.y0 + 84.f + lh3 * static_cast<float>(k), k + 1 == s_report.lines.size() ? rgba(255, 240, 190, 255) : rgba(225, 235, 225, 255));
+		}
+		const bool over = inBtn(r.ok, mxp, myp);
+		pie_DrawRoundedBox(r.ok.x0, r.ok.y0, r.ok.x1, r.ok.y1, over ? rgba(70, 120, 100, 245) : rgba(40, 70, 60, 235), 3.f, rgba(190, 240, 210, 220), 1.f);
+		texts->reportOk.setText(_("Continue"), font_regular_bold);
+		texts->reportOk.render((r.ok.x0 + r.ok.x1 - static_cast<float>(texts->reportOk.width())) / 2.f, (r.ok.y0 + r.ok.y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, rgba(240, 255, 240, 255));
 	}
 	// --- (04.12.) Fenster "Neuer Feldzug"
 	if (s_setupOpen)
@@ -2823,12 +3121,6 @@ void WzConquestTitleUI::render()
 			texts->setupTog[k].setText(WzString::fromUtf8(astringf("%s %s", on ? "[x]" : "[  ]", ownerName(o).c_str())), font_regular_bold);
 			texts->setupTog[k].render((r.tog[k].x0 + r.tog[k].x1 - static_cast<float>(texts->setupTog[k].width())) / 2.f, (r.tog[k].y0 + r.tog[k].y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f,
 			                         on ? rgba(240, 255, 240, 255) : rgba(160, 170, 170, 255));
-		}
-		{
-			const bool over = inBtn(r.mapOnly, mxp, myp);
-			pie_DrawRoundedBox(r.mapOnly.x0, r.mapOnly.y0, r.mapOnly.x1, r.mapOnly.y1, s_setupMapOnly ? rgba(70, 60, 20, 240) : (over ? rgba(50, 60, 60, 235) : rgba(28, 34, 36, 235)), 3.f, rgba(230, 210, 140, 220), 1.f);
-			texts->setupMap.setText(WzString::fromUtf8(astringf("%s %s", s_setupMapOnly ? "[x]" : "[  ]", _("Map only - every battle is calculated (no 3D battles)"))), font_regular_bold);
-			texts->setupMap.render((r.mapOnly.x0 + r.mapOnly.x1 - static_cast<float>(texts->setupMap.width())) / 2.f, (r.mapOnly.y0 + r.mapOnly.y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, rgba(255, 240, 200, 255));
 		}
 		const bool ok = setupValid();
 		const BtnRect *bb[2] = {&r.start, &r.cancel};

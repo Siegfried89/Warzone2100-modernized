@@ -38,6 +38,7 @@
 #include "action.h"
 #include "modtankguns.h"   // MOD
 #include "combat.h"
+#include "modbldfx.h"
 #include "difficulty.h"
 #include "geometry.h"
 #include "mapgrid.h"
@@ -490,6 +491,7 @@ int objArmour(const BASE_OBJECT *psObj, WEAPON_CLASS weaponClass)
 	if (psObj->type == OBJ_DROID)
 	{
 		armour = bodyArmour(*((const DROID*)psObj)->getBodyStats(), psObj->player, weaponClass);
+		armour = modbldfx::coverArmour(psObj, armour);   // MOD (04.12.): Infanterie neben einer Ruine +25 %
 	}
 	else if (psObj->type == OBJ_STRUCTURE && weaponClass == WC_KINETIC && ((const STRUCTURE *)psObj)->status != SS_BEING_BUILT)
 	{
