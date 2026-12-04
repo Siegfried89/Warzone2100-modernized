@@ -804,6 +804,14 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 		if (!maps.empty()) { break; }
 	}
 	if (maps.empty()) { err = _("No 2-player skirmish map found"); return false; }
+	// (Wunsch 04.12. 15:57 "die Kampagnenmaps groesser und flaechenmaessig genug Platz, damit solche Templates ohne Probleme baubar sind"):
+	// eigene Feldzug-Schlachtkarten (genmaps.py: 144x144, flacher, ebener freier Bauplatz um jede Basis, bei jedem Start neu erzeugt)
+	// haben Vorrang vor den kleinen Gefechtskarten
+	{
+		std::vector<std::string> big;
+		for (const std::string &m : maps) { if (m.find("Feldzug") != std::string::npos) { big.push_back(m); } }
+		if (!big.empty()) { maps.swap(big); }
+	}
 	std::sort(maps.begin(), maps.end());
 	maps.erase(std::unique(maps.begin(), maps.end()), maps.end());
 	const std::string map = maps[static_cast<size_t>(s.c * 7 + s.r * 13) % maps.size()];
