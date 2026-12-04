@@ -369,6 +369,12 @@ bool loadData()
 	for (const auto &o : j->value("owners", nlohmann::json::array()))
 	{
 		Owner ow; ow.name = o.value("name", std::string()); ow.colour = hexColour(o.value("colour", std::string("808080")), 255);
+		// (Wunsch 04.12. 14:15 "im Prinzip alle Kanon-Farben") fest eingebaut, unabhaengig vom Mod-Paket
+		if (ow.name.find("Paradigm") != std::string::npos) { ow.colour = hexColour("ffb035", 255); }        // sanftes Kampagnen-Gelb
+		else if (ow.name.find("Scav") != std::string::npos) { ow.colour = hexColour("f0e810", 255); }       // grelles Scavenger-Gelb
+		else if (ow.name.find("Collective") != std::string::npos) { ow.colour = hexColour("20d0d0", 255); } // Tuerkis
+		else if (ow.name.find("Nexus") != std::string::npos) { ow.colour = hexColour("202020", 255); }      // Schwarz
+		else if (ow.name.find("Project") != std::string::npos) { ow.colour = hexColour("40e070", 255); }    // Gruen
 		s_d.owners.push_back(ow);
 	}
 	for (const auto &e : j->value("sectors", nlohmann::json::array()))
@@ -808,9 +814,10 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	                  {"difficulty", diff}, {"map", map}, {"maxPlayers", 2}, {"bases", (np || (defend && isBase(idx))) ? 2 : 1}, {"powerLevel", 2},
 	                  {"scavengers", np ? 0 : 2}, {"techLevel", s_c.tech}, {"version", 2}};
 	j["locked"] = {{"position", true}};
-	j["player_0"] = {{"team", 0}, {"position", 0}};
+	// (Wunsch 04.12. 14:15) Kanon-Farben: Project gruen (0), New Paradigm sanftes Kampagnen-Gelb (1), Scavenger grelles Gelb (8)
+	j["player_0"] = {{"team", 0}, {"position", 0}, {"colour", 0}};
 	j["player_1"] = {{"ai", "semperfi.js"}, {"difficulty", diff}, {"team", 1}, {"position", 1},
-	                 {"name", ownerName(defend ? 2 : s.owner)}};
+	                 {"name", ownerName(defend ? 2 : s.owner)}, {"colour", np ? 1 : 8}};
 	PHYSFS_mkdir("userdata");
 	if (!saveJSONToFile(j, FILE_BATTLE)) { err = _("Could not write the battle setup"); return false; }
 	debug(LOG_INFO, "Eroberungskarte: Schlacht um %s (Sektor %c%d) auf %s, Gegner %s %s", s.name.c_str(), 'A' + s.c, s.r + 1, map.c_str(), np ? "New Paradigm" : "Scavenger", diff);
