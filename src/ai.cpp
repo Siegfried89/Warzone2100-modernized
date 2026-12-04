@@ -34,6 +34,7 @@
 #include "mapgrid.h"
 #include "map.h"
 #include "projectile.h"
+#include "modwasdfire.h"
 #include "modlayer.h"
 #include "objmem.h"
 #include "order.h"
@@ -1154,6 +1155,7 @@ void aiUpdateDroid(DROID *psDroid)
 	{
 		return;
 	}
+	if (modwasdfire::suppressAuto(psDroid)) { return; }   // MOD (03.12.): WASD-Modus - Waffen nur auf Tastendruck
 	lookForTarget = false;
 	updateTarget = false;
 

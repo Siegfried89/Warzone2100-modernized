@@ -69,6 +69,11 @@ uint32_t s_driveId = 0;
 int s_drivePlayer = 0;
 int s_fwd = 0, s_turn = 0, s_lastFwd = 9, s_lastTurn = 9;
 UDWORD s_seen = 0, s_lastSet = 0;
+// (Nutzer 04.12. 00:36 "nur eine recht geringe Anzahl an Richtungen ... viel mehr Winkel, um die 360-Grad-Drehung so 3rd-Person-Shooter-maessig
+// wie moeglich zu machen"): Wunschrichtung stufenlos - A/D drehen sie gleichmaessig (Grad je Sekunde), W faehrt immer genau in sie hinein.
+// Vorher lag das Ziel jeweils 35/60 Grad neben der Fahrtrichtung und wurde alle 120 ms neu gesetzt -> Soldaten drehten in Spruengen.
+double s_heading = 0.0;     // Wunschrichtung (WZ-Winkel 0..65535, gegen den Uhrzeigersinn)
+UDWORD s_lastDrive = 0;
 bool s_steering = false;   // (27.11.) die Tastensteuerung bewegt gerade selbst (move.cpp laesst das durch)
 // (27.11.) Umschauen in der Verfolgerkamera
 bool s_lookArmed = false, s_looking = false;
@@ -164,13 +169,11 @@ void steerNow(DROID *d)
 {
 	s_steering = true;
 	struct Reset { ~Reset() { s_steering = false; } } reset;
-	const uint16_t h = d->rot.direction;
 	const Vector2i pos = d->pos.xy();
 	const auto ahead = [](uint16_t a, int r) { return Vector2i(iSinR(a, r), iCosR(a, r)); };
+	const uint16_t a = static_cast<uint16_t>(static_cast<int32_t>(std::lround(s_heading)) & 0xFFFF);
 	if (s_fwd > 0)
 	{
-		// Richtung waechst gegen den Uhrzeigersinn (Blick von oben): rechts lenken = kleinere Richtung
-		const uint16_t a = static_cast<uint16_t>(h - s_turn * DEG(35));
 		const Vector2i t = pos + ahead(a, 3 * 128);
 		fpathSetDirectRoute(d, t.x, t.y);
 		d->sMove.Status = MOVENAVIGATE;
@@ -178,8 +181,7 @@ void steerNow(DROID *d)
 	}
 	else if (s_fwd < 0)
 	{
-		// zurueck: kurzes Ziel hinter der Einheit (der Rueckwaertsgang greift fuer nahe Ziele), lenken wie beim Auto
-		const uint16_t a = static_cast<uint16_t>(h + s_turn * DEG(35));
+		// zurueck: kurzes Ziel hinter der Einheit (der Rueckwaertsgang greift fuer nahe Ziele)
 		const Vector2i t = pos - ahead(a, 3 * 64);
 		fpathSetDirectRoute(d, t.x, t.y);
 		d->sMove.Status = MOVENAVIGATE;
@@ -187,7 +189,6 @@ void steerNow(DROID *d)
 	}
 	else if (s_turn != 0)
 	{
-		const uint16_t a = static_cast<uint16_t>(h - s_turn * DEG(60));
 		const Vector2i t = pos + ahead(a, 2 * 128);
 		moveTurnDroid(d, t.x, t.y);
 	}
@@ -400,9 +401,29 @@ bool drive(int forward, int turn)
 		s_lastFwd = s_lastTurn = 9;
 		s_lastSet = 0;
 		s_pending.erase(d->id);
+		s_heading = d->rot.direction;
+		s_lastDrive = realTime;
 	}
 	modcontrol::onPlayerOrder(d);
-	if (realTime - s_lastSet >= 120 || s_fwd != s_lastFwd || s_turn != s_lastTurn)
+	// Wunschrichtung stufenlos drehen: Soldaten/Cyborgs 170 Grad/s (drehen praktisch sofort mit), Fahrzeuge 110 Grad/s; rueckwaerts wie beim
+	// Auto gegenlaeufig. Fahrzeuge drehen langsamer als gewuenscht - die Wunschrichtung laeuft ihnen hoechstens 40 Grad voraus.
+	const UDWORD gap = realTime - s_lastDrive;   // Abstand zum letzten Bild mit gedrueckter Taste (neu gedrueckt: kein Sprung)
+	const double dt = gap > 150 ? 0.0 : static_cast<double>(gap) / 1000.0;
+	s_lastDrive = realTime;
+	const bool person = d->droidType == DROID_PERSON || d->isCyborg();
+	const double rate = (person ? 170.0 : 110.0) * 65536.0 / 360.0;
+	if (s_turn != 0)
+	{
+		s_heading -= (s_fwd < 0 ? -1.0 : 1.0) * s_turn * rate * dt;   // rechts lenken = kleinere Richtung
+	}
+	{
+		double diff = std::fmod(s_heading - static_cast<double>(d->rot.direction), 65536.0);
+		if (diff > 32768.0) { diff -= 65536.0; } else if (diff < -32768.0) { diff += 65536.0; }
+		const double lim = person ? 65536.0 * 70.0 / 360.0 : 65536.0 * 40.0 / 360.0;
+		diff = std::clamp(diff, -lim, lim);
+		s_heading = static_cast<double>(d->rot.direction) + diff;
+	}
+	if (realTime - s_lastSet >= (s_turn != 0 ? 30u : 120u) || s_fwd != s_lastFwd || s_turn != s_lastTurn)
 	{
 		steerNow(d);
 	}

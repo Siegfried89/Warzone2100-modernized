@@ -141,6 +141,10 @@ struct STRUCTURE_STATS : public BASE_STATS
 	bool requiresPower = false;		// MOD: arbeitet nur im Versorgungsbereich eines gespeisten Strommastes (siehe modgrid)
 	bool trainDepot = false;		// MOD (21.11.): Lokschuppen - Fabrik, die nur Schienenfahrzeuge baut (modrail)
 	bool shipyard = false;			// MOD (02.12.): Raumschiff-Werft - baut nur Raumschiffe (Antrieb spaceDrive), steht nur im Weltraum
+	bool transportFactory = false;	// MOD (04.12.): Flugkontrollturm (ATC) - Produktionsstaette der Transporter, baut nur Transporter
+	uint16_t frontDir = 0;			// MOD (04.12.): wohin die Vorderseite des Modells bei Richtung 0 zeigt, als Weltwinkel (0 = Sueden wie alle
+									// WZ-Gebaeude und Stellungen - im Spiel geprueft); fuer kuenftige Modelle mit anderer Vorderseite
+	uint8_t wallStubs = 0;			// MOD (04.12.): Scav-Mauerturm mit Mauerstummeln - 1 Eckturm (Stummel W+S bei Richtung 0), 2 Endturm (Stummel W)
 	bool barracks = false;			// MOD (20.11. 19:06): Kaserne (Cyborg-Fabrik-Typ) - bildet die Infanterie aus (Personen und Cyborgs), die Fabrik nicht mehr
 	bool mobileCore = false;		// MOD (18.11.): Fabrik-Kern einer fahrenden Fabrik (Fatboy, modmobilefactory) - liegt auf keinem Feld, unsichtbar, faehrt mit
 	int storageProvide = 0;			// MOD (MF): erhoeht die Energie-Obergrenze um so viel MJ (Energiebank 1000, Matter Converter 1750), siehe modlava

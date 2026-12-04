@@ -111,6 +111,7 @@
 #include "modpaint.h"
 #include "modtunnel.h"
 #include "modairlift.h"
+#include "modwasdfire.h"
 #include "modrail.h"   // MOD (21.11.): Gleise
 #include "modbridge.h"   // MOD (22.11.): Bruecken
 #include "modroad.h"   // MOD (22.11.): Strassen
@@ -6809,6 +6810,7 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 	modguard::run("modoilui", [&] { modoilui::drawWorldIcons(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (20.11.): PowerDown- und Oel-Warnsymbole
 	modguard::run("modpaint", [&] { modpaint::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: Schlachtplan-Zeichnungen
 	modguard::run("modairlift", [&] { modairlift::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: SupCom-Faehrpfeile
+	modguard::run("modwasdfire", [&] { modwasdfire::drawBar(); });   // MOD (03.12., Punkt 24): Waffenleiste mit Ladebalken im WASD-Modus
 	modguard::run("modtunnel", [&] { modtunnel::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); }); // MOD (22.11.): eigene Tunnel / Grabungen
 	modguard::run("modtactical", [&] { modtactical::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (17.11. 18:48): taktische Symbole statt Modelle
 	modguard::run("modmines", [&] { modmines::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (17.11. 18:48): Shift = gelbe Minen-Zeichen

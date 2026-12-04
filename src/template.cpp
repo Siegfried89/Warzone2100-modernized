@@ -1106,7 +1106,8 @@ std::vector<DROID_TEMPLATE *> fillTemplateList(STRUCTURE *psFactory)
 		}
 
 		//check the factory can cope with this sized body
-		if (psCurr->getBodyStats()->size <= iCapacity)
+		// MOD (04.12.): der Flugkontrollturm (Transporter-Werk) braucht keine Fabrikmodule fuer grosse Ruempfe
+		if (psCurr->getBodyStats()->size <= iCapacity || psFactory->pStructureType->transportFactory)
 		{
 			pList.push_back(psCurr);
 		}

@@ -139,6 +139,7 @@
 #include "modglowlevel.h"
 #include "modroad.h"
 #include "modairlift.h"
+#include "modwasdfire.h"
 #include "modgroundfire.h"
 #include "modradio.h"
 #include "modsalvage.h"
@@ -802,6 +803,7 @@ void interfaceShutDown()
 	modcrates::reset();      // MOD
 	modcontrol::reset();     // MOD
 	modairlift::reset();     // MOD
+	modwasdfire::reset();    // MOD (03.12.)
 	modtunnel::reset();      // MOD (22.11.)
 	modgroundfire::reset();  // MOD
 	modterrain::reset();     // MOD

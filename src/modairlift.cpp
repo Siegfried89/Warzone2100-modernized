@@ -28,6 +28,7 @@
 #include "stats.h"
 #include "structure.h"
 #include "transporter.h"
+#include "miscimd.h"
 
 #include <algorithm>
 #include <cmath>
@@ -697,10 +698,48 @@ void drawOverlay(const glm::mat4 &m)
 	}
 }
 
+/// (Nutzer 04.12. 01:28 "die leuchtenden Punkte, die immer bei den WZ-Landezonen sind - kein Gebaeude, nichts Baubares - einfach neben
+/// dem ATC und immer wie jede LZ blinken"): neben jedem fertigen Flugkontrollturm (Transporter-Werk) eine Landezone mit den WZ-Landelichtern -
+/// gleiches Modell (MI_LANDING), gleiche Lage (Mitte, innen 4, aussen 4) und gleicher Blinktakt wie mission.cpp/effects.cpp. Nur Anzeige.
+static void drawAtcLights(const glm::mat4 &viewMatrix)
+{
+	const iIMDShape *imd = getDisplayImdFromIndex(MI_LANDING);
+	if (imd == nullptr) { return; }
+	const glm::mat4 bill(glm::transpose(glm::mat3(viewMatrix)));
+	const unsigned slice = graphicsTime % 2000u;
+	// 0 Mitte, 1 innen, 2 aussen - welche gerade leuchten (wie rejectLandLight)
+	const auto lit = [slice](int spec) {
+		if (slice < 400u || slice >= 1600u) { return spec == 0; }
+		if (slice < 800u || slice >= 1200u) { return spec != 2; }
+		return true;
+	};
+	static const int L[9][3] = { {0, 0, 0}, {128, 128, 2}, {128, -128, 2}, {-128, 128, 2}, {-128, -128, 2}, {64, 64, 1}, {64, -64, 1}, {-64, 64, 1}, {-64, -64, 1} };
+	const int frames = std::max(1, static_cast<int>(imd->numFrames));
+	const int frame = static_cast<int>((graphicsTime / 120u) % static_cast<unsigned>(frames));
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		for (const STRUCTURE *s : gameWorld.objects.structures[p])
+		{
+			if (s == nullptr || s->died || !s->pStructureType->transportFactory || s->status != SS_BUILT || !s->visibleForLocalDisplay()) { continue; }
+			const int cx = s->pos.x, cy = s->pos.y + 2 * TILE_UNITS;   // Landezone zwei Felder vor (suedlich) dem Turm
+			for (const auto &l : L)
+			{
+				if (!lit(l[2])) { continue; }
+				const int wx = cx + l[0], wy = cy + l[1];
+				if (wx < 0 || wy < 0 || wx >= world_coord(gameWorld.map.width) || wy >= world_coord(gameWorld.map.height)) { continue; }
+				const glm::vec3 pos(static_cast<float>(wx), static_cast<float>(map_Height(gameWorld.map, wx, wy) + 16), static_cast<float>(-wy));
+				const glm::mat4 m = glm::translate(glm::mat4(1.f), pos) * glm::mat4(bill) * glm::scale(glm::mat4(1.f), glm::vec3(1.2f));
+				pie_Draw3DShape(imd, frame, 0, WZCOL_WHITE, pie_ADDITIVE | pie_NODEPTHWRITE, 164, m, viewMatrix);
+			}
+		}
+	}
+}
+
 void draw3D(const glm::mat4 &viewMatrix)
 {
 	// Faehrstart: vier blinkende gruene Lichter am Boden (wie die Reparaturstation) - kein Gebaeude
 	if (selectedPlayer >= MAX_PLAYERS || modlayer::current() != modlayer::SURFACE) { return; }
+	drawAtcLights(viewMatrix);
 	static const iIMDBaseShape *s_shape = nullptr;
 	static unsigned s_gen = 0;
 	if (modelCacheStale(s_gen)) { s_shape = modelGet(WzString::fromUtf8("modrallybeacon.pie")); }

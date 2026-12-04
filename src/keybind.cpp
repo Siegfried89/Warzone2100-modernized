@@ -37,6 +37,7 @@
 #include "range_rings.h"
 #include "edit3d.h"
 #include "keybind.h"
+#include "modwasdfire.h"
 #include "modarty.h"   // MOD: Steilfeuer-Taste
 #include "modargfx.h"
 #include "modfacing.h"
@@ -1144,6 +1145,9 @@ void kf_SelectGrouping(UDWORD groupNumber)
 {
 	/* not supported if a spectator */
 	SPECTATOR_NO_OP();
+
+	// MOD (03.12., Punkt 24): im WASD-Modus feuern die Zifferntasten die Waffen der gesteuerten Einheit ab (wie World of Warcraft)
+	if (modwasdfire::handleKey(groupNumber)) { return; }
 
 	bool	bAlreadySelected;
 	bool	Selected;

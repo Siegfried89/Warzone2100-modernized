@@ -166,6 +166,7 @@ function grabTrucksAndBuild(stat, location, tileRange, maxBlockingTiles, group)
 
 	let loc2;
 	let closestDroid;
+	let closestLoc; // MOD (03.12.): Bauort des naechsten Bauers merken - loc2 kann beim letzten Bauer undefined sein (Absturz "x of undefined")
 	let closestDistance = Infinity;
 	let numHelpDroids = 0;
 	const droids = enumGroup(group);
@@ -213,15 +214,16 @@ function grabTrucksAndBuild(stat, location, tileRange, maxBlockingTiles, group)
 				{
 					closestDistance = CURR_DIST;
 					closestDroid = droid;
+					closestLoc = loc2;
 				}
 			}
 		}
 	}
 
 	//Found none within help radius, so force someone to go long distance traveling
-	if (numHelpDroids === 0 && closestDroid)
+	if (numHelpDroids === 0 && closestDroid && closestLoc)
 	{
-		orderDroidBuild(closestDroid, DORDER_BUILD, stat, loc2.x, loc2.y); //You, book a plane ticket and go!
+		orderDroidBuild(closestDroid, DORDER_BUILD, stat, closestLoc.x, closestLoc.y); //You, book a plane ticket and go!
 		return true;
 	}
 
