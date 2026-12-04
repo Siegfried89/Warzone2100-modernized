@@ -985,6 +985,23 @@ static bool mapSetGroundTypes(WorldMapState& mapState)
 	return true;
 }
 
+// MOD (4.12.): nach einer Aenderung von Kachelbildern zur Laufzeit (Feldzug: Landezone) Bodenart und Decal der Kacheln im Rechteck
+// (plus Rand, die Bodenart haengt von den Nachbarn ab) neu bestimmen und zum Neuzeichnen vormerken
+void mapRefreshTileGround(int x0, int y0, int x1, int y1)
+{
+	WorldMapState &mapState = gameWorld.map;
+	for (int j = std::max(0, y0 - 1); j <= std::min(mapState.height - 1, y1 + 1); ++j)
+	{
+		for (int i = std::max(0, x0 - 1); i <= std::min(mapState.width - 1, x1 + 1); ++i)
+		{
+			MAPTILE *psTile = mapTile(mapState, i, j);
+			psTile->ground = determineGroundType(mapState, i, j);
+			if (hasDecals(mapState, i, j)) { SET_TILE_DECAL(psTile); } else { CLEAR_TILE_DECAL(psTile); }
+			markTileDirty(i, j);
+		}
+	}
+}
+
 bool mapReloadGroundTypes()
 {
 	if (!texTilesetTexturesLoaded())

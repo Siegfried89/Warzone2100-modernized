@@ -22,8 +22,13 @@
 #include <functional>
 #include <vector>
 
+namespace modbuild { struct Placement; }
+
 namespace modpaint
 {
+/// (4.12.) Vorlage (Nummer wie in der Liste "Templates": 8 Betonbasis Bunkerring, 9 Festung ...) fuer den Feldzug: Bauwerke nach Technikstufe
+/// statt nach Freischaltung, Mauern aus Hardcrete. Mittelpunkt in Weltkoordinaten.
+std::vector<modbuild::Placement> conquestTemplate(int tpl, const Vector2i &centerWorld, int tech);
 /// einmal pro Bild aus intRunWidgets() (legt das Feld an / zeigt / versteckt es)
 void tick();
 /// (30.11.) im Spielschritt: Bergetrupp, Planauftraege, Verteidigungslinie, Minenraeumen, Angriffsplaner (frueher im Bild-Takt)
