@@ -3161,6 +3161,12 @@ static void loadMapPlayerSettings(WzConfig& ini)
 			resolveAIForPlayer(i, val);
 		}
 
+		// MOD (Wunsch 04.12. 14:15 "alle Kanon-Farben"): Herausforderungen (Feldzug) duerfen die Spielerfarbe festlegen
+		if (challengeActive && ini.contains("colour"))
+		{
+			setPlayerColour(i, static_cast<UDWORD>(std::clamp(ini.value("colour").toInt(), 0, MAX_PLAYERS - 1)));
+		}
+
 		/* Try finding a name field, if not found use AI names for AI players if in SP skirmish */
 		if (ini.contains("name"))
 		{
