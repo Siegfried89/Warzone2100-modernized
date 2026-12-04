@@ -44,6 +44,7 @@
 #include "world_object_state.h"
 #include "visibility.h"
 #include "structure.h"
+#include "modbldfx.h"
 #include "modbridge.h"
 #include "modruin.h"
 #include "modbuild.h"
@@ -3359,7 +3360,7 @@ void setMaxConstructors(UDWORD player, int value)
 int getMaxDroids(UDWORD player)
 {
 	ASSERT_OR_RETURN(0, player < MAX_PLAYERS, "player = %" PRIu32 "", player);
-	return droidLimit[player];
+	return std::min(droidLimit[player] + modbldfx::extraDroids(player), static_cast<int>(MAX_UNIT_LIMIT_VALUE));   // MOD (04.12.): Huetten +2
 }
 
 int getMaxCommanders(UDWORD player)
@@ -5527,7 +5528,8 @@ bool destroyStruct(STRUCTURE *psDel, unsigned impactTime, GameWorld& world)
 
 	modlayermap::Scope destroyLayerScope(&world == &gameWorld ? modlayer::layerOf(psDel) : modlayer::HOME);   // MOD: Ebenen - Gelaende/Truemmer in der Karte der Ebene des Bauwerks
 
-	if (psDel->status == SS_BUILT) { modsound::structureDestroyed(psDel); }   // MOD: MF-Einsturzklang (Gebaeude mit MF-Modell)
+	if (psDel->status == SS_BUILT) { modsound::structureDestroyed(psDel); }
+	modbldfx::onStructureDestroyed(psDel);   // MOD (04.12.): aus einer Huette fliehen 2 Scav-Infanteristen   // MOD: MF-Einsturzklang (Gebaeude mit MF-Modell)
 	modoil::onStructureDestroyed(psDel);   // MOD: Pipeline-Bruch, Oelturm-Explosion
 	modcrates::onStructureDestroyed(psDel);   // MOD: Kistenhaufen explodiert
 

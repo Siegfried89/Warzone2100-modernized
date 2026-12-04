@@ -46,6 +46,7 @@
 #include "modcombot.h"
 #include "modcompbody.h"
 #include "droid.h"
+#include "modbldfx.h"
 #include "modsettle.h"
 #include "modupgrade.h"
 #include "modruin.h"
@@ -790,6 +791,7 @@ bool destroyDroid(DROID *psDel, unsigned impactTime, GameWorld& world)
 	modoil::onDroidDestroyed(psDel);   // MOD: beladener Lkw explodiert
 	modcrates::onDroidDestroyed(psDel);   // MOD: Lkw mit Munitionskisten explodiert
 	modsalvage::onDroidDestroyed(psDel);   // MOD: Beute-Teile
+	modbldfx::onDroidDestroyed(psDel);   // MOD (04.12.): Schrottlager - 10 % der Kosten fuer den Besitzer
 
 	if (psDel->lastHitWeapon == WSC_LAS_SAT)		// darken tile if lassat.
 	{

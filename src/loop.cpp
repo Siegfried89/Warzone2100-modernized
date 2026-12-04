@@ -129,6 +129,7 @@
 #include "modlayer.h"
 #include "modlayermap.h"
 #include "modoil.h"
+#include "modbldfx.h"
 #include "modradio.h"
 #include "modsalvage.h"
 #include "moddrama.h"
@@ -633,6 +634,7 @@ static void gameStateUpdate()
 	modguard::run("modlayer", [&] { modlayer::gameTick(); });   // MOD: Ebenen (Schacht-Wechsel)
 	modguard::run("modcrates", [&] { modcrates::tick(); });  // MOD: Munitionskisten per Lkw (vor dem Oel-Autopiloten)
 	modguard::run("modoil", [&] { modoil::tick(); });     // MOD: Oelkreislauf (Explosionen, Lkw-Autopilot, Pipeline, Kraftwerk-Laufzeit)
+	modguard::run("modbldfx", [&] { modbldfx::tick(); });   // MOD (04.12., C2 Variante 2): Aufgaben der bisher funktionslosen Gebaeude
 	modguard::run("modwreck", [&] { modwreck::tick(gameWorld); });   // MOD: Wracks (Todesanimation, Qualm, Ablauf)
 	modguard::run("modammo", [&] { modammo::tick(gameWorld); });    // MOD: Munition (Nachschub)
 	modguard::run("modauto", [&] { modauto::tick(gameWorld); });    // MOD: "Fully autonomous" - Einheiten suchen sich selbst Gegner
