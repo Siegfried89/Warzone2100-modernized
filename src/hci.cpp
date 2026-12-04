@@ -103,6 +103,7 @@
 #include "modicbm.h"
 #include "modscfx.h"
 #include "modcqunits.h"
+#include "modunitbar.h"
 #include "modsat.h"
 #include "modmines.h"
 #include "modbigmap.h"
@@ -790,7 +791,8 @@ void interfaceShutDown()
 	modglow::shutdown();     // MOD (22.11.): Puffer der leuchtenden Baender
 	modrosette::shutdown();  // MOD (17.11.)
 	modunitstats::shutdown(); // MOD (17.11. 22:42)
-	modoilui::shutdown();     // MOD (20.11.): Oel-Fenster
+	modoilui::shutdown();
+	modunitbar::shutdown();   // MOD (04.12.): Auswahl-Leiste     // MOD (20.11.): Oel-Fenster
 	modpipelink::shutdown();  // MOD (23.11. 19:57)
 	modtutorial::shutdown();  // MOD (22.11.): Tutorial
 	modunittest::shutdown();  // MOD (28.11.): Testgelaende des Einheiten-Designers
@@ -1293,7 +1295,8 @@ INT_RETVAL intRunWidgets()
 	modguard::run("modbigmap", [&] { modbigmap::tick(); });     // MOD (17.11.): strategische Karte, Knoepfe an der Minikarte
 	modguard::run("modrosette", [&] { modrosette::tick(); });    // MOD (17.11.): Mod-Rosette im WZ-Stil
 	modguard::run("modunitstats", [&] { modunitstats::tick(); });  // MOD (17.11. 22:42): Werteleiste der gewaehlten Einheit
-	modguard::run("modoilui", [&] { modoilui::tick(); });      // MOD (20.11.): Oel-Fenster (Oelkreislauf)
+	modguard::run("modoilui", [&] { modoilui::tick(); });
+	modguard::run("modunitbar", [&] { modunitbar::tick(); });   // MOD (04.12.): Auswahl-Leiste mit Drahtgitter-Einheiten (StarCraft 1)      // MOD (20.11.): Oel-Fenster (Oelkreislauf)
 	modguard::run("modpipelink", [&] { modpipelink::tick(); });   // MOD (23.11. 19:57): Knopf "Mit naechstem Kraftwerk verbinden" am gewaehlten Oelturm
 	modguard::run("modtutorial", [&] { modtutorial::tick(); });   // MOD (22.11.): Tutorial (nur Herausforderung auf Wuestenland)
 	modguard::run("modunittest", [&] { modunittest::tick(); });   // MOD (28.11.): Testgelaende (Test-Knopf im Einheiten-Designer)

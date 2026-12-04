@@ -122,6 +122,7 @@
 #include "modnuke.h"
 #include "modicbm.h"
 #include "modscfx.h"
+#include "modunitbar.h"
 #include "modsat.h"
 #include "modmines.h"
 #include "modtactical.h"
@@ -6796,14 +6797,17 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 		char buildInfo[255];
 		bool showMs = (gameTimeGetMod() < Rational(1, 4));
 		getAsciiTime(buildInfo, showMs ? graphicsTime : gameTime, showMs);
-		txtLevelName.render(RET_X + 134, 410 + E_H, WZCOL_TEXT_MEDIUM);
-		const DebugInputManager& dbgInputManager = gInputManager.debugManager();
-		if (dbgInputManager.debugMappingsAllowed())
+		if (!modunitbar::ownsClock())   // MOD (04.12.): mit der SupCom-Leiste zeigt das Einheitenfeld Kartenname und Uhr
 		{
-			txtDebugStatus.render(RET_X + 134, 436 + E_H, WZCOL_TEXT_MEDIUM);
+			txtLevelName.render(RET_X + 134, 410 + E_H, WZCOL_TEXT_MEDIUM);
+			const DebugInputManager& dbgInputManager = gInputManager.debugManager();
+			if (dbgInputManager.debugMappingsAllowed())
+			{
+				txtDebugStatus.render(RET_X + 134, 436 + E_H, WZCOL_TEXT_MEDIUM);
+			}
+			txtCurrentTime.setText(buildInfo, font_small);
+			txtCurrentTime.render(RET_X + 134, 422 + E_H, WZCOL_TEXT_MEDIUM);
 		}
-		txtCurrentTime.setText(buildInfo, font_small);
-		txtCurrentTime.render(RET_X + 134, 422 + E_H, WZCOL_TEXT_MEDIUM);
 	}
 }
 
