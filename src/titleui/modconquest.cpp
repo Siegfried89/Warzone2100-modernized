@@ -53,10 +53,13 @@
 #include "../structure.h"
 #include "../template.h"
 #include "../wzjsonhelpers.h"
+#include "../modsettle.h"
+#include "../display3d.h"
 #include "multiplayer.h"
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -80,9 +83,19 @@ struct Sector
 	int oil = 0;                                   // Oelfelder im Sektor (Einkommen je Tag, solange gehalten)
 	bool base = false;                             // (Konzept "In verschiedenen Zonen Basen bauen") eigene Basis: Verbaende aufstellen, Verteidigung
 	double baseReady = 0.0;                        // Basis im Bau, fertig an diesem Tag
+	int kind = 0;                                  // (04.12.) Basenart (BaseKind)
+	int baseOwner = 1;                             // wer die Basis gebaut hat (1 Spieler, 2 New Paradigm) - Besitzerwechsel zerstoert sie
+	int shelled = 0;                               // (04.12.) Beschuss: geschwaechte Verteidigung in Prozent (0..60), klingt ab
 };
-const int BASE_COST = 1500;
-const int BASE_DAYS = 3;
+// (Wunsch 04.12. 14:28/14:31/14:37 "Feuerbasen ... vorgelagerte Sensorbase ... Flugbasen influencen das Gebiet drumherum ... Beschuss soll
+// Sektoren nur schwaechen, nie allein erobern ... New Paradigm baut ebenfalls Sensor- und Feuerbasen" und 16:02 "Neue Basenart:
+// Siedlung/Stadt - Huetten, mit hoeherer Techstufe Hochhaeuser, erhoeht Manpower"): Basenarten
+enum BaseKind { BK_BASE = 0, BK_SENSOR, BK_FIRE, BK_AIR, BK_TOWN, BK_COUNT };
+const char *const BASE_NAME[BK_COUNT] = {N_("Base"), N_("Sensor base"), N_("Fire base"), N_("Air base"), N_("Settlement")};
+const char *const BASE_SHORT[BK_COUNT] = {N_("Base"), N_("Sensor"), N_("Fire"), N_("Air"), N_("Town")};
+const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600};
+const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2};
+const int AIR_RANGE = 2;
 
 struct Owner
 {
@@ -184,7 +197,7 @@ struct Army
 std::vector<Army> s_armies;
 // (04.12.) Verbaende von New Paradigm: marschieren sichtbar 2 Tage auf ihr Ziel zu, bevor sie angreifen - Zeit, eigene Verbaende
 // zur Verteidigung heranzufuehren
-struct EnemyArmy { int from = -1, target = -1, size = 1; double arrive = 0.0; };
+struct EnemyArmy { int from = -1, target = -1, size = 1, strength = 100; double arrive = 0.0; };   // strength: (04.12.) Beschuss/Luftangriffe
 std::vector<EnemyArmy> s_enemy;
 int s_alertSize = 1;           // Groesse des angreifenden Verbands (Chance, Schwierigkeit)
 // (B8 "Wiederkehrende Sondermissionen wie MechWarrior 4", Konzept-Tabelle): alle 7 Tage in einem Scavenger-Sektor fuer 5 Tage; kein
@@ -205,6 +218,7 @@ const int AIRLIFT_RANGE = 4;
 int s_fight = -1;              // dieser Verband steht vor einem feindlichen Sektor (Entscheidung: angreifen / rechnen / zurueck)
 int s_battleArmy = -1;         // Verband in der laufenden Schlacht
 bool s_armySpawned = false;
+bool s_kindPlaced = false;     // (04.12.) Basenart in der Schlacht/Besichtigung aufgebaut
 
 int armyUnits(const Army &a) { return std::max(1, SIZE_UNITS[std::clamp(a.size, 1, 4)] * a.strength / 100); }
 std::string armyName(const Army &a) { return astringf("%s %s", gettext(ARMY_NAME[a.type]), gettext(SIZE_NAME[std::clamp(a.size, 1, 4)])); }
@@ -266,16 +280,20 @@ void saveState()
 	nlohmann::json bs = nlohmann::json::array();
 	for (size_t i = 0; i < s_d.sectors.size(); ++i)
 	{
-		if (s_d.sectors[i].base || s_d.sectors[i].baseReady > 0.0) { bs.push_back({{"s", static_cast<int>(i)}, {"ready", s_d.sectors[i].base ? 0.0 : s_d.sectors[i].baseReady}}); }
+		const Sector &q = s_d.sectors[i];
+		if (q.base || q.baseReady > 0.0) { bs.push_back({{"s", static_cast<int>(i)}, {"ready", q.base ? 0.0 : q.baseReady}, {"k", q.kind}, {"o", q.baseOwner}}); }
 	}
 	j["bases"] = bs;
+	nlohmann::json sh = nlohmann::json::array();
+	for (size_t i = 0; i < s_d.sectors.size(); ++i) { if (s_d.sectors[i].shelled > 0) { sh.push_back({static_cast<int>(i), s_d.sectors[i].shelled}); } }
+	j["shelled"] = sh;
 	j["camp"] = {{"day", s_c.day}, {"speed", s_c.speed}, {"power", s_c.power}, {"manpower", s_c.manpower}, {"lastEnemyDay", s_c.lastEnemyDay},
 	             {"alert", s_c.alert}, {"fight", s_fight}, {"tech", s_c.tech}, {"researchUntil", s_c.researchUntil}};
 	nlohmann::json ar = nlohmann::json::array();
 	for (const Army &a : s_armies) { ar.push_back({{"sector", a.sector}, {"type", a.type}, {"size", a.size}, {"strength", a.strength}, {"target", a.target}, {"arrive", a.arrive}, {"air", a.air}}); }
 	j["armies"] = ar;
 	nlohmann::json en = nlohmann::json::array();
-	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}}); }
+	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}, {"strength", e.strength}}); }
 	j["enemy"] = en;
 	j["alertSize"] = s_alertSize;
 	j["special"] = {{"sector", s_special.sector}, {"type", s_special.type}, {"until", s_special.until}};
@@ -331,6 +349,7 @@ void loadState()
 	for (const auto &e : j->value("enemy", nlohmann::json::array()))
 	{
 		EnemyArmy ea; ea.from = e.value("from", -1); ea.target = e.value("target", -1); ea.size = std::clamp(e.value("size", 1), 1, 4); ea.arrive = e.value("arrive", 0.0);
+		ea.strength = std::clamp(e.value("strength", 100), 1, 100);
 		if (ea.target >= 0 && ea.target < static_cast<int>(s_d.sectors.size()) && ea.from >= 0 && ea.from < static_cast<int>(s_d.sectors.size())) { s_enemy.push_back(ea); }
 	}
 	s_alertSize = j->value("alertSize", 1);
@@ -350,7 +369,16 @@ void loadState()
 		const int i = b.value("s", -1);
 		if (i < 0 || i >= static_cast<int>(s_d.sectors.size())) { continue; }
 		const double r = b.value("ready", 0.0);
-		if (r > 0.0) { s_d.sectors[static_cast<size_t>(i)].baseReady = r; } else { s_d.sectors[static_cast<size_t>(i)].base = true; }
+		Sector &q = s_d.sectors[static_cast<size_t>(i)];
+		if (r > 0.0) { q.baseReady = r; } else { q.base = true; }
+		q.kind = std::clamp(b.value("k", 0), 0, BK_COUNT - 1);
+		q.baseOwner = std::clamp(b.value("o", 1), 1, 2);
+	}
+	for (const auto &e : j->value("shelled", nlohmann::json::array()))
+	{
+		if (!e.is_array() || e.size() != 2) { continue; }
+		const int i = e[0].get<int>();
+		if (i >= 0 && i < static_cast<int>(s_d.sectors.size())) { s_d.sectors[static_cast<size_t>(i)].shelled = std::clamp(e[1].get<int>(), 0, 60); }
 	}
 }
 
@@ -468,7 +496,89 @@ bool isBase(int idx)
 {
 	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size())) { return false; }
 	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
-	return s.owner == 1 && (s.base || idx == s_d.hq[1]);
+	return s.owner == 1 && ((s.base && s.baseOwner == 1) || idx == s_d.hq[1]);
+}
+
+/// Verbaende aufstellen: Hauptquartier und normale Basen (nicht Sensor-, Feuer-, Flugbasen oder Siedlungen)
+bool canRaise(int idx)
+{
+	return isBase(idx) && (idx == s_d.hq[1] || s_d.sectors[static_cast<size_t>(idx)].kind == BK_BASE);
+}
+
+/// Luftbruecke: vom Hauptquartier, einer Basis oder einer Flugbasis
+bool airliftFrom(int idx)
+{
+	return isBase(idx) && (idx == s_d.hq[1] || s_d.sectors[static_cast<size_t>(idx)].kind == BK_BASE || s_d.sectors[static_cast<size_t>(idx)].kind == BK_AIR);
+}
+
+int chebDist(int a, int b)
+{
+	const Sector &x = s_d.sectors[static_cast<size_t>(a)], &y = s_d.sectors[static_cast<size_t>(b)];
+	return std::max(std::abs(x.c - y.c), std::abs(x.r - y.r));
+}
+
+/// Technikstufe: Spieler = erforschte Stufe, New Paradigm waechst mit der Zeit
+int techOf(int owner) { return owner == 1 ? s_c.tech : std::clamp(1 + static_cast<int>(s_c.day) / 40, 1, 4); }
+int sensorRange(int owner) { return techOf(owner) >= 3 ? 3 : 2; }
+/// Feuerbasis nach Technik: T1 Moerser (1 Sektor), T2 Ripple-Raketen (3), ab T3 Archangel (5)
+int fireRange(int owner) { const int t = techOf(owner); return t <= 1 ? 1 : (t == 2 ? 3 : 5); }
+
+bool hasKind(int idx, int kind, int owner)
+{
+	const Sector &q = s_d.sectors[static_cast<size_t>(idx)];
+	return q.base && q.kind == kind && q.baseOwner == owner && q.owner == owner;
+}
+
+/// sieht der Besitzer diesen Sektor? Sensorbasen in Reichweite; eine Feuerbasis sieht ihre Nachbarsektoren selbst
+bool seenBy(int owner, int target, int fireBase = -1)
+{
+	if (fireBase >= 0 && chebDist(fireBase, target) <= 1) { return true; }
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+	{
+		if (hasKind(i, BK_SENSOR, owner) && chebDist(i, target) <= sensorRange(owner)) { return true; }
+	}
+	return false;
+}
+
+bool hostileTo(int owner, int sectorOwner) { return owner == 1 ? (sectorOwner == 2 || sectorOwner == 3) : sectorOwner == 1; }
+
+/// Ziele einer Feuerbasis: gesehene feindliche Sektoren in Reichweite
+std::vector<int> fireTargets(int fb)
+{
+	std::vector<int> t;
+	const Sector &f = s_d.sectors[static_cast<size_t>(fb)];
+	if (!hasKind(fb, BK_FIRE, f.baseOwner)) { return t; }
+	const int r = fireRange(f.baseOwner);
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+	{
+		const Sector &q = s_d.sectors[static_cast<size_t>(i)];
+		if (q.land < 0.15f || !hostileTo(f.baseOwner, q.owner)) { continue; }
+		const int d = chebDist(fb, i);
+		if (d >= 1 && d <= r && seenBy(f.baseOwner, i, fb)) { t.push_back(i); }
+	}
+	return t;
+}
+
+bool airCover(int owner, int target)
+{
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+	{
+		if (hasKind(i, BK_AIR, owner) && chebDist(i, target) <= AIR_RANGE) { return true; }
+	}
+	return false;
+}
+
+/// Siedlung: Huetten +5 Mannstaerke je Tag, ab Technikstufe 3 Hochhaeuser +12
+int townManpower(int tech) { return tech >= 3 ? 12 : 5; }
+
+/// zeigt der Spieler eine Basis von New Paradigm? (von einer Sensorbasis gesehen oder direkt an der eigenen Front)
+bool enemyBaseVisible(int idx)
+{
+	const Sector &q = s_d.sectors[static_cast<size_t>(idx)];
+	if (!q.base || q.baseOwner != 2 || q.owner != 2) { return false; }
+	if (seenBy(1, idx)) { return true; }
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i) { if (s_d.sectors[static_cast<size_t>(i)].owner == 1 && chebDist(i, idx) <= 1) { return true; } }
+	return false;
 }
 
 int incomePerDay()
@@ -552,6 +662,74 @@ void specialTick(int day)
 	showMsg(astringf(_("Special mission in %s: %s (until day %d)."), s_d.sectors[static_cast<size_t>(s_special.sector)].name.c_str(), gettext(SPECIAL_NAME[s_special.type]), static_cast<int>(s_special.until)));
 }
 
+// (04.12.) Wirkung der Basen je Tag: Feuerbasen beschiessen gesehene Feindsektoren in Reichweite (Verteidigung geschwaecht, Verbaende
+// verlieren Staerke - nie unter 40 %, erobert wird nur mit Truppen); Flugbasen schwaechen anrueckende Verbaende von New Paradigm;
+// Siedlungen bringen Mannstaerke
+void basesDayTick()
+{
+	std::vector<int> hit(s_d.sectors.size(), 0);
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+	{
+		for (int t : fireTargets(i)) { hit[static_cast<size_t>(t)]++; }
+	}
+	for (size_t i = 0; i < s_d.sectors.size(); ++i)
+	{
+		Sector &q = s_d.sectors[i];
+		q.shelled = hit[i] > 0 ? std::min(60, q.shelled + 12 * hit[i]) : std::max(0, q.shelled - 10);
+	}
+	for (Army &a : s_armies)
+	{
+		if (a.target >= 0 || a.sector < 0) { continue; }
+		const int h = hit[static_cast<size_t>(a.sector)];
+		if (h > 0 && a.strength > 40) { a.strength = std::max(40, a.strength - 5 * h); }
+	}
+	for (EnemyArmy &e : s_enemy)
+	{
+		const int loss = 8 * hit[static_cast<size_t>(e.from)] + ((airCover(1, e.from) || airCover(1, e.target)) ? 5 : 0);
+		if (loss > 0 && e.strength > 40) { e.strength = std::max(40, e.strength - loss); }
+	}
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+	{
+		if (hasKind(i, BK_TOWN, 1)) { s_c.manpower += townManpower(s_c.tech); }
+	}
+	s_textsDirty = true;
+}
+
+/// (Wunsch 14:37 "New Paradigm baut ebenfalls Sensor- und Feuerbasen. Dann lohnen sich Kommandoaktionen gegen deren Sensoren"):
+/// ab Tag 12 baut New Paradigm an der Front Sensorbasen und dahinter Feuerbasen (mit der Zeit mehr)
+void enemyBuild(int day)
+{
+	if (day < 12) { return; }
+	int sensors = 0, fires = 0;
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+	{
+		sensors += hasKind(i, BK_SENSOR, 2) ? 1 : 0;
+		fires += hasKind(i, BK_FIRE, 2) ? 1 : 0;
+	}
+	const int maxS = std::clamp(1 + day / 30, 1, 4), maxF = std::clamp(day / 25, 0, 4);
+	int kind = -1;
+	if (sensors < maxS) { kind = BK_SENSOR; }
+	else if (fires < maxF) { kind = BK_FIRE; }
+	if (kind < 0) { return; }
+	std::vector<int> cand;
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+	{
+		const Sector &q = s_d.sectors[static_cast<size_t>(i)];
+		if (q.owner != 2 || q.base || q.land < 0.15f || i == s_d.hq[2]) { continue; }
+		int front = 99;
+		for (int k = 0; k < static_cast<int>(s_d.sectors.size()); ++k) { if (s_d.sectors[static_cast<size_t>(k)].owner == 1) { front = std::min(front, chebDist(i, k)); } }
+		if (kind == BK_SENSOR && front == 1) { cand.push_back(i); }
+		if (kind == BK_FIRE && front >= std::min(2, fireRange(2)) && front <= fireRange(2)) { cand.push_back(i); }
+	}
+	if (cand.empty()) { return; }
+	uint32_t h = static_cast<uint32_t>(day) * 2246822519u ^ 0xba5e5u;
+	h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+	const int t = cand[h % cand.size()];
+	Sector &q = s_d.sectors[static_cast<size_t>(t)];
+	q.base = true; q.baseReady = 0.0; q.kind = kind; q.baseOwner = 2;
+	if (enemyBaseVisible(t)) { showMsg(astringf(_("New Paradigm has built a %s in %s."), gettext(kind == BK_SENSOR ? N_("sensor base") : N_("fire base")), q.name.c_str())); }
+}
+
 void enemyTurn(int day)
 {
 	std::vector<int> cand;
@@ -600,7 +778,7 @@ bool enemyArrivals()
 		if (s.owner == 1)
 		{
 			s_c.alert = e.target;
-			s_alertSize = e.size;
+			s_alertSize = std::clamp((e.size * e.strength + 50) / 100, 1, 4);   // (04.12.) Beschuss/Luftangriffe unterwegs machen ihn kleiner
 			showMsg(astringf(_("New Paradigm attacks %s!"), s.name.c_str()));
 			return true;
 		}
@@ -654,9 +832,14 @@ void advanceClock()
 		s_c.manpower += ownedBy(1);
 		for (Sector &bs : s_d.sectors)
 		{
-			if (bs.owner != 1) { bs.base = false; bs.baseReady = 0.0; continue; }   // erobert/verloren: Basis weg
-			if (bs.baseReady > 0.0 && static_cast<double>(d) >= bs.baseReady) { bs.base = true; bs.baseReady = 0.0; showMsg(astringf(_("The base in %s is ready."), bs.name.c_str())); }
+			if ((bs.base || bs.baseReady > 0.0) && bs.owner != bs.baseOwner) { bs.base = false; bs.baseReady = 0.0; continue; }   // erobert/verloren: Basis weg
+			if (bs.baseReady > 0.0 && static_cast<double>(d) >= bs.baseReady)
+			{
+				bs.base = true; bs.baseReady = 0.0;
+				showMsg(astringf(_("The %s in %s is ready."), gettext(BASE_NAME[std::clamp(bs.kind, 0, BK_COUNT - 1)]), bs.name.c_str()));
+			}
 		}
+		basesDayTick();
 		if (s_c.researchUntil > 0.0 && static_cast<double>(d) >= s_c.researchUntil && s_c.tech < 4)
 		{
 			s_c.tech++;
@@ -667,6 +850,7 @@ void advanceClock()
 		if (d - s_c.lastEnemyDay >= ENEMY_EVERY_DAYS)
 		{
 			s_c.lastEnemyDay = d;
+			enemyBuild(d);
 			enemyTurn(d);
 			if (s_c.alert >= 0) { s_c.day = static_cast<double>(d); break; }
 		}
@@ -712,6 +896,9 @@ int autoChance(int idx, bool defend, int army = -1)
 	else if (s.owner == 2) { c -= 0.15f + 0.03f * static_cast<float>(enemyNeighbours(idx)); }
 	else { c += 0.10f; }                                      // Scavenger sind schwaecher
 	if (s.terrain == "Mountains") { c += defend ? 0.05f : -0.05f; }
+	// (04.12.) Beschuss schwaecht die Verteidigung (bis 18 %), eigene Flugbasis in der Naehe +8 %
+	c += (defend ? -0.003f : 0.003f) * static_cast<float>(s.shelled);
+	if (airCover(1, idx)) { c += 0.08f; }
 	c += armyBonus;
 	return static_cast<int>(std::clamp(c, 0.05f, 0.95f) * 100.f + 0.5f);
 }
@@ -822,6 +1009,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	const bool np = defend || s.owner == 2;
 	const int nb = defend ? (s_alertSize >= 3 ? 4 : 2) : enemyNeighbours(idx);
 	const char *diff = np ? (nb >= 4 ? "Hard" : "Medium") : "Easy";
+	if (!defend && s.shelled >= 30) { diff = std::strcmp(diff, "Hard") == 0 ? "Medium" : "Easy"; }   // (04.12.) sturmreif geschossen
 	nlohmann::json j = nlohmann::json::object();
 	j["challenge"] = {{"name", astringf("Conquest: %s", s.name.c_str())}, {"description", astringf("Battle for sector %c%d", 'A' + s.c, s.r + 1)},
 	                  {"difficulty", diff}, {"map", map}, {"maxPlayers", 2}, {"bases", (np || (defend && isBase(idx))) ? 2 : 1}, {"powerLevel", 2},
@@ -865,6 +1053,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	}
 	s_battleArmy = army;
 	s_armySpawned = false;
+	s_kindPlaced = false;
 	s_lastPower = -1;
 	s_powerSet = false;
 	saveState();
@@ -1032,6 +1221,50 @@ PanelRect infoPanel(const Layout &l, bool withButton)
 	return r;
 }
 
+// (04.12.) Zeile 5 im Info-Fenster eines Sektors: Basis und ihre Wirkung, Beschuss, Basis von New Paradigm
+std::string sectorStatus(int idx)
+{
+	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+	const int under = s.shelled * 3 / 10;
+	if (s.owner == 1)
+	{
+		if (idx == s_d.hq[1]) { return _("Headquarters: raise a company below"); }
+		const char *bn = gettext(BASE_NAME[std::clamp(s.kind, 0, BK_COUNT - 1)]);
+		if (s.baseReady > 0.0 && s.baseOwner == 1) { return astringf(_("%s under construction (day %d)"), bn, static_cast<int>(s.baseReady)); }
+		if (s.base && s.baseOwner == 1)
+		{
+			switch (s.kind)
+			{
+			case BK_SENSOR: return astringf(_("Sensor base: sees enemy sectors up to %d away"), sensorRange(1));
+			case BK_FIRE: return astringf(_("Fire base (range %d): %d targets in sight"), fireRange(1), static_cast<int>(fireTargets(idx).size()));
+			case BK_AIR: return astringf(_("Air base: air cover up to %d sectors away"), AIR_RANGE);
+			case BK_TOWN: return s_c.tech >= 3 ? astringf(_("City with high-rises: +%d manpower per day"), townManpower(3))
+			                                   : astringf(_("Settlement with huts: +%d manpower per day"), townManpower(1));
+			default: return _("Base: raise a company below");
+			}
+		}
+		if (under > 0) { return astringf(_("Under fire: defence -%d %%"), under); }
+		return astringf(_("Land: %d %% - build a base below"), static_cast<int>(s.land * 100.f + 0.5f));
+	}
+	if (enemyBaseVisible(idx)) { return astringf(_("Enemy %s - taking the sector destroys it"), gettext(BASE_NAME[std::clamp(s.kind, 0, BK_COUNT - 1)])); }
+	if (under > 0 && (seenBy(1, idx) || nextTo(idx, 1))) { return astringf(_("Under our fire: defence -%d %%"), under); }
+	return _("Select a strike force, then click here");
+}
+
+/// Erklaerung beim Zeigen auf einen Bau-Knopf
+std::string baseKindHint(int k)
+{
+	const char *bn = gettext(BASE_NAME[k]);
+	switch (k)
+	{
+	case BK_SENSOR: return astringf(_("%s: %d energy, %d days - sees enemy sectors %d around"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], sensorRange(1));
+	case BK_FIRE: return astringf(_("%s: %d energy, %d days - shells seen sectors up to %d away"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], fireRange(1));
+	case BK_AIR: return astringf(_("%s: %d energy, %d days - air cover %d around, airlifts"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], AIR_RANGE);
+	case BK_TOWN: return astringf(_("%s: %d energy, %d days - +%d manpower per day"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], townManpower(s_c.tech));
+	default: return astringf(_("%s: %d energy, %d days - raise companies, +10 %% defence"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
+	}
+}
+
 // (04.12.) Knopf "Basis ansehen" oben rechts im Info-Fenster (eigene Basis / Hauptquartier gewaehlt)
 BtnRect inspectButton(const PanelRect &pr)
 {
@@ -1122,6 +1355,120 @@ void spawnArmyUnits(const Army &a, unsigned player)
 	debug(LOG_INFO, "Eroberungskarte: %s mit %d Einheiten in der Schlacht aufgestellt", armyName(a).c_str(), n);
 }
 
+// (Wunsch 04.12. 14:28 "im 3D dann als 4er Batterie dicht nebeneinander, mit Mayday-Mauern") die Basenart in der Schlacht und bei der
+// Besichtigung sichtbar machen: neben dem Hauptquartier aufbauen - Feuerbasis = Viererbatterie (T1 Moerser, T2 Ripple, ab T3 Archangel)
+// in einem Mayday-Mauerring mit Tor, Sensorbasis = Sensorturm (ab T2 mit Gegenbatterie-Turm, ab T3 Breitband), Flugbasis = VTOL-Fabrik mit
+// vier Landeplaetzen, Siedlung = Huetten (ab T3 Hochhaeuser)
+STRUCTURE_STATS *structByName(std::initializer_list<const char *> ids)
+{
+	for (const char *id : ids)
+	{
+		const int idx = getStructStatFromName(WzString::fromUtf8(id));
+		if (idx >= 0) { return &asStructureStats[idx]; }
+	}
+	return nullptr;
+}
+
+bool areaFree(int x0, int y0, int x1, int y1)
+{
+	for (int y = y0; y <= y1; ++y)
+	{
+		for (int x = x0; x <= x1; ++x)
+		{
+			if (x < 3 || y < 3 || x >= gameWorld.map.width - 3 || y >= gameWorld.map.height - 3) { return false; }
+			const MAPTILE *t = mapTile(gameWorld.map, x, y);
+			if (TileHasStructure(t) || TileHasFeature(t) || fpathBlockingTile(gameWorld.map, x, y, PROPULSION_TYPE_WHEELED)) { return false; }
+		}
+	}
+	return true;
+}
+
+/// Struktur mit der linken oberen Kachel (tx, ty)
+void putStruct(STRUCTURE_STATS *st, int tx, int ty, uint16_t dir, unsigned player)
+{
+	if (st == nullptr) { return; }
+	const Vector2i sz = st->size(dir);
+	Vector2i pos(world_coord(tx) + sz.x * TILE_UNITS / 2, world_coord(ty) + sz.y * TILE_UNITS / 2);
+	STRUCTURE_STATS *use = modsettle::isSet(st) ? modsettle::chooseVariant(st, player, pos, dir) : st;
+	STRUCTURE *b = buildStructureDir(gameWorld, use, static_cast<UDWORD>(pos.x), static_cast<UDWORD>(pos.y), dir, player, false, generateSynchronisedObjectId(), false, true, true);
+	if (b == nullptr) { return; }
+	b->status = SS_BUILT;   // sofort fertig (wie modcrates/modoil)
+	buildingComplete(b, gameWorld);
+}
+
+/// gibt die Mitte des Aufbaus zurueck (Kachel), (-1, -1) wenn kein Platz war
+Vector2i placeBaseKind(int kind, int tech, unsigned player)
+{
+	if (player >= MAX_PLAYERS) { return Vector2i(-1, -1); }
+	Vector2i c(-1, -1);
+	for (const STRUCTURE *st : gameWorld.objects.structures[player])
+	{
+		if (st != nullptr && !st->died && st->pStructureType->type == REF_HQ) { c = map_coord(st->pos.xy()); break; }
+	}
+	if (c.x < 0) { return Vector2i(-1, -1); }
+	const int R = (kind == BK_FIRE || kind == BK_TOWN) ? 3 : 2;
+	Vector2i at(-1, -1);
+	for (int ring = R + 5; ring <= 24 && at.x < 0; ring += 2)
+	{
+		for (int k = 0; k < 16 && at.x < 0; ++k)
+		{
+			const float ang = 6.2831853f * static_cast<float>(k) / 16.f;
+			const int cx = c.x + static_cast<int>(std::lround(std::cos(ang) * ring)), cy = c.y + static_cast<int>(std::lround(std::sin(ang) * ring));
+			if (areaFree(cx - R - 1, cy - R - 1, cx + R, cy + R)) { at = Vector2i(cx, cy); }
+		}
+	}
+	if (at.x < 0) { debug(LOG_INFO, "Eroberungskarte: kein Platz fuer die Basenart %d", kind); return Vector2i(-1, -1); }
+	const int cx = at.x, cy = at.y;
+	const bool oldMulti = bMultiMessages;
+	bMultiMessages = false;
+	switch (kind)
+	{
+	case BK_FIRE:
+	{
+		STRUCTURE_STATS *gun = tech >= 3 ? structByName({"Emplacement-HvART-pit", "Emplacement-MdART-pit", "Emplacement-Rocket06-IDF", "Emplacement-MortarPit01"})
+		                                 : (tech == 2 ? structByName({"Emplacement-Rocket06-IDF", "Emplacement-MortarPit01"}) : structByName({"Emplacement-MortarPit01"}));
+		for (int dy = -1; dy <= 0; ++dy) { for (int dx = -1; dx <= 0; ++dx) { putStruct(gun, cx + dx, cy + dy, 0, player); } }
+		STRUCTURE_STATS *wall = structByName({"A0MaydayWall", "A0HardcreteMk1Wall"});
+		STRUCTURE_STATS *gate = structByName({"A0MaydayGate", "A0HardcreteMk1Gate"});
+		for (int x = cx - 3; x <= cx + 2; ++x)
+		{
+			putStruct(wall, x, cy - 3, 0, player);
+			putStruct((x == cx - 1 || x == cx) ? gate : wall, x, cy + 2, 0, player);
+		}
+		for (int y = cy - 2; y <= cy + 1; ++y)
+		{
+			putStruct(wall, cx - 3, y, 0x4000, player);
+			putStruct(wall, cx + 2, y, 0x4000, player);
+		}
+		break;
+	}
+	case BK_SENSOR:
+		putStruct(tech >= 3 ? structByName({"Sys-SensoTowerWS", "Sys-SensoTower02"}) : structByName({"Sys-SensoTower02", "Sys-SensoTower01"}), cx, cy, 0, player);
+		if (tech >= 2) { putStruct(structByName({"Sys-CB-Tower01"}), cx + 2, cy, 0, player); }
+		break;
+	case BK_AIR:
+		putStruct(structByName({"A0VTolFactory1"}), cx - 2, cy - 1, 0, player);
+		for (int k = 0; k < 4; ++k) { putStruct(structByName({"A0VtolPad"}), cx + 1 + (k % 2) * 2, cy - 2 + (k / 2) * 3, 0, player); }
+		break;
+	case BK_TOWN:
+		if (tech >= 3)
+		{
+			STRUCTURE_STATS *city = structByName({"A0SettleCity"});
+			for (int k = 0; k < 4; ++k) { putStruct(city, cx - 3 + (k % 2) * 3, cy - 3 + (k / 2) * 3, 0, player); }
+		}
+		else
+		{
+			STRUCTURE_STATS *hut = structByName({"A0BaBaHut"});
+			for (int k = 0; k < 6; ++k) { putStruct(hut, cx - 2 + (k % 3) * 2, cy - 2 + (k / 3) * 3, static_cast<uint16_t>((k * 0x4000) & 0xffff), player); }
+		}
+		break;
+	default: break;
+	}
+	bMultiMessages = oldMulti;
+	debug(LOG_INFO, "Eroberungskarte: Basenart %d (Technik %d) fuer Spieler %u bei (%d, %d) aufgebaut", kind, tech, player, cx, cy);
+	return at;
+}
+
 } // namespace
 
 namespace modconquestui
@@ -1164,6 +1511,21 @@ void tick()
 			for (const Army &a : s_armies) { if (a.sector == s_battle) { spawnArmyUnits(a, selectedPlayer); } }
 		}
 		else if (s_battleArmy >= 0 && s_battleArmy < static_cast<int>(s_armies.size())) { spawnArmyUnits(s_armies[static_cast<size_t>(s_battleArmy)], selectedPlayer); }
+	}
+	if (!s_kindPlaced && gameTime > 2600)
+	{
+		s_kindPlaced = true;
+		if (s_battle >= 0 && s_battle < static_cast<int>(s_d.sectors.size()))
+		{
+			const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
+			if (isBase(s_battle) && s_battle != s_d.hq[1] && q.kind != BK_BASE)
+			{
+				const Vector2i at = placeBaseKind(q.kind, s_c.tech, selectedPlayer);
+				if (s_inspect && at.x >= 0) { setViewPos(static_cast<UDWORD>(at.x), static_cast<UDWORD>(at.y), true); }   // Besichtigung: Blick auf den Aufbau
+			}
+			// Sensor-/Feuerbasis von New Paradigm im angegriffenen Sektor: beim Gegner (Platz 2) aufbauen
+			else if (q.base && q.baseOwner == 2 && q.owner == 2 && !s_inspect) { placeBaseKind(q.kind, techOf(2), selectedPlayer == 0 ? 1u : 0u); }
+		}
 	}
 	if (s_powerSet) { s_lastPower = getPower(selectedPlayer); }
 }
@@ -1284,7 +1646,7 @@ bool titleReturn()
 
 struct WzConquestTitleUI::Texts
 {
-	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark, inspectBtn;
+	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark, inspectBtn, hintLine, kindBtn[BK_COUNT];
 };
 
 WzConquestTitleUI::WzConquestTitleUI() : texts(std::make_unique<Texts>())
@@ -1472,7 +1834,7 @@ TITLECODE WzConquestTitleUI::run()
 					if (inBtn(pb[2], x, y))
 					{
 						if (sa.target >= 0) { showMsg(_("The strike force is already on the move.")); }
-						else if (!isBase(sa.sector)) { showMsg(_("Airlifts start from a base or the headquarters.")); }
+						else if (!airliftFrom(sa.sector)) { showMsg(_("Airlifts start from a base, an air base or the headquarters.")); }
 						else if (s_c.power < AIRLIFT_COST) { showMsg(astringf(_("An airlift needs %d energy."), AIRLIFT_COST)); }
 						else { s_airliftMode = !s_airliftMode; showMsg(s_airliftMode ? astringf(_("Airlift: click a sector up to %d sectors away."), AIRLIFT_RANGE) : std::string(_("Airlift cancelled."))); }
 					}
@@ -1513,22 +1875,31 @@ TITLECODE WzConquestTitleUI::run()
 				{
 					// eigener Sektor ohne Basis: Basis bauen
 					Sector &bs = s_d.sectors[static_cast<size_t>(selected)];
-					const auto pb = panelButtons(pr, 1);
-					if (inBtn(pb[0], x, y))
+					if (bs.baseReady > 0.0)
 					{
-						if (bs.baseReady > 0.0) { showMsg(astringf(_("The base in %s is ready on day %d."), bs.name.c_str(), static_cast<int>(bs.baseReady))); }
-						else if (s_c.power < BASE_COST) { showMsg(astringf(_("A base needs %d energy."), BASE_COST)); }
-						else
+						if (inBtn(panelButtons(pr, 1)[0], x, y)) { showMsg(astringf(_("The %s in %s is ready on day %d."), gettext(BASE_NAME[std::clamp(bs.kind, 0, BK_COUNT - 1)]), bs.name.c_str(), static_cast<int>(bs.baseReady))); }
+					}
+					else
+					{
+						const auto pb = panelButtons(pr, BK_COUNT);
+						for (int k = 0; k < BK_COUNT; ++k)
 						{
-							s_c.power -= BASE_COST;
-							bs.baseReady = s_c.day + BASE_DAYS;
-							saveState();
-							textsFor = -2;
-							showMsg(astringf(_("Base construction in %s started - ready on day %d."), bs.name.c_str(), static_cast<int>(bs.baseReady)));
+							if (!inBtn(pb[static_cast<size_t>(k)], x, y)) { continue; }
+							if (s_c.power < BASE_KIND_COST[k]) { showMsg(astringf(_("A %s needs %d energy."), gettext(BASE_NAME[k]), BASE_KIND_COST[k])); }
+							else
+							{
+								s_c.power -= BASE_KIND_COST[k];
+								bs.baseReady = s_c.day + BASE_KIND_DAYS[k];
+								bs.kind = k;
+								bs.baseOwner = 1;
+								saveState();
+								textsFor = -2;
+								showMsg(astringf(_("Construction of a %s in %s started - ready on day %d."), gettext(BASE_NAME[k]), bs.name.c_str(), static_cast<int>(bs.baseReady)));
+							}
 						}
 					}
 				}
-				else
+				else if (canRaise(selected))
 				{
 					const auto pb = panelButtons(pr, AT_COUNT);
 					for (int t = 0; t < AT_COUNT; ++t)
@@ -1933,14 +2304,55 @@ void WzConquestTitleUI::render()
 		for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
 		{
 			const Sector &bs = s_d.sectors[static_cast<size_t>(i)];
-			if (bs.owner != 1 || (!bs.base && bs.baseReady <= 0.0) || i == s_d.hq[1]) { continue; }
 			float x0, y0, x1, y1; sectorRect(l, i, x0, y0, x1, y1);
-			const float sw = x1 - x0, bx1 = x1 - sw * 0.08f, by1 = y1 - sw * 0.08f, bx0 = bx1 - sw * 0.22f, by0 = by1 - sw * 0.18f;
+			// (04.12.) Beschuss: rote Schraffur, je staerker desto deutlicher
+			if (bs.shelled > 0 && (bs.owner == 1 || seenBy(1, i) || nextTo(i, 1)))
+			{
+				std::vector<glm::ivec4> hs;
+				const float sw0 = x1 - x0;
+				for (float t = 0.2f; t < 2.f; t += 0.3f)
+				{
+					const float ax = x0 + sw0 * std::min(t, 1.f), ay = y0 + sw0 * std::max(0.f, t - 1.f), bx = x0 + sw0 * std::max(0.f, t - 1.f), by = y0 + sw0 * std::min(t, 1.f);
+					hs.push_back(glm::ivec4(static_cast<int>(ax), static_cast<int>(ay), static_cast<int>(bx), static_cast<int>(std::min(by, y1))));
+				}
+				iV_Lines(hs, rgba(255, 70, 50, static_cast<UBYTE>(70 + 2 * bs.shelled)));
+			}
+			const bool mine = bs.owner == 1 && bs.baseOwner == 1 && (bs.base || bs.baseReady > 0.0) && i != s_d.hq[1];
+			const bool theirs = enemyBaseVisible(i);
+			if (!mine && !theirs) { continue; }
+			const float sw = x1 - x0, bx1 = x1 - sw * 0.06f, by1 = y1 - sw * 0.06f, bx0 = bx1 - sw * 0.30f, by0 = by1 - sw * 0.24f;   // (04.12.) groesser: Basenart erkennbar
+			const PIELIGHT fg = theirs ? rgba(255, 210, 140, 255) : rgba(200, 255, 210, 255);
 			if (bs.base)
 			{
-				pie_DrawRoundedBox(bx0, by0, bx1, by1, rgba(30, 80, 46, 230), 1.f, rgba(200, 255, 210, 240), 1.5f);
-				const int mx = static_cast<int>((bx0 + bx1) / 2.f);
-				iV_Lines({glm::ivec4(mx, static_cast<int>(by0) - 8, mx, static_cast<int>(by0)), glm::ivec4(mx, static_cast<int>(by0) - 8, mx + 6, static_cast<int>(by0) - 5), glm::ivec4(mx + 6, static_cast<int>(by0) - 5, mx, static_cast<int>(by0) - 3)}, rgba(200, 255, 210, 255));
+				pie_DrawRoundedBox(bx0, by0, bx1, by1, theirs ? rgba(110, 60, 10, 230) : rgba(30, 80, 46, 230), 1.f, fg, 1.5f);
+				const int mx = static_cast<int>((bx0 + bx1) / 2.f), my = static_cast<int>((by0 + by1) / 2.f);
+				const int u = std::max(2, static_cast<int>((bx1 - bx0) / 6.f));
+				std::vector<glm::ivec4> sym;
+				switch (bs.kind)
+				{
+				case BK_SENSOR:   // Mast mit Funkwellen
+					sym = {glm::ivec4(mx, my + 2 * u, mx, my - u), glm::ivec4(mx - 2 * u, my - 2 * u, mx - u, my - u), glm::ivec4(mx + 2 * u, my - 2 * u, mx + u, my - u),
+					       glm::ivec4(mx - u, my + 2 * u, mx + u, my + 2 * u)};
+					break;
+				case BK_FIRE:     // Viererbatterie: vier Rohre schraeg nach oben
+					for (int k = 0; k < 4; ++k) { const int ox = mx - 2 * u + k * u + u / 2; sym.push_back(glm::ivec4(ox - u / 2, my + u, ox + u / 2, my - u)); }
+					sym.push_back(glm::ivec4(mx - 2 * u, my + u + 1, mx + 2 * u, my + u + 1));
+					break;
+				case BK_AIR:      // Flugzeug von oben
+					sym = {glm::ivec4(mx, my - 2 * u, mx, my + 2 * u), glm::ivec4(mx - 2 * u, my, mx + 2 * u, my), glm::ivec4(mx - u, my + 2 * u, mx + u, my + 2 * u)};
+					break;
+				case BK_TOWN:     // zwei Haeuser (ab T3 hoeher)
+				{
+					const int hh = s_c.tech >= 3 ? 2 * u : u;
+					sym = {glm::ivec4(mx - 2 * u, my + u, mx - 2 * u, my + u - hh), glm::ivec4(mx - 2 * u, my + u - hh, mx - u / 2, my + u - hh - u), glm::ivec4(mx - u / 2, my + u - hh - u, mx - u / 2, my + u),
+					       glm::ivec4(mx + u / 2, my + u, mx + u / 2, my), glm::ivec4(mx + u / 2, my, mx + 2 * u, my - u), glm::ivec4(mx + 2 * u, my - u, mx + 2 * u, my + u), glm::ivec4(mx - 2 * u, my + u, mx + 2 * u, my + u)};
+					break;
+				}
+				default:          // Basis: Fahne
+					sym = {glm::ivec4(mx, static_cast<int>(by0) - 8, mx, static_cast<int>(by0)), glm::ivec4(mx, static_cast<int>(by0) - 8, mx + 6, static_cast<int>(by0) - 5), glm::ivec4(mx + 6, static_cast<int>(by0) - 5, mx, static_cast<int>(by0) - 3)};
+					break;
+				}
+				iV_Lines(sym, fg);
 			}
 			else
 			{
@@ -1951,6 +2363,32 @@ void WzConquestTitleUI::render()
 					dash.push_back(glm::ivec4(static_cast<int>(bx0 + (bx1 - bx0) * t), static_cast<int>(by1), static_cast<int>(bx0 + (bx1 - bx0) * (t + 0.12f)), static_cast<int>(by1)));
 				}
 				iV_Lines(dash, rgba(200, 255, 210, 220));
+			}
+		}
+	}
+	// --- (04.12.) gewaehlte Sensor-/Feuer-/Flugbasis: Reichweite als Rahmen, Ziele der Feuerbasis mit Fadenkreuz
+	if (built && selected >= 0 && selected < static_cast<int>(s_d.sectors.size()))
+	{
+		const Sector &q = s_d.sectors[static_cast<size_t>(selected)];
+		const bool visible = (q.owner == 1 && q.baseOwner == 1) || enemyBaseVisible(selected);
+		if (q.base && visible && (q.kind == BK_SENSOR || q.kind == BK_FIRE || q.kind == BK_AIR))
+		{
+			const int r = q.kind == BK_SENSOR ? sensorRange(q.baseOwner) : (q.kind == BK_FIRE ? fireRange(q.baseOwner) : AIR_RANGE);
+			const int c0 = std::max(0, q.c - r), c1 = std::min(s_d.cols - 1, q.c + r), r0 = std::max(0, q.r - r), r1 = std::min(s_d.rows - 1, q.r + r);
+			float ax0, ay0, ax1, ay1, bx0, by0, bx1, by1;
+			sectorRect(l, r0 * s_d.cols + c0, ax0, ay0, ax1, ay1);
+			sectorRect(l, r1 * s_d.cols + c1, bx0, by0, bx1, by1);
+			const PIELIGHT rc = q.kind == BK_FIRE ? rgba(255, 120, 80, 230) : (q.kind == BK_SENSOR ? rgba(120, 220, 255, 230) : rgba(200, 200, 255, 230));
+			pie_DrawRoundedBox(ax0, ay0, bx1, by1, rgba(0, 0, 0, 0), 2.f, rc, 2.f);
+			if (q.kind == BK_FIRE)
+			{
+				for (int t : fireTargets(selected))
+				{
+					float tx0, ty0, tx1, ty1; sectorRect(l, t, tx0, ty0, tx1, ty1);
+					const int cx = static_cast<int>((tx0 + tx1) / 2.f), cy = static_cast<int>((ty0 + ty1) / 2.f), rr = static_cast<int>((tx1 - tx0) * 0.3f);
+					iV_Lines({glm::ivec4(cx - rr, cy, cx + rr, cy), glm::ivec4(cx, cy - rr, cx, cy + rr)}, rgba(255, 90, 60, 240));
+					pie_DrawRoundedBox(static_cast<float>(cx - rr / 2), static_cast<float>(cy - rr / 2), static_cast<float>(cx + rr / 2), static_cast<float>(cy + rr / 2), rgba(0, 0, 0, 0), static_cast<float>(rr / 2), rgba(255, 90, 60, 240), 1.5f);
+				}
 			}
 		}
 	}
@@ -2107,13 +2545,15 @@ void WzConquestTitleUI::render()
 		const auto pb = panelButtons(pr, 3);
 		drawBtn(pb[0], _("Reinforce"), sa.size < 4 && sa.target < 0, rgba(40, 90, 50, 235), rgba(60, 130, 70, 245), texts->armyBtn[0], font_regular_bold);
 		drawBtn(pb[1], sa.size > 1 ? _("Reduce") : _("Disband"), true, rgba(60, 50, 40, 235), rgba(100, 80, 60, 245), texts->armyBtn[1], font_regular_bold);
-		drawBtn(pb[2], s_airliftMode ? _("Airlift: pick") : _("Airlift"), sa.target < 0 && isBase(sa.sector), s_airliftMode ? rgba(120, 100, 30, 240) : rgba(40, 60, 90, 235), rgba(70, 100, 140, 245), texts->armyBtn[2], font_regular_bold);
+		drawBtn(pb[2], s_airliftMode ? _("Airlift: pick") : _("Airlift"), sa.target < 0 && airliftFrom(sa.sector), s_airliftMode ? rgba(120, 100, 30, 240) : rgba(40, 60, 90, 235), rgba(70, 100, 140, 245), texts->armyBtn[2], font_regular_bold);
 	}
 	else if (info >= 0 && s_d.sectors[static_cast<size_t>(info)].land >= 0.15f)
 	{
 		const Sector &s = s_d.sectors[static_cast<size_t>(info)];
-		const bool isHQ = info == selected && isBase(info);
+		const bool ownBase = info == selected && isBase(info);
+		const bool isHQ = ownBase && canRaise(info);   // Verbaende aufstellen nur am Hauptquartier und an normalen Basen
 		const bool canBuildBase = info == selected && s.owner == 1 && !isBase(info);
+		int hoverKind = -1;   // Bau-Knopf unter der Maus: Erklaerung statt Zeile 5
 		const bool special = info == s_special.sector;
 		if (textsFor != info)
 		{
@@ -2127,8 +2567,7 @@ void WzConquestTitleUI::render()
 			{
 				texts->infoLines[4].setText(WzString::fromUtf8(astringf(_("Special mission: %s (to day %d)"), gettext(SPECIAL_NAME[s_special.type]), static_cast<int>(s_special.until))), font_regular);
 			}
-			else texts->infoLines[4].setText(WzString::fromUtf8(s.owner == 1 ? (info == s_d.hq[1] ? std::string(_("Headquarters: raise a company below")) : (s.base ? std::string(_("Base: raise a company below")) : (s.baseReady > 0.0 ? astringf(_("Base under construction (day %d)"), static_cast<int>(s.baseReady)) : astringf(_("Land: %d %%"), static_cast<int>(s.land * 100.f + 0.5f)))))
-			                                                         : std::string(_("Select a strike force, then click here"))), font_regular);
+			else texts->infoLines[4].setText(WzString::fromUtf8(sectorStatus(info)), font_regular);
 		}
 		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || (special && info == selected));
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
@@ -2138,7 +2577,23 @@ void WzConquestTitleUI::render()
 		float ty = py + 10.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f;
 		texts->infoName.render(px + 22.f, ty, rgba(150, 255, 170, 255));
 		ty += 10.f;
-		for (auto &t : texts->infoLines) { ty += lh; t.render(px + 22.f, ty, rgba(200, 236, 210, 255)); }
+		if (canBuildBase && s.baseReady <= 0.0)
+		{
+			const auto pbk = panelButtons(pr, BK_COUNT);
+			for (int k = 0; k < BK_COUNT; ++k) { if (inBtn(pbk[static_cast<size_t>(k)], mxp, myp)) { hoverKind = k; } }
+		}
+		for (int li = 0; li < 5; ++li)
+		{
+			ty += lh;
+			if (li == 4 && hoverKind >= 0)
+			{
+				texts->hintLine.setText(WzString::fromUtf8(baseKindHint(hoverKind)), font_regular);
+				if (static_cast<float>(texts->hintLine.width()) > pr.x1 - px - 30.f) { texts->hintLine.setText(WzString::fromUtf8(baseKindHint(hoverKind)), font_small); }
+				texts->hintLine.render(px + 22.f, ty, rgba(255, 236, 170, 255));
+				continue;
+			}
+			texts->infoLines[li].render(px + 22.f, ty, rgba(200, 236, 210, 255));
+		}
 		if (special && info == selected)
 		{
 			const int an = armyNear(info);
@@ -2149,11 +2604,22 @@ void WzConquestTitleUI::render()
 		}
 		if (canBuildBase)
 		{
-			const auto pb = panelButtons(pr, 1);
-			drawBtn(pb[0], s.baseReady > 0.0 ? astringf(_("Base ready on day %d"), static_cast<int>(s.baseReady)) : astringf(_("Build base (%d energy, %d days)"), BASE_COST, BASE_DAYS),
-			        s.baseReady <= 0.0 && s_c.power >= BASE_COST, rgba(50, 70, 40, 235), rgba(80, 110, 60, 245), texts->armyBtn[0], font_regular_bold);
+			if (s.baseReady > 0.0)
+			{
+				const auto pb = panelButtons(pr, 1);
+				drawBtn(pb[0], astringf(_("%s ready on day %d"), gettext(BASE_NAME[std::clamp(s.kind, 0, BK_COUNT - 1)]), static_cast<int>(s.baseReady)), false, rgba(50, 70, 40, 235), rgba(80, 110, 60, 245), texts->armyBtn[0], font_regular_bold);
+			}
+			else
+			{
+				// (04.12.) Basenart waehlen: Basis, Sensor-, Feuer-, Flugbasis, Siedlung (Zeigen erklaert Kosten und Wirkung)
+				const auto pb = panelButtons(pr, BK_COUNT);
+				for (int k = 0; k < BK_COUNT; ++k)
+				{
+					drawBtn(pb[static_cast<size_t>(k)], gettext(BASE_SHORT[k]), s_c.power >= BASE_KIND_COST[k], rgba(50, 70, 40, 235), rgba(80, 110, 60, 245), texts->kindBtn[k], font_small);
+				}
+			}
 		}
-		if (isHQ && s.owner == 1)
+		if (ownBase)
 		{
 			drawBtn(inspectButton(pr), _("Inspect base"), true, rgba(30, 60, 80, 235), rgba(60, 110, 140, 245), texts->inspectBtn, font_regular_bold);
 		}
