@@ -78,7 +78,11 @@ struct Sector
 	std::string name, terrain;
 	int owner = 0;
 	int oil = 0;                                   // Oelfelder im Sektor (Einkommen je Tag, solange gehalten)
+	bool base = false;                             // (Konzept "In verschiedenen Zonen Basen bauen") eigene Basis: Verbaende aufstellen, Verteidigung
+	double baseReady = 0.0;                        // Basis im Bau, fertig an diesem Tag
 };
+const int BASE_COST = 1500;
+const int BASE_DAYS = 3;
 
 struct Owner
 {
@@ -240,6 +244,12 @@ void saveState()
 	nlohmann::json own = nlohmann::json::array();
 	for (const auto &s : s_d.sectors) { own.push_back(s.owner); }
 	j["owners"] = own;
+	nlohmann::json bs = nlohmann::json::array();
+	for (size_t i = 0; i < s_d.sectors.size(); ++i)
+	{
+		if (s_d.sectors[i].base || s_d.sectors[i].baseReady > 0.0) { bs.push_back({{"s", static_cast<int>(i)}, {"ready", s_d.sectors[i].base ? 0.0 : s_d.sectors[i].baseReady}}); }
+	}
+	j["bases"] = bs;
 	j["camp"] = {{"day", s_c.day}, {"speed", s_c.speed}, {"power", s_c.power}, {"manpower", s_c.manpower}, {"lastEnemyDay", s_c.lastEnemyDay},
 	             {"alert", s_c.alert}, {"fight", s_fight}, {"tech", s_c.tech}, {"researchUntil", s_c.researchUntil}};
 	nlohmann::json ar = nlohmann::json::array();
@@ -249,6 +259,7 @@ void saveState()
 	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}}); }
 	j["enemy"] = en;
 	j["alertSize"] = s_alertSize;
+	j["hq"] = {s_d.hq[1], s_d.hq[2]};
 	PHYSFS_mkdir("userdata");
 	saveJSONToFile(j, FILE_STATE);
 }
@@ -303,6 +314,17 @@ void loadState()
 		if (ea.target >= 0 && ea.target < static_cast<int>(s_d.sectors.size()) && ea.from >= 0 && ea.from < static_cast<int>(s_d.sectors.size())) { s_enemy.push_back(ea); }
 	}
 	s_alertSize = j->value("alertSize", 1);
+	if (j->contains("hq") && (*j)["hq"].is_array() && (*j)["hq"].size() == 2)
+	{
+		s_d.hq[1] = (*j)["hq"][0].get<int>(); s_d.hq[2] = (*j)["hq"][1].get<int>();
+	}
+	for (const auto &b : j->value("bases", nlohmann::json::array()))
+	{
+		const int i = b.value("s", -1);
+		if (i < 0 || i >= static_cast<int>(s_d.sectors.size())) { continue; }
+		const double r = b.value("ready", 0.0);
+		if (r > 0.0) { s_d.sectors[static_cast<size_t>(i)].baseReady = r; } else { s_d.sectors[static_cast<size_t>(i)].base = true; }
+	}
 }
 
 bool loadData()
@@ -360,12 +382,19 @@ void ensureTextures()
 // Hauptquartiere: der Sektor jedes Besitzers, der am weitesten innen liegt (die meisten gleichen Nachbarn), bei Gleichstand der erste
 void findHQs()
 {
-	for (int o = 0; o < 3; ++o) { s_d.hq[o] = -1; }
+	// ein Hauptquartier bleibt, wo es ist, solange der Sektor dem Besitzer gehoert; sonst zieht es in den innersten Sektor um
+	std::array<bool, 3> keep = {false, false, false};
+	for (int o = 1; o <= 2; ++o)
+	{
+		const int h = s_d.hq[o];
+		keep[static_cast<size_t>(o)] = h >= 0 && h < static_cast<int>(s_d.sectors.size()) && s_d.sectors[static_cast<size_t>(h)].owner == o;
+		if (!keep[static_cast<size_t>(o)]) { s_d.hq[o] = -1; }
+	}
 	std::array<int, 3> best = {-1, -1, -1};
 	for (size_t i = 0; i < s_d.sectors.size(); ++i)
 	{
 		const Sector &s = s_d.sectors[i];
-		if (s.owner < 1 || s.owner > 2) { continue; }
+		if (s.owner < 1 || s.owner > 2 || keep[static_cast<size_t>(s.owner)]) { continue; }
 		int n = 0;
 		for (int dr = -1; dr <= 1; ++dr)
 		{
@@ -400,6 +429,13 @@ const std::string &ownerName(int o)
 {
 	static const std::string none = "?";
 	return o >= 0 && o < static_cast<int>(s_d.owners.size()) ? s_d.owners[static_cast<size_t>(o)].name : none;
+}
+
+bool isBase(int idx)
+{
+	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size())) { return false; }
+	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+	return s.owner == 1 && (s.base || idx == s_d.hq[1]);
 }
 
 int incomePerDay()
@@ -535,6 +571,11 @@ void advanceClock()
 	{
 		s_c.power += incomePerDay();
 		s_c.manpower += ownedBy(1);
+		for (Sector &bs : s_d.sectors)
+		{
+			if (bs.owner != 1) { bs.base = false; bs.baseReady = 0.0; continue; }   // erobert/verloren: Basis weg
+			if (bs.baseReady > 0.0 && static_cast<double>(d) >= bs.baseReady) { bs.base = true; bs.baseReady = 0.0; showMsg(astringf(_("The base in %s is ready."), bs.name.c_str())); }
+		}
 		if (s_c.researchUntil > 0.0 && static_cast<double>(d) >= s_c.researchUntil && s_c.tech < 4)
 		{
 			s_c.tech++;
@@ -585,7 +626,7 @@ int autoChance(int idx, bool defend, int army = -1)
 	}
 	const int allot = defend ? ATTACK_ALLOT : std::min(s_c.power, ATTACK_ALLOT);
 	float c = 0.55f + 0.15f * (static_cast<float>(allot) / static_cast<float>(ATTACK_ALLOT) - 0.5f);
-	if (defend) { c += 0.05f - 0.06f * static_cast<float>(s_alertSize - 1); }   // Verteidiger im Vorteil, groessere Angreifer schwerer
+	if (defend) { c += 0.05f - 0.06f * static_cast<float>(s_alertSize - 1) + (isBase(idx) ? 0.10f : 0.f); }   // Verteidiger im Vorteil, groessere Angreifer schwerer
 	else if (s.owner == 2) { c -= 0.15f + 0.03f * static_cast<float>(enemyNeighbours(idx)); }
 	else { c += 0.10f; }                                      // Scavenger sind schwaecher
 	if (s.terrain == "Mountains") { c += defend ? 0.05f : -0.05f; }
@@ -693,7 +734,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	const char *diff = np ? (nb >= 4 ? "Hard" : "Medium") : "Easy";
 	nlohmann::json j = nlohmann::json::object();
 	j["challenge"] = {{"name", astringf("Conquest: %s", s.name.c_str())}, {"description", astringf("Battle for sector %c%d", 'A' + s.c, s.r + 1)},
-	                  {"difficulty", diff}, {"map", map}, {"maxPlayers", 2}, {"bases", np ? 2 : 1}, {"powerLevel", 2},
+	                  {"difficulty", diff}, {"map", map}, {"maxPlayers", 2}, {"bases", (np || (defend && isBase(idx))) ? 2 : 1}, {"powerLevel", 2},
 	                  {"scavengers", np ? 0 : 2}, {"techLevel", s_c.tech}, {"version", 2}};
 	j["locked"] = {{"position", true}};
 	j["player_0"] = {{"team", 0}, {"position", 0}};
@@ -1156,7 +1197,8 @@ TITLECODE WzConquestTitleUI::run()
 		int hit = -1;
 		for (int i = 0; i < BTN_COUNT; ++i) { if (x >= b[i].x0 && x < b[i].x1 && y >= b[i].y0 && y < b[i].y1) { hit = i; } }
 		// Info-Fenster: Verband verstaerken/verkleinern bzw. am Hauptquartier einen Verband aufstellen
-		if (hit < 0 && (s_selArmy >= 0 || (selected >= 0 && selected == s_d.hq[1])))
+		const bool ownSel = selected >= 0 && selected < static_cast<int>(s_d.sectors.size()) && s_d.sectors[static_cast<size_t>(selected)].owner == 1;
+		if (hit < 0 && (s_selArmy >= 0 || ownSel))
 		{
 			const PanelRect pr = infoPanel(l, true);
 			if (x >= pr.x0 && x < pr.x1 && y >= pr.y0 && y < pr.y1)
@@ -1196,6 +1238,25 @@ TITLECODE WzConquestTitleUI::run()
 						}
 						saveState();
 						textsFor = -2;
+					}
+				}
+				else if (!isBase(selected))
+				{
+					// eigener Sektor ohne Basis: Basis bauen
+					Sector &bs = s_d.sectors[static_cast<size_t>(selected)];
+					const auto pb = panelButtons(pr, 1);
+					if (inBtn(pb[0], x, y))
+					{
+						if (bs.baseReady > 0.0) { showMsg(astringf(_("The base in %s is ready on day %d."), bs.name.c_str(), static_cast<int>(bs.baseReady))); }
+						else if (s_c.power < BASE_COST) { showMsg(astringf(_("A base needs %d energy."), BASE_COST)); }
+						else
+						{
+							s_c.power -= BASE_COST;
+							bs.baseReady = s_c.day + BASE_DAYS;
+							saveState();
+							textsFor = -2;
+							showMsg(astringf(_("Base construction in %s started - ready on day %d."), bs.name.c_str(), static_cast<int>(bs.baseReady)));
+						}
 					}
 				}
 				else
@@ -1554,6 +1615,33 @@ void WzConquestTitleUI::render()
 			pie_UniTransBoxFill(r.x0, r.y1 + 2.f, r.x0 + bw, r.y1 + 5.f, a.strength > 60 ? rgba(110, 230, 120, 240) : (a.strength > 30 ? rgba(240, 200, 80, 240) : rgba(240, 90, 70, 240)));
 		}
 	}
+	// --- eigene Basen: kleines Festungszeichen unten rechts im Sektor (im Bau: gestrichelt)
+	if (built)
+	{
+		for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+		{
+			const Sector &bs = s_d.sectors[static_cast<size_t>(i)];
+			if (bs.owner != 1 || (!bs.base && bs.baseReady <= 0.0) || i == s_d.hq[1]) { continue; }
+			float x0, y0, x1, y1; sectorRect(l, i, x0, y0, x1, y1);
+			const float sw = x1 - x0, bx1 = x1 - sw * 0.08f, by1 = y1 - sw * 0.08f, bx0 = bx1 - sw * 0.22f, by0 = by1 - sw * 0.18f;
+			if (bs.base)
+			{
+				pie_DrawRoundedBox(bx0, by0, bx1, by1, rgba(30, 80, 46, 230), 1.f, rgba(200, 255, 210, 240), 1.5f);
+				const int mx = static_cast<int>((bx0 + bx1) / 2.f);
+				iV_Lines({glm::ivec4(mx, static_cast<int>(by0) - 8, mx, static_cast<int>(by0)), glm::ivec4(mx, static_cast<int>(by0) - 8, mx + 6, static_cast<int>(by0) - 5), glm::ivec4(mx + 6, static_cast<int>(by0) - 5, mx, static_cast<int>(by0) - 3)}, rgba(200, 255, 210, 255));
+			}
+			else
+			{
+				std::vector<glm::ivec4> dash;
+				for (float t = 0.f; t < 1.f; t += 0.25f)
+				{
+					dash.push_back(glm::ivec4(static_cast<int>(bx0 + (bx1 - bx0) * t), static_cast<int>(by0), static_cast<int>(bx0 + (bx1 - bx0) * (t + 0.12f)), static_cast<int>(by0)));
+					dash.push_back(glm::ivec4(static_cast<int>(bx0 + (bx1 - bx0) * t), static_cast<int>(by1), static_cast<int>(bx0 + (bx1 - bx0) * (t + 0.12f)), static_cast<int>(by1)));
+				}
+				iV_Lines(dash, rgba(200, 255, 210, 220));
+			}
+		}
+	}
 	// --- Verbaende von New Paradigm im Anmarsch: rote Zeichen im Aufmarschsektor, Pfeil zum Ziel
 	if (built)
 	{
@@ -1690,7 +1778,8 @@ void WzConquestTitleUI::render()
 	else if (info >= 0 && s_d.sectors[static_cast<size_t>(info)].land >= 0.15f)
 	{
 		const Sector &s = s_d.sectors[static_cast<size_t>(info)];
-		const bool isHQ = info == selected && info == s_d.hq[1];
+		const bool isHQ = info == selected && isBase(info);
+		const bool canBuildBase = info == selected && s.owner == 1 && !isBase(info);
 		if (textsFor != info)
 		{
 			textsFor = info;
@@ -1699,10 +1788,10 @@ void WzConquestTitleUI::render()
 			texts->infoLines[1].setText(WzString::fromUtf8(astringf(_("Terrain: %s"), s.terrain.c_str())), font_regular);
 			texts->infoLines[2].setText(WzString::fromUtf8(astringf(_("Controlled by: %s"), ownerName(s.owner).c_str())), font_regular);
 			texts->infoLines[3].setText(WzString::fromUtf8(astringf(_("Oil fields: %d (+%d energy/day when held)"), s.oil, s.oil * INCOME_PER_OIL)), font_regular);
-			texts->infoLines[4].setText(WzString::fromUtf8(s.owner == 1 ? (info == s_d.hq[1] ? std::string(_("Headquarters: raise a company below")) : astringf(_("Land: %d %%"), static_cast<int>(s.land * 100.f + 0.5f)))
+			texts->infoLines[4].setText(WzString::fromUtf8(s.owner == 1 ? (info == s_d.hq[1] ? std::string(_("Headquarters: raise a company below")) : (s.base ? std::string(_("Base: raise a company below")) : (s.baseReady > 0.0 ? astringf(_("Base under construction (day %d)"), static_cast<int>(s.baseReady)) : astringf(_("Land: %d %%"), static_cast<int>(s.land * 100.f + 0.5f)))))
 			                                                         : std::string(_("Select a strike force, then click here"))), font_regular);
 		}
-		const PanelRect pr = infoPanel(l, isHQ);
+		const PanelRect pr = infoPanel(l, isHQ || canBuildBase);
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 		const float px = pr.x0, py = pr.y0, ph = pr.y1 - pr.y0;
 		pie_DrawRoundedBox(px, py, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
@@ -1711,6 +1800,12 @@ void WzConquestTitleUI::render()
 		texts->infoName.render(px + 22.f, ty, rgba(150, 255, 170, 255));
 		ty += 10.f;
 		for (auto &t : texts->infoLines) { ty += lh; t.render(px + 22.f, ty, rgba(200, 236, 210, 255)); }
+		if (canBuildBase)
+		{
+			const auto pb = panelButtons(pr, 1);
+			drawBtn(pb[0], s.baseReady > 0.0 ? astringf(_("Base ready on day %d"), static_cast<int>(s.baseReady)) : astringf(_("Build base (%d energy, %d days)"), BASE_COST, BASE_DAYS),
+			        s.baseReady <= 0.0 && s_c.power >= BASE_COST, rgba(50, 70, 40, 235), rgba(80, 110, 60, 245), texts->armyBtn[0], font_regular_bold);
+		}
 		if (isHQ)
 		{
 			const auto pb = panelButtons(pr, AT_COUNT);
