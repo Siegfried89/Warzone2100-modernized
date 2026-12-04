@@ -43,6 +43,7 @@
 #include "../loadsave.h"
 #include "../modconquest.h"
 #include "../multiplay.h"
+#include "../power.h"
 #include "multiplayer.h"
 
 #include <algorithm>
@@ -67,6 +68,7 @@ struct Sector
 	float lon = 0, lat = 0, land = 0;
 	std::string name, terrain;
 	int owner = 0;
+	int oil = 0;                                   // Oelfelder im Sektor (Einkommen je Tag, solange gehalten)
 };
 
 struct Owner
@@ -95,6 +97,34 @@ struct Data
 	std::vector<Stroke> strokes;
 };
 Data s_d;
+
+// (Konzept Feldzug-Modus, Bauabschnitt 3, 04.12.): durchgehende Zeit in Tagen (L1) mit Zeitknopf, gemeinsame Kasse aus gehaltenen
+// Oelfeldern (L4), Mannstaerke, Gegenangriffe von New Paradigm. Die Zeit laeuft nur auf der Karte (in der Schlacht steht sie).
+const UDWORD DAY_MS[4] = {0, 60000, 20000, 4000};   // angehalten / langsam / normal / sehr schnell
+const int INCOME_PER_OIL = 40;                      // Energie je Oelfeld und Tag
+const int ATTACK_ALLOT = 1500;                      // so viel Energie bekommt eine Schlacht aus der Kasse (Startkasse der Mission)
+const int ATTACK_MIN = 400;
+const int ATTACK_CREW = 50;                         // Mannstaerke, die eine Schlacht bindet
+const int ENEMY_EVERY_DAYS = 5;                     // New Paradigm greift alle 5 Tage an
+struct Camp
+{
+	double day = 1.0;
+	int speed = 2;
+	int power = 2000;
+	int manpower = 300;
+	int lastEnemyDay = 1;
+	int alert = -1;           // dieser eigene Sektor wird von New Paradigm angegriffen (Entscheidung: verteidigen / raeumen)
+	int allot = 0;            // Energie der laufenden Schlacht
+	int crew = 0;             // Mannstaerke der laufenden Schlacht
+	bool defend = false;      // laufende Schlacht ist eine Verteidigung
+};
+Camp s_c;
+UDWORD s_lastClock = 0;
+int s_lastPower = -1;          // Energie des Spielers in der laufenden Schlacht (fuer die Rueckbuchung)
+bool s_powerSet = false;
+bool s_zoomDefend = false;     // der Zoom fuehrt in eine Verteidigung
+int s_resumeSpeed = 2;         // Leertaste: Pause / weiter mit dieser Stufe
+UDWORD s_newClick = 0;         // "Neuer Feldzug" muss zweimal geklickt werden
 
 // Schlacht um einen Sektor (B3/B6): -1 = keine
 const char *const FILE_BATTLE = "userdata/conquest-battle.json";
@@ -134,6 +164,8 @@ void saveState()
 	nlohmann::json own = nlohmann::json::array();
 	for (const auto &s : s_d.sectors) { own.push_back(s.owner); }
 	j["owners"] = own;
+	j["camp"] = {{"day", s_c.day}, {"speed", s_c.speed}, {"power", s_c.power}, {"manpower", s_c.manpower}, {"lastEnemyDay", s_c.lastEnemyDay},
+	             {"alert", s_c.alert}};
 	PHYSFS_mkdir("userdata");
 	saveJSONToFile(j, FILE_STATE);
 }
@@ -154,6 +186,12 @@ void loadState()
 	if (own.size() == s_d.sectors.size())
 	{
 		for (size_t i = 0; i < own.size(); ++i) { s_d.sectors[i].owner = own[i].get<int>(); }
+	}
+	if (j->contains("camp") && (*j)["camp"].is_object())
+	{
+		const auto &c = (*j)["camp"];
+		s_c.day = c.value("day", 1.0); s_c.speed = std::clamp(c.value("speed", 2), 0, 3); s_c.power = c.value("power", 2000);
+		s_c.manpower = c.value("manpower", 300); s_c.lastEnemyDay = c.value("lastEnemyDay", 1); s_c.alert = c.value("alert", -1);
 	}
 }
 
@@ -183,7 +221,7 @@ bool loadData()
 	{
 		Sector s;
 		s.c = e.value("c", 0); s.r = e.value("r", 0); s.lon = e.value("lon", 0.f); s.lat = e.value("lat", 0.f); s.land = e.value("land", 0.f);
-		s.name = e.value("name", std::string()); s.terrain = e.value("terrain", std::string()); s.owner = e.value("owner", 0);
+		s.name = e.value("name", std::string()); s.terrain = e.value("terrain", std::string()); s.owner = e.value("owner", 0); s.oil = e.value("oil", 0);
 		s_d.sectors.push_back(s);
 	}
 	if (s_d.cols <= 0 || s_d.rows <= 0 || static_cast<int>(s_d.sectors.size()) != s_d.cols * s_d.rows || s_d.imgMap.empty())
@@ -265,12 +303,117 @@ int enemyNeighbours(int idx)
 	return n;
 }
 
+const std::string &ownerName(int o)
+{
+	static const std::string none = "?";
+	return o >= 0 && o < static_cast<int>(s_d.owners.size()) ? s_d.owners[static_cast<size_t>(o)].name : none;
+}
+
+int incomePerDay()
+{
+	int n = 0;
+	for (const Sector &s : s_d.sectors) { if (s.owner == 1) { n += s.oil * INCOME_PER_OIL; } }
+	return n;
+}
+
+int ownedBy(int o)
+{
+	int n = 0;
+	for (const Sector &s : s_d.sectors) { n += (s.owner == o && s.land >= 0.15f) ? 1 : 0; }
+	return n;
+}
+
+bool nextTo(int idx, int owner)
+{
+	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+	for (int dr = -1; dr <= 1; ++dr)
+	{
+		for (int dc = -1; dc <= 1; ++dc)
+		{
+			const int c = s.c + dc, r = s.r + dr;
+			if ((dc == 0 && dr == 0) || c < 0 || r < 0 || c >= s_d.cols || r >= s_d.rows) { continue; }
+			if (s_d.sectors[static_cast<size_t>(r * s_d.cols + c)].owner == owner) { return true; }
+		}
+	}
+	return false;
+}
+
+void showMsg(const std::string &m) { s_msg = m; s_msgTime = realTime; }
+
+// New Paradigm zieht: ein Nachbarsektor seines Gebiets wird angegriffen - eigene Sektoren 3x so oft wie Scavenger-Gebiet. Gegen den
+// Spieler: Meldung mit Wahl (verteidigen = Schlacht, raeumen = Sektor verloren); gegen Scavenger: abstrakt, 65 % Erfolg.
+void enemyTurn(int day)
+{
+	std::vector<int> cand;
+	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+	{
+		const Sector &s = s_d.sectors[static_cast<size_t>(i)];
+		if (s.owner == 2 || s.owner == 0 || s.land < 0.15f || !nextTo(i, 2)) { continue; }
+		for (int k = 0; k < (s.owner == 1 ? 3 : 1); ++k) { cand.push_back(i); }
+	}
+	if (cand.empty()) { return; }
+	uint32_t h = static_cast<uint32_t>(day) * 2654435761u ^ 0x5eed2100u;
+	h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+	const int t = cand[h % cand.size()];
+	Sector &s = s_d.sectors[static_cast<size_t>(t)];
+	if (s.owner == 1)
+	{
+		s_c.alert = t;
+		showMsg(astringf(_("New Paradigm attacks %s!"), s.name.c_str()));
+	}
+	else if ((h >> 8) % 100 < 65)
+	{
+		s.owner = 2;
+		findHQs();
+		showMsg(astringf(_("New Paradigm has taken %s from the scavengers."), s.name.c_str()));
+	}
+	else
+	{
+		showMsg(astringf(_("The scavengers in %s fought off New Paradigm."), s.name.c_str()));
+	}
+}
+
+// Zeit weiterlaufen lassen: je angebrochenem Tag Einkommen aus gehaltenen Oelfeldern und Mannstaerke (1 je eigenem Sektor)
+void advanceClock()
+{
+	const UDWORD now = realTime;
+	const UDWORD dt = s_lastClock == 0 ? 0 : std::min<UDWORD>(now - s_lastClock, 500);
+	s_lastClock = now;
+	if (s_c.speed <= 0 || s_c.alert >= 0 || ownedBy(1) == 0 || dt == 0) { return; }
+	const int before = static_cast<int>(s_c.day);
+	s_c.day += static_cast<double>(dt) / static_cast<double>(DAY_MS[s_c.speed]);
+	const int after = static_cast<int>(s_c.day);
+	for (int d = before + 1; d <= after; ++d)
+	{
+		s_c.power += incomePerDay();
+		s_c.manpower += ownedBy(1);
+		if (d - s_c.lastEnemyDay >= ENEMY_EVERY_DAYS)
+		{
+			s_c.lastEnemyDay = d;
+			enemyTurn(d);
+			if (s_c.alert >= 0) { s_c.day = static_cast<double>(d); break; }
+		}
+	}
+	if (after != before) { saveState(); }
+}
+
+void resetCampaign()
+{
+	if (PHYSFS_exists(FILE_STATE)) { PHYSFS_delete(FILE_STATE); }
+	s_c = Camp();
+	freeTextures();
+	s_d = Data();
+	loadData();
+}
+
 // (B3) Schlacht um den Sektor starten: Gefechtskarte nach dem Gelaende (Wueste/Hochebene -> Arizona, Gebirge/Wald -> Rockies), Gegner
 // nach dem Besitzer (Scavenger: leichte KI + Scavenger an, New Paradigm: mittlere/schwere KI mit Basis - schwerer, je mehr Nachbar-
 // sektoren ihm gehoeren). Startet wie das Testgelaende ohne Halt in den Spieleinstellungen.
-bool launchBattle(int idx, std::string &err)
+bool launchBattle(int idx, bool defend, std::string &err)
 {
 	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+	if (!defend && s_c.power < ATTACK_MIN) { err = astringf(_("Not enough energy for an attack (needs %d)"), ATTACK_MIN); return false; }
+	if (!defend && s_c.manpower < ATTACK_CREW) { err = astringf(_("Not enough manpower for an attack (needs %d)"), ATTACK_CREW); return false; }
 	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
 	rebuildSearchPath(mod_multiplay, true);
 	levShutDown();
@@ -300,8 +443,8 @@ bool launchBattle(int idx, std::string &err)
 	std::sort(maps.begin(), maps.end());
 	maps.erase(std::unique(maps.begin(), maps.end()), maps.end());
 	const std::string map = maps[static_cast<size_t>(s.c * 7 + s.r * 13) % maps.size()];
-	const bool np = s.owner == 2;
-	const int nb = enemyNeighbours(idx);
+	const bool np = defend || s.owner == 2;
+	const int nb = defend ? 4 : enemyNeighbours(idx);
 	const char *diff = np ? (nb >= 4 ? "Hard" : "Medium") : "Easy";
 	nlohmann::json j = nlohmann::json::object();
 	j["challenge"] = {{"name", astringf("Conquest: %s", s.name.c_str())}, {"description", astringf("Battle for sector %c%d", 'A' + s.c, s.r + 1)},
@@ -310,7 +453,7 @@ bool launchBattle(int idx, std::string &err)
 	j["locked"] = {{"position", true}};
 	j["player_0"] = {{"team", 0}, {"position", 0}};
 	j["player_1"] = {{"ai", "semperfi.js"}, {"difficulty", diff}, {"team", 1}, {"position", 1},
-	                 {"name", s.owner >= 0 && s.owner < static_cast<int>(s_d.owners.size()) ? s_d.owners[static_cast<size_t>(s.owner)].name : std::string("Enemy")}};
+	                 {"name", ownerName(defend ? 2 : s.owner)}};
 	PHYSFS_mkdir("userdata");
 	if (!saveJSONToFile(j, FILE_BATTLE)) { err = _("Could not write the battle setup"); return false; }
 	debug(LOG_INFO, "Eroberungskarte: Schlacht um %s (Sektor %c%d) auf %s, Gegner %s %s", s.name.c_str(), 'A' + s.c, s.r + 1, map.c_str(), np ? "New Paradigm" : "Scavenger", diff);
@@ -323,6 +466,14 @@ bool launchBattle(int idx, std::string &err)
 	s_battle = idx;
 	s_result = -1;
 	s_autostart = true;
+	s_c.defend = defend;
+	s_c.allot = defend ? std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)) : std::min(s_c.power, ATTACK_ALLOT);   // Verteidigung: Mindestkasse
+	s_c.power = std::max(0, s_c.power - std::min(s_c.power, s_c.allot));
+	s_c.crew = std::min(s_c.manpower, ATTACK_CREW);
+	s_c.manpower -= s_c.crew;
+	s_lastPower = -1;
+	s_powerSet = false;
+	saveState();
 	s_green = s.terrain == "Forest";
 	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
 	changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
@@ -363,7 +514,7 @@ void sectorRect(const Layout &l, int idx, float &x0, float &y0, float &x1, float
 }
 
 // Knoepfe in der unteren Leiste (selbst gezeichnet, Stil wie die Balken im Video)
-enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_COUNT };
+enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_COUNT };
 struct BtnRect { float x0, y0, x1, y1; };
 std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 {
@@ -372,9 +523,35 @@ std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 	const float w = std::max(120.f, static_cast<float>(l.W) * 0.105f), gap = 10.f;
 	b[BTN_BACK] = {20.f, y0, 20.f + w, y0 + h};
 	float x = static_cast<float>(l.W) - 20.f;
-	for (int i : {BTN_CLEAR, BTN_OWNERS, BTN_TOPO}) { b[static_cast<size_t>(i)] = {x - w, y0, x, y0 + h}; x -= w + gap; }
+	for (int i : {BTN_NEW, BTN_CLEAR, BTN_OWNERS, BTN_TOPO}) { b[static_cast<size_t>(i)] = {x - w, y0, x, y0 + h}; x -= w + gap; }
 	return b;
 }
+
+// Zeitknopf (L1): angehalten / langsam / normal / sehr schnell - in der unteren Leiste neben "Zurueck"
+std::array<BtnRect, 4> timeButtons(const Layout &l)
+{
+	std::array<BtnRect, 4> b;
+	const float h = static_cast<float>(l.barH) * 0.62f, y0 = static_cast<float>(l.H - l.barH) + (static_cast<float>(l.barH) - h) / 2.f;
+	const float w = std::max(46.f, h * 1.15f), gap = 6.f;
+	float x = 20.f + std::max(120.f, static_cast<float>(l.W) * 0.105f) + 40.f;   // rechts neben "Zurueck" (rechts liegen die anderen Knoepfe)
+	for (auto &r : b) { r = {x, y0, x + w, y0 + h}; x += w + gap; }
+	return b;
+}
+
+// Angriffsmeldung von New Paradigm: Fenster in der Mitte mit "Verteidigen" / "Raeumen"
+struct AlertRect { float x0, y0, x1, y1; BtnRect defend, yield; };
+AlertRect alertPanel(const Layout &l)
+{
+	AlertRect a;
+	const float w = std::max(520.f, static_cast<float>(l.W) * 0.37f), h = 200.f;
+	a.x0 = (static_cast<float>(l.W) - w) / 2.f; a.y0 = (static_cast<float>(l.H) - h) / 2.f; a.x1 = a.x0 + w; a.y1 = a.y0 + h;
+	const float bw = (w - 60.f) / 2.f, by0 = a.y1 - 60.f, by1 = a.y1 - 18.f;
+	a.defend = {a.x0 + 20.f, by0, a.x0 + 20.f + bw, by1};
+	a.yield = {a.x1 - 20.f - bw, by0, a.x1 - 20.f, by1};
+	return a;
+}
+
+bool inBtn(const BtnRect &r, int x, int y) { return x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1; }
 
 // Info-Fenster oben rechts im Kartenbild; mit Knopf "Angreifen" darunter, wenn ein fremder Sektor gewaehlt ist
 struct PanelRect { float x0, y0, x1, y1, bx0, by0, bx1, by1; };
@@ -383,7 +560,7 @@ PanelRect infoPanel(const Layout &l, bool withButton)
 	PanelRect r;
 	const float pw = std::max(300.f, static_cast<float>(l.W) * 0.24f), lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 	const float bh = withButton ? lh + 22.f : 0.f;
-	const float ph = static_cast<float>(iV_GetTextLineSize(font_large)) + 4.f * lh + 30.f + bh;
+	const float ph = static_cast<float>(iV_GetTextLineSize(font_large)) + 5.f * lh + 30.f + bh;
 	r.x0 = l.mx + l.mw - pw - 14.f; r.y0 = l.my + 14.f; r.x1 = r.x0 + pw; r.y1 = r.y0 + ph;
 	r.bx0 = r.x0 + 22.f; r.bx1 = r.x1 - 14.f; r.by1 = r.y1 - 10.f; r.by0 = r.by1 - (lh + 8.f);
 	return r;
@@ -417,9 +594,22 @@ bool battleGreen()
 	return s_battle >= 0 && s_green && challengeActive;
 }
 
+void tick()
+{
+	if (s_battle < 0 || !challengeActive || selectedPlayer >= MAX_PLAYERS) { return; }
+	// Startkasse der Schlacht = zugeteilte Energie (L4); danach laufend merken, was der Spieler hat (Rueckbuchung beim Verlassen)
+	if (!s_powerSet && gameTime > 1500)
+	{
+		setPower(selectedPlayer, s_c.allot);
+		s_powerSet = true;
+	}
+	if (s_powerSet) { s_lastPower = getPower(selectedPlayer); }
+}
+
 void onGameOver(bool won)
 {
 	if (s_battle < 0) { return; }
+	if (selectedPlayer < MAX_PLAYERS && s_powerSet) { s_lastPower = getPower(selectedPlayer); }
 	if (won) { s_result = 1; }
 	else if (s_result < 0) { s_result = 0; }
 }
@@ -434,22 +624,56 @@ bool titleReturn()
 	if (loadData() && idx < static_cast<int>(s_d.sectors.size()))
 	{
 		Sector &s = s_d.sectors[static_cast<size_t>(idx)];
-		const std::string before = s.owner >= 0 && s.owner < static_cast<int>(s_d.owners.size()) ? s_d.owners[static_cast<size_t>(s.owner)].name : std::string();
+		// Rueckbuchung (L4): was von der Zuteilung uebrig ist, kommt zurueck; was die Schlacht selbst dazu gefoerdert hat, zur Haelfte
+		const int endPower = s_lastPower < 0 ? s_c.allot : s_lastPower;
+		const int back = endPower <= s_c.allot ? endPower : s_c.allot + (endPower - s_c.allot) / 2;
+		s_c.power += back;
+		const std::string before = ownerName(s.owner);
 		if (s_result == 1)
 		{
-			s.owner = 1;
-			saveState();
-			findHQs();
-			s_msg = astringf(_("Victory! %s (sector %c%d) now belongs to %s."), s.name.c_str(), 'A' + s.c, s.r + 1, s_d.owners.size() > 1 ? s_d.owners[1].name.c_str() : "");
+			s_c.manpower += s_c.crew * 7 / 10;   // Sieg: 30 % der Mannschaft verloren
+			if (s_c.defend)
+			{
+				s_msg = astringf(_("%s held! New Paradigm was beaten back. Energy back: %d"), s.name.c_str(), back);
+			}
+			else
+			{
+				s.owner = 1;
+				s_msg = astringf(_("Victory! %s (sector %c%d) now belongs to %s. Energy back: %d"), s.name.c_str(), 'A' + s.c, s.r + 1, ownerName(1).c_str(), back);
+			}
 		}
 		else if (s_result == 0)
 		{
-			s_msg = astringf(_("Defeat - %s stays with %s."), s.name.c_str(), before.c_str());
+			s_c.manpower += s_c.crew * 3 / 10;   // Niederlage: 70 % verloren
+			if (s_c.defend)
+			{
+				s.owner = 2;
+				s_msg = astringf(_("Defeat - New Paradigm has taken %s."), s.name.c_str());
+			}
+			else
+			{
+				s_msg = astringf(_("Defeat - %s stays with %s."), s.name.c_str(), before.c_str());
+			}
 		}
 		else
 		{
-			s_msg = astringf(_("The battle for %s was broken off - nothing changes."), s.name.c_str());
+			s_c.manpower += s_c.crew;
+			if (s_c.defend)
+			{
+				s.owner = 2;
+				s_msg = astringf(_("The defence of %s was broken off - New Paradigm takes the sector."), s.name.c_str());
+			}
+			else
+			{
+				s_msg = astringf(_("The battle for %s was broken off - nothing changes. Energy back: %d"), s.name.c_str(), back);
+			}
 		}
+		s_c.allot = 0;
+		s_c.crew = 0;
+		s_c.defend = false;
+		s_c.alert = -1;
+		findHQs();
+		saveState();
 		s_msgTime = realTime;
 	}
 	s_result = -1;
@@ -459,7 +683,7 @@ bool titleReturn()
 
 struct WzConquestTitleUI::Texts
 {
-	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[4], noData, attack, msg;
+	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertBtn[2], banner;
 };
 
 WzConquestTitleUI::WzConquestTitleUI() : texts(std::make_unique<Texts>())
@@ -501,13 +725,51 @@ TITLECODE WzConquestTitleUI::run()
 			const int z = zoomSector;
 			zoomSector = -1;
 			std::string err;
-			if (!launchBattle(z, err)) { s_msg = err; s_msgTime = realTime; }
+			if (!launchBattle(z, s_zoomDefend, err)) { s_msg = err; s_msgTime = realTime; }
+		}
+		return TITLECODE_CONTINUE;
+	}
+	advanceClock();
+	if (keyPressed(KEY_SPACE))
+	{
+		if (s_c.speed > 0) { s_resumeSpeed = s_c.speed; s_c.speed = 0; }
+		else { s_c.speed = s_resumeSpeed; }
+	}
+	// Angriff von New Paradigm auf einen eigenen Sektor: erst entscheiden (die Zeit steht)
+	if (s_c.alert >= 0 && s_c.alert < static_cast<int>(s_d.sectors.size()))
+	{
+		if (mouseReleased(MOUSE_LMB))
+		{
+			const AlertRect a = alertPanel(l);
+			if (inBtn(a.defend, x, y))
+			{
+				selected = s_c.alert;
+				selectTime = realTime;
+				s_zoomDefend = true;
+				zoomSector = s_c.alert;
+				zoomStart = realTime;
+			}
+			else if (inBtn(a.yield, x, y))
+			{
+				Sector &as = s_d.sectors[static_cast<size_t>(s_c.alert)];
+				as.owner = 2;
+				s_c.alert = -1;
+				findHQs();
+				saveState();
+				textsFor = -2;
+				showMsg(astringf(_("%s was evacuated - New Paradigm takes the sector."), as.name.c_str()));
+			}
 		}
 		return TITLECODE_CONTINUE;
 	}
 	if (keyPressed(KEY_T)) { showRelief = !showRelief; }
 	if (mouseReleased(MOUSE_LMB))
 	{
+		const auto tb = timeButtons(l);
+		for (int i = 0; i < 4; ++i)
+		{
+			if (inBtn(tb[static_cast<size_t>(i)], x, y)) { s_c.speed = i; if (i > 0) { s_resumeSpeed = i; } saveState(); return TITLECODE_CONTINUE; }
+		}
 		const auto b = buttons(l);
 		int hit = -1;
 		for (int i = 0; i < BTN_COUNT; ++i) { if (x >= b[i].x0 && x < b[i].x1 && y >= b[i].y0 && y < b[i].y1) { hit = i; } }
@@ -518,8 +780,14 @@ TITLECODE WzConquestTitleUI::run()
 			{
 				if (x >= pr.bx0 && x < pr.bx1 && y >= pr.by0 && y < pr.by1 && adjacentToOwn(selected))
 				{
-					zoomSector = selected;   // erst hineinzoomen (Gitter, Lupe), dann startet die Schlacht
-					zoomStart = realTime;
+					if (s_c.power < ATTACK_MIN) { showMsg(astringf(_("Not enough energy for an attack (needs %d)"), ATTACK_MIN)); }
+					else if (s_c.manpower < ATTACK_CREW) { showMsg(astringf(_("Not enough manpower for an attack (needs %d)"), ATTACK_CREW)); }
+					else
+					{
+						s_zoomDefend = false;
+						zoomSector = selected;   // erst hineinzoomen (Gitter, Lupe), dann startet die Schlacht
+						zoomStart = realTime;
+					}
 				}
 				return TITLECODE_CONTINUE;   // Klick ins Fenster waehlt keinen Sektor darunter
 			}
@@ -528,6 +796,25 @@ TITLECODE WzConquestTitleUI::run()
 		if (hit == BTN_TOPO) { showRelief = !showRelief; }
 		else if (hit == BTN_OWNERS) { showOwners = !showOwners; }
 		else if (hit == BTN_CLEAR) { s_d.strokes.clear(); saveState(); }
+		else if (hit == BTN_NEW)
+		{
+			if (s_newClick != 0 && realTime - s_newClick < 3000)
+			{
+				s_newClick = 0;
+				resetCampaign();
+				ensureTextures();
+				findHQs();
+				selected = -1;
+				textsFor = -2;
+				startTime = realTime;
+				showMsg(_("A new campaign has begun."));
+			}
+			else
+			{
+				s_newClick = realTime;
+				showMsg(_("Click again to start a new campaign - the current one will be lost."));
+			}
+		}
 		else
 		{
 			const int s = sectorAt(l, x, y);
@@ -765,10 +1052,28 @@ void WzConquestTitleUI::render()
 	iV_Lines({glm::ivec4(0, l.barH - 3, l.W, l.barH - 3), glm::ivec4(0, l.H - l.barH + 2, l.W, l.H - l.barH + 2)}, rgba(200, 230, 210, 110));
 	texts->title.setText(WzString::fromUtf8(astringf("%s - %s", _("CONQUEST"), s_d.title.c_str())), font_large);
 	texts->title.render(24.f, bar / 2.f + static_cast<float>(iV_GetTextLineSize(font_large)) / 3.f, rgba(210, 240, 220, 255));
-	texts->hint.setText(_("Left click: select sector   Right mouse drag: draw on the map   T: topography   Esc: back"), font_small);
-	texts->hint.render(W - static_cast<float>(texts->hint.width()) - 24.f, bar / 2.f + 4.f, rgba(170, 210, 200, 255));
+	// Kasse, Mannstaerke und Tag (Konzept: Zeit in Tagen, gemeinsame Kasse aus Oelfeldern)
+	texts->res.setText(WzString::fromUtf8(astringf(_("Day %d     Energy %d (+%d/day)     Manpower %d"), static_cast<int>(s_c.day), s_c.power, incomePerDay(), s_c.manpower)), font_medium_bold);
+	texts->res.render(W - static_cast<float>(texts->res.width()) - 24.f, bar / 2.f + static_cast<float>(iV_GetTextLineSize(font_medium_bold)) / 3.f, rgba(250, 236, 170, 255));
+	texts->hint.setText(_("Left click: select sector   Right mouse drag: draw on the map   T: topography   Space: pause   Esc: back"), font_small);
+	pie_UniTransBoxFill(l.mx, l.my + l.mh - 22.f, l.mx + static_cast<float>(texts->hint.width()) + 16.f, l.my + l.mh, rgba(8, 26, 28, 170));
+	texts->hint.render(l.mx + 8.f, l.my + l.mh - 7.f, rgba(170, 210, 200, 255));
+	// Zeitknopf
+	{
+		const auto tb = timeButtons(l);
+		static const char *TL[4] = {"II", ">", ">>", ">>>"};
+		for (int i = 0; i < 4; ++i)
+		{
+			const BtnRect &r = tb[static_cast<size_t>(i)];
+			const bool on = s_c.speed == i, over = inBtn(r, mxp, myp);
+			pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, on ? rgba(200, 170, 60, 240) : (over ? rgba(70, 130, 130, 240) : rgba(16, 44, 50, 230)), 3.f, rgba(240, 220, 150, 220), 1.f);
+			texts->timeBtn[i].setText(TL[i], font_regular_bold);
+			texts->timeBtn[i].render((r.x0 + r.x1 - static_cast<float>(texts->timeBtn[i].width())) / 2.f, (r.y0 + r.y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f,
+			                         on ? rgba(30, 30, 20, 255) : rgba(225, 245, 230, 255));
+		}
+	}
 	const auto b = buttons(l);
-	const char *labels[BTN_COUNT] = {_("Back"), showRelief ? _("Mosaic") : _("Topography"), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings")};
+	const char *labels[BTN_COUNT] = {_("Back"), showRelief ? _("Mosaic") : _("Topography"), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign")};
 	for (int i = 0; i < BTN_COUNT; ++i)
 	{
 		const bool over = mxp >= b[i].x0 && mxp < b[i].x1 && myp >= b[i].y0 && myp < b[i].y1;
@@ -799,6 +1104,7 @@ void WzConquestTitleUI::render()
 			const std::string own = s.owner >= 0 && s.owner < static_cast<int>(s_d.owners.size()) ? s_d.owners[static_cast<size_t>(s.owner)].name : std::string("?");
 			texts->infoLines[2].setText(WzString::fromUtf8(astringf(_("Controlled by: %s"), own.c_str())), font_regular);
 			texts->infoLines[3].setText(WzString::fromUtf8(astringf(_("Land: %d %%"), static_cast<int>(s.land * 100.f + 0.5f))), font_regular);
+			texts->infoLines[4].setText(WzString::fromUtf8(astringf(_("Oil fields: %d (+%d energy/day when held)"), s.oil, s.oil * INCOME_PER_OIL)), font_regular);
 		}
 		const bool attackable = info == selected && s.owner != 1;
 		const PanelRect pr = infoPanel(l, attackable);
@@ -820,5 +1126,39 @@ void WzConquestTitleUI::render()
 			                     can ? rgba(255, 230, 210, 255) : rgba(170, 180, 180, 255));
 		}
 		for (auto &t : texts->infoLines) { ty += lh; t.render(px + 22.f, ty, rgba(200, 236, 210, 255)); }
+	}
+	// --- Feldzug gewonnen / verloren
+	const int mine = ownedBy(1), land = ownedBy(1) + ownedBy(2) + ownedBy(3);
+	if (mine == 0 || mine == land)
+	{
+		texts->banner.setText(mine == 0 ? _("CAMPAIGN LOST - start a new campaign at the bottom right") : _("THE WESTERN UNITED STATES ARE LIBERATED!"), font_large);
+		const float tw = static_cast<float>(texts->banner.width()) + 60.f, th = static_cast<float>(iV_GetTextLineSize(font_large)) + 30.f;
+		const float tx = (W - tw) / 2.f, ty = l.my + l.mh * 0.42f;
+		pie_DrawRoundedBox(tx, ty, tx + tw, ty + th, rgba(10, 30, 32, 235), 3.f, mine == 0 ? rgba(255, 110, 90, 240) : rgba(120, 255, 150, 240), 2.f);
+		texts->banner.render(tx + 30.f, ty + th / 2.f + static_cast<float>(iV_GetTextLineSize(font_large)) / 3.f, mine == 0 ? rgba(255, 190, 170, 255) : rgba(190, 255, 200, 255));
+	}
+	// --- Angriff von New Paradigm: Entscheidung
+	if (s_c.alert >= 0 && s_c.alert < static_cast<int>(s_d.sectors.size()) && zoomSector < 0)
+	{
+		const Sector &as = s_d.sectors[static_cast<size_t>(s_c.alert)];
+		float x0, y0, x1, y1; sectorRect(l, s_c.alert, x0, y0, x1, y1);
+		const bool blink = (realTime / 300) % 2 == 0;
+		pie_UniTransBoxFill(x0, y0, x1, y1, rgba(255, 80, 60, blink ? 120 : 60));
+		iV_Box(static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1), rgba(255, 140, 120, 255));
+		const AlertRect a = alertPanel(l);
+		pie_DrawRoundedBox(a.x0, a.y0, a.x1, a.y1, rgba(28, 14, 12, 240), 3.f, rgba(255, 120, 100, 240), 2.f);
+		texts->alertTitle.setText(WzString::fromUtf8(astringf(_("New Paradigm attacks %s!"), as.name.c_str())), font_large);
+		texts->alertTitle.render(a.x0 + 22.f, a.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(255, 210, 190, 255));
+		texts->alertText.setText(WzString::fromUtf8(astringf(_("Defend: battle with %d energy from the treasury. Evacuate: the sector is lost."), std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)))), font_regular);
+		texts->alertText.render(a.x0 + 22.f, a.y0 + 90.f, rgba(240, 220, 210, 255));
+		const BtnRect *br[2] = {&a.defend, &a.yield};
+		const char *bl[2] = {_("DEFEND"), _("Evacuate")};
+		for (int i = 0; i < 2; ++i)
+		{
+			const bool over = inBtn(*br[i], mxp, myp);
+			pie_DrawRoundedBox(br[i]->x0, br[i]->y0, br[i]->x1, br[i]->y1, i == 0 ? (over ? rgba(150, 60, 40, 245) : rgba(110, 40, 28, 235)) : (over ? rgba(70, 90, 90, 240) : rgba(40, 50, 50, 230)), 3.f, rgba(255, 190, 160, 220), 1.f);
+			texts->alertBtn[i].setText(bl[i], font_regular_bold);
+			texts->alertBtn[i].render((br[i]->x0 + br[i]->x1 - static_cast<float>(texts->alertBtn[i].width())) / 2.f, (br[i]->y0 + br[i]->y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, rgba(255, 240, 230, 255));
+		}
 	}
 }
