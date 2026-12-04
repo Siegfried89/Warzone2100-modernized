@@ -3358,8 +3358,8 @@ void WzConquestTitleUI::render()
 						const float y0r = ly + 6.f, y1r = y0r + 38.f;
 						if (y1r > cr.y1 - 4.f) { break; }
 						const bool isGoal = std::find(miss.begin(), miss.end(), goal) != miss.end();
-						const bool over = mxp >= cr.x0 + 6.f && mxp < cr.x1 - 6.f && myp >= y0r && myp < y1r;
-						pie_DrawRoundedBox(cr.x0 + 6.f, y0r, cr.x1 - 6.f, y1r, over ? rgba(60, 50, 20, 235) : rgba(30, 26, 14, 220), 3.f, isGoal ? rgba(255, 210, 90, 255) : rgba(140, 110, 60, 200), isGoal ? 2.f : 1.f);
+						const bool overRow = mxp >= cr.x0 + 6.f && mxp < cr.x1 - 6.f && myp >= y0r && myp < y1r;
+						pie_DrawRoundedBox(cr.x0 + 6.f, y0r, cr.x1 - 6.f, y1r, overRow ? rgba(60, 50, 20, 235) : rgba(30, 26, 14, 220), 3.f, isGoal ? rgba(255, 210, 90, 255) : rgba(140, 110, 60, 200), isGoal ? 2.f : 1.f);
 						std::string nm = locked[k]->name;
 						const size_t maxCh = static_cast<size_t>(std::max(12.f, (cr.x1 - cr.x0 - 24.f) / 5.8f));
 						if (nm.size() > maxCh) { nm = nm.substr(0, maxCh - 1) + "."; }
