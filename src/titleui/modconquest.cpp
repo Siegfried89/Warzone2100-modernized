@@ -178,6 +178,7 @@ struct Army
 	int sector = -1, type = AT_ARMOUR, size = 1, strength = 100;   // Staerke in Prozent
 	int target = -1;
 	double arrive = 0.0;
+	bool air = false;          // per Luftbruecke unterwegs
 };
 std::vector<Army> s_armies;
 // (04.12.) Verbaende von New Paradigm: marschieren sichtbar 2 Tage auf ihr Ziel zu, bevor sie angreifen - Zeit, eigene Verbaende
@@ -187,6 +188,12 @@ std::vector<EnemyArmy> s_enemy;
 int s_alertSize = 1;           // Groesse des angreifenden Verbands (Chance, Schwierigkeit)
 int s_selArmy = -1;
 bool s_textsDirty = false;     // Info-Fenster neu beschriften (Verband angekommen usw.)
+// (B11 "Ueber nicht kontrollierte Zonen springen mit Transportern; Abschussgefahr bei Luftabwehr in der Ueberflugzone"): Luftbruecke von
+// einer Basis aus, bis 4 Sektoren weit, 1 Tag; jede ueberflogene Zone von New Paradigm schiesst mit 20 % Wahrscheinlichkeit Transporter ab
+// (je Treffer 25 % Verluste - nie der ganze Verband auf einmal)
+bool s_airliftMode = false;
+const int AIRLIFT_COST = 300;
+const int AIRLIFT_RANGE = 4;
 int s_fight = -1;              // dieser Verband steht vor einem feindlichen Sektor (Entscheidung: angreifen / rechnen / zurueck)
 int s_battleArmy = -1;         // Verband in der laufenden Schlacht
 bool s_armySpawned = false;
@@ -253,7 +260,7 @@ void saveState()
 	j["camp"] = {{"day", s_c.day}, {"speed", s_c.speed}, {"power", s_c.power}, {"manpower", s_c.manpower}, {"lastEnemyDay", s_c.lastEnemyDay},
 	             {"alert", s_c.alert}, {"fight", s_fight}, {"tech", s_c.tech}, {"researchUntil", s_c.researchUntil}};
 	nlohmann::json ar = nlohmann::json::array();
-	for (const Army &a : s_armies) { ar.push_back({{"sector", a.sector}, {"type", a.type}, {"size", a.size}, {"strength", a.strength}, {"target", a.target}, {"arrive", a.arrive}}); }
+	for (const Army &a : s_armies) { ar.push_back({{"sector", a.sector}, {"type", a.type}, {"size", a.size}, {"strength", a.strength}, {"target", a.target}, {"arrive", a.arrive}, {"air", a.air}}); }
 	j["armies"] = ar;
 	nlohmann::json en = nlohmann::json::array();
 	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}}); }
@@ -299,7 +306,7 @@ void loadState()
 		{
 			Army a;
 			a.sector = e.value("sector", -1); a.type = std::clamp(e.value("type", 1), 0, AT_COUNT - 1); a.size = std::clamp(e.value("size", 1), 1, 4);
-			a.strength = std::clamp(e.value("strength", 100), 1, 100); a.target = e.value("target", -1); a.arrive = e.value("arrive", 0.0);
+			a.strength = std::clamp(e.value("strength", 100), 1, 100); a.target = e.value("target", -1); a.arrive = e.value("arrive", 0.0); a.air = e.value("air", false);
 			if (a.sector >= 0 && a.sector < static_cast<int>(s_d.sectors.size())) { s_armies.push_back(a); }
 		}
 	}
@@ -556,7 +563,7 @@ void advanceClock()
 		Army &a = s_armies[static_cast<size_t>(i)];
 		if (a.target < 0 || s_c.day < a.arrive) { continue; }
 		const Sector &t = s_d.sectors[static_cast<size_t>(a.target)];
-		if (t.owner == 1) { a.sector = a.target; a.target = -1; s_textsDirty = true; saveState(); }
+		if (t.owner == 1) { a.sector = a.target; a.target = -1; a.air = false; s_textsDirty = true; saveState(); }
 		else
 		{
 			s_fight = i;
@@ -1066,7 +1073,7 @@ bool titleReturn()
 
 struct WzConquestTitleUI::Texts
 {
-	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[2], raiseBtn[AT_COUNT], tokenMark;
+	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark;
 };
 
 WzConquestTitleUI::WzConquestTitleUI() : texts(std::make_unique<Texts>())
@@ -1206,8 +1213,15 @@ TITLECODE WzConquestTitleUI::run()
 				if (s_selArmy >= 0 && s_selArmy < static_cast<int>(s_armies.size()))
 				{
 					Army &sa = s_armies[static_cast<size_t>(s_selArmy)];
-					const auto pb = panelButtons(pr, 2);
-					if (inBtn(pb[0], x, y))
+					const auto pb = panelButtons(pr, 3);
+					if (inBtn(pb[2], x, y))
+					{
+						if (sa.target >= 0) { showMsg(_("The strike force is already on the move.")); }
+						else if (!isBase(sa.sector)) { showMsg(_("Airlifts start from a base or the headquarters.")); }
+						else if (s_c.power < AIRLIFT_COST) { showMsg(astringf(_("An airlift needs %d energy."), AIRLIFT_COST)); }
+						else { s_airliftMode = !s_airliftMode; showMsg(s_airliftMode ? astringf(_("Airlift: click a sector up to %d sectors away."), AIRLIFT_RANGE) : std::string(_("Airlift cancelled."))); }
+					}
+					else if (inBtn(pb[0], x, y))
 					{
 						if (sa.size >= 4) { showMsg(_("This strike force is already a division.")); }
 						else if (sa.target >= 0) { showMsg(_("A marching strike force cannot be reinforced.")); }
@@ -1328,6 +1342,7 @@ TITLECODE WzConquestTitleUI::run()
 			if (tok >= 0)
 			{
 				s_selArmy = tok;   // Verband waehlen
+				s_airliftMode = false;
 				selected = s_armies[static_cast<size_t>(tok)].sector;
 				selectTime = realTime;
 				textsFor = -2;
@@ -1336,7 +1351,43 @@ TITLECODE WzConquestTitleUI::run()
 			{
 				Army &sa = s_armies[static_cast<size_t>(s_selArmy)];
 				const Sector &from = s_d.sectors[static_cast<size_t>(sa.sector)], &to = s_d.sectors[static_cast<size_t>(s)];
-				if (s == sa.sector)
+				if (s_airliftMode && s != sa.sector)
+				{
+					s_airliftMode = false;
+					const int dist = std::max(std::abs(from.c - to.c), std::abs(from.r - to.r));
+					if (dist > AIRLIFT_RANGE) { showMsg(astringf(_("Too far for an airlift (at most %d sectors)."), AIRLIFT_RANGE)); }
+					else
+					{
+						// ueberflogene Zonen (Linie zwischen den Sektoren, ohne Start und Ziel): Luftabwehr von New Paradigm
+						int hits = 0;
+						for (int k = 1; k < dist; ++k)
+						{
+							const int c = from.c + (to.c - from.c) * k / dist, r = from.r + (to.r - from.r) * k / dist;
+							if (s_d.sectors[static_cast<size_t>(r * s_d.cols + c)].owner != 2) { continue; }
+							uint32_t h = static_cast<uint32_t>(s_c.day * 1000.0) ^ static_cast<uint32_t>(r * s_d.cols + c) * 2654435761u ^ static_cast<uint32_t>(s_selArmy) * 40503u;
+							h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+							hits += (h % 100u) < 20u ? 1 : 0;
+						}
+						s_c.power -= AIRLIFT_COST;
+						const std::string an = armyName(sa);
+						if (hits > 0 && !armyLosses(s_selArmy, std::min(90, 25 * hits)))
+						{
+							showMsg(astringf(_("Flak shot down the transports - %s is lost."), an.c_str()));
+						}
+						else
+						{
+							Army &la = s_armies[static_cast<size_t>(s_selArmy)];
+							la.target = s;
+							la.arrive = s_c.day + 1.0;
+							la.air = true;
+							showMsg(hits > 0 ? astringf(_("Airlift to %s - flak hit %d transport(s) on the way."), to.name.c_str(), hits)
+							                 : astringf(_("Airlift to %s - lands on day %d."), to.name.c_str(), static_cast<int>(la.arrive)));
+						}
+						saveState();
+						textsFor = -2;
+					}
+				}
+				else if (s == sa.sector)
 				{
 					if (sa.target >= 0) { sa.target = -1; saveState(); textsFor = -2; showMsg(astringf(_("%s stops."), armyName(sa).c_str())); }
 				}
@@ -1352,6 +1403,7 @@ TITLECODE WzConquestTitleUI::run()
 				else
 				{
 					s_selArmy = -1;
+					s_airliftMode = false;
 					selected = s;
 					selectTime = realTime;
 				}
@@ -1362,7 +1414,7 @@ TITLECODE WzConquestTitleUI::run()
 				selected = s;
 				selectTime = realTime;
 			}
-			else if (s >= 0) { selected = -1; s_selArmy = -1; }
+			else if (s >= 0) { selected = -1; s_selArmy = -1; s_airliftMode = false; }
 		}
 	}
 	// selbst auf die Karte zeichnen: rechte Maustaste gedrueckt halten und ziehen
@@ -1580,7 +1632,7 @@ void WzConquestTitleUI::render()
 					ln.push_back(glm::ivec4(static_cast<int>(ex), static_cast<int>(ey), static_cast<int>(ex - len * std::cos(ang + sd)), static_cast<int>(ey - len * std::sin(ang + sd))));
 					ln.push_back(glm::ivec4(static_cast<int>(ex) + 1, static_cast<int>(ey), static_cast<int>(ex - len * std::cos(ang + sd)) + 1, static_cast<int>(ey - len * std::sin(ang + sd))));
 				}
-				iV_Lines(ln, rgba(120, 255, 150, 230));
+				iV_Lines(ln, a.air ? rgba(120, 200, 255, 240) : rgba(120, 255, 150, 230));
 			}
 			pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, rgba(26, 90, 50, 235), 2.f, sel ? rgba(255, 220, 100, 255) : rgba(170, 255, 190, 240), sel ? 2.5f : 1.5f);
 			std::vector<glm::ivec4> sym;
@@ -1757,7 +1809,7 @@ void WzConquestTitleUI::render()
 			texts->infoName.setText(WzString::fromUtf8(armyName(sa)), font_large);
 			texts->infoLines[0].setText(WzString::fromUtf8(astringf(_("Strength %d %%   -   %d units"), sa.strength, armyUnits(sa))), font_regular);
 			texts->infoLines[1].setText(WzString::fromUtf8(astringf(_("Location: %s"), s_d.sectors[static_cast<size_t>(sa.sector)].name.c_str())), font_regular);
-			texts->infoLines[2].setText(WzString::fromUtf8(sa.target >= 0 ? astringf(_("Marching to %s (arrives on day %d)"), s_d.sectors[static_cast<size_t>(sa.target)].name.c_str(), static_cast<int>(sa.arrive))
+			texts->infoLines[2].setText(WzString::fromUtf8(sa.target >= 0 ? astringf(sa.air ? _("Flying to %s (lands on day %d)") : _("Marching to %s (arrives on day %d)"), s_d.sectors[static_cast<size_t>(sa.target)].name.c_str(), static_cast<int>(sa.arrive))
 			                                                                : std::string(_("Waiting - click a neighbouring sector to march"))), font_regular);
 			texts->infoLines[3].setText(WzString::fromUtf8(astringf(_("Crew: %d manpower"), armyUnits(sa) * TYPE_CREW[sa.type])), font_regular);
 			texts->infoLines[4].setText(WzString::fromUtf8(sa.size < 4 ? astringf(_("Next: %s (+%d energy, +%d crew)"), gettext(SIZE_NAME[sa.size + 1]), raiseCost(sa.type, sa.size, sa.size + 1), raiseCrew(sa.type, sa.size, sa.size + 1))
@@ -1771,9 +1823,10 @@ void WzConquestTitleUI::render()
 		texts->infoName.render(pr.x0 + 22.f, ty, rgba(255, 230, 150, 255));
 		ty += 10.f;
 		for (auto &t : texts->infoLines) { ty += lh; t.render(pr.x0 + 22.f, ty, rgba(230, 236, 210, 255)); }
-		const auto pb = panelButtons(pr, 2);
+		const auto pb = panelButtons(pr, 3);
 		drawBtn(pb[0], _("Reinforce"), sa.size < 4 && sa.target < 0, rgba(40, 90, 50, 235), rgba(60, 130, 70, 245), texts->armyBtn[0], font_regular_bold);
 		drawBtn(pb[1], sa.size > 1 ? _("Reduce") : _("Disband"), true, rgba(60, 50, 40, 235), rgba(100, 80, 60, 245), texts->armyBtn[1], font_regular_bold);
+		drawBtn(pb[2], s_airliftMode ? _("Airlift: pick") : _("Airlift"), sa.target < 0 && isBase(sa.sector), s_airliftMode ? rgba(120, 100, 30, 240) : rgba(40, 60, 90, 235), rgba(70, 100, 140, 245), texts->armyBtn[2], font_regular_bold);
 	}
 	else if (info >= 0 && s_d.sectors[static_cast<size_t>(info)].land >= 0.15f)
 	{
