@@ -149,25 +149,26 @@ const int TYPE_COST[AT_COUNT] = {55, 90, 85, 70, 75};      // Energie je Einheit
 const int TYPE_CREW[AT_COUNT] = {1, 3, 3, 2, 2};           // Mannstaerke je Einheit (L5: Infanterie/Cyborg 1, Panzer 2-4)
 const int MAX_ARMIES = 8;
 // Vorlagen je Verband (Mod-Datensatz stats/templates.json): 80 % namensgebend, Rest Unterstuetzung
+// (Wunsch 04.12. 16:02 "jede Fraktion ... mindestens eine Luftabwehr"): jeder Verband hat mindestens eine Flak dabei
 const std::vector<std::vector<const char *>> ARMY_TEMPLATES_T1 = {
-	{"Cyb-Chain-GROUND", "Cyb-Cannon-GROUND", "Cyb-Flamer-GROUND", "Cyb-Gren", "Cyb-Chain-GROUND", "Cyb-Cannon-GROUND", "Cyb-Gren", "Cyb-Flamer-GROUND", "CobraHMGHalfTrack", "CobraMedCnHTrks"},
+	{"Cyb-Chain-GROUND", "Cyb-Cannon-GROUND", "Cyb-Flamer-GROUND", "Cyb-Gren", "Cyb-Chain-GROUND", "Cyb-Cannon-GROUND", "Cyb-Gren", "Cyb-Flamer-GROUND", "CobraHMGHalfTrack", "P6-M-QMG1-HT"},
 	{"CobraMedCnTrks", "CobraHvyCnTrks", "CobraTrkLancer", "CobraMedCnTrks", "CobraHvyCnTrks", "CobraTrkLancer", "CobraMedCnTrks", "CobraHvyCnTrks", "Cyb-Chain-GROUND", "P6-M-QMG1-HT"},
-	{"CobraMortarHalfTrack", "CobraHvyMortarHalftrack", "CobraMRLHalftrack", "CobraMortarHalfTrack", "CobraHvyMortarHalftrack", "CobraMRLHalftrack", "CobraMortarHalfTrack", "CobraSensorHalftrack", "CobraHMGHalfTrack", "CobraMedCnTrks"},
+	{"CobraMortarHalfTrack", "CobraHvyMortarHalftrack", "CobraMRLHalftrack", "CobraMortarHalfTrack", "CobraHvyMortarHalftrack", "CobraMRLHalftrack", "CobraMortarHalfTrack", "CobraSensorHalftrack", "P6-M-QMG1-HT", "CobraMedCnTrks"},
 	{"P6-M-QMG1-HT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "CobraMedCnTrks", "Cyb-Chain-GROUND"},
 	{"CobraMedCnTrks", "Cyb-Chain-GROUND", "CobraMortarHalfTrack", "CobraTrkLancer", "Cyb-Cannon-GROUND", "P6-M-QMG1-HT", "CobraHvyCnTrks", "Cyb-Gren", "CobraMRLHalftrack", "CobraHMGHalfTrack"},
 };
 // Technikstufe 2 (Python) und 3+ (Tiger/Vengeance, Schienen- und Pulswaffen)
 const std::vector<std::vector<const char *>> ARMY_TEMPLATES_T2 = {
-	{"Cyb-Hvy-Mcannon", "Cyb-Hvy-A-T", "Cyb-RotMG-GROUND", "Cyb-Hvy-Mcannon", "Cyb-Hvy-A-T", "Cyb-RotMG-GROUND", "Cyb-Hvy-HPV", "Cyb-Rocket-GROUND", "PhytonHTrackAssGun", "PythonHvyCnTrks"},
+	{"Cyb-Hvy-Mcannon", "Cyb-Hvy-A-T", "Cyb-RotMG-GROUND", "Cyb-Hvy-Mcannon", "Cyb-Hvy-A-T", "Cyb-RotMG-GROUND", "Cyb-Hvy-HPV", "Cyb-Rocket-GROUND", "PhytonHTrackAssGun", "P0cam3PyFlakHT"},
 	{"PythonHvyCnTrks", "PythonTKTracks", "P0cam3PyHPVcanTrk", "PythonHvyCnTrks", "PythonTKTracks", "P0cam3PyHPVcanTrk", "PythonMedCnTrks", "PythonHvyCnTrks", "Cyb-Hvy-Mcannon", "P0cam3PyFlakHT"},
-	{"CobraHvyMortarHalftrack", "SK-Scorp-Hover-Bombard", "CobraMRLTracks", "CobraHvyMortarHalftrack", "SK-Scorp-Hover-Bombard", "CobraMRLTracks", "CobraHvyMortarHalftrack", "CobraSensorHalftrack", "PhytonHTrackAssGun", "PythonHvyCnTrks"},
+	{"CobraHvyMortarHalftrack", "SK-Scorp-Hover-Bombard", "CobraMRLTracks", "CobraHvyMortarHalftrack", "SK-Scorp-Hover-Bombard", "CobraMRLTracks", "CobraHvyMortarHalftrack", "CobraSensorHalftrack", "PhytonHTrackAssGun", "P0cam3PyFlakHT"},
 	{"P0cam3PyFlakHT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "PythonHvyCnTrks", "Cyb-Hvy-Mcannon"},
 	{"PythonHvyCnTrks", "Cyb-Hvy-Mcannon", "CobraHvyMortarHalftrack", "PythonTKTracks", "Cyb-Hvy-A-T", "P0cam3PyFlakHT", "P0cam3PyHPVcanTrk", "Cyb-RotMG-GROUND", "SK-Scorp-Hover-Bombard", "PhytonHTrackAssGun"},
 };
 const std::vector<std::vector<const char *>> ARMY_TEMPLATES_T3 = {
-	{"Cyb-Hvy-RailGunner", "Cyb-Hvy-PulseLsr", "MP-Cyb-Needle-GRD", "Cyb-Laser1-GROUND", "Cyb-Hvy-RailGunner", "Cyb-Hvy-PulseLsr", "MP-Cyb-ATmiss-GRD", "Cyb-Hvy-TK", "SK-Retre-Track-PulseLsr", "A-Veng-Trk-Rail"},
+	{"Cyb-Hvy-RailGunner", "Cyb-Hvy-PulseLsr", "MP-Cyb-Needle-GRD", "Cyb-Laser1-GROUND", "Cyb-Hvy-RailGunner", "Cyb-Hvy-PulseLsr", "MP-Cyb-ATmiss-GRD", "Cyb-Hvy-TK", "SK-Retre-Track-PulseLsr", "P0cam3PyFlakHT"},
 	{"A-Veng-Trk-Rail", "A-Veng-Trk-Scourge", "A-Tiger-Trk-HC", "SK-Retre-Track-RailGun", "A-Veng-Trk-Rail", "A-Veng-Trk-Scourge", "A-Tiger-Trk-HC", "SK-Retre-Track-RailGun", "Cyb-Hvy-RailGunner", "P0cam3PyFlakHT"},
-	{"SK-Retre-Htrk-Pepper", "SK-Retre-Htrk-Pepper", "SK-Scorp-Hover-Bombard", "SK-Retre-Htrk-Pepper", "SK-Retre-Htrk-Pepper", "SK-Scorp-Hover-Bombard", "SK-Retre-Htrk-Pepper", "SK-Retre-Track-RailGun", "Cyb-Hvy-PulseLsr", "A-Veng-Trk-Rail"},
+	{"SK-Retre-Htrk-Pepper", "SK-Retre-Htrk-Pepper", "SK-Scorp-Hover-Bombard", "SK-Retre-Htrk-Pepper", "SK-Retre-Htrk-Pepper", "SK-Scorp-Hover-Bombard", "SK-Retre-Htrk-Pepper", "SK-Retre-Track-RailGun", "Cyb-Hvy-PulseLsr", "P0cam3PyFlakHT"},
 	{"P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "A-Veng-Trk-Rail", "Cyb-Hvy-RailGunner"},
 	{"A-Veng-Trk-Rail", "Cyb-Hvy-RailGunner", "SK-Retre-Htrk-Pepper", "A-Veng-Trk-Scourge", "Cyb-Hvy-PulseLsr", "P0cam3PyFlakHT", "A-Tiger-Trk-HC", "MP-Cyb-Needle-GRD", "SK-Retre-Track-RailGun", "SK-Retre-Track-PulseLsr"},
 };

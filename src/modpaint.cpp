@@ -158,12 +158,14 @@ constexpr Group kGroups[] = {
 constexpr int NGROUPS = static_cast<int>(sizeof(kGroups) / sizeof(kGroups[0]));
 // (Wunsch 26.11. 20:16) Vorlagen unter dem Knopf "Templates": Liste neben dem Schlachtplan, solange der Modus aktiv ist
 // (Wunsch 29.11. 00:29 "kreire ein neues Template einer Basis mit betonmauern. 2 Varianten. Betonbunker."): zwei Betonbasen dazu
-constexpr int NTPL = 10;
+// (Wunsch 04.12. 16:04 "Die unregelmaessigen Scav-Basen-Vorlagen ... auch als Mayday-Betonmauern-Version"): Kerbe und Bastion mit Beton
+constexpr int NTPL = 12;
 const char *const kTplNames[NTPL] = { N_("Firebase small"), N_("Firebase medium"), N_("Firebase large"), N_("Base medium"), N_("Base large"),
                                       N_("Scav camp: box"), N_("Scav camp: notch"), N_("Scav camp: bastion"),
-                                      N_("Concrete base: bunker ring"), N_("Concrete base: fortress") };
+                                      N_("Concrete base: bunker ring"), N_("Concrete base: fortress"),
+                                      N_("Concrete camp: notch"), N_("Concrete camp: bastion") };
 int s_tpl = 0;
-constexpr int TPL_W = 132;
+constexpr int TPL_W = 150;   // (04.12.: vorher 132 - "Concrete base: bunker ring" passte nicht)
 constexpr int groupRows(int n) { return (n + COLS - 1) / COLS; }
 constexpr int groupsHeight()
 {
@@ -1117,12 +1119,20 @@ std::vector<modbuild::Placement> basePlan(const Vector2i &centerWorld, int size)
 /// Oeffnung zwischen zwei Endtuermen (A0BaBaGunTowerEND, Stummel zur Mauer hin), Fabrik und Kraftwerk innen, ein Flammenturm hinter der
 /// Oeffnung, Raketenstellungen davor. Vorderseite (Oeffnung) nach Sueden. variant 0 = Rechteck, 1 = mit Kerbe (Verkleinerung, Turm in der
 /// Kerbe), 2 = mit Bastion (Vergroesserung nach Norden) und abzweigender Mauer nach Osten.
-std::vector<modbuild::Placement> campPlan(const Vector2i &centerWorld, int variant)
+/// (04.12.) concrete: dieselben Grundrisse mit der Mayday-Betonmauer (sonst Hardcrete); Ecktuerme = Hardpoints, die Oeffnung zwischen zwei
+/// Mayday-Torpfeilern mit einem Mayday-Tor darin, Endstuecke der Abzweigung = Torpfeiler
+std::vector<modbuild::Placement> campPlan(const Vector2i &centerWorld, int variant, bool concrete = false)
 {
 	std::vector<modbuild::Placement> out;
-	STRUCTURE_STATS *wall = firstAvailable({ "A0BaBaHorizontalWall", "A0HardcreteMk1Wall" });
-	STRUCTURE_STATS *tower = firstAvailable({ "A0BaBaGunTower", "WallTower01" });
-	STRUCTURE_STATS *endTower = firstAvailable({ "A0BaBaGunTowerEND", "A0BaBaGunTower", "WallTower01" });
+	STRUCTURE_STATS *wall = concrete ? firstAvailable({ "A0MaydayWall", "A0HardcreteMk1Wall", "A0BaBaHorizontalWall" })
+	                                 : firstAvailable({ "A0BaBaHorizontalWall", "A0HardcreteMk1Wall" });
+	const bool mayday = concrete && wall != nullptr && wall == firstAvailable({ "A0MaydayWall" });
+	STRUCTURE_STATS *tower = concrete ? firstAvailable({ "WallTower04", "WallTower03", "WallTower02", "WallTower01", "A0BaBaGunTower" })
+	                                  : firstAvailable({ "A0BaBaGunTower", "WallTower01" });
+	STRUCTURE_STATS *endTower = concrete ? (mayday ? firstAvailable({ "A0MaydayGatePost" }) : firstAvailable({ "WallTower04", "WallTower01" }))
+	                                     : firstAvailable({ "A0BaBaGunTowerEND", "A0BaBaGunTower", "WallTower01" });
+	STRUCTURE_STATS *gate = concrete ? firstAvailable(mayday ? std::initializer_list<const char *>{ "A0MaydayGate", "A0HardcreteMk1Gate" }
+	                                                          : std::initializer_list<const char *>{ "A0HardcreteMk1Gate" }) : nullptr;
 	STRUCTURE_STATS *fac = firstAvailable({ "A0BaBaFactory", "A0LightFactory" });
 	STRUCTURE_STATS *pow = firstAvailable({ "A0BaBaPowerGenerator", "A0PowerGenerator" });
 	STRUCTURE_STATS *flame = firstAvailable({ "A0BaBaFlameTower", "PillBox5" });
@@ -1154,6 +1164,7 @@ std::vector<modbuild::Placement> campPlan(const Vector2i &centerWorld, int varia
 		T(-3, 2, N, E); T(3, 2, N, W);
 		line(-2, 2, -2, 2); line(2, 2, 2, 2);
 		End(-1, 2, W); End(1, 2, E);
+		if (gate != nullptr) { one(gate, 0, 2, 0); }
 		one(fac, 0, -1, 0);   // 2 x 1: Kacheln -1..0
 		one(pow, 2, -1, 0);
 		one(flame, 1, 1, 0);
@@ -1174,6 +1185,7 @@ std::vector<modbuild::Placement> campPlan(const Vector2i &centerWorld, int varia
 		T(1, 0, E, S);
 		line(1, 1, 1, 2);
 		End(0, 2, E); End(-2, 2, W);
+		if (gate != nullptr) { one(gate, -1, 2, 0); }
 		line(-3, 2, -4, 2); line(-4, 1, -4, -2);
 		one(fac, -1, -2, 0);  // Kacheln -2..-1
 		one(pow, 1, -2, 0);
@@ -1196,6 +1208,7 @@ std::vector<modbuild::Placement> campPlan(const Vector2i &centerWorld, int varia
 		line(1, -3, 1, -2); line(2, -2, 3, -2); line(3, -1, 3, 1);
 		T(3, 2, N, W);
 		line(2, 2, 2, 2); End(1, 2, E); End(-1, 2, W); line(-2, 2, -3, 2);
+		if (gate != nullptr) { one(gate, 0, 2, 0); }
 		line(-3, 1, -3, -1);
 		line(4, 0, 5, 0); End(6, 0, W);
 		one(fac, -1, 0, 0);   // Kacheln -2..-1
@@ -1358,6 +1371,7 @@ std::vector<modbuild::Placement> templatePlan(int tpl, const Vector2i &c)
 	if (tpl <= 2) { return artyBasePlan(c, tpl + 1); }
 	if (tpl <= 4) { return basePlan(c, tpl - 2); }
 	if (tpl <= 7) { return campPlan(c, tpl - 5); }
+	if (tpl >= 10) { return campPlan(c, tpl - 9, true); }   // (04.12.) Betonlager: Kerbe (1) und Bastion (2)
 	return concreteBasePlan(c, tpl - 8);
 }
 
