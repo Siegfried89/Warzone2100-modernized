@@ -291,6 +291,7 @@ void setScavengers(int v);
 void setAlliance(int v);
 void setTimeLimit(int minutes);                ///< 0 = aus
 void randomMap();                              ///< zufaellige Karte mit derselben Spielerzahl
+void generatedMap();                           ///< (E3, 04.12.) Zufallskarten-Generator: Karte "Zufall-*" mit passender Spielerzahl (jedes Spiel neu erzeugt)
 int tileset();                                 ///< Kartensatz der aktuellen Karte (0 Wueste, 1 Stadt, 2 Gebirge), -1 unbekannt
 void touch();                                  ///< Spielerliste neu zeigen
 void startGame();

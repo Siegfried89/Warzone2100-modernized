@@ -149,6 +149,7 @@
 #include "modhullforge.h" // MOD (23.11.): Rumpf-Baukasten
 #include "modfleetdesigner.h"
 #include "modunittest.h"
+#include "modconquest.h"
 #include "modunitstats.h"
 #include "qtscript.h"
 #include "chat.h"
@@ -1311,6 +1312,7 @@ INT_RETVAL intRunWidgets()
 	modguard::run("modpipelink", [&] { modpipelink::tick(); });   // MOD (23.11. 19:57): Knopf "Mit naechstem Kraftwerk verbinden" am gewaehlten Oelturm
 	modguard::run("modtutorial", [&] { modtutorial::tick(); });   // MOD (22.11.): Tutorial (nur Herausforderung auf Wuestenland)
 	modguard::run("modunittest", [&] { modunittest::tick(); });   // MOD (28.11.): Testgelaende (Test-Knopf im Einheiten-Designer)
+	modguard::run("modconquest", [&] { modconquest::tick(); });   // MOD (04.12.): Schlacht der Eroberungskarte (Startkasse)
 	modguard::run("moddesigner", [&] { moddesigner::tick(); });   // MOD: Combot-Designer
 	modguard::run("modhullforge", [&] { modhullforge::tick(); });  // MOD (23.11.): Rumpf-Baukasten + Verfuegbarkeit der Verbundrumpfe
 	modguard::run("modwet", [&] { modwet::applyPending(); });  // MOD (01.12.): echte Spiegelungen der Pfuetzen ein/aus
