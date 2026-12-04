@@ -1923,6 +1923,8 @@ WzText &slotNumberText(int n)
 
 /// leere Plaetze: der gelbe WZ-Platzhalter-Turm (wie in der Hull Forge); jeder angezeigte Platz: pulsierender goldener Leuchtring + Nummer,
 /// der gewaehlte Platz (Reiter Tuerme) weiss
+bool s_previewPlain = false;   // (04.12.) Vorschau ohne Platz-Markierungen (Einheitenkarten im Feldzug)
+
 void drawSlotMarks(const std::vector<SlotMark> &marks, float pxPerModelUnit)
 {
 	if (marks.empty()) { return; }
@@ -2189,7 +2191,7 @@ public:
 		}
 		if (secondProp) { drawShape(secondProp, propBase); }
 		if (withDrives) { drawDrives(*b, base); }
-		drawSlotMarks(marks, pxPerUnit * scale);
+		if (!s_previewPlain) { drawSlotMarks(marks, pxPerUnit * scale); }   // (04.12.) Feldzug-Einheitenkarten ohne Platz-Nummern
 	}
 };
 
@@ -3074,6 +3076,67 @@ void WzUnitDesignTitleUI::render()
 // Textur. Jetzt werden sie dort mit freigegeben und beim naechsten Oeffnen neu geladen.
 namespace modfleetsui
 {
+/// (Wunsch 04.12. 14:15 "reiner Kartenmodus mit 3D-Einheitenkarten in einer einklappbaren Leiste"): 3D-Vorschau einer Vorlage
+/// (Rumpf, Antrieb, Tuerme) im Rechteck - dieselbe Darstellung wie im Einheiten-Designer. false, wenn der Rumpf unbekannt ist.
+bool drawUnitPreview(const std::string &body, const std::string &prop, const std::vector<std::string> &turrets, int x0, int y0, int x1, int y1)
+{
+	loadParts();
+	auto find = [](const std::string &id, bool bodyKind, bool propKind) {
+		for (size_t i = 0; i < s_parts.size(); ++i)
+		{
+			const DesignPart &q = s_parts[i];
+			if (q.id != id) { continue; }
+			if (bodyKind ? q.kind == PK_BODY : (propKind ? q.kind == PK_PROP : (q.kind != PK_BODY && q.kind != PK_PROP))) { return static_cast<int>(i); }
+		}
+		return -1;
+	};
+	// Teile, die der Designer nicht anbietet (z. B. Cyborg-Rumpfe und -Waffen), fuer die Dauer des Zeichnens als "Geister" anhaengen
+	static nlohmann::json bodies, weapons;
+	static bool statsRead = false;
+	if (!statsRead)
+	{
+		statsRead = true;
+		auto jb = parseJsonFile("stats/body.json");
+		if (jb.has_value()) { bodies = *jb; }
+		auto jw = parseJsonFile("stats/weapons.json");
+		if (jw.has_value()) { weapons = *jw; }
+	}
+	const size_t partsBefore = s_parts.size();
+	auto ghost = [&](const std::string &id, bool isBody) {
+		const nlohmann::json &src = isBody ? bodies : weapons;
+		auto it = src.find(id);
+		if (it == src.end() || !it->is_object()) { return -1; }
+		DesignPart g;
+		g.id = id; g.kind = isBody ? PK_BODY : PK_WEAPON; g.model = jsonStr(*it, "model");
+		if (isBody) { g.slots = std::max(1, jsonInt(*it, "weaponSlots", 1)); if (it->contains("propulsionExtraModels") && (*it)["propulsionExtraModels"].is_object()) { g.extra = (*it)["propulsionExtraModels"]; } }
+		else { g.mount = jsonStr(*it, "mountModel"); }
+		s_parts.push_back(g);
+		return static_cast<int>(s_parts.size()) - 1;
+	};
+	int b = find(body, true, false);
+	if (b < 0) { b = ghost(body, true); }
+	if (b < 0) { return false; }
+	const DesignState keep = s_ds;
+	s_ds.body = b;
+	s_ds.prop = find(prop, false, true);
+	for (int k = 0; k < MAX_DSLOTS; ++k) { s_ds.slot[k] = -1; }
+	for (size_t k = 0; k < turrets.size() && k < static_cast<size_t>(MAX_DSLOTS); ++k)
+	{
+		int t = find(turrets[k], false, false);
+		if (t < 0) { t = ghost(turrets[k], false); }
+		s_ds.slot[k] = t;
+	}
+	for (int &d : s_ds.driveProp) { d = -1; }
+	static std::shared_ptr<DesignView> view = std::make_shared<DesignView>();
+	view->setGeometry(x0, y0, std::max(1, x1 - x0), std::max(1, y1 - y0));
+	s_previewPlain = true;
+	view->display(0, 0);
+	s_previewPlain = false;
+	s_ds = keep;
+	s_parts.resize(partsBefore);   // Geister wieder weg
+	return true;
+}
+
 void shutdown()
 {
 	modhullforge::shutdown();   // (17:55) Baukasten-Sinnbilder liegen ebenfalls in Texturen, die frontendShutdown freigibt

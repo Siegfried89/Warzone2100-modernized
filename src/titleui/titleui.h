@@ -32,6 +32,7 @@
 #include <memory>
 #include <functional>
 #include <string>
+#include <vector>
 
 // Regarding construction vs. start():
 // This allows a reference to the parent to be held for a stack-like effect.
@@ -145,7 +146,12 @@ private:
 };
 
 // - modfleets.cpp - MOD (Wunsch 18.11. 00:51): Einheiteneditor direkt im Hauptmenue (ohne Karte, alle Teile frei); speichert in die Flotte
-namespace modfleetsui { void shutdown(); }   // MOD (18.11.): Flotten-Sinnbilder freigeben (frontendShutdown)
+namespace modfleetsui
+{
+void shutdown();
+/// (04.12.) 3D-Vorschau einer Vorlage (Feldzug: Einheitenkarten)
+bool drawUnitPreview(const std::string &body, const std::string &prop, const std::vector<std::string> &turrets, int x0, int y0, int x1, int y1);
+}   // MOD (18.11.): Flotten-Sinnbilder freigeben (frontendShutdown)
 
 class WzUnitDesignTitleUI: public WzTitleUI
 {
