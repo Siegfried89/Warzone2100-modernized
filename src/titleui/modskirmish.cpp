@@ -479,14 +479,16 @@ void buildAll()
 	const int ax = 22, aw = L.colA - 22 - 16;
 	addText(f, ax, top, 120, 26, "Karte", font_medium_bold, COL_GOLD);
 	std::weak_ptr<WzMultiplayerOptionsTitleUI> wui = ui;
-	const bool mapBtnsOwnRow = aw < 330;
-	const int mbw = mapBtnsOwnRow ? (aw - 6) / 2 : 118;
+	const bool mapBtnsOwnRow = aw < 440;   // (04.12.) drei Knoepfe: Karte waehlen / Zufallskarte / Neue Welt (Generator)
+	const int mbw = mapBtnsOwnRow ? (aw - 12) / 3 : 104;
 	const int mby = mapBtnsOwnRow ? top + 30 : top;
-	const int mbx = mapBtnsOwnRow ? ax : ax + aw - 2 * mbw - 6;
+	const int mbx = mapBtnsOwnRow ? ax : ax + aw - 3 * mbw - 12;
 	if (!s_locked)
 	{
 		addChip(f, mbx, mby, mbw, 28, "Karte wählen", [wui] { if (auto u = wui.lock()) { u->openMapChooser(); } })->font = font_small;
-		addChip(f, mbx + mbw + 6, mby, mbw, 28, "Zufallskarte", [] { modskirmishapi::randomMap(); }, {}, "Wählt eine zufällige Karte mit derselben Spielerzahl")->font = font_small;
+		addChip(f, mbx + mbw + 6, mby, mbw, 28, "Zufallskarte", [] { modskirmishapi::randomMap(); }, {}, "Wählt eine zufällige vorhandene Karte mit derselben Spielerzahl")->font = font_small;
+		addChip(f, mbx + 2 * (mbw + 6), mby, mbw, 28, "Neue Welt", [] { modskirmishapi::generatedMap(); }, {},
+		        "Zufallskarten-Generator: bei jedem Spielstart entsteht eine neue Landschaft (Arizona oder Rockies, nochmal klicken wechselt)")->font = font_small;
 	}
 	int mapTop = (mapBtnsOwnRow ? mby + 36 : top + 36);
 	panel->mapX = ax; panel->mapY = mapTop; panel->mapW = aw; panel->mapH = std::clamp(PH - L.footH - mapTop - 76 - (s_locked ? 0 : 36), 110, static_cast<int>(aw * 0.80f));

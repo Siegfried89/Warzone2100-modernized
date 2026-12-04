@@ -5225,6 +5225,28 @@ void randomMap()
 	switchMapKeepSlots(maps[static_cast<size_t>(rand()) % maps.size()]);
 }
 
+// (Gesamtliste E3, 04.12.) "Neue Welt": eine der Generator-Karten (multiplay/maps/<n>c-Zufall-*, game.js wie Entropy) - die Landschaft
+// entsteht bei jedem Spielstart neu. Kleinste Generator-Karte mit mindestens so vielen Plaetzen wie jetzt; Wueste/Rockies im Wechsel.
+void generatedMap()
+{
+	std::vector<LEVEL_DATASET *> gen;
+	int best = 1000;
+	for (int cam = 1; cam <= 4; ++cam)
+	{
+		for (LEVEL_DATASET *l : enumerateMultiMaps(cam, 0))
+		{
+			if (l == nullptr || l->pName.rfind("Zufall-", 0) != 0 || l->players < game.maxPlayers) { continue; }
+			if (l->players < best) { best = l->players; gen.clear(); }
+			if (l->players == best) { gen.push_back(l); }
+		}
+	}
+	if (gen.empty()) { randomMap(); return; }
+	std::sort(gen.begin(), gen.end(), [](const LEVEL_DATASET *a, const LEVEL_DATASET *b) { return a->pName < b->pName; });
+	size_t pick = 0;
+	for (size_t i = 0; i < gen.size(); ++i) { if (gen[i]->pName == game.map) { pick = (i + 1) % gen.size(); break; } }
+	switchMapKeepSlots(gen[pick]);
+}
+
 int tileset()
 {
 	LEVEL_DATASET *lev = levFindDataSet(game.map, &game.hash);

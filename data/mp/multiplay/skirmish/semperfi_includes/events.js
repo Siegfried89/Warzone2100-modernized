@@ -6,7 +6,7 @@ function eventDroidBuilt(droid, struct)
 	}
 	else if (droid.droidType === DROID_WEAPON || droid.droidType === DROID_CYBORG)
 	{
-		if (droid.weapons[0].name === "Rocket-BB")
+		if (droid.weapons.length > 0 && droid.weapons[0].name === "Rocket-BB")   // MOD (04.12.): Einheiten ohne Waffe (z. B. Arm-Cyborgs) nicht abbrechen lassen
 		{
 			groupAdd(busterGroup, droid);
 		}
