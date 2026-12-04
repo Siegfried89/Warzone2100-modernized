@@ -54,6 +54,10 @@
 #include "../template.h"
 #include "../wzjsonhelpers.h"
 #include "../modsettle.h"
+#include "../modbuild.h"
+#include "../modpaint.h"
+#include "../mission.h"
+#include "../feature.h"
 #include "../display3d.h"
 #include "multiplayer.h"
 
@@ -286,6 +290,7 @@ int s_fight = -1;              // dieser Verband steht vor einem feindlichen Sek
 int s_battleArmy = -1;         // Verband in der laufenden Schlacht
 bool s_armySpawned = false;
 bool s_kindPlaced = false;     // (04.12.) Basenart in der Schlacht/Besichtigung aufgebaut
+bool s_basePlaced = false;     // (04.12. 18:48) Stuetzpunkt-Vorlage (Festung / Bunkerring) aufgestellt
 
 int armyUnits(const Army &a) { return std::max(1, SIZE_UNITS[std::clamp(a.size, 1, 4)] * a.strength / 100); }
 std::string armyName(const Army &a) { return astringf("%s %s", gettext(ARMY_NAME[a.type]), gettext(SIZE_NAME[std::clamp(a.size, 1, 4)])); }
@@ -1230,6 +1235,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	s_battleArmy = army;
 	s_armySpawned = false;
 	s_kindPlaced = false;
+	s_basePlaced = false;
 	s_lastPower = -1;
 	s_powerSet = false;
 	saveState();
@@ -1649,6 +1655,130 @@ void putStruct(STRUCTURE_STATS *st, int tx, int ty, uint16_t dir, unsigned playe
 	buildingComplete(b, gameWorld);
 }
 
+// ------------------------------------------------------------------------------------------------- Stuetzpunkt-Vorlagen
+// (Wunsch 04.12. 18:48 "So sieht eine Base im Conquest-Modus aus (sogar die Main-Base) ... Warum nicht eine dieser coolen Templates? Zum
+// Beispiel die mit den Hardcrete-Mauern? Die Fortress koennte die Main-Base sein. Da fehlen auch ATC und Landefeld (eine Landezone wie in
+// WZ), Baracken usw."): statt der zusammengewuerfelten Startbasis der Karte steht der Stuetzpunkt als Vorlage aus dem Schlachtplan -
+// Hauptquartier = "Betonbasis: Festung", jeder andere Stuetzpunkt = "Betonbasis: Bunkerring" (Hardcrete, Bauwerke nach Technikstufe);
+// dazu eine Landezone wie in der Kampagne (3x3 Landefeld mit Lichtern), Flugleitturm und Baracken. Bohrtuerme der Karte bleiben stehen.
+constexpr int TPL_BUNKER_RING = 8, TPL_FORTRESS = 9;
+
+/// Bauwerk mit Mittelpunkt (Welt) aufstellen, wenn seine Grundflaeche frei ist
+bool putAtWorld(STRUCTURE_STATS *st, const Vector2i &world, uint16_t dir, unsigned player)
+{
+	if (st == nullptr) { return false; }
+	const Vector2i sz = st->size(dir);
+	const int x0 = map_coord(world.x) - sz.x / 2, y0 = map_coord(world.y) - sz.y / 2;
+	if (!areaFree(x0, y0, x0 + sz.x - 1, y0 + sz.y - 1)) { return false; }
+	putStruct(st, x0, y0, dir, player);
+	return true;
+}
+
+Vector2i planWorld(const Vector2i &t) { return Vector2i(t.x * DIST_TILE + DIST_TILE / 2, t.y * DIST_TILE + DIST_TILE / 2); }
+
+void placePlan(const std::vector<modbuild::Placement> &plan, unsigned player)
+{
+	for (const modbuild::Placement &p : plan)
+	{
+		if (p.stats == nullptr) { continue; }
+		if (!p.line) { putAtWorld(p.stats, planWorld(p.tile), static_cast<uint16_t>(p.direction), player); continue; }
+		const int dx = (p.tile2.x > p.tile.x) - (p.tile2.x < p.tile.x), dy = (p.tile2.y > p.tile.y) - (p.tile2.y < p.tile.y);
+		const uint16_t dir = dx != 0 ? 0 : 0x4000;
+		Vector2i t = p.tile;
+		for (int guard = 0; guard < 256; ++guard)
+		{
+			putAtWorld(p.stats, planWorld(t), dir, player);
+			if (t == p.tile2) { break; }
+			t += Vector2i(dx, dy);
+		}
+	}
+}
+
+/// Hauptquartier eines Spielers (Weltmitte), (-1, -1) ohne
+Vector2i hqWorldOf(unsigned player)
+{
+	if (player >= MAX_PLAYERS) { return Vector2i(-1, -1); }
+	for (const STRUCTURE *st : gameWorld.objects.structures[player])
+	{
+		if (st != nullptr && !st->died && st->pStructureType->type == REF_HQ) { return st->pos.xy(); }
+	}
+	return Vector2i(-1, -1);
+}
+
+/// Landefeld 3x3 wie in der Kampagne (Kachelbilder aus cam1a / sub2-1 / cam3a, mit Drehung und Spiegelung)
+bool paintLandingZone(int cx, int cy)
+{
+	static const uint16_t AZ[3][3] = { { 0x9014, 0x9015, 0x3014 }, { 0x8015, 0x004d, 0x0015 }, { 0x1014, 0xb015, 0xb014 } };
+	static const uint16_t UR[3][3] = { { 0x083d, 0x304a, 0x103d }, { 0x204a, 0x004a, 0x004a }, { 0x303d, 0x004a, 0x203d } };
+	static const uint16_t RK[3][3] = { { 0x2014, 0x3015, 0x3014 }, { 0x2015, 0x0016, 0x0015 }, { 0x1014, 0x1015, 0x0014 } };
+	const uint16_t (*pat)[3] = currentMapTileset == MAP_TILESET::ROCKIES ? RK : (currentMapTileset == MAP_TILESET::URBAN ? UR : AZ);
+	for (int dy = -1; dy <= 1; ++dy)
+	{
+		for (int dx = -1; dx <= 1; ++dx)
+		{
+			const int x = cx + dx, y = cy + dy;
+			if (x < 3 || y < 3 || x >= gameWorld.map.width - 3 || y >= gameWorld.map.height - 3) { return false; }
+			const MAPTILE *t = mapTile(gameWorld.map, x, y);
+			if (TileHasStructure(t) || terrainType(t) == TER_CLIFFFACE || terrainType(t) == TER_WATER) { return false; }
+			if (TileHasFeature(t) && static_cast<const FEATURE *>(t->psObject)->psStats->subType == FEAT_OIL_RESOURCE) { return false; }
+		}
+	}
+	for (int dy = -1; dy <= 1; ++dy)
+	{
+		for (int dx = -1; dx <= 1; ++dx)
+		{
+			MAPTILE *t = mapTile(gameWorld.map, cx + dx, cy + dy);
+			if (TileHasFeature(t)) { removeFeature(static_cast<FEATURE *>(t->psObject), gameWorld); }   // Steine/Baeume vom Landefeld
+			t->texture = pat[dy + 1][dx + 1];
+		}
+	}
+	mapRefreshTileGround(cx - 1, cy - 1, cx + 1, cy + 1);
+	return true;
+}
+
+/// Stuetzpunkt-Vorlage fuer den Spieler aufstellen; gibt die Mitte (Kachel) zurueck oder (-1, -1)
+Vector2i placeTemplateBase(int tpl, int tech, unsigned player, bool own)
+{
+	const Vector2i c = hqWorldOf(player);
+	if (c.x < 0) { return Vector2i(-1, -1); }
+	const bool oldMulti = bMultiMessages;
+	bMultiMessages = false;
+	// Startbasis der Karte abraeumen (ausser Bohrtuermen)
+	std::vector<STRUCTURE *> old;
+	for (STRUCTURE *st : gameWorld.objects.structures[player])
+	{
+		if (st != nullptr && !st->died && st->pStructureType->type != REF_RESOURCE_EXTRACTOR) { old.push_back(st); }
+	}
+	for (STRUCTURE *st : old) { removeStruct(st, true, gameWorld); }
+	placePlan(modpaint::conquestTemplate(tpl, c, tech), player);
+	// Landezone vor einem Tor (zuerst Sueden) mit Flugleitturm daneben, Baracken im Innenhof
+	const Vector2i ct(c.x / DIST_TILE, c.y / DIST_TILE);   // Vorlagen-Kacheln (Original-Kachel)
+	const int lzOff = tpl == TPL_FORTRESS ? 22 : 16;
+	// zuerst die Seite zur Kartenmitte (dort ist Platz), dann die anderen
+	std::vector<Vector2i> sideDir = { Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0) };
+	const Vector2i toMid = map_coord(Vector2i(world_coord(gameWorld.map.width) / 2, world_coord(gameWorld.map.height) / 2)) - map_coord(c);
+	std::stable_sort(sideDir.begin(), sideDir.end(), [&](const Vector2i &a, const Vector2i &b) { return a.x * toMid.x + a.y * toMid.y > b.x * toMid.x + b.y * toMid.y; });
+	for (const Vector2i &d : sideDir)
+	{
+		const Vector2i lz = ct + d * lzOff;
+		const Vector2i g = map_coord(planWorld(lz));   // Rasterkachel
+		if (!paintLandingZone(g.x, g.y)) { continue; }
+		debug(LOG_INFO, "Eroberungskarte: Landezone bei (%d, %d)", g.x, g.y);
+		if (own && player == selectedPlayer) { setNoGoArea(static_cast<uint16_t>(g.x - 1), static_cast<uint16_t>(g.y - 1), static_cast<uint16_t>(g.x + 1), static_cast<uint16_t>(g.y + 1), 0); }
+		const Vector2i side(d.y != 0 ? 1 : 0, d.x != 0 ? 1 : 0);   // quer zur Anflugrichtung
+		if (!putAtWorld(structByName({"A0BaBaATC"}), planWorld(lz + side * 3), 0, player)) { putAtWorld(structByName({"A0BaBaATC"}), planWorld(lz - side * 3), 0, player); }
+		putAtWorld(structByName({"A0BaBaVtolPad", "A0VtolPad"}), planWorld(lz - side * 3), 0, player);
+		break;
+	}
+	const std::vector<std::pair<Vector2i, const char *>> barracks = tpl == TPL_FORTRESS
+		? std::vector<std::pair<Vector2i, const char *>>{ { Vector2i(-6, -6), "A0CryoFarm" }, { Vector2i(6, 6), "A0CryoFarmOlive" }, { Vector2i(-6, -4), "A0MaydayTentG" } }
+		: std::vector<std::pair<Vector2i, const char *>>{ { Vector2i(-4, -4), "A0CryoFarm" }, { Vector2i(4, 4), "A0MaydayTentG" } };
+	for (const auto &b : barracks) { putAtWorld(structByName({b.second, "A0CyborgFactory"}), planWorld(ct + b.first), 0, player); }
+	bMultiMessages = oldMulti;
+	debug(LOG_INFO, "Eroberungskarte: Vorlage %d (Technik %d) fuer Spieler %u bei (%d, %d) aufgestellt", tpl, tech, player, ct.x, ct.y);
+	return map_coord(c);
+}
+
 /// gibt die Mitte des Aufbaus zurueck (Kachel), (-1, -1) wenn kein Platz war
 Vector2i placeBaseKind(int kind, int tech, unsigned player, int owner = 1)
 {
@@ -1779,10 +1909,28 @@ void tick()
 		}
 		else if (s_battleArmy >= 0 && s_battleArmy < static_cast<int>(s_armies.size())) { spawnArmyUnits(s_armies[static_cast<size_t>(s_battleArmy)], selectedPlayer); }
 	}
+	if (!s_basePlaced && gameTime > 400)
+	{
+		s_basePlaced = true;
+		// nur in einer frischen Schlacht (nach dem Laden eines Spielstands steht alles schon)
+		if (gameTime < 20000 && s_battle >= 0 && s_battle < static_cast<int>(s_d.sectors.size()))
+		{
+			const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
+			if (isBase(s_battle))
+			{
+				const Vector2i at = placeTemplateBase(s_battle == s_d.hq[1] ? TPL_FORTRESS : TPL_BUNKER_RING, s_c.tech, selectedPlayer, true);
+				if (s_inspect && at.x >= 0 && (s_battle == s_d.hq[1] || q.kind == BK_BASE)) { setViewPos(static_cast<UDWORD>(at.x), static_cast<UDWORD>(at.y), true); }
+			}
+			else if (!s_inspect && isFaction(q.owner) && (s_battle == s_d.hq[q.owner] || (q.base && q.baseOwner == q.owner)))
+			{
+				placeTemplateBase(s_battle == s_d.hq[q.owner] ? TPL_FORTRESS : TPL_BUNKER_RING, techOf(q.owner), selectedPlayer == 0 ? 1u : 0u, false);
+			}
+		}
+	}
 	if (!s_kindPlaced && gameTime > 2600)
 	{
 		s_kindPlaced = true;
-		if (s_battle >= 0 && s_battle < static_cast<int>(s_d.sectors.size()))
+		if (gameTime < 20000 && s_battle >= 0 && s_battle < static_cast<int>(s_d.sectors.size()))
 		{
 			const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
 			if (isBase(s_battle) && s_battle != s_d.hq[1] && q.kind != BK_BASE)

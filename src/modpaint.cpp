@@ -845,8 +845,35 @@ bool available(int idx)
 	return idx >= 0 && static_cast<UDWORD>(idx) < numStructureStats && selectedPlayer < MAX_PLAYERS && apStructTypeLists[selectedPlayer][idx] == AVAILABLE;
 }
 
+// (4.12.) Feldzug: Vorlagen sofort aufstellen (conquestTemplate) - dann zaehlt nicht die Freischaltung, sondern die Technikstufe des Sektors;
+// Mauern immer aus Hardcrete ("die mit den Hardcrete Mauern"), Hardpoints nach Stufe (T1 schweres MG, T2 bis mittlere Kanone, ab T3 alle)
+bool s_anyStats = false;
+int s_anyTech = 1;
+
+bool skipForConquest(const char *id)
+{
+	const std::string s(id);
+	if (s == "A0MaydayWall" || s == "A0MaydayGate" || s == "A0MaydayGatePost") { return true; }
+	if (s_anyTech <= 1 && (s == "WallTower04" || s == "WallTower03" || s == "WallTower02" || s == "WallTower06")) { return true; }
+	if (s_anyTech == 2 && s == "WallTower04") { return true; }
+	return false;
+}
+
 STRUCTURE_STATS *firstAvailable(std::initializer_list<const char *> ids)
 {
+	if (s_anyStats)
+	{
+		for (int pass = 0; pass < 2; ++pass)
+		{
+			for (const char *id : ids)
+			{
+				if (pass == 0 && skipForConquest(id)) { continue; }
+				const int idx = getStructStatFromName(WzString::fromUtf8(id));
+				if (idx >= 0) { return &asStructureStats[idx]; }
+			}
+		}
+		return nullptr;
+	}
 	for (const char *id : ids)
 	{
 		const int idx = getStructStatFromName(WzString::fromUtf8(id));
@@ -4483,5 +4510,15 @@ void loadFull(const std::vector<int64_t> &in)
 		it->second.idx = std::min(it->second.idx, it->second.wp.size() - 1);
 		++it;
 	}
+}
+
+// (Wunsch 04.12. 18:48 "Warum nicht eine dieser coolen Templates? ... Die Fortress koennte die Mainbase sein"): Vorlage fuer den Feldzug
+std::vector<modbuild::Placement> conquestTemplate(int tpl, const Vector2i &centerWorld, int tech)
+{
+	s_anyStats = true;
+	s_anyTech = std::clamp(tech, 1, 4);
+	std::vector<modbuild::Placement> out = templatePlan(tpl, centerWorld);
+	s_anyStats = false;
+	return out;
 }
 }

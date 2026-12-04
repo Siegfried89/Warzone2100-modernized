@@ -409,6 +409,8 @@ void mapSetSourceIsFine(bool fine);
 
 // used to reload decal + ground types types when switching terrain overrides
 bool mapReloadGroundTypes();
+/// MOD (4.12.): Bodenart/Decal der Kacheln im Rechteck nach Aenderung von tile->texture neu bestimmen (und neu zeichnen)
+void mapRefreshTileGround(int x0, int y0, int x1, int y1);
 
 class WzMapPhysFSIO : public WzMap::IOProvider
 {
