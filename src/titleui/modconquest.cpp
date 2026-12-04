@@ -126,7 +126,11 @@ struct Camp
 	int allot = 0;            // Energie der laufenden Schlacht
 	int crew = 0;             // Mannstaerke der laufenden Schlacht
 	bool defend = false;      // laufende Schlacht ist eine Verteidigung
+	int tech = 1;             // Technikstufe des Feldzugs (B5 "Forschung findet auf der Kampagnenkarte statt"): Schlachten und Verbaende
+	double researchUntil = 0; // laufende Forschung fertig an diesem Tag (0 = keine)
 };
+const int RESEARCH_COST[5] = {0, 0, 3000, 6000, 10000};   // Energie fuer Technikstufe 2/3/4
+const int RESEARCH_DAYS[5] = {0, 0, 8, 12, 16};
 Camp s_c;
 
 // (Gesamtliste 27 "Strike-Force-System", Konzept "Armeen ziehen Zone fuer Zone"): Verbaende auf der Karte - Art und Staerke per Knopf
@@ -141,13 +145,30 @@ const int TYPE_COST[AT_COUNT] = {55, 90, 85, 70, 75};      // Energie je Einheit
 const int TYPE_CREW[AT_COUNT] = {1, 3, 3, 2, 2};           // Mannstaerke je Einheit (L5: Infanterie/Cyborg 1, Panzer 2-4)
 const int MAX_ARMIES = 8;
 // Vorlagen je Verband (Mod-Datensatz stats/templates.json): 80 % namensgebend, Rest Unterstuetzung
-const std::vector<std::vector<const char *>> ARMY_TEMPLATES = {
+const std::vector<std::vector<const char *>> ARMY_TEMPLATES_T1 = {
 	{"Cyb-Chain-GROUND", "Cyb-Cannon-GROUND", "Cyb-Flamer-GROUND", "Cyb-Gren", "Cyb-Chain-GROUND", "Cyb-Cannon-GROUND", "Cyb-Gren", "Cyb-Flamer-GROUND", "CobraHMGHalfTrack", "CobraMedCnHTrks"},
 	{"CobraMedCnTrks", "CobraHvyCnTrks", "CobraTrkLancer", "CobraMedCnTrks", "CobraHvyCnTrks", "CobraTrkLancer", "CobraMedCnTrks", "CobraHvyCnTrks", "Cyb-Chain-GROUND", "P6-M-QMG1-HT"},
 	{"CobraMortarHalfTrack", "CobraHvyMortarHalftrack", "CobraMRLHalftrack", "CobraMortarHalfTrack", "CobraHvyMortarHalftrack", "CobraMRLHalftrack", "CobraMortarHalfTrack", "CobraSensorHalftrack", "CobraHMGHalfTrack", "CobraMedCnTrks"},
 	{"P6-M-QMG1-HT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "CobraMedCnTrks", "Cyb-Chain-GROUND"},
 	{"CobraMedCnTrks", "Cyb-Chain-GROUND", "CobraMortarHalfTrack", "CobraTrkLancer", "Cyb-Cannon-GROUND", "P6-M-QMG1-HT", "CobraHvyCnTrks", "Cyb-Gren", "CobraMRLHalftrack", "CobraHMGHalfTrack"},
 };
+// Technikstufe 2 (Python) und 3+ (Tiger/Vengeance, Schienen- und Pulswaffen)
+const std::vector<std::vector<const char *>> ARMY_TEMPLATES_T2 = {
+	{"Cyb-Hvy-Mcannon", "Cyb-Hvy-A-T", "Cyb-RotMG-GROUND", "Cyb-Hvy-Mcannon", "Cyb-Hvy-A-T", "Cyb-RotMG-GROUND", "Cyb-Hvy-HPV", "Cyb-Rocket-GROUND", "PhytonHTrackAssGun", "PythonHvyCnTrks"},
+	{"PythonHvyCnTrks", "PythonTKTracks", "P0cam3PyHPVcanTrk", "PythonHvyCnTrks", "PythonTKTracks", "P0cam3PyHPVcanTrk", "PythonMedCnTrks", "PythonHvyCnTrks", "Cyb-Hvy-Mcannon", "P0cam3PyFlakHT"},
+	{"CobraHvyMortarHalftrack", "SK-Scorp-Hover-Bombard", "CobraMRLTracks", "CobraHvyMortarHalftrack", "SK-Scorp-Hover-Bombard", "CobraMRLTracks", "CobraHvyMortarHalftrack", "CobraSensorHalftrack", "PhytonHTrackAssGun", "PythonHvyCnTrks"},
+	{"P0cam3PyFlakHT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "PythonHvyCnTrks", "Cyb-Hvy-Mcannon"},
+	{"PythonHvyCnTrks", "Cyb-Hvy-Mcannon", "CobraHvyMortarHalftrack", "PythonTKTracks", "Cyb-Hvy-A-T", "P0cam3PyFlakHT", "P0cam3PyHPVcanTrk", "Cyb-RotMG-GROUND", "SK-Scorp-Hover-Bombard", "PhytonHTrackAssGun"},
+};
+const std::vector<std::vector<const char *>> ARMY_TEMPLATES_T3 = {
+	{"Cyb-Hvy-RailGunner", "Cyb-Hvy-PulseLsr", "MP-Cyb-Needle-GRD", "Cyb-Laser1-GROUND", "Cyb-Hvy-RailGunner", "Cyb-Hvy-PulseLsr", "MP-Cyb-ATmiss-GRD", "Cyb-Hvy-TK", "SK-Retre-Track-PulseLsr", "A-Veng-Trk-Rail"},
+	{"A-Veng-Trk-Rail", "A-Veng-Trk-Scourge", "A-Tiger-Trk-HC", "SK-Retre-Track-RailGun", "A-Veng-Trk-Rail", "A-Veng-Trk-Scourge", "A-Tiger-Trk-HC", "SK-Retre-Track-RailGun", "Cyb-Hvy-RailGunner", "P0cam3PyFlakHT"},
+	{"SK-Retre-Htrk-Pepper", "SK-Retre-Htrk-Pepper", "SK-Scorp-Hover-Bombard", "SK-Retre-Htrk-Pepper", "SK-Retre-Htrk-Pepper", "SK-Scorp-Hover-Bombard", "SK-Retre-Htrk-Pepper", "SK-Retre-Track-RailGun", "Cyb-Hvy-PulseLsr", "A-Veng-Trk-Rail"},
+	{"P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "A-Veng-Trk-Rail", "Cyb-Hvy-RailGunner"},
+	{"A-Veng-Trk-Rail", "Cyb-Hvy-RailGunner", "SK-Retre-Htrk-Pepper", "A-Veng-Trk-Scourge", "Cyb-Hvy-PulseLsr", "P0cam3PyFlakHT", "A-Tiger-Trk-HC", "MP-Cyb-Needle-GRD", "SK-Retre-Track-RailGun", "SK-Retre-Track-PulseLsr"},
+};
+const std::vector<std::vector<const char *>> &armyTemplates(int tech) { return tech >= 3 ? ARMY_TEMPLATES_T3 : (tech == 2 ? ARMY_TEMPLATES_T2 : ARMY_TEMPLATES_T1); }
+
 struct Army
 {
 	int sector = -1, type = AT_ARMOUR, size = 1, strength = 100;   // Staerke in Prozent
@@ -220,7 +241,7 @@ void saveState()
 	for (const auto &s : s_d.sectors) { own.push_back(s.owner); }
 	j["owners"] = own;
 	j["camp"] = {{"day", s_c.day}, {"speed", s_c.speed}, {"power", s_c.power}, {"manpower", s_c.manpower}, {"lastEnemyDay", s_c.lastEnemyDay},
-	             {"alert", s_c.alert}, {"fight", s_fight}};
+	             {"alert", s_c.alert}, {"fight", s_fight}, {"tech", s_c.tech}, {"researchUntil", s_c.researchUntil}};
 	nlohmann::json ar = nlohmann::json::array();
 	for (const Army &a : s_armies) { ar.push_back({{"sector", a.sector}, {"type", a.type}, {"size", a.size}, {"strength", a.strength}, {"target", a.target}, {"arrive", a.arrive}}); }
 	j["armies"] = ar;
@@ -258,6 +279,7 @@ void loadState()
 		s_c.day = c.value("day", 1.0); s_c.speed = std::clamp(c.value("speed", 2), 0, 3); s_c.power = c.value("power", 2000);
 		s_c.manpower = c.value("manpower", 300); s_c.lastEnemyDay = c.value("lastEnemyDay", 1); s_c.alert = c.value("alert", -1);
 		s_fight = c.value("fight", -1);
+		s_c.tech = std::clamp(c.value("tech", 1), 1, 4); s_c.researchUntil = c.value("researchUntil", 0.0);
 	}
 	s_armies.clear();
 	if (j->contains("armies") && (*j)["armies"].is_array())
@@ -513,6 +535,12 @@ void advanceClock()
 	{
 		s_c.power += incomePerDay();
 		s_c.manpower += ownedBy(1);
+		if (s_c.researchUntil > 0.0 && static_cast<double>(d) >= s_c.researchUntil && s_c.tech < 4)
+		{
+			s_c.tech++;
+			s_c.researchUntil = 0.0;
+			showMsg(astringf(_("Research complete: tech level %d - better units for all strike forces and battles."), s_c.tech));
+		}
 		if (d - s_c.lastEnemyDay >= ENEMY_EVERY_DAYS)
 		{
 			s_c.lastEnemyDay = d;
@@ -666,7 +694,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	nlohmann::json j = nlohmann::json::object();
 	j["challenge"] = {{"name", astringf("Conquest: %s", s.name.c_str())}, {"description", astringf("Battle for sector %c%d", 'A' + s.c, s.r + 1)},
 	                  {"difficulty", diff}, {"map", map}, {"maxPlayers", 2}, {"bases", np ? 2 : 1}, {"powerLevel", 2},
-	                  {"scavengers", np ? 0 : 2}, {"techLevel", 1}, {"version", 2}};
+	                  {"scavengers", np ? 0 : 2}, {"techLevel", s_c.tech}, {"version", 2}};
 	j["locked"] = {{"position", true}};
 	j["player_0"] = {{"team", 0}, {"position", 0}};
 	j["player_1"] = {{"ai", "semperfi.js"}, {"difficulty", diff}, {"team", 1}, {"position", 1},
@@ -733,7 +761,7 @@ void sectorRect(const Layout &l, int idx, float &x0, float &y0, float &x1, float
 }
 
 // Knoepfe in der unteren Leiste (selbst gezeichnet, Stil wie die Balken im Video)
-enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_COUNT };
+enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_COUNT };
 struct BtnRect { float x0, y0, x1, y1; };
 std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 {
@@ -742,7 +770,7 @@ std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 	const float w = std::max(120.f, static_cast<float>(l.W) * 0.105f), gap = 10.f;
 	b[BTN_BACK] = {20.f, y0, 20.f + w, y0 + h};
 	float x = static_cast<float>(l.W) - 20.f;
-	for (int i : {BTN_NEW, BTN_CLEAR, BTN_OWNERS, BTN_TOPO}) { b[static_cast<size_t>(i)] = {x - w, y0, x, y0 + h}; x -= w + gap; }
+	for (int i : {BTN_NEW, BTN_CLEAR, BTN_OWNERS, BTN_TOPO, BTN_RESEARCH}) { b[static_cast<size_t>(i)] = {x - w, y0, x, y0 + h}; x -= w + gap; }
 	return b;
 }
 
@@ -841,7 +869,7 @@ void spawnArmyUnits(const Army &a, unsigned player)
 		for (const DROID *d : gameWorld.objects.droids[player]) { if (d != nullptr && !d->died) { c = map_coord(d->pos.xy()); break; } }
 	}
 	if (c.x < 0) { return; }
-	const auto &list = ARMY_TEMPLATES[static_cast<size_t>(a.type)];
+	const auto &list = armyTemplates(s_c.tech)[static_cast<size_t>(a.type)];
 	const int n = armyUnits(a);
 	int placed = 0, ring = 3;
 	const bool oldMulti = bMultiMessages;
@@ -1198,6 +1226,19 @@ TITLECODE WzConquestTitleUI::run()
 		if (hit == BTN_TOPO) { showRelief = !showRelief; }
 		else if (hit == BTN_OWNERS) { showOwners = !showOwners; }
 		else if (hit == BTN_CLEAR) { s_d.strokes.clear(); saveState(); }
+		else if (hit == BTN_RESEARCH)
+		{
+			if (s_c.tech >= 4) { showMsg(_("The highest tech level has been reached.")); }
+			else if (s_c.researchUntil > 0.0) { showMsg(astringf(_("Research for tech level %d finishes on day %d."), s_c.tech + 1, static_cast<int>(s_c.researchUntil))); }
+			else if (s_c.power < RESEARCH_COST[s_c.tech + 1]) { showMsg(astringf(_("Research for tech level %d needs %d energy."), s_c.tech + 1, RESEARCH_COST[s_c.tech + 1])); }
+			else
+			{
+				s_c.power -= RESEARCH_COST[s_c.tech + 1];
+				s_c.researchUntil = s_c.day + RESEARCH_DAYS[s_c.tech + 1];
+				saveState();
+				showMsg(astringf(_("Research for tech level %d started - ready on day %d."), s_c.tech + 1, static_cast<int>(s_c.researchUntil)));
+			}
+		}
 		else if (hit == BTN_NEW)
 		{
 			if (s_newClick != 0 && realTime - s_newClick < 3000)
@@ -1572,7 +1613,7 @@ void WzConquestTitleUI::render()
 	texts->title.setText(WzString::fromUtf8(astringf("%s - %s", _("CONQUEST"), s_d.title.c_str())), font_large);
 	texts->title.render(24.f, bar / 2.f + static_cast<float>(iV_GetTextLineSize(font_large)) / 3.f, rgba(210, 240, 220, 255));
 	// Kasse, Mannstaerke und Tag (Konzept: Zeit in Tagen, gemeinsame Kasse aus Oelfeldern)
-	texts->res.setText(WzString::fromUtf8(astringf(_("Day %d     Energy %d (+%d/day)     Manpower %d"), static_cast<int>(s_c.day), s_c.power, incomePerDay(), s_c.manpower)), font_medium_bold);
+	texts->res.setText(WzString::fromUtf8(astringf(_("Day %d     Tech T%d     Energy %d (+%d/day)     Manpower %d"), static_cast<int>(s_c.day), s_c.tech, s_c.power, incomePerDay(), s_c.manpower)), font_medium_bold);
 	texts->res.render(W - static_cast<float>(texts->res.width()) - 24.f, bar / 2.f + static_cast<float>(iV_GetTextLineSize(font_medium_bold)) / 3.f, rgba(250, 236, 170, 255));
 	texts->hint.setText(_("Left click: select sector   Right mouse drag: draw on the map   T: topography   Space: pause   Esc: back"), font_small);
 	pie_UniTransBoxFill(l.mx, l.my + l.mh - 22.f, l.mx + static_cast<float>(texts->hint.width()) + 16.f, l.my + l.mh, rgba(8, 26, 28, 170));
@@ -1592,7 +1633,9 @@ void WzConquestTitleUI::render()
 		}
 	}
 	const auto b = buttons(l);
-	const char *labels[BTN_COUNT] = {_("Back"), showRelief ? _("Mosaic") : _("Topography"), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign")};
+	const std::string resLabel = s_c.tech >= 4 ? std::string(_("Tech level 4")) : (s_c.researchUntil > 0.0 ? astringf(_("T%d: day %d"), s_c.tech + 1, static_cast<int>(s_c.researchUntil))
+	                                                                                           : astringf(_("Research T%d (%d)"), s_c.tech + 1, RESEARCH_COST[s_c.tech + 1]));
+	const char *labels[BTN_COUNT] = {_("Back"), showRelief ? _("Mosaic") : _("Topography"), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str()};
 	for (int i = 0; i < BTN_COUNT; ++i)
 	{
 		const bool over = mxp >= b[i].x0 && mxp < b[i].x1 && myp >= b[i].y0 && myp < b[i].y1;
