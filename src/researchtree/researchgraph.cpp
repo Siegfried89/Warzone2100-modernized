@@ -21,6 +21,7 @@
  */
 
 #include "researchgraph.h"
+#include "../modcqunits.h"
 
 #include "../activity.h"
 
@@ -335,6 +336,11 @@ static NodeState directStateOf(uint16_t researchIndex, const ResearchTreeContext
 	}
 	// Pending states - so the view reacts to a click before the netcode round-trip
 	if (IsResearchStartedPending(psPlayerRes) && !IsResearchCancelledPending(psPlayerRes))
+	{
+		return NodeState::InProgress;
+	}
+	// MOD (04.12.): im Feldzug sind die Themen auf den Forschungsplaetzen der Karte "in Arbeit"
+	if (modcqunits::researchMode() && modcqunits::inSlot(asResearch[researchIndex].id.toUtf8()))
 	{
 		return NodeState::InProgress;
 	}

@@ -102,6 +102,7 @@
 #include "modnuke.h"
 #include "modicbm.h"
 #include "modscfx.h"
+#include "modcqunits.h"
 #include "modsat.h"
 #include "modmines.h"
 #include "modbigmap.h"
@@ -1482,6 +1483,12 @@ INT_RETVAL intRunWidgets()
 			{
 				break;
 			}
+			if (modcqunits::battleActive())
+			{
+				// MOD (Nutzer 04.12. 21:25 "im Conquest-Modus nur noch fertig gebaute Einheiten"): Entwuerfe entstehen auf der Karte
+				addConsoleMessage(_("Conquest: only finished designs are built here - design units on the map (Fleets & designer)."), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+				break;
+			}
 			intResetScreen(true);
 			widgSetButtonState(psWScreen, IDRET_DESIGN, WBUT_CLICKLOCK);
 			/*add the power bar - for looks! */
@@ -2738,6 +2745,8 @@ void intShowMobileFactory(STRUCTURE *psCore)
 static bool intAddResearch()
 {
 	if (bMultiPlayer && NetPlay.players[selectedPlayer].isSpectator) { return false; }
+	// MOD (Nutzer 04.12. 21:25): im Feldzug wird nicht in Laboren geforscht - der Knopf oeffnet den Forschungsbaum des Feldzugs
+	if (modcqunits::battleActive()) { if (!researchTreeScreenIsUp()) { toggleResearchTreeScreen(); } return false; }
 	return setController(std::make_shared<ResearchController>(), INT_STAT, IOBJ_RESEARCH);
 }
 
@@ -2860,6 +2869,11 @@ void intShowWidget(int buttonID)
 		reticuleCallback(RETBUT_BUILD);
 		break;
 	case RETBUT_DESIGN:
+		if (modcqunits::battleActive())
+		{
+			addConsoleMessage(_("Conquest: only finished designs are built here - design units on the map (Fleets & designer)."), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+			break;
+		}
 		intResetScreen(true);
 		widgSetButtonState(psWScreen, IDRET_DESIGN, WBUT_CLICKLOCK);
 		/*add the power bar - for looks! */

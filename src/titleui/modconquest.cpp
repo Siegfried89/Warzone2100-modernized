@@ -56,15 +56,18 @@
 #include "../modsettle.h"
 #include "../modbuild.h"
 #include "../modpaint.h"
+#include "../modcqunits.h"
 #include "../mission.h"
 #include "../feature.h"
 #include "../display3d.h"
 #include "multiplayer.h"
+#include "../screens/researchtreescreen.h"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <cctype>
+#include <ctime>
 #include <map>
 #include <cmath>
 #include <memory>
@@ -163,99 +166,34 @@ struct Camp
 	int allot = 0;            // Energie der laufenden Schlacht
 	int crew = 0;             // Mannstaerke der laufenden Schlacht
 	bool defend = false;      // laufende Schlacht ist eine Verteidigung
-	int tech = 1;             // Technikstufe des Feldzugs (B5 "Forschung findet auf der Kampagnenkarte statt"): Schlachten und Verbaende
-	double researchUntil = 0; // laufende Forschung fertig an diesem Tag (0 = keine)
+	int tech = 1;             // Technikstufe aus dem Forschungsstand (modcqunits::techLevel) - fuer Stuetzpunkte, Siedlungen, Basenarten
 	// (Wunsch 04.12. 14:15 "Feldzug-Modus: Gegner zuschaltbar"): Bits je Besitzer (1 << 2 New Paradigm, 1 << 3 Scavenger,
 	// 1 << 4 Kollektiv, 1 << 5 Nexus)
 	int enemies = (1 << 2) | (1 << 3);
 	int lastNukeDay = 0;      // (04.12.) letzter Atomschlag
 };
-const int RESEARCH_COST[5] = {0, 0, 3000, 6000, 10000};   // Energie fuer Technikstufe 2/3/4
-const int RESEARCH_DAYS[5] = {0, 0, 8, 12, 16};
 Camp s_c;
 
 // (Gesamtliste 27 "Strike-Force-System", Konzept "Armeen ziehen Zone fuer Zone"): Verbaende auf der Karte - Art und Staerke per Knopf
 // (Kompanie / Regiment / Brigade / Division), ~80 % namensgebende Einheiten; sie marschieren in Nachbarsektoren (2 Tage, Gebirge 3) und
 // bringen ihre Einheiten mit in die Schlacht.
-enum ArmyType { AT_INF = 0, AT_ARMOUR, AT_ARTY, AT_AA, AT_MIXED, AT_COUNT };
-const char *const ARMY_NAME[AT_COUNT] = {N_("Cyborg Infantry"), N_("Armoured"), N_("Artillery"), N_("Air Defence"), N_("Battle Group")};
-const char *const ARMY_SHORT[AT_COUNT] = {N_("Infantry"), N_("Armour"), N_("Artillery"), N_("Air Def."), N_("Mixed")};
+// (Nutzer 04.12. 22:57 "neue Strikeforce-Variante: Luftstaffel") AT_AIR: nur Flugzeuge; braucht einen freien Flugzeug-Entwurf
+enum ArmyType { AT_INF = 0, AT_ARMOUR, AT_ARTY, AT_AA, AT_MIXED, AT_AIR, AT_COUNT };
+const char *const ARMY_NAME[AT_COUNT] = {N_("Cyborg Infantry"), N_("Armoured"), N_("Artillery"), N_("Air Defence"), N_("Battle Group"), N_("Air Squadron")};
+const char *const ARMY_SHORT[AT_COUNT] = {N_("Infantry"), N_("Armour"), N_("Artillery"), N_("Air Def."), N_("Mixed"), N_("Air")};
 const char *const SIZE_NAME[5] = {"", N_("Company"), N_("Regiment"), N_("Brigade"), N_("Division")};
 const int SIZE_UNITS[5] = {0, 6, 12, 20, 32};
-const int TYPE_COST[AT_COUNT] = {55, 90, 85, 70, 75};      // Energie je Einheit
-const int TYPE_CREW[AT_COUNT] = {1, 3, 3, 2, 2};           // Mannstaerke je Einheit (L5: Infanterie/Cyborg 1, Panzer 2-4)
+const int TYPE_COST[AT_COUNT] = {55, 90, 85, 70, 75, 120};      // Energie je Einheit
+const int TYPE_CREW[AT_COUNT] = {1, 3, 3, 2, 2, 1};             // Mannstaerke je Einheit (L5: Infanterie/Cyborg 1, Panzer 2-4, Pilot 1)
 const int MAX_ARMIES = 8;
-// Vorlagen je Verband (Mod-Datensatz stats/templates.json): 80 % namensgebend, Rest Unterstuetzung
-// (Wunsch 04.12. 16:02 "jede Fraktion ... mindestens eine Luftabwehr"): jeder Verband hat mindestens eine Flak dabei
-const std::vector<std::vector<const char *>> ARMY_TEMPLATES_T1 = {
-	{"Cyb-Chain-GROUND", "Cyb-Cannon-GROUND", "Cyb-Flamer-GROUND", "Cyb-Gren", "Cyb-Chain-GROUND", "Cyb-Cannon-GROUND", "Cyb-Gren", "Cyb-Flamer-GROUND", "CobraHMGHalfTrack", "P6-M-QMG1-HT"},
-	{"CobraMedCnTrks", "CobraHvyCnTrks", "CobraTrkLancer", "CobraMedCnTrks", "CobraHvyCnTrks", "CobraTrkLancer", "CobraMedCnTrks", "CobraHvyCnTrks", "Cyb-Chain-GROUND", "P6-M-QMG1-HT"},
-	{"CobraMortarHalfTrack", "CobraHvyMortarHalftrack", "CobraMRLHalftrack", "CobraMortarHalfTrack", "CobraHvyMortarHalftrack", "CobraMRLHalftrack", "CobraMortarHalfTrack", "CobraSensorHalftrack", "P6-M-QMG1-HT", "CobraMedCnTrks"},
-	{"P6-M-QMG1-HT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "CobraMedCnTrks", "Cyb-Chain-GROUND"},
-	{"CobraMedCnTrks", "Cyb-Chain-GROUND", "CobraMortarHalfTrack", "CobraTrkLancer", "Cyb-Cannon-GROUND", "P6-M-QMG1-HT", "CobraHvyCnTrks", "Cyb-Gren", "CobraMRLHalftrack", "CobraHMGHalfTrack"},
-};
-// Technikstufe 2 (Python) und 3+ (Tiger/Vengeance, Schienen- und Pulswaffen)
-const std::vector<std::vector<const char *>> ARMY_TEMPLATES_T2 = {
-	{"Cyb-Hvy-Mcannon", "Cyb-Hvy-A-T", "Cyb-RotMG-GROUND", "Cyb-Hvy-Mcannon", "Cyb-Hvy-A-T", "Cyb-RotMG-GROUND", "Cyb-Hvy-HPV", "Cyb-Rocket-GROUND", "PhytonHTrackAssGun", "P0cam3PyFlakHT"},
-	{"PythonHvyCnTrks", "PythonTKTracks", "P0cam3PyHPVcanTrk", "PythonHvyCnTrks", "PythonTKTracks", "P0cam3PyHPVcanTrk", "PythonMedCnTrks", "PythonHvyCnTrks", "Cyb-Hvy-Mcannon", "P0cam3PyFlakHT"},
-	{"CobraHvyMortarHalftrack", "SK-Scorp-Hover-Bombard", "CobraMRLTracks", "CobraHvyMortarHalftrack", "SK-Scorp-Hover-Bombard", "CobraMRLTracks", "CobraHvyMortarHalftrack", "CobraSensorHalftrack", "PhytonHTrackAssGun", "P0cam3PyFlakHT"},
-	{"P0cam3PyFlakHT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P6-M-QMG1-HT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "PythonHvyCnTrks", "Cyb-Hvy-Mcannon"},
-	{"PythonHvyCnTrks", "Cyb-Hvy-Mcannon", "CobraHvyMortarHalftrack", "PythonTKTracks", "Cyb-Hvy-A-T", "P0cam3PyFlakHT", "P0cam3PyHPVcanTrk", "Cyb-RotMG-GROUND", "SK-Scorp-Hover-Bombard", "PhytonHTrackAssGun"},
-};
-const std::vector<std::vector<const char *>> ARMY_TEMPLATES_T3 = {
-	{"Cyb-Hvy-RailGunner", "Cyb-Hvy-PulseLsr", "MP-Cyb-Needle-GRD", "Cyb-Laser1-GROUND", "Cyb-Hvy-RailGunner", "Cyb-Hvy-PulseLsr", "MP-Cyb-ATmiss-GRD", "Cyb-Hvy-TK", "SK-Retre-Track-PulseLsr", "P0cam3PyFlakHT"},
-	{"A-Veng-Trk-Rail", "A-Veng-Trk-Scourge", "A-Tiger-Trk-HC", "SK-Retre-Track-RailGun", "A-Veng-Trk-Rail", "A-Veng-Trk-Scourge", "A-Tiger-Trk-HC", "SK-Retre-Track-RailGun", "Cyb-Hvy-RailGunner", "P0cam3PyFlakHT"},
-	{"SK-Retre-Htrk-Pepper", "SK-Retre-Htrk-Pepper", "SK-Scorp-Hover-Bombard", "SK-Retre-Htrk-Pepper", "SK-Retre-Htrk-Pepper", "SK-Scorp-Hover-Bombard", "SK-Retre-Htrk-Pepper", "SK-Retre-Track-RailGun", "Cyb-Hvy-PulseLsr", "P0cam3PyFlakHT"},
-	{"P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "P0cam3PyFlakHT", "A-Veng-Trk-Rail", "Cyb-Hvy-RailGunner"},
-	{"A-Veng-Trk-Rail", "Cyb-Hvy-RailGunner", "SK-Retre-Htrk-Pepper", "A-Veng-Trk-Scourge", "Cyb-Hvy-PulseLsr", "P0cam3PyFlakHT", "A-Tiger-Trk-HC", "MP-Cyb-Needle-GRD", "SK-Retre-Track-RailGun", "SK-Retre-Track-PulseLsr"},
-};
-const std::vector<std::vector<const char *>> &armyTemplates(int tech) { return tech >= 3 ? ARMY_TEMPLATES_T3 : (tech == 2 ? ARMY_TEMPLATES_T2 : ARMY_TEMPLATES_T1); }
+// (Nutzer 04.12. 21:25) Einheiten der Verbaende = freie Entwuerfe des Feldzugs (modcqunits::armyDesigns): ~80 % namensgebend, mindestens
+// eine Flak, Unterstuetzung
 
-// (Wunsch 04.12. 14:15 "3D-Einheitenkarten in einer einklappbaren Leiste"): Bauteile der Vorlagen aus stats/templates.json (einmal gelesen)
-struct TplInfo { std::string name, body, prop, caption; std::vector<std::string> turrets; };
-const TplInfo *tplInfo(const std::string &id)
-{
-	static std::map<std::string, TplInfo> cache;
-	static bool loaded = false;
-	if (!loaded)
-	{
-		loaded = true;
-		auto j = parseJsonFile("stats/templates.json");
-		auto jw = parseJsonFile("stats/weapons.json");
-		if (j.has_value() && j->is_object())
-		{
-			for (auto it = j->begin(); it != j->end(); ++it)
-			{
-				if (!it->is_object()) { continue; }
-				TplInfo t;
-				t.name = it->value("name", it.key());
-				t.body = it->value("body", std::string());
-				t.prop = it->value("propulsion", std::string());
-				for (const auto &w : it->value("weapons", nlohmann::json::array())) { if (w.is_string()) { t.turrets.push_back(w.get<std::string>()); } }
-				for (const char *k : {"sensor", "repair", "construct", "ecm", "brain"})
-				{
-					const std::string v = it->value(k, std::string());
-					if (!v.empty() && v.rfind("ZNULL", 0) != 0 && t.turrets.empty()) { t.turrets.push_back(v); }
-				}
-				// Beschriftung: der Vorlagenname, bei Kennungs-Namen ("P6-M-QMG1-HT HT", "CobraMedCnTrks") der Name des ersten Turms
-				t.caption = t.name;
-				bool inner = false;   // Grossbuchstabe oder Ziffer mitten im Wort ("CobraMedCnTrks") - "Grenadier" ist ein echter Name
-				for (size_t q = 1; q < t.name.size(); ++q) { inner = inner || std::isupper(static_cast<unsigned char>(t.name[q])) || std::isdigit(static_cast<unsigned char>(t.name[q])); }
-				const bool idLike = t.name.find('-') != std::string::npos || (t.name.find(' ') == std::string::npos && inner);
-				if (idLike && !t.turrets.empty() && jw.has_value() && jw->contains(t.turrets[0]))
-				{
-					std::string wn = (*jw)[t.turrets[0]].value("name", t.turrets[0]);
-					wn.erase(std::remove(wn.begin(), wn.end(), '*'), wn.end());
-					t.caption = wn;
-				}
-				cache[it.key()] = t;
-			}
-		}
-	}
-	auto f = cache.find(id);
-	return f == cache.end() ? nullptr : &f->second;
-}
 bool s_cardsOpen = true;
+// (Nutzer 04.12. 21:25 "inklusive 'was fehlt noch zu dieser und dieser Einheit'"): gesperrte Entwuerfe in der Einheiten-Leiste; Klick setzt
+// das Forschungsziel (die Plaetze forschen dann Tag fuer Tag darauf hin). Rechtecke aus dem letzten Bild fuer die Klicks.
+struct LockedRow { float x0, y0, x1, y1; std::string topic; std::string name; };
+std::vector<LockedRow> s_lockedRows;
 
 struct Army
 {
@@ -292,7 +230,11 @@ bool s_armySpawned = false;
 bool s_kindPlaced = false;     // (04.12.) Basenart in der Schlacht/Besichtigung aufgebaut
 bool s_basePlaced = false;     // (04.12. 18:48) Stuetzpunkt-Vorlage (Festung / Bunkerring) aufgestellt
 
-int armyUnits(const Army &a) { return std::max(1, SIZE_UNITS[std::clamp(a.size, 1, 4)] * a.strength / 100); }
+int armyUnits(const Army &a)
+{
+	const int n = std::max(1, SIZE_UNITS[std::clamp(a.size, 1, 4)] * a.strength / 100);
+	return a.type == AT_AIR ? std::max(1, n / 2) : n;   // Luftstaffel: halb so viele Maschinen (Staffel 3 / 6 / 10 / 16)
+}
 std::string armyName(const Army &a) { return astringf("%s %s", gettext(ARMY_NAME[a.type]), gettext(SIZE_NAME[std::clamp(a.size, 1, 4)])); }
 int armyAt(int sector)
 {
@@ -314,6 +256,12 @@ int s_battle = -1;
 // Besichtigung - dieselbe Schlachtkarte mit der eigenen Basis und den Verbaenden im Sektor, ohne Gegner; kostet nichts, aendert nichts
 bool s_inspect = false;
 bool s_zoomInspect = false;
+// (Nutzer 04.12. 21:25 "den Forschungsbaum ... komplett in den Conquest-Modus verlegen"): Forschungs-Sitzung - dieselbe Schlachtkarte ohne
+// Gegner nur als Hintergrund fuer das normale Forschungsmenue (modcqunits::researchMode); schliesst man es, geht es zurueck auf die Karte
+bool s_research = false;
+bool s_researchOpened = false;
+bool s_researchQuit = false;
+bool s_gameApplied = false;    // Forschung/Entwuerfe in der laufenden Schlacht eingetragen
 int s_result = -1;            // -1 nichts, 0 verloren, 1 gewonnen
 bool s_autostart = false;
 bool s_green = false;         // Wald-Sektor: Gefecht mit dem gruenen Biom
@@ -378,7 +326,7 @@ void saveState()
 	for (size_t i = 0; i < s_d.sectors.size(); ++i) { if (s_d.sectors[i].shelled > 0) { sh.push_back({static_cast<int>(i), s_d.sectors[i].shelled}); } }
 	j["shelled"] = sh;
 	j["camp"] = {{"day", s_c.day}, {"speed", s_c.speed}, {"power", s_c.power}, {"manpower", s_c.manpower}, {"lastEnemyDay", s_c.lastEnemyDay},
-	             {"alert", s_c.alert}, {"fight", s_fight}, {"tech", s_c.tech}, {"researchUntil", s_c.researchUntil}, {"enemies", s_c.enemies}, {"lastNukeDay", s_c.lastNukeDay}};
+	             {"alert", s_c.alert}, {"fight", s_fight}, {"enemies", s_c.enemies}, {"lastNukeDay", s_c.lastNukeDay}};
 	nlohmann::json ar = nlohmann::json::array();
 	for (const Army &a : s_armies) { ar.push_back({{"sector", a.sector}, {"type", a.type}, {"size", a.size}, {"strength", a.strength}, {"target", a.target}, {"arrive", a.arrive}, {"air", a.air}}); }
 	j["armies"] = ar;
@@ -389,6 +337,7 @@ void saveState()
 	j["alertOwner"] = s_alertOwner;
 	j["special"] = {{"sector", s_special.sector}, {"type", s_special.type}, {"until", s_special.until}};
 	j["hq"] = {s_d.hq[1], s_d.hq[2], s_d.hq[3], s_d.hq[4], s_d.hq[5]};
+	try { j["research"] = nlohmann::json::parse(modcqunits::saveState()); } catch (...) {}
 	PHYSFS_mkdir("userdata");
 	saveJSONToFile(j, FILE_STATE);
 }
@@ -399,7 +348,7 @@ void loadState()
 {
 	s_d.strokes.clear();
 	s_fresh = !PHYSFS_exists(FILE_STATE);
-	if (s_fresh) { s_armies.clear(); s_enemy.clear(); s_special = Special(); return; }
+	if (s_fresh) { s_armies.clear(); s_enemy.clear(); s_special = Special(); modcqunits::reset(); s_c.tech = modcqunits::techLevel(); return; }
 	auto j = parseJsonFile(FILE_STATE);
 	if (!j.has_value() || !j->is_object()) { return; }
 	for (const auto &a : j->value("strokes", nlohmann::json::array()))
@@ -419,7 +368,10 @@ void loadState()
 		s_c.day = c.value("day", 1.0); s_c.speed = std::clamp(c.value("speed", 2), 0, 3); s_c.power = c.value("power", 2000);
 		s_c.manpower = c.value("manpower", 300); s_c.lastEnemyDay = c.value("lastEnemyDay", 1); s_c.alert = c.value("alert", -1);
 		s_fight = c.value("fight", -1);
-		s_c.tech = std::clamp(c.value("tech", 1), 1, 4); s_c.researchUntil = c.value("researchUntil", 0.0);
+		// Forschung: neuer Stand (research) oder alter Spielstand mit Technikstufe
+		if (j->contains("research") && (*j)["research"].is_object()) { modcqunits::loadState((*j)["research"].dump()); }
+		else { modcqunits::loadLegacyTech(std::clamp(c.value("tech", 1), 1, 4)); }
+		s_c.tech = modcqunits::techLevel();
 		s_c.enemies = c.value("enemies", (1 << 2) | (1 << 3)); s_c.lastNukeDay = c.value("lastNukeDay", 0);
 	}
 	s_armies.clear();
@@ -981,12 +933,9 @@ void advanceClock()
 			}
 		}
 		basesDayTick();
-		if (s_c.researchUntil > 0.0 && static_cast<double>(d) >= s_c.researchUntil && s_c.tech < 4)
-		{
-			s_c.tech++;
-			s_c.researchUntil = 0.0;
-			showMsg(astringf(_("Research complete: tech level %d - better units for all strike forces and battles."), s_c.tech));
-		}
+		// Forschung des Feldzugs: ein Tag auf allen Forschungsplaetzen
+		for (const std::string &n : modcqunits::advanceDay(s_c.power)) { showMsg(astringf(_("Research complete: %s"), n.c_str())); }
+		s_c.tech = modcqunits::techLevel();
 		specialTick(d);
 		if (d - s_c.lastEnemyDay >= ENEMY_EVERY_DAYS)
 		{
@@ -1017,9 +966,81 @@ void resetCampaign()
 {
 	if (PHYSFS_exists(FILE_STATE)) { PHYSFS_delete(FILE_STATE); }
 	s_c = Camp();
+	modcqunits::reset();
+	modcqunits::reloadDesigns();
+	s_c.tech = modcqunits::techLevel();
 	freeTextures();
 	s_d = Data();
 	loadData();
+}
+
+// ------------------------------------------------------------------------------------------------- Spielstaende
+// (Nutzer 04.12. 22:56 "unbedingt fuer Conquest-Modus: aktuelle Kampagne abspeichern koennen. Und die Option mehrere Spielstaende
+// verschiedener Kampagnen zu haben"): 8 Plaetze + "Automatisch gesichert" (vor jedem Laden und vor jedem neuen Feldzug).
+// Ein Platz = Kopie von userdata/conquest.json mit Kopfzeile (meta: Tag, Sektoren, Forschung, Uhrzeit).
+const char *const SAVE_DIR = "userdata/conquest-saves";
+const int SAVE_SLOTS = 8;
+std::string slotPath(int k) { return k == 0 ? std::string(SAVE_DIR) + "/auto.json" : astringf("%s/slot%d.json", SAVE_DIR, k); }
+struct SlotMeta { bool used = false; std::string label; };
+std::array<SlotMeta, SAVE_SLOTS + 1> s_slotMeta;
+
+void refreshSlots()
+{
+	for (int k = 0; k <= SAVE_SLOTS; ++k)
+	{
+		SlotMeta m;
+		const std::string path = slotPath(k);
+		if (PHYSFS_exists(path.c_str()))
+		{
+			auto j = parseJsonFile(path.c_str());
+			if (j.has_value() && j->is_object())
+			{
+				const auto meta = j->value("meta", nlohmann::json::object());
+				m.used = true;
+				m.label = astringf(_("Day %d - %d sectors - %d researched - saved %s"), meta.value("day", 0), meta.value("sectors", 0), meta.value("researched", 0),
+				                   meta.value("saved", std::string("?")).c_str());
+			}
+		}
+		s_slotMeta[static_cast<size_t>(k)] = m;
+	}
+}
+
+bool saveSlot(int k)
+{
+	saveState();
+	auto j = parseJsonFile(FILE_STATE);
+	if (!j.has_value() || !j->is_object()) { return false; }
+	int own = 0;
+	for (const Sector &q : s_d.sectors) { own += q.owner == 1 ? 1 : 0; }
+	char when[32] = "?";
+	const std::time_t now = std::time(nullptr);
+	if (const std::tm *lt = std::localtime(&now)) { std::strftime(when, sizeof(when), "%d.%m.%Y %H:%M", lt); }
+	(*j)["meta"] = {{"day", static_cast<int>(s_c.day)}, {"sectors", own}, {"researched", static_cast<int>(modcqunits::researchedCount())}, {"saved", when}};
+	PHYSFS_mkdir("userdata");
+	PHYSFS_mkdir(SAVE_DIR);
+	const bool ok = saveJSONToFile(*j, slotPath(k).c_str());
+	refreshSlots();
+	return ok;
+}
+
+/// Feldzug aus einem Platz laden; der laufende Feldzug kommt vorher nach "Automatisch gesichert"
+bool loadSlot(int k)
+{
+	auto j = parseJsonFile(slotPath(k).c_str());
+	if (!j.has_value() || !j->is_object()) { return false; }
+	saveSlot(0);
+	j->erase("meta");
+	if (!saveJSONToFile(*j, FILE_STATE)) { return false; }
+	s_c = Camp();
+	freeTextures();
+	s_d = Data();
+	s_selArmy = -1;
+	loadData();
+	ensureTextures();
+	findHQs();
+	modcqunits::reloadDesigns();
+	refreshSlots();
+	return s_d.loaded;
 }
 
 // (Konzept: "bei jedem Kampf selbst spielen ODER abstrakt rechnen", wie Kane's Wrath) Schlacht abstrakt ausrechnen: Chance aus der
@@ -1033,6 +1054,7 @@ int autoChance(int idx, bool defend, int army = -1)
 		const Army &a = s_armies[static_cast<size_t>(army)];
 		armyBonus = 0.02f * static_cast<float>(armyUnits(a) - 10);
 		if (a.type == AT_AA) { armyBonus -= 0.08f; }
+		if (a.type == AT_AIR) { armyBonus += 0.04f; }
 		if (a.type == AT_ARTY && (defend || isFaction(s.owner))) { armyBonus += 0.05f; }
 	}
 	const int allot = defend ? ATTACK_ALLOT : std::min(s_c.power, ATTACK_ALLOT);
@@ -1144,8 +1166,8 @@ void autoResolve(int idx, bool defend, int army = -1)
 bool launchBattle(int idx, bool defend, int army, std::string &err)
 {
 	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
-	if (!s_inspect && !defend && s_c.power < ATTACK_MIN) { err = astringf(_("Not enough energy for an attack (needs %d)"), ATTACK_MIN); return false; }
-	if (!s_inspect && !defend && army < 0 && s_c.manpower < ATTACK_CREW) { err = astringf(_("Not enough manpower for an attack (needs %d)"), ATTACK_CREW); return false; }
+	if (!s_inspect && !s_research && !defend && s_c.power < ATTACK_MIN) { err = astringf(_("Not enough energy for an attack (needs %d)"), ATTACK_MIN); return false; }
+	if (!s_inspect && !s_research && !defend && army < 0 && s_c.manpower < ATTACK_CREW) { err = astringf(_("Not enough manpower for an attack (needs %d)"), ATTACK_CREW); return false; }
 	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
 	rebuildSearchPath(mod_multiplay, true);
 	levShutDown();
@@ -1191,14 +1213,14 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	nlohmann::json j = nlohmann::json::object();
 	j["challenge"] = {{"name", astringf("Conquest: %s", s.name.c_str())}, {"description", astringf("Battle for sector %c%d", 'A' + s.c, s.r + 1)},
 	                  {"difficulty", diff}, {"map", map}, {"maxPlayers", 2}, {"bases", (np || (defend && isBase(idx))) ? 2 : 1}, {"powerLevel", 2},
-	                  {"scavengers", np ? 0 : 2}, {"techLevel", s_c.tech}, {"version", 2}};
+	                  {"scavengers", np ? 0 : 2}, {"techLevel", 1}, {"version", 2}};
 	j["locked"] = {{"position", true}};
 	// (Wunsch 04.12. 14:15) Kanon-Farben: Project gruen (0), New Paradigm sanftes Kampagnen-Gelb (1), Scavenger grelles Gelb (8)
 	j["player_0"] = {{"team", 0}, {"position", 0}, {"colour", 0}};
-	if (s_inspect)
+	if (s_inspect || s_research)
 	{
 		// Besichtigung: Platz 2 bleibt geschlossen (kein Gegner, keine Scavenger) - die Partie endet erst, wenn der Spieler sie verlaesst
-		j["challenge"]["name"] = astringf("Conquest: %s (inspection)", s.name.c_str());
+		j["challenge"]["name"] = s_research ? std::string("Conquest: research") : astringf("Conquest: %s (inspection)", s.name.c_str());
 		j["challenge"]["description"] = astringf("Base at sector %c%d", 'A' + s.c, s.r + 1);
 		j["challenge"]["scavengers"] = 0;
 		j["challenge"]["bases"] = 2;
@@ -1224,7 +1246,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	s_result = -1;
 	s_autostart = true;
 	s_c.defend = defend;
-	if (s_inspect) { s_c.allot = 0; s_c.crew = 0; }   // Besichtigung: keine Kasse, keine Mannschaft
+	if (s_inspect || s_research) { s_c.allot = 0; s_c.crew = 0; }   // Besichtigung/Forschung: keine Kasse, keine Mannschaft
 	else
 	{
 		s_c.allot = defend ? std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)) : std::min(s_c.power, ATTACK_ALLOT);   // Verteidigung: Mindestkasse
@@ -1233,9 +1255,14 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 		s_c.manpower -= s_c.crew;
 	}
 	s_battleArmy = army;
-	s_armySpawned = false;
-	s_kindPlaced = false;
-	s_basePlaced = false;
+	s_armySpawned = s_research;    // Forschungs-Sitzung: keine Verbaende, keine Stuetzpunkte
+	s_kindPlaced = s_research;
+	s_basePlaced = s_research;
+	s_gameApplied = false;
+	s_researchOpened = false;
+	s_researchQuit = false;
+	modcqunits::setBattle(!s_research);
+	modcqunits::setSession(s_research);
 	s_lastPower = -1;
 	s_powerSet = false;
 	saveState();
@@ -1341,16 +1368,16 @@ Vector2f avoidFocus(const Layout &l, float x0, float y0, float x1, float y1, con
 }
 
 // Knoepfe in der unteren Leiste (selbst gezeichnet, Stil wie die Balken im Video)
-enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_COUNT };
+enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_FLEETS, BTN_SAVES, BTN_COUNT };
 struct BtnRect { float x0, y0, x1, y1; };
 std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 {
 	std::array<BtnRect, BTN_COUNT> b;
 	const float h = static_cast<float>(l.barH) * 0.62f, y0 = static_cast<float>(l.H - l.barH) + (static_cast<float>(l.barH) - h) / 2.f;
-	const float w = std::max(120.f, static_cast<float>(l.W) * 0.105f), gap = 10.f;
+	const float w = std::max(110.f, static_cast<float>(l.W) * 0.085f), gap = 8.f;
 	b[BTN_BACK] = {20.f, y0, 20.f + w, y0 + h};
 	float x = static_cast<float>(l.W) - 20.f;
-	for (int i : {BTN_NEW, BTN_CLEAR, BTN_OWNERS, BTN_TOPO, BTN_RESEARCH}) { b[static_cast<size_t>(i)] = {x - w, y0, x, y0 + h}; x -= w + gap; }
+	for (int i : {BTN_NEW, BTN_SAVES, BTN_CLEAR, BTN_OWNERS, BTN_TOPO, BTN_FLEETS, BTN_RESEARCH}) { b[static_cast<size_t>(i)] = {x - w, y0, x, y0 + h}; x -= w + gap; }
 	return b;
 }
 
@@ -1360,7 +1387,7 @@ std::array<BtnRect, 4> timeButtons(const Layout &l)
 	std::array<BtnRect, 4> b;
 	const float h = static_cast<float>(l.barH) * 0.62f, y0 = static_cast<float>(l.H - l.barH) + (static_cast<float>(l.barH) - h) / 2.f;
 	const float w = std::max(46.f, h * 1.15f), gap = 6.f;
-	float x = 20.f + std::max(120.f, static_cast<float>(l.W) * 0.105f) + 40.f;   // rechts neben "Zurueck" (rechts liegen die anderen Knoepfe)
+	float x = 20.f + std::max(110.f, static_cast<float>(l.W) * 0.085f) + 30.f;   // rechts neben "Zurueck" (rechts liegen die anderen Knoepfe)
 	for (auto &r : b) { r = {x, y0, x + w, y0 + h}; x += w + gap; }
 	return b;
 }
@@ -1387,6 +1414,24 @@ bool inBtn(const BtnRect &r, int x, int y) { return x >= r.x0 && x < r.x1 && y >
 
 // (Wunsch 04.12. 14:15 "Gegner zuschaltbar, reiner Kartenmodus"): Fenster "Neuer Feldzug" - Gegner an/aus, nur Karte, Start/Abbrechen
 bool s_setupOpen = false;
+bool s_setupConfirm = false;   // (Nutzer 04.12. 22:56 "den Button New Campaign mit Nachfrage absichern") zweiter Schritt: wirklich?
+bool s_savesOpen = false;      // Fenster "Spielstaende"
+struct SavesRect { float x0, y0, x1, y1; float rowY[SAVE_SLOTS + 1]; BtnRect save[SAVE_SLOTS + 1], load[SAVE_SLOTS + 1], close; };
+SavesRect savesPanel(const Layout &l)
+{
+	SavesRect r;
+	const float w = std::max(780.f, static_cast<float>(l.W) * 0.5f), rowH = 40.f, h = 96.f + rowH * static_cast<float>(SAVE_SLOTS + 1) + 70.f;
+	r.x0 = (static_cast<float>(l.W) - w) / 2.f; r.y0 = (static_cast<float>(l.H) - h) / 2.f; r.x1 = r.x0 + w; r.y1 = r.y0 + h;
+	for (int k = 0; k <= SAVE_SLOTS; ++k)
+	{
+		const float y = r.y0 + 84.f + rowH * static_cast<float>(k);
+		r.rowY[k] = y;
+		r.save[k] = {r.x1 - 250.f, y + 4.f, r.x1 - 140.f, y + rowH - 4.f};
+		r.load[k] = {r.x1 - 130.f, y + 4.f, r.x1 - 20.f, y + rowH - 4.f};
+	}
+	r.close = {r.x0 + w / 2.f - 120.f, r.y1 - 56.f, r.x0 + w / 2.f + 120.f, r.y1 - 16.f};
+	return r;
+}
 int s_setupEnemies = (1 << 2) | (1 << 3);
 const int SETUP_OWNER[4] = {2, 4, 5, 3};   // New Paradigm, Kollektiv, Nexus, Scavenger
 struct SetupRect { float x0, y0, x1, y1; BtnRect tog[4], start, cancel; };
@@ -1574,8 +1619,6 @@ std::string latLon(float lat, float lon)
 // befahrbaren freien Feldern
 void spawnArmyUnits(const Army &a, unsigned player)
 {
-	optional<nlohmann::json> tj = wzLoadJsonObjectFromFile("stats/templates.json");
-	if (!tj.has_value()) { return; }
 	Vector2i c(-1, -1);
 	for (const STRUCTURE *st : gameWorld.objects.structures[player])
 	{
@@ -1586,7 +1629,8 @@ void spawnArmyUnits(const Army &a, unsigned player)
 		for (const DROID *d : gameWorld.objects.droids[player]) { if (d != nullptr && !d->died) { c = map_coord(d->pos.xy()); break; } }
 	}
 	if (c.x < 0) { return; }
-	const auto &list = armyTemplates(s_c.tech)[static_cast<size_t>(a.type)];
+	const std::vector<const modcqunits::Design *> list = modcqunits::armyDesigns(a.type);
+	if (list.empty()) { debug(LOG_INFO, "Eroberungskarte: %s - noch kein Entwurf frei", armyName(a).c_str()); return; }
 	const int n = armyUnits(a);
 	int placed = 0, ring = 3;
 	const bool oldMulti = bMultiMessages;
@@ -1601,11 +1645,9 @@ void spawnArmyUnits(const Army &a, unsigned player)
 		if (tx < 2 || ty < 2 || tx >= gameWorld.map.width - 2 || ty >= gameWorld.map.height - 2) { continue; }
 		if (fpathBlockingTile(gameWorld.map, tx, ty, PROPULSION_TYPE_WHEELED) || TileHasStructure(mapTile(gameWorld.map, tx, ty)) || TileHasFeature(mapTile(gameWorld.map, tx, ty))) { continue; }
 		if ((k & 1) != 0) { continue; }
-		const char *id = list[static_cast<size_t>(placed) % list.size()];
-		auto it = tj->find(id);
-		if (it == tj->end() || !it->is_object()) { ++placed; continue; }
+		const modcqunits::Design &dsg = *list[static_cast<size_t>(placed) % list.size()];
 		DROID_TEMPLATE tmpl;
-		if (!loadTemplateCommon(*it, tmpl) || !intValidTemplate(&tmpl, tmpl.name.toUtf8().c_str(), false, static_cast<int>(player))) { ++placed; continue; }
+		if (!modcqunits::buildTemplate(dsg, tmpl) || !intValidTemplate(&tmpl, tmpl.name.toUtf8().c_str(), false, static_cast<int>(player))) { ++placed; continue; }
 		DROID *d = buildDroid(gameWorld, &tmpl, static_cast<UDWORD>(world_coord(tx) + TILE_UNITS / 2), static_cast<UDWORD>(world_coord(ty) + TILE_UNITS / 2), player, false, nullptr, Rotation(static_cast<uint16_t>(iAtan2(tx - c.x, ty - c.y)), 0, 0));
 		if (d != nullptr) { addDroid(d, gameWorld.objects.droids); }
 		++placed;
@@ -1893,6 +1935,37 @@ bool battleGreen()
 void tick()
 {
 	if (s_battle < 0 || !challengeActive || selectedPlayer >= MAX_PLAYERS) { return; }
+	// (Nutzer 04.12. 21:25) Forschung des Feldzugs eintragen, Fabriken nur mit den freien Entwuerfen; der Gegner forscht wie bisher nach
+	// seiner Technikstufe (nur in einer frischen Schlacht - ein geladener Spielstand hat das schon)
+	if (!s_gameApplied && gameTime > 100)
+	{
+		s_gameApplied = true;
+		if (gameTime < 20000)
+		{
+			modcqunits::applyToGame(selectedPlayer);
+			if (!s_inspect && !s_research && s_battle < static_cast<int>(s_d.sectors.size()))
+			{
+				const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
+				const int opp = s_c.defend ? s_alertOwner : q.owner;
+				modcqunits::applyTier(selectedPlayer == 0 ? 1u : 0u, isFaction(opp) ? techOf(opp) : 1);
+			}
+		}
+	}
+	// Forschungs-Sitzung: Menue oeffnen; ist es wieder zu, zurueck auf die Karte
+	if (s_research)
+	{
+		if (!s_researchOpened && gameTime > 700)
+		{
+			s_researchOpened = toggleResearchTreeScreen();
+			if (!s_researchOpened && gameTime > 6000) { s_researchOpened = true; }   // Menue laesst sich nicht oeffnen: nicht haengen bleiben
+		}
+		else if (s_researchOpened && !s_researchQuit && !researchTreeScreenIsUp())
+		{
+			s_researchQuit = true;
+			intRequestQuitToMainMenu();
+		}
+		return;
+	}
 	// Startkasse der Schlacht = zugeteilte Energie (L4); danach laufend merken, was der Spieler hat (Rueckbuchung beim Verlassen)
 	if (!s_powerSet && gameTime > 1500)
 	{
@@ -1960,6 +2033,20 @@ bool titleReturn()
 	s_battle = -1;
 	challengeActive = false;
 	challengeFileName = "";
+	modcqunits::setBattle(false);
+	modcqunits::setSession(false);
+	if (s_research)
+	{
+		// Forschungs-Sitzung beendet: Auswahl (Plaetze, Ziel) ist im Feldzug-Stand
+		s_research = false;
+		s_battleArmy = -1;
+		s_result = -1;
+		loadData();
+		saveState();
+		showMsg(_("Research plan saved - research runs day by day on the map."));
+		s_textsDirty = true;
+		return true;
+	}
 	if (s_inspect)
 	{
 		// Besichtigung beendet: nichts wird verrechnet
@@ -2061,7 +2148,7 @@ bool titleReturn()
 
 struct WzConquestTitleUI::Texts
 {
-	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark, inspectBtn, hintLine, kindBtn[BK_COUNT], setupTitle, setupText, setupTog[4], setupBtn[2], forceHead[2], forceL[5], forceR[5], forceBar, reportHead, reportLine[5], reportOk, cardToggle, cardHead, cardText[12];
+	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark, inspectBtn, hintLine, kindBtn[BK_COUNT], setupTitle, setupText, setupTog[4], setupBtn[2], forceHead[2], forceL[5], forceR[5], forceBar, reportHead, reportLine[5], reportOk, cardToggle, cardHead, cardText[12], saveTitle, saveRow[SAVE_SLOTS + 1], saveS[SAVE_SLOTS + 1], saveL[SAVE_SLOTS + 1], saveClose, lockHead, lockName[6], lockNeed[6];
 };
 
 WzConquestTitleUI::WzConquestTitleUI() : texts(std::make_unique<Texts>())
@@ -2073,6 +2160,7 @@ WzConquestTitleUI::~WzConquestTitleUI() = default;
 void WzConquestTitleUI::start()
 {
 	widgDelete(psWScreen, FRONTEND_BACKDROP);
+	modcqunits::reloadDesigns();   // eigene Entwuerfe koennen sich im Einheiten-Designer geaendert haben
 	if (loadData())
 	{
 		ensureTextures();
@@ -2100,7 +2188,8 @@ TITLECODE WzConquestTitleUI::run()
 		if (keyPressed(KEY_ESC) || keyPressed(KEY_RETURN) || keyPressed(KEY_SPACE) || (mouseReleased(MOUSE_LMB) && inBtn(reportPanel(l).ok, x, y))) { s_report.open = false; }
 		return TITLECODE_CONTINUE;
 	}
-	if (s_setupOpen && keyPressed(KEY_ESC)) { s_setupOpen = false; return TITLECODE_CONTINUE; }
+	if (s_setupOpen && keyPressed(KEY_ESC)) { s_setupOpen = false; s_setupConfirm = false; return TITLECODE_CONTINUE; }
+	if (s_savesOpen && keyPressed(KEY_ESC)) { s_savesOpen = false; return TITLECODE_CONTINUE; }
 	if (keyPressed(KEY_ESC)) { changeTitleMode(SINGLE); return TITLECODE_CONTINUE; }
 	if (!s_d.loaded)
 	{
@@ -2120,16 +2209,47 @@ TITLECODE WzConquestTitleUI::run()
 		}
 		return TITLECODE_CONTINUE;
 	}
+	if (s_savesOpen)
+	{
+		if (mouseReleased(MOUSE_LMB))
+		{
+			const SavesRect r = savesPanel(l);
+			for (int k = 0; k <= SAVE_SLOTS; ++k)
+			{
+				if (k > 0 && inBtn(r.save[k], x, y))
+				{
+					showMsg(saveSlot(k) ? astringf(_("Campaign saved in slot %d."), k) : std::string(_("Saving failed.")));
+				}
+				else if (s_slotMeta[static_cast<size_t>(k)].used && inBtn(r.load[k], x, y))
+				{
+					const bool ok = loadSlot(k);
+					s_savesOpen = false;
+					selected = -1;
+					s_uiSelected = -1;
+					textsFor = -2;
+					startTime = realTime;
+					showMsg(ok ? (k == 0 ? std::string(_("Campaign loaded (saved automatically).")) : astringf(_("Campaign loaded from slot %d - the previous one is under 'Saved automatically'."), k))
+					           : std::string(_("Loading failed.")));
+					return TITLECODE_CONTINUE;
+				}
+			}
+			if (inBtn(r.close, x, y)) { s_savesOpen = false; }
+		}
+		return TITLECODE_CONTINUE;
+	}
 	if (s_setupOpen)
 	{
 		if (mouseReleased(MOUSE_LMB))
 		{
 			const SetupRect r = setupPanel(l);
-			for (int k = 0; k < 4; ++k) { if (inBtn(r.tog[k], x, y)) { s_setupEnemies ^= (1 << SETUP_OWNER[k]); } }
-			if (inBtn(r.cancel, x, y)) { s_setupOpen = false; }
-			if (inBtn(r.start, x, y) && setupValid())
+			if (!s_setupConfirm) { for (int k = 0; k < 4; ++k) { if (inBtn(r.tog[k], x, y)) { s_setupEnemies ^= (1 << SETUP_OWNER[k]); } } }
+			if (inBtn(r.cancel, x, y)) { s_setupOpen = false; s_setupConfirm = false; }
+			if (inBtn(r.start, x, y) && setupValid() && !s_setupConfirm) { s_setupConfirm = true; return TITLECODE_CONTINUE; }   // erst nachfragen
+			if (inBtn(r.start, x, y) && setupValid() && s_setupConfirm)
 			{
 				s_setupOpen = false;
+				s_setupConfirm = false;
+				saveSlot(0);   // der bisherige Feldzug bleibt unter "Automatisch gesichert" erhalten
 				resetCampaign();
 				s_c.enemies = s_setupEnemies;
 				applySetupTerritory();
@@ -2223,6 +2343,20 @@ TITLECODE WzConquestTitleUI::run()
 	{
 		const CardsRect cr = cardsPanel(l);
 		if (cr.ok && inBtn(cr.toggle, x, y)) { s_cardsOpen = !s_cardsOpen; return TITLECODE_CONTINUE; }   // (04.12.) Einheiten-Leiste auf/zu
+		if (cr.ok && s_cardsOpen && s_selArmy >= 0)
+		{
+			for (const LockedRow &lr : s_lockedRows)
+			{
+				if (x >= lr.x0 && x < lr.x1 && y >= lr.y0 && y < lr.y1)
+				{
+					modcqunits::setGoal(lr.topic);
+					const modcqunits::Topic *tp = modcqunits::topic(lr.topic);
+					saveState();
+					showMsg(astringf(_("Research goal: %s (for %s) - the research slots work towards it day by day."), tp != nullptr ? tp->name.c_str() : lr.topic.c_str(), lr.name.c_str()));
+					return TITLECODE_CONTINUE;
+				}
+			}
+		}
 	}
 	if (mouseReleased(MOUSE_LMB))
 	{
@@ -2363,6 +2497,7 @@ TITLECODE WzConquestTitleUI::run()
 						if (!inBtn(pb[static_cast<size_t>(t)], x, y)) { continue; }
 						const int ec = raiseCost(t, 0, 1), mc = raiseCrew(t, 0, 1);
 						if (static_cast<int>(s_armies.size()) >= MAX_ARMIES) { showMsg(astringf(_("At most %d strike forces."), MAX_ARMIES)); }
+						else if (t == AT_AIR && modcqunits::armyDesigns(AT_AIR).empty()) { showMsg(_("No aircraft design unlocked yet - research VTOL propulsion first.")); }
 						else if (s_c.power < ec || s_c.manpower < mc) { showMsg(astringf(_("A company needs %d energy and %d manpower."), ec, mc)); }
 						else
 						{
@@ -2385,22 +2520,30 @@ TITLECODE WzConquestTitleUI::run()
 		else if (hit == BTN_CLEAR) { s_d.strokes.clear(); saveState(); }
 		else if (hit == BTN_RESEARCH)
 		{
-			if (s_c.tech >= 4) { showMsg(_("The highest tech level has been reached.")); }
-			else if (s_c.researchUntil > 0.0) { showMsg(astringf(_("Research for tech level %d finishes on day %d."), s_c.tech + 1, static_cast<int>(s_c.researchUntil))); }
-			else if (s_c.power < RESEARCH_COST[s_c.tech + 1]) { showMsg(astringf(_("Research for tech level %d needs %d energy."), s_c.tech + 1, RESEARCH_COST[s_c.tech + 1])); }
-			else
-			{
-				s_c.power -= RESEARCH_COST[s_c.tech + 1];
-				s_c.researchUntil = s_c.day + RESEARCH_DAYS[s_c.tech + 1];
-				saveState();
-				showMsg(astringf(_("Research for tech level %d started - ready on day %d."), s_c.tech + 1, static_cast<int>(s_c.researchUntil)));
-			}
+			// Forschungsmenue (dasselbe wie in der Kampagne) in einer Sitzung ohne Gegner auf der Karte des Hauptquartiers
+			const int hq = s_d.hq[1] >= 0 ? s_d.hq[1] : 0;
+			std::string err;
+			saveState();
+			s_research = true;
+			if (hq >= static_cast<int>(s_d.sectors.size()) || !launchBattle(hq, false, -1, err)) { s_research = false; showMsg(err.empty() ? std::string(_("Research could not be opened.")) : err); }
+			return TITLECODE_CONTINUE;
 		}
+		else if (hit == BTN_FLEETS)
+		{
+			// Flotten-Menue mit dem Einheiten-Designer; von dort zurueck auf die Karte
+			saveState();
+			modcqunits::reloadDesigns();   // eigene Entwuerfe neu lesen, wenn man zurueckkommt
+			modfleetsui::returnToConquest(true);
+			changeTitleUI(std::make_shared<WzFleetTitleUI>());
+			return TITLECODE_CONTINUE;
+		}
+		else if (hit == BTN_SAVES) { refreshSlots(); s_savesOpen = true; }
 		else if (hit == BTN_NEW)
 		{
 			// (04.12.) Fenster "Neuer Feldzug": Gegner und Kartenmodus waehlen, dann Start
 			s_newClick = 0;
 			s_setupEnemies = s_c.enemies;
+			s_setupConfirm = false;
 			s_setupOpen = true;
 		}
 		else
@@ -2720,6 +2863,13 @@ void WzConquestTitleUI::render()
 				pie_DrawRoundedBox(cx - ew, cy - eh, cx + ew, cy + eh, rgba(0, 0, 0, 0), eh, rgba(220, 255, 225, 255), 1.5f);
 			}
 			if (a.type == AT_ARTY) { const float d = h * 0.18f; pie_DrawRoundedBox(cx - d, cy - d, cx + d, cy + d, rgba(220, 255, 225, 255), d); }
+			if (a.type == AT_AIR)
+			{
+				// Luftwaffe (taktisches Zeichen): zwei liegende Schlaufen wie ein Propeller
+				const float lw = w * 0.2f, lh = h * 0.22f;
+				pie_DrawRoundedBox(cx - 2.f * lw, cy - lh, cx, cy + lh, rgba(0, 0, 0, 0), lh, rgba(220, 255, 225, 255), 1.5f);
+				pie_DrawRoundedBox(cx, cy - lh, cx + 2.f * lw, cy + lh, rgba(0, 0, 0, 0), lh, rgba(220, 255, 225, 255), 1.5f);
+			}
 			// Groessenzeichen: I Kompanie, III Regiment, X Brigade, XX Division
 			std::vector<glm::ivec4> mk;
 			const int my0 = static_cast<int>(r.y0) - 9, my1 = static_cast<int>(r.y0) - 2, mcx = static_cast<int>(cx);
@@ -2924,7 +3074,7 @@ void WzConquestTitleUI::render()
 	texts->title.setText(WzString::fromUtf8(astringf("%s - %s", _("CONQUEST"), s_d.title.c_str())), font_large);
 	texts->title.render(24.f, bar / 2.f + static_cast<float>(iV_GetTextLineSize(font_large)) / 3.f, rgba(210, 240, 220, 255));
 	// Kasse, Mannstaerke und Tag (Konzept: Zeit in Tagen, gemeinsame Kasse aus Oelfeldern)
-	texts->res.setText(WzString::fromUtf8(astringf(_("Day %d     Tech T%d     Energy %d (+%d/day)     Manpower %d"), static_cast<int>(s_c.day), s_c.tech, s_c.power, incomePerDay(), s_c.manpower)), font_medium_bold);
+	texts->res.setText(WzString::fromUtf8(astringf(_("Day %d     Researched %d/%d     Energy %d (+%d/day)     Manpower %d"), static_cast<int>(s_c.day), static_cast<int>(modcqunits::researchedCount()), static_cast<int>(modcqunits::topicCount()), s_c.power, incomePerDay(), s_c.manpower)), font_medium_bold);
 	texts->res.render(W - static_cast<float>(texts->res.width()) - 24.f, bar / 2.f + static_cast<float>(iV_GetTextLineSize(font_medium_bold)) / 3.f, rgba(250, 236, 170, 255));
 	texts->hint.setText(_("Left click: select sector   Right mouse drag: draw on the map   T: topography   Space: pause   Esc: back"), font_small);
 	pie_UniTransBoxFill(l.mx, l.my + l.mh - 22.f, l.mx + static_cast<float>(texts->hint.width()) + 16.f, l.my + l.mh, rgba(8, 26, 28, 170));
@@ -2944,9 +3094,10 @@ void WzConquestTitleUI::render()
 		}
 	}
 	const auto b = buttons(l);
-	const std::string resLabel = s_c.tech >= 4 ? std::string(_("Tech level 4")) : (s_c.researchUntil > 0.0 ? astringf(_("T%d: day %d"), s_c.tech + 1, static_cast<int>(s_c.researchUntil))
-	                                                                                           : astringf(_("Research T%d (%d)"), s_c.tech + 1, RESEARCH_COST[s_c.tech + 1]));
-	const char *labels[BTN_COUNT] = {_("Back"), showRelief ? _("Mosaic") : _("Topography"), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str()};
+	int busy = 0;
+	for (const auto &sl : modcqunits::slots()) { busy += sl.id.empty() ? 0 : 1; }
+	const std::string resLabel = astringf(_("Research (%d/%d)"), busy, modcqunits::SLOTS);
+	const char *labels[BTN_COUNT] = {_("Back"), showRelief ? _("Mosaic") : _("Topography"), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str(), _("Fleets & designer"), _("Saved campaigns")};
 	for (int i = 0; i < BTN_COUNT; ++i)
 	{
 		const bool over = mxp >= b[i].x0 && mxp < b[i].x1 && myp >= b[i].y0 && myp < b[i].y1;
@@ -3148,30 +3299,78 @@ void WzConquestTitleUI::render()
 					const Army &a = s_armies[static_cast<size_t>(army)];
 					texts->cardHead.setText(WzString::fromUtf8(astringf("%s (%d %%)", armyName(a).c_str(), a.strength)), font_small);
 					texts->cardHead.render(cr.x0 + 10.f, imgBottom + 20.f, rgba(255, 236, 170, 255));
-					// Zusammensetzung wie in der Schlacht: die Vorlagenliste des Verbands, reihum
-					std::vector<std::pair<std::string, int>> comp;
-					const auto &list = armyTemplates(s_c.tech)[static_cast<size_t>(std::clamp(a.type, 0, AT_COUNT - 1))];
-					const int n = armyUnits(a);
+					// Zusammensetzung wie in der Schlacht: die freien Entwuerfe des Verbands, reihum
+					std::vector<std::pair<const modcqunits::Design *, int>> comp;
+					const std::vector<const modcqunits::Design *> list = modcqunits::armyDesigns(a.type);
+					const int n = list.empty() ? 0 : armyUnits(a);
 					for (int k = 0; k < n; ++k)
 					{
-						const std::string id = list[static_cast<size_t>(k) % list.size()];
-						auto f = std::find_if(comp.begin(), comp.end(), [&id](const std::pair<std::string, int> &e) { return e.first == id; });
-						if (f == comp.end()) { comp.push_back({id, 1}); } else { f->second++; }
+						const modcqunits::Design *dd = list[static_cast<size_t>(k) % list.size()];
+						auto f = std::find_if(comp.begin(), comp.end(), [dd](const std::pair<const modcqunits::Design *, int> &e) { return e.first == dd; });
+						if (f == comp.end()) { comp.push_back({dd, 1}); } else { f->second++; }
+					}
+					if (comp.empty())
+					{
+						texts->cardText[0].setText(_("No design unlocked yet - open Research."), font_small);
+						texts->cardText[0].render(cr.x0 + 10.f, imgBottom + 44.f, rgba(255, 200, 150, 255));
 					}
 					// (Wunsch 18:19 "Einheiten am rechten Rand viel kleiner") je Einheit eine Zeile: kleines 3D-Bild, daneben Anzahl und Name
 					const float icon = 40.f, rowH = icon + 6.f;
+					float lastRowBottom = imgBottom + 50.f;
 					for (size_t k = 0; k < comp.size() && k < 12; ++k)
 					{
 						const float cx0 = cr.x0 + 10.f, cy0 = imgBottom + 30.f + static_cast<float>(k) * rowH;
 						if (cy0 + icon > cr.y1 - 6.f) { break; }
-						const TplInfo *t = tplInfo(comp[k].first);
-						const bool drawn = t != nullptr && modfleetsui::drawUnitPreview(t->body, t->prop, t->turrets, static_cast<int>(cx0), static_cast<int>(cy0), static_cast<int>(cx0 + icon), static_cast<int>(cy0 + icon));
+						const modcqunits::Design &dd = *comp[k].first;
+						std::vector<std::string> turrets = dd.weapons;
+						if (turrets.empty() && !dd.sensor.empty()) { turrets.push_back(dd.sensor); }
+						const bool drawn = modfleetsui::drawUnitPreview(dd.body, dd.prop, turrets, static_cast<int>(cx0), static_cast<int>(cy0), static_cast<int>(cx0 + icon), static_cast<int>(cy0 + icon));
 						if (!drawn) { pie_DrawRoundedBox(cx0, cy0, cx0 + icon, cy0 + icon, rgba(16, 30, 40, 235), 3.f, rgba(90, 160, 200, 200), 1.f); }
-						std::string nm = t != nullptr ? t->caption : comp[k].first;
+						std::string nm = dd.name;
 						const size_t maxCh = static_cast<size_t>(std::max(10.f, (cr.x1 - cx0 - icon - 14.f) / 5.8f)) - 3;
 						if (nm.size() > maxCh) { nm = nm.substr(0, maxCh - 1) + "."; }
 						texts->cardText[k].setText(WzString::fromUtf8(astringf("%dx %s", comp[k].second, nm.c_str())), font_small);
+						lastRowBottom = cy0 + icon;
 						texts->cardText[k].render(cx0 + icon + 8.f, cy0 + icon / 2.f + 4.f, rgba(220, 240, 230, 255));
+					}
+					// noch gesperrte Entwuerfe dieser Art: was fehlt noch (Klick = Forschungsziel)
+					s_lockedRows.clear();
+					const std::vector<const modcqunits::Design *> locked = modcqunits::lockedFor(a.type);
+					float ly = lastRowBottom + 26.f;
+					if (!locked.empty() && ly + 40.f < cr.y1)
+					{
+						texts->lockHead.setText(_("Still locked (click = research goal):"), font_small);
+						texts->lockHead.render(cr.x0 + 10.f, ly, rgba(255, 220, 150, 255));
+						ly += 10.f;
+					}
+					const std::string goal = modcqunits::goal();
+					for (size_t k = 0; k < locked.size() && k < 6; ++k)
+					{
+						int steps = 0;
+						const std::vector<std::string> miss = modcqunits::missingFor(*locked[k], &steps);
+						if (miss.empty()) { continue; }
+						std::string need;
+						for (const std::string &m : miss)
+						{
+							const modcqunits::Topic *tp = modcqunits::topic(m);
+							need += (need.empty() ? "" : ", ") + (tp != nullptr ? tp->name : m);
+						}
+						const float y0r = ly + 6.f, y1r = y0r + 38.f;
+						if (y1r > cr.y1 - 4.f) { break; }
+						const bool isGoal = std::find(miss.begin(), miss.end(), goal) != miss.end();
+						const bool over = mxp >= cr.x0 + 6.f && mxp < cr.x1 - 6.f && myp >= y0r && myp < y1r;
+						pie_DrawRoundedBox(cr.x0 + 6.f, y0r, cr.x1 - 6.f, y1r, over ? rgba(60, 50, 20, 235) : rgba(30, 26, 14, 220), 3.f, isGoal ? rgba(255, 210, 90, 255) : rgba(140, 110, 60, 200), isGoal ? 2.f : 1.f);
+						std::string nm = locked[k]->name;
+						const size_t maxCh = static_cast<size_t>(std::max(12.f, (cr.x1 - cr.x0 - 24.f) / 5.8f));
+						if (nm.size() > maxCh) { nm = nm.substr(0, maxCh - 1) + "."; }
+						std::string line2 = astringf(_("missing: %s (%d steps)"), need.c_str(), steps);
+						if (line2.size() > maxCh) { line2 = line2.substr(0, maxCh - 1) + "."; }
+						texts->lockName[k].setText(WzString::fromUtf8(nm), font_small);
+						texts->lockName[k].render(cr.x0 + 12.f, y0r + 15.f, rgba(240, 230, 210, 255));
+						texts->lockNeed[k].setText(WzString::fromUtf8(line2), font_small);
+						texts->lockNeed[k].render(cr.x0 + 12.f, y0r + 32.f, isGoal ? rgba(255, 220, 120, 255) : rgba(200, 180, 150, 255));
+						s_lockedRows.push_back({cr.x0 + 6.f, y0r, cr.x1 - 6.f, y1r, miss.front(), locked[k]->name});
+						ly = y1r;
 					}
 				}
 			}
@@ -3304,7 +3503,8 @@ void WzConquestTitleUI::render()
 		pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, rgba(12, 34, 36, 245), 3.f, rgba(150, 230, 190, 240), 2.f);
 		texts->setupTitle.setText(_("New campaign"), font_large);
 		texts->setupTitle.render(r.x0 + 22.f, r.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(190, 255, 210, 255));
-		texts->setupText.setText(_("Enemies (click to switch on/off) - the current campaign will be lost:"), font_regular);
+		texts->setupText.setText(s_setupConfirm ? WzString::fromUtf8(astringf(_("Really start a new campaign? The current one (day %d) is kept under 'Saved campaigns - saved automatically'."), static_cast<int>(s_c.day)))
+		                                        : WzString(_("Enemies (click to switch on/off) - the current campaign is saved automatically:")), font_regular);
 		texts->setupText.render(r.x0 + 22.f, r.y0 + 78.f, rgba(220, 236, 225, 255));
 		for (int k = 0; k < 4; ++k)
 		{
@@ -3318,7 +3518,7 @@ void WzConquestTitleUI::render()
 		}
 		const bool ok = setupValid();
 		const BtnRect *bb[2] = {&r.start, &r.cancel};
-		const char *bl2[2] = {_("Start campaign"), _("Cancel")};
+		const char *bl2[2] = {s_setupConfirm ? _("Yes, start a new campaign") : _("Start campaign"), s_setupConfirm ? _("No") : _("Cancel")};
 		for (int k = 0; k < 2; ++k)
 		{
 			const bool over = inBtn(*bb[k], mxp, myp), en = k == 1 || ok;
@@ -3326,5 +3526,41 @@ void WzConquestTitleUI::render()
 			texts->setupBtn[k].setText(bl2[k], font_regular_bold);
 			texts->setupBtn[k].render((bb[k]->x0 + bb[k]->x1 - static_cast<float>(texts->setupBtn[k].width())) / 2.f, (bb[k]->y0 + bb[k]->y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, en ? rgba(240, 255, 240, 255) : rgba(120, 130, 130, 255));
 		}
+	}
+	// --- (Nutzer 04.12. 22:56) Fenster "Spielstaende"
+	if (s_savesOpen)
+	{
+		pie_UniTransBoxFill(0.f, 0.f, W, H, rgba(0, 0, 0, 120));
+		const SavesRect r = savesPanel(l);
+		pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, rgba(12, 34, 36, 245), 3.f, rgba(150, 230, 190, 240), 2.f);
+		texts->saveTitle.setText(_("Saved campaigns"), font_large);
+		texts->saveTitle.render(r.x0 + 22.f, r.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(190, 255, 210, 255));
+		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) / 3.f;
+		for (int k = 0; k <= SAVE_SLOTS; ++k)
+		{
+			const SlotMeta &m = s_slotMeta[static_cast<size_t>(k)];
+			const float y = r.rowY[k];
+			if ((k & 1) == 0) { pie_UniTransBoxFill(r.x0 + 12.f, y, r.x1 - 12.f, y + 40.f, rgba(20, 50, 50, 120)); }
+			const std::string head = k == 0 ? std::string(_("Saved automatically")) : astringf(_("Slot %d"), k);
+			texts->saveRow[k].setText(WzString::fromUtf8(astringf("%s:  %s", head.c_str(), m.used ? m.label.c_str() : _("empty"))), font_regular);
+			texts->saveRow[k].render(r.x0 + 22.f, y + 20.f + lh, m.used ? rgba(225, 245, 230, 255) : rgba(140, 160, 155, 255));
+			const BtnRect *bb[2] = {&r.save[k], &r.load[k]};
+			const bool en[2] = {k > 0, m.used};
+			const char *bl[2] = {_("Save here"), _("Load")};
+			for (int b2 = 0; b2 < 2; ++b2)
+			{
+				if (b2 == 0 && k == 0) { continue; }
+				const bool over = en[b2] && inBtn(*bb[b2], mxp, myp);
+				pie_DrawRoundedBox(bb[b2]->x0, bb[b2]->y0, bb[b2]->x1, bb[b2]->y1, !en[b2] ? rgba(30, 32, 32, 220) : (over ? rgba(60, 140, 80, 245) : rgba(36, 90, 56, 235)), 3.f, rgba(180, 240, 200, 200), 1.f);
+				WzText &tx = b2 == 0 ? texts->saveS[k] : texts->saveL[k];
+				tx.setText(bl[b2], font_regular_bold);
+				tx.render((bb[b2]->x0 + bb[b2]->x1 - static_cast<float>(tx.width())) / 2.f, (bb[b2]->y0 + bb[b2]->y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f,
+				          en[b2] ? rgba(240, 255, 240, 255) : rgba(120, 130, 130, 255));
+			}
+		}
+		const bool over = inBtn(r.close, mxp, myp);
+		pie_DrawRoundedBox(r.close.x0, r.close.y0, r.close.x1, r.close.y1, over ? rgba(70, 90, 90, 240) : rgba(40, 50, 50, 230), 3.f, rgba(180, 240, 200, 220), 1.f);
+		texts->saveClose.setText(_("Close"), font_regular_bold);
+		texts->saveClose.render((r.close.x0 + r.close.x1 - static_cast<float>(texts->saveClose.width())) / 2.f, (r.close.y0 + r.close.y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, rgba(240, 255, 240, 255));
 	}
 }

@@ -19,6 +19,7 @@
 #include "researchassign.h"
 #include "researcheffecttext.h"
 #include "../modfleetstyle.h"
+#include "../modcqunits.h"
 
 #include "lib/framework/input.h"
 #include "lib/gamelib/gtime.h"
@@ -220,7 +221,14 @@ bool fromUpgrade(const RESEARCH &r, Classified &c)
 	if (cls == "Weapon")
 	{
 		WEAPON_SUBCLASS sub = WSC_NUM_WEAPON_SUBCLASSES;
-		getWeaponSubClass(fv.c_str(), &sub);
+		// MOD (04.12.): Verbesserungen fuer eine einzelne Waffe ("filterParameter": "Id", z. B. Mortar3ROTARYMk1) nennen die Waffe, keine
+		// Waffenart - die Art aus den Waffenwerten nehmen (sonst Assert "Invalid weapon sub class")
+		if (e.value("filterParameter", "") == "Id")
+		{
+			const int wi = getCompFromName(COMP_WEAPON, WzString::fromUtf8(fv));
+			if (wi >= 0) { sub = asWeaponStats[static_cast<size_t>(wi)].weaponSubClass; }
+		}
+		else if (!fv.empty()) { getWeaponSubClass(fv.c_str(), &sub); }
 		if (sub == WSC_BOMB) { c.cat = C_LUFT; c.group = "Bomben"; }
 		else if (sub == WSC_LAS_SAT) { c.cat = C_SUPER; c.group = "Orbit"; }
 		else { c.cat = C_WAFFEN; c.group = subclassName(sub); }
@@ -359,6 +367,20 @@ void resetGoalsIfNewGame()
 	lastGameTime = gameTime;
 }
 
+// (Nutzer 04.12. 21:25 "die Forschung ... komplett in den Conquest-Modus verlegen - das gleiche Menue, keine Kopie"): in den Schlachten des
+// Feldzugs und in der Forschungs-Sitzung von der Karte arbeitet das Menue mit dem Feldzug-Stand (modcqunits): Forschungsplaetze statt
+// Labore, Dauer in Tagen, Ziele im Feldzug; geforscht wird Tag fuer Tag auf der Karte.
+bool cq() { return modcqunits::researchMode(); }
+std::string rid(uint16_t i) { return i < asResearch.size() ? asResearch[i].id.toUtf8() : std::string(); }
+int indexOfId(const std::string &id)
+{
+	if (id.empty()) { return -1; }
+	for (size_t i = 0; i < asResearch.size(); ++i) { if (asResearch[i].id.toUtf8() == id) { return static_cast<int>(i); } }
+	return -1;
+}
+/// Forschungsziel setzen (im Feldzug auch im Feldzug-Stand)
+void writeGoal(uint32_t player, int i);
+
 bool researched(uint32_t player, uint16_t i)
 {
 	return player < MAX_PLAYERS && i < asPlayerResList[player].size() && IsResearchCompleted(&asPlayerResList[player][i]);
@@ -366,6 +388,7 @@ bool researched(uint32_t player, uint16_t i)
 
 bool startedOrPending(uint32_t player, uint16_t i)
 {
+	if (cq()) { return modcqunits::inSlot(rid(i)); }
 	return player < MAX_PLAYERS && i < asPlayerResList[player].size()
 		&& (asPlayerResList[player][i].ResearchStatus & (STARTED_RESEARCH | STARTED_RESEARCH_PENDING)) != 0;
 }
@@ -415,11 +438,21 @@ std::vector<uint16_t> missingSteps(uint32_t player, uint16_t target)
 int feedGoal(uint32_t player)
 {
 	if (player >= MAX_PLAYERS || s_goals[player].goal < 0) { return 0; }
+	if (cq())
+	{
+		// Feldzug: freie Forschungsplaetze sofort mit den naechsten machbaren Schritten belegen (geforscht wird auf der Karte)
+		int started = 0;
+		for (const std::string &step : modcqunits::missingSteps(modcqunits::goal()))
+		{
+			if (modcqunits::canStart(step)) { if (!modcqunits::startTopic(step)) { break; } ++started; }
+		}
+		return started;
+	}
 	const uint16_t goal = static_cast<uint16_t>(s_goals[player].goal);
 	if (researched(player, goal))
 	{
 		addConsoleMessage(astringf("Forschungsziel erreicht: %s", getLocalizedStatsName(&asResearch[goal])).c_str(), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
-		s_goals[player].goal = -1;
+		writeGoal(player, -1);
 		return 0;
 	}
 	std::vector<uint16_t> ready;
@@ -440,6 +473,13 @@ int feedGoal(uint32_t player)
 		}
 	}
 	return started;
+}
+
+void writeGoal(uint32_t player, int i)
+{
+	if (player >= MAX_PLAYERS) { return; }
+	s_goals[player].goal = i;
+	if (cq()) { modcqunits::setGoal(i >= 0 ? rid(static_cast<uint16_t>(i)) : std::string()); }
 }
 
 // ---------------------------------------------------------------- Textzwischenspeicher
@@ -633,6 +673,11 @@ struct WzModResearchView::Impl
 
 	int percentOf(uint16_t i) const
 	{
+		if (cq())
+		{
+			for (const auto &sl : modcqunits::slots()) { if (sl.id == rid(i)) { return sl.percent; } }
+			return 0;
+		}
 		if (ctx.player >= MAX_PLAYERS || i >= asPlayerResList[ctx.player].size() || asResearch[i].researchPoints == 0) { return 0; }
 		return std::min(99, static_cast<int>(asPlayerResList[ctx.player][i].currentPoints * 100 / asResearch[i].researchPoints));
 	}
@@ -761,6 +806,21 @@ struct WzModResearchView::Impl
 			setGoal(i);
 			return;
 		}
+		if (cq())
+		{
+			const modcqunits::Topic *t = modcqunits::topic(rid(i));
+			if (modcqunits::startTopic(rid(i)))
+			{
+				addConsoleMessage(astringf("Forschung im Feldzug: %s - etwa %d Tage", nameOf(i).c_str(), t != nullptr ? modcqunits::daysFor(*t) : 1).c_str(), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+			}
+			else
+			{
+				writeGoal(ctx.player, i);
+				addConsoleMessage("Alle Forschungsplätze belegt – als Ziel gemerkt, startet am nächsten freien Platz", DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+			}
+			refresh(true);
+			return;
+		}
 		std::vector<ResearchLabOption> options = researchLabOptionsFor(ctx.player, asResearch[i]);
 		options.erase(std::remove_if(options.begin(), options.end(), [](const ResearchLabOption &o) { return o.researchingThis; }), options.end());
 		if (!options.empty() && options.front().idle)
@@ -773,7 +833,7 @@ struct WzModResearchView::Impl
 			return;
 		}
 		// alle Labore beschaeftigt: als Ziel merken, startet beim naechsten freien Labor
-		s_goals[ctx.player].goal = i;
+		writeGoal(ctx.player, i);
 		addConsoleMessage(options.empty() ? "Kein Forschungslabor bereit" : "Alle Labore beschäftigt – startet, sobald eines frei wird", DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
 	}
 
@@ -790,7 +850,7 @@ struct WzModResearchView::Impl
 	void setGoal(uint16_t i)
 	{
 		if (!canAct()) { return; }
-		s_goals[ctx.player].goal = i;
+		writeGoal(ctx.player, i);
 		const int started = feedGoal(ctx.player);
 		const size_t steps = missingSteps(ctx.player, i).size();
 		addConsoleMessage(astringf("Forschungsziel: %s (%u Schritte%s)", nameOf(i).c_str(), static_cast<unsigned>(steps), started > 0 ? ", läuft" : "").c_str(), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
@@ -1363,7 +1423,12 @@ void WzModResearchView::Impl::drawDetail(int ox, int oy, int x0, int y0, int w, 
 			const uint32_t already = asPlayerResList[ctx.player][i].currentPoints;
 			remaining = already < remaining ? remaining - already : 0;
 		}
-		const std::string dauer = rate > 0 ? astringf("%u:%02u", remaining / static_cast<uint32_t>(rate) / 60, remaining / static_cast<uint32_t>(rate) % 60) : astringf("%u Pkt.", static_cast<unsigned>(r.researchPoints));
+		std::string dauer = rate > 0 ? astringf("%u:%02u", remaining / static_cast<uint32_t>(rate) / 60, remaining / static_cast<uint32_t>(rate) % 60) : astringf("%u Pkt.", static_cast<unsigned>(r.researchPoints));
+		if (cq())
+		{
+			const modcqunits::Topic *t = modcqunits::topic(rid(i));
+			dauer = t != nullptr ? astringf("%d Tage (1 Platz)", modcqunits::daysFor(*t)) : std::string("?");
+		}
 		txt("Kosten", font_small, ox + x0, oy + y, 44, 16, COL_SUB);
 		txt(std::to_string(r.researchPower), font_regular_bold, ox + x0 + 46, oy + y, 50, 16, rgba(255, 255, 255));
 		txt("Dauer", font_small, ox + x0 + 100, oy + y, 40, 16, COL_SUB);
@@ -1479,7 +1544,7 @@ void WzModResearchView::Impl::drawDetail(int ox, int oy, int x0, int y0, int w, 
 		const int sy = by + 34 + 6;
 		if (isGoal)
 		{
-			chip(ox, oy, x0, sy, w, 26, "Forschungsziel aufheben", false, font_small, 50002, [] { if (selectedPlayer < MAX_PLAYERS) { s_goals[selectedPlayer].goal = -1; } }, COL_GOLD);
+			chip(ox, oy, x0, sy, w, 26, "Forschungsziel aufheben", false, font_small, 50002, [] { writeGoal(selectedPlayer, -1); }, COL_GOLD);
 		}
 		else
 		{
@@ -1491,13 +1556,43 @@ void WzModResearchView::Impl::drawDetail(int ox, int oy, int x0, int y0, int w, 
 // ---------------------------------------------------------------------- Laborleiste
 void WzModResearchView::Impl::drawLabs(int ox, int oy, int x0, int y0, int w, int h)
 {
-	txt("LABORE", font_regular_bold, ox + x0, oy + y0, 70, h, COL_GOLD);
+	txt(cq() ? "FELDZUG" : "LABORE", font_regular_bold, ox + x0, oy + y0, 70, h, COL_GOLD);
 	int x = x0 + 74;
 	int goalW = 0;
 	const int goal = ctx.player < MAX_PLAYERS ? s_goals[ctx.player].goal : -1;
 	if (goal >= 0) { goalW = std::min(w / 3, 300); }
 	const int right = x0 + w - goalW - (goalW ? 8 : 0);
-	if (ctx.source != ResearchTreeContext::Source::LivePlayerState)
+	if (cq())
+	{
+		// Feldzug: Forschungsplaetze statt Labore
+		const auto sl = modcqunits::slots();
+		const int n = std::max(1, static_cast<int>(sl.size()));
+		const int bw = std::max(60, (right - x - (n - 1) * 6) / n);
+		for (size_t k = 0; k < sl.size(); ++k)
+		{
+			const int bx = x + static_cast<int>(k) * (bw + 6);
+			const bool idle = sl[k].id.empty();
+			const bool hv = hover(bx, y0, bx + bw, y0 + h);
+			fillBox(ox + bx, oy + y0, ox + bx + bw, oy + y0 + h, hv ? rgba(35, 52, 96, 180) : rgba(20, 30, 58, 140));
+			if (idle) { glowFrame(ox + bx, oy + y0, ox + bx + bw - 1, oy + y0 + h - 1, COL_ACCENT, 2, 0.3f + 0.3f * pulse(1600)); }
+			else { iV_Box(ox + bx, oy + y0, ox + bx + bw - 1, oy + y0 + h - 1, rgba(90, 74, 32)); }
+			std::string label;
+			if (idle) { label = astringf("Platz %d · frei", static_cast<int>(k) + 1); }
+			else
+			{
+				const int ti = indexOfId(sl[k].id);
+				const std::string nm = ti >= 0 ? nameOf(static_cast<uint16_t>(ti)) : sl[k].name;
+				label = sl[k].paid ? astringf("Platz %d · %s %d %% · noch %d Tage", static_cast<int>(k) + 1, nm.c_str(), sl[k].percent, sl[k].daysLeft)
+				                   : astringf("Platz %d · %s · startet am nächsten Tag (Energie)", static_cast<int>(k) + 1, nm.c_str());
+			}
+			txt(label, font_small, ox + bx + 6, oy + y0 + 2, bw - 10, h / 2 + 2, idle ? COL_ACCENT : COL_GOLD);
+			fillBox(ox + bx + 6, oy + y0 + h - 9, ox + bx + bw - 6, oy + y0 + h - 5, rgba(26, 36, 64));
+			if (!idle) { fillBox(ox + bx + 6, oy + y0 + h - 9, ox + bx + 6 + (bw - 12) * std::clamp(sl[k].percent, 0, 100) / 100, oy + y0 + h - 5, COL_GOLD); }
+			const int ti = indexOfId(sl[k].id);
+			if (ti >= 0) { hot(bx, y0, bx + bw, y0 + h, 60000 + static_cast<int>(k), [this, ti] { if (static_cast<size_t>(ti) < topics.size() && topics[static_cast<size_t>(ti)].shown) { select(ti, true); } }); }
+		}
+	}
+	else if (ctx.source != ResearchTreeContext::Source::LivePlayerState)
 	{
 		txt("Rückblick auf eine beendete Partie", font_small, ox + x, oy + y0, right - x, h, COL_SUB);
 	}
@@ -1543,7 +1638,7 @@ void WzModResearchView::Impl::drawLabs(int ox, int oy, int x0, int y0, int w, in
 		glowFrame(ox + gx, oy + y0, ox + gx + goalW - 1, oy + y0 + h - 1, COL_GOLD, 2, 0.4f);
 		txt(astringf("Ziel: %s · %u offen", nameOf(static_cast<uint16_t>(goal)).c_str(), static_cast<unsigned>(steps)), font_small, ox + gx + 8, oy + y0, goalW - 34, h, COL_GOLD);
 		hot(gx, y0, gx + goalW - 26, y0 + h, 61000, [this, goal] { select(goal, true); });
-		chip(ox, oy, gx + goalW - 24, y0 + (h - 20) / 2, 20, 20, "x", false, font_small, 61001, [this] { if (ctx.player < MAX_PLAYERS) { s_goals[ctx.player].goal = -1; } });
+		chip(ox, oy, gx + goalW - 24, y0 + (h - 20) / 2, 20, 20, "x", false, font_small, 61001, [this] { writeGoal(ctx.player, -1); });
 	}
 }
 
@@ -1659,6 +1754,7 @@ void WzModResearchView::geometryChanged()
 
 void WzModResearchView::run(W_CONTEXT *)
 {
+	if (cq() && selectedPlayer < MAX_PLAYERS) { s_goals[selectedPlayer].goal = indexOfId(modcqunits::goal()); }
 	m_impl->refresh(false);
 	if (m_impl->searchBox)
 	{

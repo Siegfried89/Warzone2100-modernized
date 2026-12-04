@@ -149,6 +149,9 @@ private:
 namespace modfleetsui
 {
 void shutdown();
+/// (04.12.) Flotten-Menue von der Eroberungskarte geoeffnet: "Zurueck" fuehrt dorthin
+void returnToConquest(bool on);
+void leave();
 /// (04.12.) 3D-Vorschau einer Vorlage (Feldzug: Einheitenkarten)
 bool drawUnitPreview(const std::string &body, const std::string &prop, const std::vector<std::string> &turrets, int x0, int y0, int x1, int y1);
 }   // MOD (18.11.): Flotten-Sinnbilder freigeben (frontendShutdown)

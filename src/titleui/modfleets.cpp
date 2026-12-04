@@ -931,7 +931,7 @@ TITLECODE WzFleetTitleUI::run()
 	}
 	if (id == 0)
 	{
-		if (CancelPressed()) { changeTitleMode(TITLE); }
+		if (CancelPressed()) { modfleetsui::leave(); }
 		return TITLECODE_CONTINUE;
 	}
 	auto editText = [&]() -> std::string {
@@ -1051,7 +1051,7 @@ TITLECODE WzFleetTitleUI::run()
 	else if (id == ID_FORGE) { changeTitleUI(std::make_shared<WzHullForgeTitleUI>(wzTitleUICurrent)); rebuild = false; }   // (17:55) reines Menue-Werkzeug
 	else if (id == ID_PREV) { --page; }
 	else if (id == ID_NEXT) { ++page; }
-	else if (id == ID_BACK) { changeTitleMode(TITLE); rebuild = false; }
+	else if (id == ID_BACK) { modfleetsui::leave(); rebuild = false; }
 	else { rebuild = false; }
 	if (rebuild) { build(); }
 	return TITLECODE_CONTINUE;
@@ -3076,6 +3076,16 @@ void WzUnitDesignTitleUI::render()
 // Textur. Jetzt werden sie dort mit freigegeben und beim naechsten Oeffnen neu geladen.
 namespace modfleetsui
 {
+namespace { bool s_toConquest = false; }
+void returnToConquest(bool on) { s_toConquest = on; }
+void leave()
+{
+	// (Nutzer 04.12. 21:25 "Der Fleet-Editor und Unit-Editor wird trotzdem auch in den Conquest-Modus eingebaut"): von der Eroberungskarte
+	// geoeffnet -> dorthin zurueck
+	if (s_toConquest) { s_toConquest = false; changeTitleUI(std::make_shared<WzConquestTitleUI>()); }
+	else { changeTitleMode(TITLE); }
+}
+
 /// (Wunsch 04.12. 14:15 "reiner Kartenmodus mit 3D-Einheitenkarten in einer einklappbaren Leiste"): 3D-Vorschau einer Vorlage
 /// (Rumpf, Antrieb, Tuerme) im Rechteck - dieselbe Darstellung wie im Einheiten-Designer. false, wenn der Rumpf unbekannt ist.
 bool drawUnitPreview(const std::string &body, const std::string &prop, const std::vector<std::string> &turrets, int x0, int y0, int x1, int y1)

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +25,9 @@
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/png_util.h"
 
+#include "display3d.h"
+#include "game_world.h"
+#include "map.h"
 #include "wzjsonhelpers.h"
 
 namespace modscfx
@@ -35,7 +39,8 @@ namespace
 constexpr float SU = 24.f;
 constexpr float TICK_MS = 100.f;
 constexpr size_t MAX_PARTICLES = 9000;
-constexpr float DENSITY = 0.6f;   // Anteil der SupCom-Ausstossrate (SupCom zeigt aus groesserer Hoehe; spart Zeichenaufwand)
+constexpr float DENSITY = 0.6f;
+constexpr float VERT = 0.6f;      // Steigen der Effekt-Traeger (WZ-Kamera ist viel flacher als SupCom - der Pilzkopf bleibt im Bild)   // Anteil der SupCom-Ausstossrate (SupCom zeigt aus groesserer Hoehe; spart Zeichenaufwand)
 
 enum CurveId { C_EMITRATE, C_LIFETIME, C_XDIR, C_YDIR, C_ZDIR, C_VELOCITY, C_XACC, C_YACC, C_ZACC, C_RESIST, C_STARTSIZE, C_ENDSIZE,
 	C_XPOS, C_YPOS, C_ZPOS, C_INITROT, C_ROTRATE, C_RAMPSEL, C_TEXSEL, C_FRAMERATE, C_COUNT };
@@ -363,8 +368,8 @@ int addCarrier(const glm::vec3 &pos, const glm::vec3 &velSC, const glm::vec3 &ac
 {
 	Carrier c;
 	c.pos = pos;
-	c.vel = sc(velSC.x, velSC.y, velSC.z) * SU;
-	c.acc = sc(accSC.x, accSC.y, accSC.z) * SU;
+	c.vel = sc(velSC.x, velSC.y * VERT, velSC.z) * SU;
+	c.acc = sc(accSC.x, accSC.y * VERT, accSC.z) * SU;
 	c.axes = axes;
 	c.noReverse = noReverse;
 	c.t0 = c.lastMs = nowMs();
@@ -378,8 +383,8 @@ void carrierChange(int id, float atS, bool setVel, const glm::vec3 &velSC, bool 
 {
 	if (id < 0 || id >= static_cast<int>(s_carriers.size())) { return; }
 	Carrier &c = s_carriers[static_cast<size_t>(id)];
-	c.changes.push_back({c.t0 + atS * 1000.f, setVel, setAcc, setAxes, noReverse, sc(velSC.x, velSC.y, velSC.z) * SU,
-	                     sc(accSC.x, accSC.y, accSC.z) * SU, axes});
+	c.changes.push_back({c.t0 + atS * 1000.f, setVel, setAcc, setAxes, noReverse, sc(velSC.x, velSC.y * VERT, velSC.z) * SU,
+	                     sc(accSC.x, accSC.y * VERT, accSC.z) * SU, axes});
 }
 
 void addLight(float delayS, const glm::vec3 &pos, float sizeSU, float lifeTicks, const char *tex, const char *ramp)
@@ -629,6 +634,15 @@ void nukeAt(const Vector3i &mapPos)
 
 void draw3D(const glm::mat4 &viewMatrix)
 {
+	// Sichttest (nur mit Umgebungsvariable WZ_MOD_NUKETEST): 4 s nach Spielbeginn eine Atomexplosion an der Blickmitte
+	static const bool nukeTest = std::getenv("WZ_MOD_NUKETEST") != nullptr;
+	static unsigned testDone = 0;
+	if (nukeTest && gameTime > 4000 && gameTime < 6000 && testDone != 1)
+	{
+		testDone = 1;
+		const Vector2i at(playerPos.p.x, playerPos.p.z);
+		nukeAt(Vector3i(at.x, at.y, map_Height(gameWorld.map, at.x, at.y)));
+	}
 	if (!s_loaded || !s_ok) { return; }
 	if (modelCacheStale(s_modelGen))
 	{
@@ -649,8 +663,8 @@ void draw3D(const glm::mat4 &viewMatrix)
 		float y = 0.f;
 		if (!domeShape(t, s, y)) { continue; }
 		// gluehend, nach 4 s langsam erloeschend
-		const float glow = t < 4.f ? 1.f : std::max(0.f, 1.f - (t - 4.f) / 18.f);
-		const glm::mat4 m = glm::translate(d.pos + glm::vec3(0.f, y * SU, 0.f)) * glm::rotate(0.05f * t, glm::vec3(0.f, 1.f, 0.f))
+		const float glow = 0.7f * (t < 4.f ? 1.f : std::max(0.f, 1.f - (t - 4.f) / 10.f));
+		const glm::mat4 m = glm::translate(d.pos + glm::vec3(0.f, y * SU * VERT, 0.f)) * glm::rotate(0.05f * t, glm::vec3(0.f, 1.f, 0.f))
 		                    * glm::scale(s * (0.5f * SU / 64.f));
 		const int ia = std::clamp(static_cast<int>(glow * 255.f), 0, 255);
 		PIELIGHT c = WZCOL_WHITE;
@@ -664,7 +678,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 		const float u = (now - l.t0) / TICK_MS / l.life;
 		float alpha = 1.f;
 		const PIELIGHT c = sampleRamp(loadRamp(l.ramp), u, 0.f, alpha);
-		drawQuad(quadFor(l.tex, 1, 1), 0, l.pos, l.size, 0.f, false, c, alpha, true, bill, viewMatrix);
+		drawQuad(quadFor(l.tex, 1, 1), 0, l.pos, l.size, 0.f, false, c, alpha * 0.5f, true, bill, viewMatrix);
 	}
 	for (Particle &p : s_particles)
 	{
@@ -678,7 +692,8 @@ void draw3D(const glm::mat4 &viewMatrix)
 		const PIELIGHT c = sampleRamp(p.ramp, u, p.rampV, alpha);
 		int frame = p.frame0;
 		if (p.frames > 1 && p.frameRate > 0.f) { frame = (p.frame0 / p.frames) * p.frames + static_cast<int>(t * p.frameRate) % p.frames; }
-		drawQuad(p.quad, frame, pos, p.size0 + (p.size1 - p.size0) * u, p.rot0 + p.rotV * t, p.flat, c, alpha, p.additive, bill, viewMatrix);
+		// additive Partikel ueberlagern sich bei der WZ-Kamera (naeher dran) viel staerker als in SupCom -> gedaempft, sonst reines Weiss
+		drawQuad(p.quad, frame, pos, p.size0 + (p.size1 - p.size0) * u, p.rot0 + p.rotV * t, p.flat, c, p.additive ? alpha * 0.45f : alpha, p.additive, bill, viewMatrix);
 	}
 }
 
