@@ -406,6 +406,49 @@ void resetCampaign()
 	loadData();
 }
 
+// (Konzept: "bei jedem Kampf selbst spielen ODER abstrakt rechnen", wie Kane's Wrath) Schlacht abstrakt ausrechnen: Chance aus der
+// eingesetzten Energie, der Gegnerstaerke (Besitzer, Nachbarsektoren) und dem Gelaende; Kosten wie eine gespielte Schlacht.
+int autoChance(int idx, bool defend)
+{
+	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+	const int allot = defend ? ATTACK_ALLOT : std::min(s_c.power, ATTACK_ALLOT);
+	float c = 0.55f + 0.15f * (static_cast<float>(allot) / static_cast<float>(ATTACK_ALLOT) - 0.5f);
+	if (defend) { c += 0.05f; }                               // Verteidiger im Vorteil
+	else if (s.owner == 2) { c -= 0.15f + 0.03f * static_cast<float>(enemyNeighbours(idx)); }
+	else { c += 0.10f; }                                      // Scavenger sind schwaecher
+	if (s.terrain == "Mountains") { c += defend ? 0.05f : -0.05f; }
+	return static_cast<int>(std::clamp(c, 0.1f, 0.9f) * 100.f + 0.5f);
+}
+
+void autoResolve(int idx, bool defend)
+{
+	Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+	const int chance = autoChance(idx, defend);
+	uint32_t h = static_cast<uint32_t>(s_c.day * 1000.0) * 2246822519u ^ static_cast<uint32_t>(idx) * 3266489917u ^ 0xa11ce5u;
+	h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12;
+	const bool won = static_cast<int>(h % 100u) < chance;
+	const int allot = defend ? std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)) : std::min(s_c.power, ATTACK_ALLOT);
+	const int spent = std::min(s_c.power, won ? allot * 4 / 10 : allot * 8 / 10);
+	s_c.power -= spent;
+	const int crew = std::min(s_c.manpower, ATTACK_CREW);
+	s_c.manpower -= won ? crew * 3 / 10 : crew * 7 / 10;
+	if (defend)
+	{
+		if (!won) { s.owner = 2; }
+		showMsg(won ? astringf(_("Calculated: %s held (chance %d %%). Cost: %d energy."), s.name.c_str(), chance, spent)
+		            : astringf(_("Calculated: %s fell to New Paradigm (chance was %d %%)."), s.name.c_str(), chance));
+	}
+	else
+	{
+		if (won) { s.owner = 1; }
+		showMsg(won ? astringf(_("Calculated: victory at %s (chance %d %%). Cost: %d energy."), s.name.c_str(), chance, spent)
+		            : astringf(_("Calculated: the attack on %s failed (chance was %d %%)."), s.name.c_str(), chance));
+	}
+	s_c.alert = -1;
+	findHQs();
+	saveState();
+}
+
 // (B3) Schlacht um den Sektor starten: Gefechtskarte nach dem Gelaende (Wueste/Hochebene -> Arizona, Gebirge/Wald -> Rockies), Gegner
 // nach dem Besitzer (Scavenger: leichte KI + Scavenger an, New Paradigm: mittlere/schwere KI mit Basis - schwerer, je mehr Nachbar-
 // sektoren ihm gehoeren). Startet wie das Testgelaende ohne Halt in den Spieleinstellungen.
@@ -539,14 +582,15 @@ std::array<BtnRect, 4> timeButtons(const Layout &l)
 }
 
 // Angriffsmeldung von New Paradigm: Fenster in der Mitte mit "Verteidigen" / "Raeumen"
-struct AlertRect { float x0, y0, x1, y1; BtnRect defend, yield; };
+struct AlertRect { float x0, y0, x1, y1; BtnRect defend, autoRes, yield; };
 AlertRect alertPanel(const Layout &l)
 {
 	AlertRect a;
 	const float w = std::max(520.f, static_cast<float>(l.W) * 0.37f), h = 200.f;
 	a.x0 = (static_cast<float>(l.W) - w) / 2.f; a.y0 = (static_cast<float>(l.H) - h) / 2.f; a.x1 = a.x0 + w; a.y1 = a.y0 + h;
-	const float bw = (w - 60.f) / 2.f, by0 = a.y1 - 60.f, by1 = a.y1 - 18.f;
+	const float bw = (w - 80.f) / 3.f, by0 = a.y1 - 60.f, by1 = a.y1 - 18.f;
 	a.defend = {a.x0 + 20.f, by0, a.x0 + 20.f + bw, by1};
+	a.autoRes = {a.x0 + 40.f + bw, by0, a.x0 + 40.f + 2.f * bw, by1};
 	a.yield = {a.x1 - 20.f - bw, by0, a.x1 - 20.f, by1};
 	return a;
 }
@@ -554,7 +598,7 @@ AlertRect alertPanel(const Layout &l)
 bool inBtn(const BtnRect &r, int x, int y) { return x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1; }
 
 // Info-Fenster oben rechts im Kartenbild; mit Knopf "Angreifen" darunter, wenn ein fremder Sektor gewaehlt ist
-struct PanelRect { float x0, y0, x1, y1, bx0, by0, bx1, by1; };
+struct PanelRect { float x0, y0, x1, y1, bx0, by0, bx1, by1, ax0 = 0, ax1 = 0; };
 PanelRect infoPanel(const Layout &l, bool withButton)
 {
 	PanelRect r;
@@ -563,6 +607,7 @@ PanelRect infoPanel(const Layout &l, bool withButton)
 	const float ph = static_cast<float>(iV_GetTextLineSize(font_large)) + 5.f * lh + 30.f + bh;
 	r.x0 = l.mx + l.mw - pw - 14.f; r.y0 = l.my + 14.f; r.x1 = r.x0 + pw; r.y1 = r.y0 + ph;
 	r.bx0 = r.x0 + 22.f; r.bx1 = r.x1 - 14.f; r.by1 = r.y1 - 10.f; r.by0 = r.by1 - (lh + 8.f);
+	r.ax1 = r.bx1; r.ax0 = r.bx0 + (r.bx1 - r.bx0) * 0.56f; r.bx1 = r.ax0 - 8.f;   // links selbst spielen, rechts abstrakt rechnen
 	return r;
 }
 
@@ -683,7 +728,7 @@ bool titleReturn()
 
 struct WzConquestTitleUI::Texts
 {
-	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertBtn[2], banner;
+	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn;
 };
 
 WzConquestTitleUI::WzConquestTitleUI() : texts(std::make_unique<Texts>())
@@ -749,6 +794,11 @@ TITLECODE WzConquestTitleUI::run()
 				zoomSector = s_c.alert;
 				zoomStart = realTime;
 			}
+			else if (inBtn(a.autoRes, x, y))
+			{
+				autoResolve(s_c.alert, true);
+				textsFor = -2;
+			}
 			else if (inBtn(a.yield, x, y))
 			{
 				Sector &as = s_d.sectors[static_cast<size_t>(s_c.alert)];
@@ -788,6 +838,12 @@ TITLECODE WzConquestTitleUI::run()
 						zoomSector = selected;   // erst hineinzoomen (Gitter, Lupe), dann startet die Schlacht
 						zoomStart = realTime;
 					}
+				}
+				if (x >= pr.ax0 && x < pr.ax1 && y >= pr.by0 && y < pr.by1 && adjacentToOwn(selected))
+				{
+					if (s_c.power < ATTACK_MIN) { showMsg(astringf(_("Not enough energy for an attack (needs %d)"), ATTACK_MIN)); }
+					else if (s_c.manpower < ATTACK_CREW) { showMsg(astringf(_("Not enough manpower for an attack (needs %d)"), ATTACK_CREW)); }
+					else { autoResolve(selected, false); textsFor = -2; }
 				}
 				return TITLECODE_CONTINUE;   // Klick ins Fenster waehlt keinen Sektor darunter
 			}
@@ -1121,9 +1177,16 @@ void WzConquestTitleUI::render()
 			const bool over = can && mxp >= pr.bx0 && mxp < pr.bx1 && myp >= pr.by0 && myp < pr.by1;
 			pie_DrawRoundedBox(pr.bx0, pr.by0, pr.bx1, pr.by1, can ? (over ? rgba(150, 60, 40, 245) : rgba(110, 40, 28, 235)) : rgba(40, 46, 46, 220), 3.f,
 			                   can ? rgba(255, 170, 120, 230) : rgba(120, 130, 130, 200), 1.f);
-			texts->attack.setText(can ? _("ATTACK SECTOR") : _("Out of reach - no own sector next to it"), can ? font_regular_bold : font_small);
+			texts->attack.setText(can ? _("ATTACK (play)") : _("Out of reach"), can ? font_regular_bold : font_small);
 			texts->attack.render((pr.bx0 + pr.bx1 - static_cast<float>(texts->attack.width())) / 2.f, (pr.by0 + pr.by1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular)) / 3.f,
 			                     can ? rgba(255, 230, 210, 255) : rgba(170, 180, 180, 255));
+			if (can)
+			{
+				const bool overA = mxp >= pr.ax0 && mxp < pr.ax1 && myp >= pr.by0 && myp < pr.by1;
+				pie_DrawRoundedBox(pr.ax0, pr.by0, pr.ax1, pr.by1, overA ? rgba(70, 110, 120, 245) : rgba(30, 60, 66, 235), 3.f, rgba(170, 220, 210, 230), 1.f);
+				texts->autoBtn.setText(WzString::fromUtf8(astringf(_("Calculate (%d %%)"), autoChance(info, false))), font_regular_bold);
+				texts->autoBtn.render((pr.ax0 + pr.ax1 - static_cast<float>(texts->autoBtn.width())) / 2.f, (pr.by0 + pr.by1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular)) / 3.f, rgba(225, 245, 240, 255));
+			}
 		}
 		for (auto &t : texts->infoLines) { ty += lh; t.render(px + 22.f, ty, rgba(200, 236, 210, 255)); }
 	}
@@ -1149,11 +1212,13 @@ void WzConquestTitleUI::render()
 		pie_DrawRoundedBox(a.x0, a.y0, a.x1, a.y1, rgba(28, 14, 12, 240), 3.f, rgba(255, 120, 100, 240), 2.f);
 		texts->alertTitle.setText(WzString::fromUtf8(astringf(_("New Paradigm attacks %s!"), as.name.c_str())), font_large);
 		texts->alertTitle.render(a.x0 + 22.f, a.y0 + 22.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f, rgba(255, 210, 190, 255));
-		texts->alertText.setText(WzString::fromUtf8(astringf(_("Defend: battle with %d energy from the treasury. Evacuate: the sector is lost."), std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)))), font_regular);
-		texts->alertText.render(a.x0 + 22.f, a.y0 + 90.f, rgba(240, 220, 210, 255));
-		const BtnRect *br[2] = {&a.defend, &a.yield};
-		const char *bl[2] = {_("DEFEND"), _("Evacuate")};
-		for (int i = 0; i < 2; ++i)
+		texts->alertText.setText(WzString::fromUtf8(astringf(_("Defend: play the battle yourself (%d energy from the treasury)."), std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)))), font_regular);
+		texts->alertText.render(a.x0 + 22.f, a.y0 + 86.f, rgba(240, 220, 210, 255));
+		texts->alertText2.setText(WzString::fromUtf8(astringf(_("Calculate: %d %% chance to hold it.   Evacuate: the sector is lost."), autoChance(s_c.alert, true))), font_regular);
+		texts->alertText2.render(a.x0 + 22.f, a.y0 + 86.f + static_cast<float>(iV_GetTextLineSize(font_regular)) + 6.f, rgba(240, 220, 210, 255));
+		const BtnRect *br[3] = {&a.defend, &a.autoRes, &a.yield};
+		const char *bl[3] = {_("DEFEND (play)"), _("Calculate"), _("Evacuate")};
+		for (int i = 0; i < 3; ++i)
 		{
 			const bool over = inBtn(*br[i], mxp, myp);
 			pie_DrawRoundedBox(br[i]->x0, br[i]->y0, br[i]->x1, br[i]->y1, i == 0 ? (over ? rgba(150, 60, 40, 245) : rgba(110, 40, 28, 235)) : (over ? rgba(70, 90, 90, 240) : rgba(40, 50, 50, 230)), 3.f, rgba(255, 190, 160, 220), 1.f);
