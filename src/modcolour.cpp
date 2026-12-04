@@ -38,8 +38,15 @@ public:
 		const bool ok = allowed(colour, inGame);
 		const bool chosen = current(inGame) == colour;
 		const bool hover = (getState() & WBUT_HIGHLIGHT) != 0;
-		// WZ-Stil: dunkler Rahmen, darin die Teamfarbe; gewaehlt = heller Rand, gesperrt = abgedunkelt
-		pie_BoxFill(x0, y0, x1, y1, WZCOL_FORM_DARK);
+		// (4.12. "Farbbuttons schoener, mehr Sci-Fi"): Farbchip mit abgeschraegten Ecken, Glanzstreifen oben, Schatten unten,
+		// gewaehlt = cyan leuchtender Rand mit Lichthof, Maus darueber = cyan Rand, gesperrt = dunkel und durchgestrichen
+		const PIELIGHT plate = pal_RGBA(8, 16, 26, 255);
+		const int cut = std::max(3, std::min(x1 - x0, y1 - y0) / 4);
+		if (chosen)
+		{
+			pie_UniTransBoxFill(x0 - 3, y0 - 3, x1 + 3, y1 + 3, pal_RGBA(64, 220, 255, 70));
+		}
+		pie_BoxFill(x0, y0, x1, y1, plate);
 		PIELIGHT c = pal_GetTeamColour(colour);
 		if (!ok) { c.byte.r /= 3; c.byte.g /= 3; c.byte.b /= 3; }
 		pie_BoxFill(x0 + 2, y0 + 2, x1 - 2, y1 - 2, c);
@@ -59,18 +66,28 @@ public:
 				}
 			}
 		}
+		const int ih = y1 - y0 - 4;
+		pie_UniTransBoxFill(x0 + 2, y0 + 2, x1 - 2, y0 + 2 + ih / 3, pal_RGBA(255, 255, 255, ok ? 60 : 20));   // Glanz
+		pie_UniTransBoxFill(x0 + 2, y1 - 2 - ih / 4, x1 - 2, y1 - 2, pal_RGBA(0, 0, 0, 80));                  // Schatten
+		for (int i = 0; i < cut; ++i)   // abgeschraegte Ecken oben links / unten rechts
+		{
+			pie_BoxFill(x0, y0 + i, x0 + cut - i, y0 + i + 1, plate);
+			pie_BoxFill(x1 - cut + i, y1 - i - 1, x1, y1 - i, plate);
+		}
+		const PIELIGHT edge = chosen ? pal_RGBA(120, 240, 255, 255) : (hover && ok) ? pal_RGBA(70, 190, 230, 255) : pal_RGBA(50, 80, 100, 255);
+		const std::vector<glm::ivec4> outline = {
+			{ x0 + cut, y0, x1, y0 }, { x1, y0, x1, y1 - cut }, { x1, y1 - cut, x1 - cut, y1 },
+			{ x1 - cut, y1, x0, y1 }, { x0, y1, x0, y0 + cut }, { x0, y0 + cut, x0 + cut, y0 } };
+		iV_Lines(outline, edge);
 		if (chosen)
 		{
-			iV_Box(x0, y0, x1, y1, WZCOL_TEXT_BRIGHT);
-			iV_Box(x0 + 1, y0 + 1, x1 - 1, y1 - 1, WZCOL_TEXT_BRIGHT);
+			const std::vector<glm::ivec4> inner = {
+				{ x0 + cut, y0 + 1, x1 - 1, y0 + 1 }, { x1 - 1, y0 + 1, x1 - 1, y1 - cut }, { x1 - cut, y1 - 1, x0 + 1, y1 - 1 }, { x0 + 1, y1 - 1, x0 + 1, y0 + cut } };
+			iV_Lines(inner, edge);
 		}
-		else if (hover && ok)
+		if (!ok)
 		{
-			iV_Box(x0, y0, x1, y1, WZCOL_FORM_HILITE);
-		}
-		else
-		{
-			iV_Box(x0, y0, x1, y1, WZCOL_FORM_LIGHT);
+			iV_Line(x0 + 2, y1 - 2, x1 - 2, y0 + 2, pal_RGBA(120, 40, 40, 255));
 		}
 	}
 };
@@ -149,5 +166,33 @@ int addSwatches(WIDGET *parent, int x, int y, int cols, int size, int gap, bool 
 	}
 	const int rows = (shown + cols - 1) / cols;
 	return rows * size + (rows - 1) * gap;
+}
+const char *name(int colour)
+{
+	return colourName(colour);
+}
+
+void drawTile(int x0, int y0, int x1, int y1, int state)
+{
+	if (state == 2)
+	{
+		pie_UniTransBoxFill(x0 - 3, y0 - 3, x1 + 3, y1 + 3, pal_RGBA(64, 220, 255, 45));
+	}
+	pie_UniTransBoxFill(x0, y0, x1, y1, state == 2 ? pal_RGBA(20, 70, 100, 210) : pal_RGBA(6, 14, 24, 200));
+	const PIELIGHT dim = state == 2 ? pal_RGBA(70, 170, 210, 255) : pal_RGBA(35, 60, 80, 255);
+	iV_Box(x0, y0, x1, y1, dim);
+	const PIELIGHT edge = state == 2 ? pal_RGBA(120, 240, 255, 255) : state == 1 ? pal_RGBA(80, 200, 240, 255) : pal_RGBA(55, 110, 140, 255);
+	const int l = std::max(5, std::min(x1 - x0, y1 - y0) / 4);
+	std::vector<glm::ivec4> br = {
+		{ x0, y0, x0 + l, y0 }, { x0, y0, x0, y0 + l }, { x1, y0, x1 - l, y0 }, { x1, y0, x1, y0 + l },
+		{ x0, y1, x0 + l, y1 }, { x0, y1, x0, y1 - l }, { x1, y1, x1 - l, y1 }, { x1, y1, x1, y1 - l } };
+	if (state != 0)
+	{
+		const std::vector<glm::ivec4> thick = {
+			{ x0 + 1, y0 + 1, x0 + l, y0 + 1 }, { x0 + 1, y0 + 1, x0 + 1, y0 + l }, { x1 - 1, y0 + 1, x1 - l, y0 + 1 }, { x1 - 1, y0 + 1, x1 - 1, y0 + l },
+			{ x0 + 1, y1 - 1, x0 + l, y1 - 1 }, { x0 + 1, y1 - 1, x0 + 1, y1 - l }, { x1 - 1, y1 - 1, x1 - l, y1 - 1 }, { x1 - 1, y1 - 1, x1 - 1, y1 - l } };
+		br.insert(br.end(), thick.begin(), thick.end());
+	}
+	iV_Lines(br, edge);
 }
 } // namespace modcolour

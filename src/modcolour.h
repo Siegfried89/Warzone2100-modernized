@@ -18,4 +18,8 @@ int current(bool inGame);
 void apply(int colour, bool inGame);
 /// Farbfelder (wie die WZ-Farbwahl) an ein Formular haengen: cols Spalten, Feldgroesse size px. Gibt die Hoehe zurueck.
 int addSwatches(WIDGET *parent, int x, int y, int cols, int size, int gap, bool inGame, const std::function<void()> &afterPick = nullptr);
+/// Name der Farbe (uebersetzt)
+const char *name(int colour);
+/// (4.12.) Sci-Fi-Kachel fuer die Knoepfe im Hauptmenue: dunkle Platte, Eckwinkel; state 0 normal, 1 Maus darueber, 2 gewaehlt (leuchtet)
+void drawTile(int x0, int y0, int x1, int y1, int state);
 }
