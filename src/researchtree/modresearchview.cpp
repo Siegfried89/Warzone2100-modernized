@@ -1520,6 +1520,18 @@ void WzModResearchView::Impl::drawDetail(int ox, int oy, int x0, int y0, int w, 
 		break;
 	}
 	if (!canAct()) { label = "Nur ansehen"; active = false; }
+	// (Konzept B5 "mit Energie beschleunigen bis sofort"): laufendes Thema im Feldzug sofort fertig kaufen
+	int instantCost = -1;
+	if (cq() && s == NodeState::InProgress && canAct())
+	{
+		instantCost = modcqunits::finishNowCost(rid(i));
+		if (instantCost >= 0)
+		{
+			const int kasse = modcqunits::power();
+			active = kasse >= instantCost;
+			label = astringf("%d %% · sofort fertig: %d Energie", percentOf(i), instantCost);
+		}
+	}
 	{
 		const int bh = 34;
 		const bool hv = active && hover(x0, by, x0 + w, by + bh);
@@ -1535,7 +1547,17 @@ void WzModResearchView::Impl::drawDetail(int ox, int oy, int x0, int y0, int w, 
 		}
 		const iV_fonts bf = textW(label, font_regular_bold) <= w - 14 ? font_regular_bold : textW(label, font_regular) <= w - 14 ? font_regular : font_small;
 		txt(label, bf, ox + x0 + 6, oy + by, w - 12, bh, active ? COL_TITLE : (s == NodeState::Reachable || s == NodeState::Locked) ? COL_GOLD : rgba(150, 156, 190), true);
-		if (active) { hot(x0, by, x0 + w, by + bh, 50000, [this, i] { researchNow(i); }); }
+		if (active && instantCost >= 0)
+		{
+			hot(x0, by, x0 + w, by + bh, 50000, [this, i] {
+				if (modcqunits::finishNow(rid(i)))
+				{
+					addConsoleMessage(astringf("Forschung sofort abgeschlossen: %s", nameOf(i).c_str()).c_str(), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+					refresh(true);
+				}
+			});
+		}
+		else if (active) { hot(x0, by, x0 + w, by + bh, 50000, [this, i] { researchNow(i); }); }
 	}
 	if (ctx.player < MAX_PLAYERS)
 	{
@@ -1564,10 +1586,16 @@ void WzModResearchView::Impl::drawLabs(int ox, int oy, int x0, int y0, int w, in
 	const int right = x0 + w - goalW - (goalW ? 8 : 0);
 	if (cq())
 	{
-		// Feldzug: Forschungsplaetze statt Labore
+		// Feldzug: Forschungsplaetze statt Labore (Forschungsbasen geben weitere Plaetze)
+		// (Konzept B5 "Energie beschleunigt Forschung"): Schalter rechts - kostet je belegtem Platz und Tag Energie, solange genug uebrig bleibt
+		const int turboW = std::min(230, std::max(150, w / 7));
+		const bool turbo = modcqunits::boost();
+		chip(ox, oy, right - turboW, y0, turboW, h, turbo ? astringf("Energie-Turbo AN · %d E/Platz/Tag", modcqunits::BOOST_COST) : std::string("Energie-Turbo aus · Klick: schneller"),
+		     turbo, font_small, 60100, [] { modcqunits::setBoost(!modcqunits::boost()); }, COL_GOLD);
+		const int slotsRight = right - turboW - 8;
 		const auto sl = modcqunits::slots();
 		const int n = std::max(1, static_cast<int>(sl.size()));
-		const int bw = std::max(60, (right - x - (n - 1) * 6) / n);
+		const int bw = std::max(60, (slotsRight - x - (n - 1) * 6) / n);
 		for (size_t k = 0; k < sl.size(); ++k)
 		{
 			const int bx = x + static_cast<int>(k) * (bw + 6);

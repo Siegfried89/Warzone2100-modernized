@@ -67,7 +67,7 @@ void WzMusicManagerTitleUI::start()
 	WIDGET *psBotForm = widgGetFromID(psWScreen, FRONTEND_BOTFORM);
 	ASSERT(psBotForm != nullptr, "Unable to find FRONTEND_BOTFORM?");
 
-	addSideText(FRONTEND_SIDETEXT, FRONTEND_SIDEX, FRONTEND_TOPFORM_WIDEY, _("MUSIC MANAGER"));
+	addMenuTitle(psBotForm, 50, 10, 29, _("MUSIC MANAGER"));   // MOD (Plan D): waagerecht oben im Fenster statt senkrecht daneben
 
 	auto weakSelf = std::weak_ptr<WzMusicManagerTitleUI>(std::dynamic_pointer_cast<WzMusicManagerTitleUI>(shared_from_this()));
 

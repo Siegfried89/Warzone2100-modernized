@@ -104,12 +104,14 @@ struct Sector
 // (Wunsch 04.12. 18:09 "Nukleare Missile Base als Variante und NASDA-Satellitenzentrale fuer Lasersatelliten, die alle Feindregionen
 // schwaechen"): Atomraketenbasis (ab T3) - alle 8 Tage ein Atomschlag auf den staerksten Feindsektor, egal wie weit; Satellitenzentrale
 // (ab T4) - der Lasersatellit schwaecht jeden Tag alle Feindsektoren ein wenig. Beides erobert nie.
-enum BaseKind { BK_BASE = 0, BK_SENSOR, BK_FIRE, BK_AIR, BK_TOWN, BK_NUKE, BK_SAT, BK_COUNT };
-const char *const BASE_NAME[BK_COUNT] = {N_("Base"), N_("Sensor base"), N_("Fire base"), N_("Air base"), N_("Settlement"), N_("Nuclear missile base"), N_("Satellite centre (NASDA)")};
-const char *const BASE_SHORT[BK_COUNT] = {N_("Base"), N_("Sensor"), N_("Fire"), N_("Air"), N_("Town"), N_("Nuke"), N_("Sat")};
-const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600, 6000, 8000};
-const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2, 6, 8};
-const int BASE_KIND_TECH[BK_COUNT] = {1, 1, 1, 1, 1, 3, 4};   // ab dieser Technikstufe baubar
+// (Konzept-Liste "Eroberung: Forschungsplaetze je Basis, Energie beschleunigt Forschung"): Forschungsbasis - jede fertige eigene
+// Forschungsbasis (in allen Regionen) gibt einen weiteren Forschungsplatz (hoechstens modcqunits::MAX_SLOTS)
+enum BaseKind { BK_BASE = 0, BK_SENSOR, BK_FIRE, BK_AIR, BK_TOWN, BK_NUKE, BK_SAT, BK_LAB, BK_COUNT };
+const char *const BASE_NAME[BK_COUNT] = {N_("Base"), N_("Sensor base"), N_("Fire base"), N_("Air base"), N_("Settlement"), N_("Nuclear missile base"), N_("Satellite centre (NASDA)"), N_("Research base")};
+const char *const BASE_SHORT[BK_COUNT] = {N_("Base"), N_("Sensor"), N_("Fire"), N_("Air"), N_("Town"), N_("Nuke"), N_("Sat"), N_("Lab")};
+const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600, 6000, 8000, 1600};
+const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2, 6, 8, 3};
+const int BASE_KIND_TECH[BK_COUNT] = {1, 1, 1, 1, 1, 3, 4, 1};   // ab dieser Technikstufe baubar
 const int NUKE_EVERY_DAYS = 8;
 /// Basenarten, die bei dieser Technikstufe baubar sind (Reihenfolge der Knoepfe)
 std::vector<int> buildableKinds(int tech)
@@ -381,6 +383,7 @@ bool s_fresh = false;          // kein Spielstand: neuer Feldzug (Startverbaende
 
 void loadState()
 {
+	modcqunits::bindPower(&s_c.power);   // (05.12. B5) Forschung sofort fertig kaufen zahlt aus der Kasse des Feldzugs
 	s_d.strokes.clear();
 	s_fresh = !PHYSFS_exists(FILE_STATE);
 	if (s_fresh) { s_armies.clear(); s_enemy.clear(); s_special = Special(); modcqunits::reset(); s_c.tech = modcqunits::techLevel(); return; }
@@ -756,6 +759,28 @@ void otherRegionsOwned(int &oil, int &owned)
 	}
 }
 
+/// (Konzept B5) fertige eigene Forschungsbasen in allen Regionen -> zusaetzliche Forschungsplaetze
+int researchBases()
+{
+	int n = 0;
+	for (const Sector &s : s_d.sectors) { if (s.base && s.baseOwner == 1 && s.owner == 1 && s.kind == BK_LAB) { ++n; } }
+	for (int k = 0; k < static_cast<int>(s_regions.size()); ++k)
+	{
+		if (k == s_region) { continue; }
+		auto it = s_regionStates.find(s_regions[static_cast<size_t>(k)].id);
+		if (it == s_regionStates.end() || !it->second.is_object()) { continue; }
+		const auto own = it->second.value("owners", nlohmann::json::array());
+		for (const auto &b : it->second.value("bases", nlohmann::json::array()))
+		{
+			if (!b.is_object() || b.value("k", 0) != BK_LAB || b.value("o", 1) != 1 || b.value("ready", 0.0) > 0.0) { continue; }
+			const int i = b.value("s", -1);
+			if (i >= 0 && i < static_cast<int>(own.size()) && own[static_cast<size_t>(i)].is_number_integer() && own[static_cast<size_t>(i)].get<int>() == 1) { ++n; }
+		}
+	}
+	return n;
+}
+void syncResearchSlots() { modcqunits::setExtraSlots(researchBases()); }
+
 int incomePerDay()
 {
 	int n = 0;
@@ -1084,7 +1109,8 @@ void advanceClock()
 		}
 		basesDayTick();
 		pullTransit();   // (05.12. M4) Verbaende aus der Nachbarregion
-		// Forschung des Feldzugs: ein Tag auf allen Forschungsplaetzen
+		// Forschung des Feldzugs: ein Tag auf allen Forschungsplaetzen (Forschungsbasen geben weitere Plaetze)
+		syncResearchSlots();
 		for (const std::string &n : modcqunits::advanceDay(s_c.power))
 		{
 			showMsg(astringf(_("Research complete: %s"), n.c_str()));
@@ -1826,6 +1852,7 @@ std::string sectorStatus(int idx)
 			                                   : astringf(_("Settlement with huts: +%d manpower per day"), townManpower(1));
 			case BK_NUKE: return astringf(_("Nuclear missile base: next strike on day %d"), std::max(static_cast<int>(s_c.day) + 1, s_c.lastNukeDay + NUKE_EVERY_DAYS));
 			case BK_SAT: return _("Laser satellite: weakens every enemy sector each day");
+			case BK_LAB: return astringf(_("Research base: +1 research slot (%d slots in total)"), modcqunits::slotCount());
 			default: return _("Base: raise a company below");
 			}
 		}
@@ -1849,6 +1876,7 @@ std::string baseKindHint(int k)
 	case BK_TOWN: return astringf(_("%s: %d energy, %d days - +%d manpower per day"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], townManpower(s_c.tech));
 	case BK_NUKE: return astringf(_("%s: %d energy, %d days - every %d days a nuclear strike on the strongest enemy sector"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], NUKE_EVERY_DAYS);
 	case BK_SAT: return astringf(_("%s: %d energy, %d days - laser satellite weakens all enemy sectors"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
+	case BK_LAB: return astringf(_("%s: %d energy, %d days - one more research slot (at most %d)"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], modcqunits::MAX_SLOTS);
 	default: return astringf(_("%s: %d energy, %d days - raise companies, +10 %% defence"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	}
 }
@@ -2181,6 +2209,18 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player, int owner = 1)
 		for (int y = cy - 2; y <= cy + 1; ++y) { putStruct(wall, cx - 3, y, 0x4000, player); putStruct(wall, cx + 2, y, 0x4000, player); }
 		break;
 	}
+	case BK_LAB:    // Forschungsbasis: Forschungsanlage(n) mit Modul, ab T3 zwei
+	{
+		STRUCTURE_STATS *lab = structByName({"A0ResearchFacility"});
+		STRUCTURE_STATS *mod = structByName({"A0ResearchModule1"});
+		const int nLab = tech >= 3 ? 2 : 1;
+		for (int k = 0; k < nLab; ++k)
+		{
+			putStruct(lab, cx - 2 + k * 3, cy - 1, 0, player);
+			if (tech >= 2) { putStruct(mod, cx - 2 + k * 3, cy - 1, 0, player); }
+		}
+		break;
+	}
 	case BK_SAT:    // NASDA: Lasersatelliten-Kommandoposten mit Uplink
 		putStruct(structByName({"A0LasSatCommand"}), cx - 2, cy - 1, 0, player);
 		putStruct(structByName({"A0MaydaySatStation", "A0Sat-linkCentre"}), cx + 1, cy - 1, 0, player);
@@ -2308,7 +2348,7 @@ void drawBriefing(const Layout &l, int idx)
 	}
 	if (s.base && s.owner == s.baseOwner && (mine || enemyBaseVisible(idx)))
 	{
-		static const Glyph KG[BK_COUNT] = {G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT};
+		static const Glyph KG[BK_COUNT] = {G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT, G_LAB};
 		Symbol &y = add(KG[std::clamp(s.kind, 0, BK_COUNT - 1)], s.baseOwner == 1 ? F_FRIEND : F_HOSTILE, ownerCol(s.baseOwner), true);
 		y.unconfirmed = s.baseReady > s_c.day;   // noch im Bau
 	}
@@ -3489,6 +3529,10 @@ void WzConquestTitleUI::render()
 					sym = {glm::ivec4(mx, my - 2 * u, mx - u, my), glm::ivec4(mx, my - 2 * u, mx + u, my), glm::ivec4(mx - u, my, mx - u, my + 2 * u), glm::ivec4(mx + u, my, mx + u, my + 2 * u),
 					       glm::ivec4(mx - 2 * u, my + 2 * u, mx + 2 * u, my + 2 * u)};
 					break;
+				case BK_LAB:      // Kolben
+					sym = {glm::ivec4(mx - u / 2, my - 2 * u, mx - u / 2, my - u / 2), glm::ivec4(mx + u / 2, my - 2 * u, mx + u / 2, my - u / 2), glm::ivec4(mx - u / 2, my - u / 2, mx - 2 * u, my + 2 * u),
+					       glm::ivec4(mx + u / 2, my - u / 2, mx + 2 * u, my + 2 * u), glm::ivec4(mx - 2 * u, my + 2 * u, mx + 2 * u, my + 2 * u), glm::ivec4(mx - u, my + u, mx + u, my + u)};
+					break;
 				case BK_SAT:      // Satellit mit Sonnenflaechen
 					sym = {glm::ivec4(mx - 2 * u, my - u, mx - u, my - u), glm::ivec4(mx - 2 * u, my + u, mx - u, my + u), glm::ivec4(mx - 2 * u, my - u, mx - 2 * u, my + u),
 					       glm::ivec4(mx + u, my - u, mx + 2 * u, my - u), glm::ivec4(mx + u, my + u, mx + 2 * u, my + u), glm::ivec4(mx + 2 * u, my - u, mx + 2 * u, my + u),
@@ -3648,7 +3692,7 @@ void WzConquestTitleUI::render()
 	const auto b = buttons(l);
 	int busy = 0;
 	for (const auto &sl : modcqunits::slots()) { busy += sl.id.empty() ? 0 : 1; }
-	const std::string resLabel = astringf(_("Research (%d/%d)"), busy, modcqunits::SLOTS);
+	const std::string resLabel = astringf(_("Research (%d/%d)"), busy, modcqunits::slotCount());
 	static const char *const TOPO_NAME[TOPO_COUNT] = {N_("Map: mosaic"), N_("Map: relief"), N_("Map: height"), N_("Map: combined"), N_("Map: owners"), N_("Map: resources"), N_("Map: underground")};
 	const char *labels[BTN_COUNT] = {_("Back"), gettext(TOPO_NAME[std::clamp(topoMode, 0, TOPO_COUNT - 1)]), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str(), _("Fleets & designer"), _("Saved campaigns")};
 	for (int i = 0; i < BTN_COUNT; ++i)
@@ -3780,7 +3824,8 @@ void WzConquestTitleUI::render()
 				for (size_t k = 0; k < kinds.size(); ++k)
 				{
 					const int kk = kinds[k];
-					drawBtn(pb[k], gettext(BASE_SHORT[kk]), s_c.power >= BASE_KIND_COST[kk], kk >= BK_NUKE ? rgba(80, 40, 30, 235) : rgba(50, 70, 40, 235), kk >= BK_NUKE ? rgba(120, 60, 40, 245) : rgba(80, 110, 60, 245), texts->kindBtn[kk], font_small);
+					drawBtn(pb[k], gettext(BASE_SHORT[kk]), s_c.power >= BASE_KIND_COST[kk], (kk == BK_NUKE || kk == BK_SAT) ? rgba(80, 40, 30, 235) : (kk == BK_LAB ? rgba(40, 50, 80, 235) : rgba(50, 70, 40, 235)),
+					        (kk == BK_NUKE || kk == BK_SAT) ? rgba(120, 60, 40, 245) : (kk == BK_LAB ? rgba(70, 90, 140, 245) : rgba(80, 110, 60, 245)), texts->kindBtn[kk], font_small);
 				}
 			}
 		}

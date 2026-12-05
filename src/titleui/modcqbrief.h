@@ -15,7 +15,7 @@ namespace modcqbrief
 enum Glyph
 {
 	G_INF = 0, G_ARMOUR, G_ARTY, G_AA, G_MIXED, G_AIR, G_UNKNOWN,          // Verbaende / Besatzung
-	G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT, G_HQ,       // Anlagen
+	G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT, G_HQ, G_LAB,   // Anlagen
 	G_RESCUE, G_CONVOY, G_PILOT,                                            // Sondermissionen
 	G_OIL, G_CRATER                                                         // am Boden, ohne Rahmen
 };

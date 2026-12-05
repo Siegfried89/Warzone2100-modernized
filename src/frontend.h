@@ -73,6 +73,12 @@ W_BUTTON * addSmallTextButton(UDWORD id, UDWORD PosX, UDWORD PosY, const char *t
 std::shared_ptr<W_LABEL> addSideText(WIDGET* psParent, UDWORD id, UDWORD PosX, UDWORD PosY, const char *txt);
 W_LABEL *addSideText(UDWORD id, UDWORD PosX, UDWORD PosY, const char *txt);
 W_LABEL *addSideText(const std::shared_ptr<W_SCREEN> &screen, UDWORD formId, UDWORD id, UDWORD PosX, UDWORD PosY, const char *txt);
+/// MOD (Plan D "UI-Stil Rest: Optionen-/Kampagnen-Titel noch senkrecht"): waagerechter Fenstertitel mit Leuchtlinien (wie das Hauptmenue)
+/// oben im Fenster; marginX = Abstand links/rechts (Platz fuer den Zurueck-Knopf), die Breite folgt dem Fenster
+void addMenuTitle(WIDGET *form, int marginX, int y, int h, const char *txt);
+void addMenuTitleRect(WIDGET *parent, int x, int y, int w, int h, const char *txt);   // feste Lage (z. B. ueber einem Fenster)
+/// dasselbe Leuchtlinien-Bild zum Selberzeichnen (Titel-Huellen wie die Optionen)
+void drawMenuRule(int x0, int y0, int w, int h, WzText &text, PIELIGHT colour);
 std::shared_ptr<W_SLIDER> addFESlider(UDWORD id, UDWORD parent, UDWORD x, UDWORD y, UDWORD stops, UDWORD pos);
 
 void displayTextOption(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset);

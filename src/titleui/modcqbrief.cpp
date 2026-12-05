@@ -255,6 +255,11 @@ void glyph(std::vector<glm::ivec4> &o, Glyph g, float cx, float cy, float hw, fl
 		for (size_t k = 0; k < 10; ++k) { const size_t b = (k + 1) % 10; o.push_back(L(cx + s[k * 2] * hw, cy + s[k * 2 + 1] * hh, cx + s[b * 2] * hw, cy + s[b * 2 + 1] * hh)); }
 		break;
 	}
+	case G_LAB:   // Forschungsbasis: Kolben
+		o.push_back(L(cx - hw * 0.18f, cy - hh * 0.85f, cx - hw * 0.18f, cy - hh * 0.2f)); o.push_back(L(cx + hw * 0.18f, cy - hh * 0.85f, cx + hw * 0.18f, cy - hh * 0.2f));
+		poly(o, cx, cy, hw, hh, {-0.18f, -0.2f, -0.7f, 0.85f, 0.7f, 0.85f, 0.18f, -0.2f}, false);
+		o.push_back(L(cx - hw * 0.45f, cy + hh * 0.35f, cx + hw * 0.45f, cy + hh * 0.35f));
+		break;
 	case G_RESCUE: o.push_back(L(cx - hh * 0.8f, cy, cx + hh * 0.8f, cy)); o.push_back(L(cx, cy - hh * 0.8f, cx, cy + hh * 0.8f)); o.push_back(L(cx - hh * 0.8f, cy + 1, cx + hh * 0.8f, cy + 1)); o.push_back(L(cx + 1, cy - hh * 0.8f, cx + 1, cy + hh * 0.8f)); break;
 	case G_CONVOY: poly(o, cx, cy, hw, hh, {-0.9f, 0.4f, -0.9f, -0.5f, 0.3f, -0.5f, 0.3f, 0.4f}, true); poly(o, cx, cy, hw, hh, {0.3f, -0.2f, 0.75f, -0.2f, 0.9f, 0.1f, 0.9f, 0.4f, 0.3f, 0.4f}, false); ellipse(o, cx - hw * 0.55f, cy + hh * 0.6f, hh * 0.2f, hh * 0.2f, 6); ellipse(o, cx + hw * 0.55f, cy + hh * 0.6f, hh * 0.2f, hh * 0.2f, 6); break;
 	case G_PILOT: ellipse(o, cx, cy - hh * 0.1f, hw * 0.75f, hh * 0.7f, 8, PI_F, 2.f * PI_F); poly(o, cx, cy, hw, hh, {-0.75f, -0.1f, 0.0f, 0.8f, 0.75f, -0.1f}, false); o.push_back(L(cx, cy - hh * 0.1f, cx, cy + hh * 0.8f)); break;
