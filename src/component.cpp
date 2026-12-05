@@ -38,6 +38,7 @@
 
 #include "action.h"
 #include "component.h"
+#include "modsub.h"
 #include "modarms.h"   // MOD (03.12.): Cyborgs mit Armen
 #include "modairlift.h" // MOD (03.12.): SupCom-Lufttransport
 #include "modlava.h"
@@ -1300,7 +1301,8 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 	if (!bButton && psPropStats->propulsionType == PROPULSION_TYPE_PROPELLOR)
 	{
 		// MOD (17.11., NTW-Schiffe): Schiffe liegen mit wenig Tiefgang im Wasser (Original: 1/2,3 Feld tief = U-Boot)
-		modifiedModelMatrix *= glm::translate(glm::vec3(0.f, -9.f, 0.f));
+		// MOD (05.12.): U-Boote getaucht tiefer (aufgetaucht nach dem Feuern wie ein Schiff)
+		modifiedModelMatrix *= glm::translate(glm::vec3(0.f, modsub::submerged(psDroid) ? -static_cast<float>(modsub::DEPTH) : -9.f, 0.f));
 	}
 
 	// MOD: modulare Combots (Torso/Beine/Arme) werden Teil fuer Teil mit den Original-MF-Animationen zusammengesetzt
