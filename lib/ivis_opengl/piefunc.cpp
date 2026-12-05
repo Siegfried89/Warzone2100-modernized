@@ -684,6 +684,10 @@ void pie_DrawOrbitGround(const char *texFile, const glm::vec3 &hazeTint, float h
                          const iV_Image *customImage, float uvPeriodX, float uvPeriodZ)
 {
 	if (texFile == nullptr || uvScale <= 0.f || rFull <= rClear) { return; }
+	// MOD (05.12. 15:12 "das Graue soll viel groesser sein und nicht ploetzlich aufhoeren"): hazeMix < 0 = ganz im Dunst (einheitlich die
+	// Dunstfarbe bis zum Horizont, wie die Orbit-Leere des Gelaende-Shaders zum Kartenrand hin)
+	const bool fullHaze = hazeMix < 0.f;
+	if (fullHaze) { hazeMix = 0.f; }
 	// MOD (18.11.): eigenes Bild (die verwaschene echte Planetenoberflaeche, endlos gespiegelt) statt der Bilddatei; texFile ist dann der Schluessel
 	if (customImage != nullptr && orbitGroundTex != texFile)
 	{
@@ -731,14 +735,14 @@ void pie_DrawOrbitGround(const char *texFile, const glm::vec3 &hazeTint, float h
 		}
 	}
 	if (!orbitGroundTexOk) { return; }
-	const float uvKey = uvScale + uvPeriodX * 1.7f + uvPeriodZ * 3.1f;
+	const float uvKey = uvScale + uvPeriodX * 1.7f + uvPeriodZ * 3.1f + (fullHaze ? 0.5f : 0.f);
 	if (key != orbitGroundKey || uvKey != orbitGroundUvScale)
 	{
 		orbitGroundKey = key;
 		orbitGroundUvScale = uvKey;
 		constexpr int SEG = 72;
 		const float radii[3] = { 0.f, rClear, rFull };
-		const float flag[3] = { 1.f, 1.f, 0.f };   // 1 = klar, 0 = voller Dunst
+		const float flag[3] = { fullHaze ? 0.f : 1.f, fullHaze ? 0.f : 1.f, 0.f };   // 1 = klar, 0 = voller Dunst
 		std::vector<Vector3f> v;
 		std::vector<Vector2f> t;
 		v.reserve(SEG * 3 * 2 * 2);

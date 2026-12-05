@@ -126,7 +126,11 @@ vec3 modvColor(vec3 P)
 	vec3 col = modvFloor(g, 1.6, outside);
 	vec3 haze = mix(modvFloor(g, 9.0, outside), vec3(0.70, 0.72, 0.76), 0.45) * lightC;
 	// ausserhalb der Karte geht der Boden weich in den Dunst ueber
-	return mix(col * lightC, haze, max(0.15 + 0.85 * smoothstep(9000.0, 32000.0, distG), smoothstep(0.0, 0.35, outside)));
+	vec3 c = mix(col * lightC, haze, max(0.15 + 0.85 * smoothstep(9000.0, 32000.0, distG), smoothstep(0.0, 0.35, outside)));
+	// (Wunsch 05.12. 15:12 "muesste dieses Graue nicht viel groesser sein und nicht ploetzlich aufhoeren?"): zum Kartenrand und in die Ferne
+	// genau der Dunst des Orbit-Bodens jenseits der Karte und des Horizonts (display3d: hazeTint * lightC) - keine Kante mehr am Kartenrand
+	vec3 skyHaze = min(vec3(0.62, 0.66, 0.72) * lightC, vec3(1.0));
+	return mix(c, skyHaze, max(smoothstep(0.0, 0.12, outside), smoothstep(20000.0, 60000.0, distG)));
 }
 #endif
 #include "pointlights.frag"
