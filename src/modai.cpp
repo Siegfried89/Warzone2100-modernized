@@ -192,7 +192,7 @@ bool trySpaceFactory(GameWorld &w, unsigned p, const Vector2i &base)
 	{
 		for (DROID *d : w.objects.droids[p])
 		{
-			if (d->died || !d->isConstructionDroid() || modbuild::isInfantryBuilder(d)) { continue; }
+			if (d->died || !d->isConstructionDroid() || modbuild::isInfantryBuilder(d) || modai::reservedForMod(d)) { continue; }
 			if (t == nullptr || (t->action == DACTION_BUILD && d->action != DACTION_BUILD)) { t = d; }
 		}
 	}
@@ -661,7 +661,9 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 			}
 		}
 		if (st == nullptr || !canQueue(p, st)) { return false; }
-		DROID *t = anyTruck(w, p);
+		DROID *t = s_siloTruck[p] != 0 ? IdToDroid(w.objects, s_siloTruck[p], p) : nullptr;   // denselben Laster wieder nehmen
+		if (t != nullptr && (t->died || modlayer::layerOf(t) != modlayer::SURFACE || modlayer::inTransition(t) || modrocket::aboard(t))) { t = nullptr; }
+		if (t == nullptr) { t = anyTruck(w, p); }
 		Vector2i at;
 		if (t == nullptr || !findSpot(w, p, st, base, 5, 14, at)) { return false; }
 		debug(LOG_INFO, "MOD-KI Spieler %u: baut ein Raketensilo bei (%d, %d)", p, map_coord(at.x), map_coord(at.y));
@@ -1152,7 +1154,7 @@ void railTick(GameWorld &w, unsigned p, const Vector2i &base)
 			{
 				if (trucks.size() >= 2) { break; }
 				if (d->died || !d->isConstructionDroid() || modlayer::layerOf(d) != modlayer::SURFACE || modbuild::isInfantryBuilder(d)) { continue; }
-				if (d->order.type == DORDER_NONE && d->action == DACTION_NONE) { trucks.push_back(d); }
+				if (d->order.type == DORDER_NONE && d->action == DACTION_NONE && !reservedForMod(d)) { trucks.push_back(d); }
 			}
 			if (!trucks.empty())
 			{
@@ -1335,7 +1337,9 @@ void tick(GameWorld &world)
 
 bool reservedForMod(const DROID *d)
 {
-	return d != nullptr && d->player < MAX_PLAYERS && !s_crewRes[d->player].empty() && s_crewRes[d->player].count(d->id) != 0;
+	if (d == nullptr || d->player >= MAX_PLAYERS) { return false; }
+	// (05.12.) auch der Laster mit dem Silo-Auftrag: Skript-KI und Gleisbau zogen ihn sonst ab (Silo nie begonnen)
+	return (s_siloTruck[d->player] != 0 && s_siloTruck[d->player] == d->id) || (!s_crewRes[d->player].empty() && s_crewRes[d->player].count(d->id) != 0);
 }
 
 void reset()

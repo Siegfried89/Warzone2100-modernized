@@ -4588,7 +4588,9 @@ bool secondarySetState(DROID *psDroid, WorldObjectState& objState, SECONDARY_ORD
 				order = DORDER_NONE;
 				break;
 			}
-			if (!orderState(psDroid, order))
+			// MOD (05.12., Test KI-Luftbruecke: "orderUnit: Invalid order"): EMBARK wurde oben schon mit dem Transporter befohlen -
+			// orderDroid() kennt EMBARK nicht (ohne Ziel); nimmt der Transporter gerade keinen auf, bleibt es beim Versuch
+			if (order != DORDER_EMBARK && !orderState(psDroid, order))
 			{
 				orderDroid(psDroid, order, ModeImmediate);
 			}

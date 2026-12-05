@@ -456,7 +456,9 @@ void visRemoveVisibility(BASE_OBJECT *psObj, WorldMapState& mapState)
 {
 	if (&mapState == &gameWorld.map)
 	{
-		modlayermap::Scope layerScope(modlayer::layerOf(psObj));
+		// MOD (05.12., Test KI im Hochorbit: hunderte "No vision on watched tile"): in der Ebene austragen, in der eingetragen wurde -
+		// wer inzwischen die Ebene gewechselt hat (Rakete, Schacht), zog die Sicht sonst in der neuen Ebene ab (Zaehler liefen ueber)
+		modlayermap::Scope layerScope(modlayer::Layer::fromIndex(psObj->watchedLayer));
 		visRemoveVisibilityInLayer(psObj, gameWorld.map);
 		return;
 	}
@@ -467,8 +469,16 @@ void visTilesUpdate(BASE_OBJECT *psObj, WorldMapState& mapState)
 {
 	if (&mapState == &gameWorld.map)
 	{
-		modlayermap::Scope layerScope(modlayer::layerOf(psObj));
+		const modlayer::Layer now = modlayer::layerOf(psObj);
+		if (!psObj->watchedTiles.empty() && psObj->watchedLayer != now.index())
+		{
+			// MOD (05.12.): Ebene gewechselt - die alte Sicht erst in der alten Ebene austragen
+			modlayermap::Scope oldScope(modlayer::Layer::fromIndex(psObj->watchedLayer));
+			visRemoveVisibilityInLayer(psObj, gameWorld.map);
+		}
+		modlayermap::Scope layerScope(now);
 		visTilesUpdateInLayer(psObj, gameWorld.map);
+		psObj->watchedLayer = static_cast<uint8_t>(now.index());
 		return;
 	}
 	visTilesUpdateInLayer(psObj, mapState);
@@ -488,7 +498,12 @@ static void visRemoveVisibilityInLayer(BASE_OBJECT *psObj, WorldMapState& mapSta
 			{
 				continue;
 			}
-			ASSERT(visionType[psObj->player] > 0, "No %s on watched tile (%d, %d)", pos.type ? "radar" : "vision", (int)pos.x, (int)pos.y);
+			if (visionType[psObj->player] == 0)
+			{
+				// MOD (05.12.): nie unter 0 zaehlen (uint16 liefe auf 65535 ueber = Feld fuer immer sichtbar)
+				debug(LOG_WZ, "No %s on watched tile (%d, %d)", pos.type ? "radar" : "vision", (int)pos.x, (int)pos.y);
+				continue;
+			}
 			visionType[psObj->player]--;
 			if (psObj->flags.test(OBJECT_FLAG_JAMMED_TILES))  // we are a jammer object — we cannot check objJammerPower(psObj) > 0 directly here, we may be in the BASE_OBJECT destructor).
 			{
