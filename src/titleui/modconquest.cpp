@@ -168,19 +168,26 @@ Data s_d;
 // die anderen unter "regionStates" (Besitz, Basen, Verbaende ...); Kasse, Mannstaerke, Tag und Forschung sind gemeinsam. Verbaende ziehen
 // an der Grenze in die Nachbarregion ("transit", 2 Tage). Nur die angezeigte Region laeuft (die anderen ruhen).
 struct RegionInfo { std::string id, title, file; float lon0 = 0, lon1 = 0, lat0 = 0, lat1 = 0; };
-struct RegionLite { bool loaded = false; struct Sec { float lon = 0, lat = 0, land = 0; int oil = 0; }; std::vector<Sec> sec; };
+struct RegionLite { bool loaded = false; int cols = 0, rows = 0; struct Sec { float lon = 0, lat = 0, land = 0; int oil = 0, c = 0, r = 0; std::string name; }; std::vector<Sec> sec; };
+// (Nutzer 05.12. 10:26 N4 "mehrere Conquest-Karten gleichzeitig spielen ... mit dem Transporter eine Expedition dorthin schicken, um dort neue
+// vorgelagerte Basen zu errichten"): die ruhenden Regionen laufen mit (Bauten werden fertig, Verbaende kommen an, Gegner greifen an und
+// werden ausgerechnet); ein Verband an einer Basis/Flug-/Marinebasis kann per Transporter in JEDE Region (Expedition, 3 Tage)
+std::map<std::string, double> s_regionAlert;   // Region -> Tag des letzten Ereignisses dort (rot blinkend auf der Gebietskarte)
+const int EXPEDITION_COST = 800;
+const double EXPEDITION_DAYS = 3.0;
+const int BG_ATTACK_EVERY = 6;                 // Angriffe in ruhenden Regionen (je Region versetzt)
 std::vector<RegionInfo> s_regions;
 int s_region = 0;
 std::map<std::string, nlohmann::json> s_regionStates;
 std::map<std::string, RegionLite> s_regionLite;
-struct Transit { std::string region; int sector = -1; double arrive = 0.0; nlohmann::json army; };
+struct Transit { std::string region; int sector = -1; double arrive = 0.0; nlohmann::json army; bool exp = false; };   // exp: (N4) Expedition per Transporter
 std::vector<Transit> s_transit;
 struct MiniMap { std::string image; float lon0 = -180, lon1 = 180, lat0 = -72, lat1 = 84; gfx_api::texture *tex = nullptr; bool tried = false; };
 MiniMap s_mini;
 struct MapView { float zoom = 1.f, px = 0.f, py = 0.f; };   // (05.12. M4) Karte zoomen (Mausrad) und schieben (mittlere Maustaste, Pfeiltasten)
 MapView s_view;
 bool s_freshRegion = false;    // die angezeigte Region wird zum ersten Mal besucht
-const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "enemy", "alertSize", "alertOwner", "special", "hq"};
+const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "fleets", "enemy", "alertSize", "alertOwner", "special", "hq"};
 const std::string &regionId() { static const std::string none = "westus"; return s_regions.empty() ? none : s_regions[static_cast<size_t>(s_region)].id; }
 
 // (Konzept Feldzug-Modus, Bauabschnitt 3, 04.12.): durchgehende Zeit in Tagen (L1) mit Zeitknopf, gemeinsame Kasse aus gehaltenen
@@ -395,6 +402,11 @@ void saveState()
 	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}, {"strength", e.strength}, {"owner", e.owner}}); }
 	j["enemy"] = en;
 	j["alertSize"] = s_alertSize;
+	{
+		nlohmann::json ra = nlohmann::json::object();
+		for (const auto &e : s_regionAlert) { ra[e.first] = e.second; }
+		j["regionAlert"] = ra;
+	}
 	j["alertOwner"] = s_alertOwner;
 	j["special"] = {{"sector", s_special.sector}, {"type", s_special.type}, {"until", s_special.until}};
 	j["hq"] = {s_d.hq[1], s_d.hq[2], s_d.hq[3], s_d.hq[4], s_d.hq[5]};
@@ -405,7 +417,7 @@ void saveState()
 	for (const auto &e : s_regionStates) { if (e.first != regionId()) { rs[e.first] = e.second; } }
 	j["regionStates"] = rs;
 	nlohmann::json tr = nlohmann::json::array();
-	for (const Transit &t : s_transit) { tr.push_back({{"region", t.region}, {"sector", t.sector}, {"arrive", t.arrive}, {"army", t.army}}); }
+	for (const Transit &t : s_transit) { tr.push_back({{"region", t.region}, {"sector", t.sector}, {"arrive", t.arrive}, {"army", t.army}, {"exp", t.exp}}); }
 	j["transit"] = tr;
 	PHYSFS_mkdir("userdata");
 	saveJSONToFile(j, FILE_STATE);
@@ -472,6 +484,9 @@ void loadState()
 		if (ea.target >= 0 && ea.target < static_cast<int>(s_d.sectors.size()) && ea.from >= 0 && ea.from < static_cast<int>(s_d.sectors.size())) { s_enemy.push_back(ea); }
 	}
 	s_alertSize = j->value("alertSize", 1);
+	s_regionAlert.clear();
+	const nlohmann::json ralert = j->value("regionAlert", nlohmann::json::object());
+	if (ralert.is_object()) { for (auto it = ralert.begin(); it != ralert.end(); ++it) { if (it->is_number()) { s_regionAlert[it.key()] = it->get<double>(); } } }
 	s_alertOwner = j->value("alertOwner", 2);
 	s_special = Special();
 	if (j->contains("special") && (*j)["special"].is_object())
@@ -511,7 +526,7 @@ void loadState()
 	s_transit.clear();
 	for (const auto &t : j->value("transit", nlohmann::json::array()))
 	{
-		Transit tr; tr.region = t.value("region", std::string()); tr.sector = t.value("sector", -1); tr.arrive = t.value("arrive", 0.0);
+		Transit tr; tr.region = t.value("region", std::string()); tr.sector = t.value("sector", -1); tr.arrive = t.value("arrive", 0.0); tr.exp = t.value("exp", false);
 		tr.army = t.value("army", nlohmann::json::object());
 		if (!tr.region.empty() && tr.sector >= 0) { s_transit.push_back(tr); }
 	}
@@ -857,9 +872,11 @@ const RegionLite &regionLite(int k)
 	rl.loaded = true;
 	auto j = parseJsonFile(s_regions[static_cast<size_t>(k)].file.c_str());
 	if (!j.has_value() || !j->is_object()) { return rl; }
+	rl.cols = j->value("cols", 0); rl.rows = j->value("rows", 0);
 	for (const auto &e : j->value("sectors", nlohmann::json::array()))
 	{
 		RegionLite::Sec q; q.lon = e.value("lon", 0.f); q.lat = e.value("lat", 0.f); q.land = e.value("land", 0.f); q.oil = e.value("oil", 0);
+		q.c = e.value("c", 0); q.r = e.value("r", 0); q.name = e.value("name", std::string());
 		rl.sec.push_back(q);
 	}
 	return rl;
@@ -1235,6 +1252,7 @@ bool enemyArrivals()
 	return false;
 }
 void pullTransit();
+void backgroundRegionsDay(int d);
 
 // Zeit weiterlaufen lassen: je angebrochenem Tag Einkommen aus gehaltenen Oelfeldern und Mannstaerke (1 je eigenem Sektor)
 void advanceClock()
@@ -1283,6 +1301,7 @@ void advanceClock()
 			}
 		}
 		basesDayTick();
+		backgroundRegionsDay(d);   // (N4) die anderen Regionen laufen mit
 		pullTransit();   // (05.12. M4) Verbaende aus der Nachbarregion
 		// Forschung des Feldzugs: ein Tag auf allen Forschungsplaetzen (Forschungsbasen geben weitere Plaetze)
 		syncResearchSlots();
@@ -1319,6 +1338,152 @@ void startArmies()
 }
 
 void applySetupTerritory();
+
+/// (N4) hat man in Region k etwas (Gebiet, Verbaende, Flotten, Verbaende auf dem Weg dorthin)?
+bool regionHasPresence(int k)
+{
+	if (k < 0 || k >= static_cast<int>(s_regions.size())) { return false; }
+	const std::string &id = s_regions[static_cast<size_t>(k)].id;
+	for (const Transit &t : s_transit) { if (t.region == id) { return true; } }
+	if (k == s_region) { return ownedBy(1) > 0 || !s_armies.empty() || !s_fleets.empty(); }
+	const auto it = s_regionStates.find(id);
+	if (it == s_regionStates.end() || !it->second.is_object()) { return false; }
+	if (!it->second.value("armies", nlohmann::json::array()).empty() || !it->second.value("fleets", nlohmann::json::array()).empty()) { return true; }
+	for (const auto &o : it->second.value("owners", nlohmann::json::array())) { if (o.is_number_integer() && o.get<int>() == 1) { return true; } }
+	return false;
+}
+
+/// (N4) ruhende Regionen laufen mit: je Tag Bauten fertig, Verbaende angekommen, alle paar Tage ein ausgerechneter Angriff
+void backgroundRegionsDay(int d)
+{
+	std::string lastMsg;
+	for (int k = 0; k < static_cast<int>(s_regions.size()); ++k)
+	{
+		if (k == s_region) { continue; }
+		const RegionInfo &R = s_regions[static_cast<size_t>(k)];
+		auto it = s_regionStates.find(R.id);
+		if (it == s_regionStates.end() || !it->second.is_object()) { continue; }
+		nlohmann::json &st = it->second;
+		const RegionLite &rl = regionLite(k);
+		if (!st.contains("owners") || !st["owners"].is_array()) { continue; }
+		nlohmann::json &own = st["owners"];
+		auto ownerAt = [&](int i) { return (i >= 0 && i < static_cast<int>(own.size()) && own[static_cast<size_t>(i)].is_number_integer()) ? own[static_cast<size_t>(i)].get<int>() : 0; };
+		auto secName = [&](int i) { return (i >= 0 && i < static_cast<int>(rl.sec.size())) ? rl.sec[static_cast<size_t>(i)].name : std::string("?"); };
+		// Bauten
+		if (st.contains("bases") && st["bases"].is_array())
+		{
+			for (auto &b : st["bases"])
+			{
+				if (!b.is_object()) { continue; }
+				const int bi = b.value("s", -1);
+				if (b.value("o", 1) == 1 && ownerAt(bi) != 1) { b["ready"] = -1.0; continue; }   // verloren: unten entfernt
+				if (b.value("ready", 0.0) > 0.0 && static_cast<double>(d) >= b.value("ready", 0.0))
+				{
+					b["ready"] = 0.0;
+					if (b.value("o", 1) == 1) { lastMsg = astringf(_("%s: the %s in %s is ready."), R.title.c_str(), gettext(BASE_NAME[std::clamp(b.value("k", 0), 0, BK_COUNT - 1)]), secName(bi).c_str()); }
+				}
+				if (b.value("up", 0.0) > 0.0 && static_cast<double>(d) >= b.value("up", 0.0)) { b.erase("up"); b["lv"] = 1; }
+			}
+			nlohmann::json keep = nlohmann::json::array();
+			for (auto &b : st["bases"]) { if (b.is_object() && b.value("ready", 0.0) >= 0.0) { keep.push_back(b); } }
+			st["bases"] = keep;
+		}
+		// Verbaende auf dem Marsch in eigene Sektoren
+		if (st.contains("armies") && st["armies"].is_array())
+		{
+			for (auto &a : st["armies"])
+			{
+				const int tg = a.value("target", -1);
+				if (tg >= 0 && static_cast<double>(d) >= a.value("arrive", 0.0) && ownerAt(tg) == 1) { a["sector"] = tg; a["target"] = -1; a["air"] = false; }
+			}
+		}
+		if (st.contains("fleets") && st["fleets"].is_array())
+		{
+			for (auto &f : st["fleets"])
+			{
+				if (f.value("t", -1) >= 0 && static_cast<double>(d) >= f.value("a", 0.0)) { f["s"] = f.value("t", -1); f["t"] = -1; }
+			}
+		}
+		// Durchzug / Expedition in einen eigenen Sektor: Verband kommt in der ruhenden Region an
+		for (size_t i = 0; i < s_transit.size();)
+		{
+			const Transit &t = s_transit[i];
+			if (t.region != R.id || static_cast<double>(d) < t.arrive || ownerAt(t.sector) != 1) { ++i; continue; }
+			if (!st.contains("armies") || !st["armies"].is_array()) { st["armies"] = nlohmann::json::array(); }
+			st["armies"].push_back({{"sector", t.sector}, {"type", t.army.value("type", 1)}, {"size", t.army.value("size", 1)}, {"strength", t.army.value("strength", 100)}, {"target", -1}, {"arrive", 0.0}, {"air", false}});
+			lastMsg = astringf(_("%s: a strike force has arrived in %s."), R.title.c_str(), secName(t.sector).c_str());
+			s_regionAlert[R.id] = static_cast<double>(d);
+			s_transit.erase(s_transit.begin() + static_cast<std::ptrdiff_t>(i));
+		}
+		// Gegenangriff (ausgerechnet): ein eigener Sektor an der Front wird angegriffen
+		uint32_t rh = 2166136261u;
+		for (char ch : R.id) { rh = (rh ^ static_cast<uint8_t>(ch)) * 16777619u; }
+		if ((d + static_cast<int>(rh % BG_ATTACK_EVERY)) % BG_ATTACK_EVERY != 0) { continue; }
+		std::vector<std::pair<int, int>> front;   // (eigener Sektor, Angreifer)
+		for (size_t i = 0; i < rl.sec.size(); ++i)
+		{
+			if (ownerAt(static_cast<int>(i)) != 1 || rl.sec[i].land < 0.15f) { continue; }
+			for (size_t j = 0; j < rl.sec.size(); ++j)
+			{
+				const int o = ownerAt(static_cast<int>(j));
+				if ((o == 2 || o == 4 || o == 5) && rl.sec[j].land >= 0.15f && std::max(std::abs(rl.sec[j].c - rl.sec[i].c), std::abs(rl.sec[j].r - rl.sec[i].r)) == 1)
+				{
+					front.emplace_back(static_cast<int>(i), o);
+					break;
+				}
+			}
+		}
+		if (front.empty()) { continue; }
+		uint32_t h = static_cast<uint32_t>(d) * 2654435761u ^ rh;
+		h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+		const auto pick = front[h % front.size()];
+		const int tgt = pick.first, att = pick.second;
+		int chance = 45;
+		bool hasBase = false;
+		for (const auto &b : st.value("bases", nlohmann::json::array())) { if (b.is_object() && b.value("s", -1) == tgt && b.value("o", 1) == 1 && b.value("ready", 0.0) <= 0.0) { hasBase = true; } }
+		if (hasBase) { chance += 25; }
+		const nlohmann::json hqs = st.value("hq", nlohmann::json::array());
+		if (hqs.is_array() && !hqs.empty() && hqs[0].is_number_integer() && hqs[0].get<int>() == tgt) { chance += 20; }
+		for (const auto &a : st.value("armies", nlohmann::json::array()))
+		{
+			if (a.value("sector", -1) == tgt && a.value("target", -1) < 0) { chance += 8 * a.value("size", 1) * a.value("strength", 100) / 100; }
+		}
+		chance = std::clamp(chance, 15, 92);
+		s_regionAlert[R.id] = static_cast<double>(d);
+		if (static_cast<int>((h >> 8) % 100u) < chance)
+		{
+			lastMsg = astringf(_("%s: %s attacked %s - the attack was repelled."), R.title.c_str(), ownerName(att).c_str(), secName(tgt).c_str());
+			continue;
+		}
+		own[static_cast<size_t>(tgt)] = att;
+		// eigene Basis dort weg, Verbaende dort halb so stark und in einen eigenen Nachbarsektor (sonst aufgerieben)
+		if (st.contains("bases") && st["bases"].is_array())
+		{
+			nlohmann::json keep = nlohmann::json::array();
+			for (auto &b : st["bases"]) { if (!(b.is_object() && b.value("s", -1) == tgt)) { keep.push_back(b); } }
+			st["bases"] = keep;
+		}
+		if (st.contains("armies") && st["armies"].is_array())
+		{
+			nlohmann::json keep = nlohmann::json::array();
+			for (auto &a : st["armies"])
+			{
+				if (a.value("sector", -1) != tgt) { keep.push_back(a); continue; }
+				int to = -1;
+				for (size_t j = 0; j < rl.sec.size() && to < 0; ++j)
+				{
+					if (ownerAt(static_cast<int>(j)) == 1 && std::max(std::abs(rl.sec[j].c - rl.sec[static_cast<size_t>(tgt)].c), std::abs(rl.sec[j].r - rl.sec[static_cast<size_t>(tgt)].r)) == 1) { to = static_cast<int>(j); }
+				}
+				if (to < 0) { continue; }
+				a["sector"] = to; a["target"] = -1; a["strength"] = std::max(20, a.value("strength", 100) / 2);
+				keep.push_back(a);
+			}
+			st["armies"] = keep;
+		}
+		lastMsg = astringf(_("%s: %s has taken %s!"), R.title.c_str(), ownerName(att).c_str(), secName(tgt).c_str());
+	}
+	if (!lastMsg.empty()) { showMsg(lastMsg); }
+}
 
 /// (05.12. M4) angekommene Verbaende aus dem Durchzug in die angezeigte Region holen (vor einem feindlichen Sektor: Entscheidung)
 void pullTransit()
@@ -1401,11 +1566,44 @@ bool sendToRegion(int army, int k)
 		if (d < bd) { bd = d; best = static_cast<int>(i); }
 	}
 	const RegionInfo &R = s_regions[static_cast<size_t>(k)];
-	if (best < 0 || bd > 2.6f) { showMsg(astringf(_("%s must stand at the border to %s."), armyName(a).c_str(), R.title.c_str())); return false; }
 	Transit t; t.region = R.id; t.sector = best; t.arrive = s_c.day + 2.0;
 	t.army = {{"type", a.type}, {"size", a.size}, {"strength", a.strength}};
-	s_transit.push_back(t);
-	showMsg(astringf(_("%s marches to %s (2 days)."), armyName(a).c_str(), R.title.c_str()));
+	if (best < 0 || bd > 2.6f)
+	{
+		// (N4) Expedition per Transporter: von einer Basis, dem Hauptquartier, einer Flug- oder Marinebasis in jede Region. Landeplatz: der
+		// eigene Sektor dort, der dem Abflugort am naechsten liegt - sonst der naechste Landsektor (Brueckenkopf, dort wird gekaempft)
+		if (!(airliftFrom(a.sector) || navalBase(a.sector)))
+		{
+			showMsg(astringf(_("%s must stand at the border to %s - or at a base, air base or naval base for a transport expedition."), armyName(a).c_str(), R.title.c_str()));
+			return false;
+		}
+		if (s_c.power < EXPEDITION_COST) { showMsg(astringf(_("A transport expedition needs %d energy."), EXPEDITION_COST)); return false; }
+		const auto st = s_regionStates.find(R.id);
+		const nlohmann::json own = st != s_regionStates.end() ? st->second.value("owners", nlohmann::json::array()) : nlohmann::json::array();
+		int land = -1; float ld = 1e9f;
+		for (int pass = 0; pass < 2 && land < 0; ++pass)
+		{
+			for (size_t i = 0; i < rl.sec.size(); ++i)
+			{
+				if (rl.sec[i].land < 0.15f) { continue; }
+				const bool mine = i < own.size() && own[i].is_number_integer() && own[i].get<int>() == 1;
+				if (pass == 0 && !mine) { continue; }
+				const float d = std::hypot(rl.sec[i].lon - from.lon, rl.sec[i].lat - from.lat);
+				if (d < ld) { ld = d; land = static_cast<int>(i); }
+			}
+		}
+		if (land < 0) { showMsg(_("No landing place found.")); return false; }
+		s_c.power -= EXPEDITION_COST;
+		t.sector = land; t.arrive = s_c.day + EXPEDITION_DAYS; t.exp = true;
+		s_transit.push_back(t);
+		s_regionAlert[R.id] = s_c.day;
+		showMsg(astringf(_("Transport expedition: %s flies to %s in %s - lands on day %d."), armyName(a).c_str(), rl.sec[static_cast<size_t>(land)].name.c_str(), R.title.c_str(), static_cast<int>(t.arrive)));
+	}
+	else
+	{
+		s_transit.push_back(t);
+		showMsg(astringf(_("%s marches to %s (2 days)."), armyName(a).c_str(), R.title.c_str()));
+	}
 	s_armies.erase(s_armies.begin() + army);
 	if (s_selArmy == army) { s_selArmy = -1; } else if (s_selArmy > army) { --s_selArmy; }
 	s_textsDirty = true;
@@ -3030,6 +3228,8 @@ void drawRegionMap(const Layout &l, int mxp, int myp)
 		const bool cur = static_cast<int>(k) == s_region, over = static_cast<int>(k) == hov;
 		if (cur) { pie_UniTransBoxFill(a, c, b, d, rgba(80, 255, 110, 60)); }
 		else if (over) { pie_UniTransBoxFill(a, c, b, d, rgba(250, 236, 170, 50)); }
+		const auto al = s_regionAlert.find(R.id);
+		if (!cur && al != s_regionAlert.end() && s_c.day - al->second < 3.0 && (realTime / 300) % 2 == 0) { pie_UniTransBoxFill(a, c, b, d, rgba(255, 60, 40, 70)); }   // (N4) dort ist etwas passiert
 		const PIELIGHT lc = cur ? rgba(110, 255, 130, 255) : (over ? rgba(250, 236, 170, 255) : rgba(200, 220, 200, 150));
 		iV_Lines({glm::ivec4(static_cast<int>(a), static_cast<int>(c), static_cast<int>(b), static_cast<int>(c)), glm::ivec4(static_cast<int>(b), static_cast<int>(c), static_cast<int>(b), static_cast<int>(d)),
 		          glm::ivec4(static_cast<int>(b), static_cast<int>(d), static_cast<int>(a), static_cast<int>(d)), glm::ivec4(static_cast<int>(a), static_cast<int>(d), static_cast<int>(a), static_cast<int>(c))}, lc);
@@ -3636,6 +3836,16 @@ TITLECODE WzConquestTitleUI::run()
 	}
 	else if (s_fight >= 0) { s_fight = -1; }
 	if (keyPressed(KEY_T)) { topoMode = (topoMode + 1) % TOPO_COUNT; }
+	if (keyPressed(KEY_TAB))
+	{
+		// (N4) naechste Region, in der man etwas hat (Gebiet, Verbaende, Durchzug) - schnell hin und her schalten
+		const int n = static_cast<int>(s_regions.size());
+		for (int step = 1; step < n; ++step)
+		{
+			const int k = (s_region + step) % n;
+			if (regionHasPresence(k)) { switchRegion(k); selected = -1; textsFor = -2; break; }
+		}
+	}
 	// (05.12. M4) Karte zoomen (Mausrad, um den Mauszeiger) und schieben (mittlere Maustaste ziehen, Pfeiltasten)
 	{
 		static int lastX = 0, lastY = 0;
@@ -4653,7 +4863,7 @@ void WzConquestTitleUI::render()
 	// Kasse, Mannstaerke und Tag (Konzept: Zeit in Tagen, gemeinsame Kasse aus Oelfeldern)
 	texts->res.setText(WzString::fromUtf8(astringf(_("Day %d     Researched %d/%d     Energy %d (+%d/day)     Manpower %d"), static_cast<int>(s_c.day), static_cast<int>(modcqunits::researchedCount()), static_cast<int>(modcqunits::topicCount()), s_c.power, incomePerDay(), s_c.manpower)), font_medium_bold);
 	texts->res.render(W - static_cast<float>(texts->res.width()) - 24.f, bar / 2.f + static_cast<float>(iV_GetTextLineSize(font_medium_bold)) / 3.f, rgba(250, 236, 170, 255));
-	texts->hint.setText(_("Left click: select sector   Right mouse drag: draw on the map   Wheel: zoom   Middle mouse / arrows: scroll   T: topography   Space: pause   Esc: back"), font_small);
+	texts->hint.setText(_("Left click: select sector   Right mouse drag: draw on the map   Wheel: zoom   Middle mouse / arrows: scroll   T: topography   Tab: next region   Space: pause   Esc: back"), font_small);
 	{
 		const float hx = std::max(l.mx, l.vx0), hy = std::min(l.my + l.mh, l.vy1);   // (05.12. M4) sichtbarer Teil der Karte
 		pie_UniTransBoxFill(hx, hy - 22.f, hx + static_cast<float>(texts->hint.width()) + 16.f, hy, rgba(8, 26, 28, 170));
