@@ -33,6 +33,7 @@
 #include "group.h"
 #include "mapgrid.h"
 #include "map.h"
+#include "modsub.h"
 #include "projectile.h"
 #include "modwasdfire.h"
 #include "modlayer.h"
@@ -1306,6 +1307,22 @@ bool validTarget(BASE_OBJECT const *psObject, BASE_OBJECT const *psTarget, int w
 	if (!modlayer::canInteract(psObject, psTarget))   // MOD: Ebenen
 	{
 		return false;
+	}
+	{
+		// MOD (05.12.): Torpedos nur gegen Schiffe/U-Boote, getauchte U-Boote nur mit Torpedos
+		const WEAPON_STATS *w = nullptr;
+		if (psObject->type == OBJ_DROID && static_cast<const DROID *>(psObject)->numWeaps > static_cast<unsigned>(weapon_slot) && static_cast<const DROID *>(psObject)->asWeaps[weapon_slot].nStat != 0)
+		{
+			w = static_cast<const DROID *>(psObject)->getWeaponStats(weapon_slot);
+		}
+		else if (psObject->type == OBJ_STRUCTURE && static_cast<const STRUCTURE *>(psObject)->numWeaps > static_cast<unsigned>(weapon_slot) && static_cast<const STRUCTURE *>(psObject)->asWeaps[weapon_slot].nStat != 0)
+		{
+			w = static_cast<const STRUCTURE *>(psObject)->getWeaponStats(weapon_slot);
+		}
+		if (w != nullptr && !modsub::torpedoRuleAllows(w, psTarget))
+		{
+			return false;
+		}
 	}
 
 	// Need to check propulsion type of target

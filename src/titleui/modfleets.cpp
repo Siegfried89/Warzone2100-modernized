@@ -1316,7 +1316,7 @@ void loadParts()
 		}
 		else if (starts("MF") || p.id == "DrillRig") { p.origin = "Metal Fatigue"; }
 		else if (p.id == "HarvesterTracks") { p.origin = "C&C 3"; }
-		else if (oneOf({"Naval", "Submarine", "RocketSuperQuarter"})) { p.origin = "Naval"; }   // (05.12.) U-Boot-Antrieb
+		else if (oneOf({"Naval", "Submarine", "Torpedo", "RocketSuperQuarter"})) { p.origin = "Naval"; }   // (05.12.) U-Boot-Antrieb, Torpedo
 	}
 	std::stable_sort(s_parts.begin(), s_parts.end(), [](const DesignPart &a, const DesignPart &b) {
 		if (a.kind != b.kind) { return a.kind < b.kind; }
