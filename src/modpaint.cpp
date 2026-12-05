@@ -1331,6 +1331,14 @@ std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, i
 			line(st, at(sd, k, gap + 1), at(sd, k, k - 1));
 		}
 	};
+	// (Wunsch 05.12. "Ausgang des Schuetzengrabens soll eher an der Seite sein"): Oeffnung g0..g1 seitlich statt in der Mitte
+	auto openRingAt = [&](STRUCTURE_STATS *st, int k, int g0, int g1) {
+		for (int sd = 0; sd < 4; ++sd)
+		{
+			line(st, at(sd, k, -k), at(sd, k, g0 - 1));
+			if (g1 + 1 <= k - 1) { line(st, at(sd, k, g1 + 1), at(sd, k, k - 1)); }
+		}
+	};
 	// Verteidigungsguertel vor der aeusseren Mauer (Halbmesser R), Gasse vor jedem Tor (Mitte, drei Felder breit) bleibt frei:
 	//   R+1 Stacheldraht | R+2 Betonbunker (alle drei Felder, Ecken in der Sechseck-Grube) | R+3 frei | R+4 Igel |
 	//   R+5 tiefer Graben, davor (R+6) alle vier Felder eine vorspringende Stellung (MG-Nest / Panzerabwehr im Wechsel) | R+6, R+7 frei |
@@ -1344,9 +1352,12 @@ std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, i
 			for (int t = 3; t <= rb - 2; t += 3) { const Vector2i a = at(sd, rb, t), b = at(sd, rb, -t); one(bunker, a.x, a.y, d); one(bunker, b.x, b.y, d); }
 			const Vector2i c = at(sd, rb, -rb); one(pitBunker, c.x, c.y, d);
 		}
-		openRing(hedge, R + 4, 1);
+		// Igel und Graben: Durchlass seitlich (zum Ende jeder Seite hin, reihum gleich gedreht) - der Weg zum Tor fuehrt aussen an der
+		// Panzersperren-Luecke (Mitte) vorbei, zwischen den Ringen entlang und hinter dem Igel-Ring (frei, R+3) zurueck zur Torgasse
 		const int rt = R + 5;
-		openRing(trench, rt, 1);
+		const int gc = rt - 4;   // Mitte des Durchlasses
+		openRingAt(hedge, R + 4, gc - 1, gc + 1);
+		openRingAt(trench, rt, gc - 1, gc + 1);
 		for (int sd = 0; sd < 4; ++sd)
 		{
 			const unsigned d = dirOf(outward[sd].x, outward[sd].y);
@@ -1354,7 +1365,9 @@ std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, i
 			for (int t = 4; t <= rt - 2; t += 4, ++k)
 			{
 				STRUCTURE_STATS *pos = (k % 2 == 0) ? nest : atPit;
-				const Vector2i a = at(sd, rt + 1, t), b = at(sd, rt + 1, -t); one(pos, a.x, a.y, d); one(pos, b.x, b.y, d);
+				const Vector2i a = at(sd, rt + 1, t), b = at(sd, rt + 1, -t);
+				if (t < gc - 1 || t > gc + 1) { one(pos, a.x, a.y, d); }   // nicht vor den Durchlass
+				one(pos, b.x, b.y, d);
 			}
 		}
 		openRing(traps, R + 8, 1);

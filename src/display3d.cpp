@@ -3269,6 +3269,14 @@ static PIELIGHT getBlueprintColour(STRUCT_STATES state)
 	}
 }
 
+/// MOD (Wunsch 05.12. 16:02 "Gebaeude hell und farbig wie normal"): Teamfarbe eines Gebaeudes - Tarnmuster mit Gebaeude-Kennung (Shader legt
+/// das Muster nur als Farbton auf, die Textur behaelt ihre Helligkeit)
+static int modStructTeam(unsigned player)
+{
+	const int c = static_cast<int>(getPlayerColour(player));
+	return (c >= 0 && c < MOD_COLOUR_NONE) ? c + MOD_TEAM_STRUCTURE : c;
+}
+
 static void renderStructureTurrets(STRUCTURE *psStructure, const iIMDShape *strImd, PIELIGHT buildingBrightness, int pieFlag, int pieFlagData, int ecmFlag,
 	const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix)
 {
@@ -3276,7 +3284,7 @@ static void renderStructureTurrets(STRUCTURE *psStructure, const iIMDShape *strI
 	iIMDBaseShape *weaponImd[MAX_WEAPONS] = { nullptr };
 	iIMDBaseShape *flashImd[MAX_WEAPONS] = { nullptr };
 
-	int colour = getPlayerColour(psStructure->player);
+	int colour = modStructTeam(psStructure->player);
 
 	//get an imd to draw on the connector priority is weapon, ECM, sensor
 	//check for weapon
@@ -3635,7 +3643,7 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 		ecmFlag = pie_ECM;
 	}
 
-	colour = getPlayerColour(psStructure->player);
+	colour = modStructTeam(psStructure->player);
 
 	// -------------------------------------------------------------------------------
 
@@ -4147,16 +4155,16 @@ static bool renderWallSection(STRUCTURE *psStructure, const glm::mat4 &viewMatri
 	{
 		if (fortImd != nullptr)
 		{
-			pie_Draw3DShape(getFactionDisplayIMD(faction, fortImd), 0, getPlayerColour(psStructure->player),
+			pie_Draw3DShape(getFactionDisplayIMD(faction, fortImd), 0, modStructTeam(psStructure->player),
 							brightness, pie_HEIGHT_SCALED | pie_SHADOW | ecmFlag, static_cast<int>(structHeightScale(psStructure) * pie_RAISE_SCALE), modelMatrix, viewMatrix, stretch);
 		}
 		else if (psStructure->sDisplay.imd)
 		{
 			const iIMDShape *shape = getFactionDisplayIMD(faction, (modCornerImd != nullptr ? modCornerImd : psStructure->sDisplay.imd)->displayModel());
 			const int scaleData = static_cast<int>(structHeightScale(psStructure) * pie_RAISE_SCALE);
-			if (!modDrawGroundLevels(shape, psStructure, getPlayerColour(psStructure->player), brightness, pie_HEIGHT_SCALED | pie_SHADOW | ecmFlag, scaleData, viewMatrix))
+			if (!modDrawGroundLevels(shape, psStructure, modStructTeam(psStructure->player), brightness, pie_HEIGHT_SCALED | pie_SHADOW | ecmFlag, scaleData, viewMatrix))
 			{
-				pie_Draw3DShape(shape, 0, getPlayerColour(psStructure->player), brightness, pie_HEIGHT_SCALED | pie_SHADOW | ecmFlag, scaleData, modelMatrix, viewMatrix, (shape->flags & iV_IMD_NOSTRETCH) ? 0.f : stretch);
+				pie_Draw3DShape(shape, 0, modStructTeam(psStructure->player), brightness, pie_HEIGHT_SCALED | pie_SHADOW | ecmFlag, scaleData, modelMatrix, viewMatrix, (shape->flags & iV_IMD_NOSTRETCH) ? 0.f : stretch);
 			}
 		}
 	}
@@ -4176,16 +4184,16 @@ static bool renderWallSection(STRUCTURE *psStructure, const glm::mat4 &viewMatri
 		iIMDBaseShape *imd = modCornerImd != nullptr ? modCornerImd : psStructure->sDisplay.imd;
 		if (fortImd != nullptr)
 		{
-			pie_Draw3DShape(getFactionDisplayIMD(faction, fortImd), 0, getPlayerColour(psStructure->player), brightness, pieFlag | ecmFlag, pieFlagData, modelMatrix, viewMatrix, stretch);
+			pie_Draw3DShape(getFactionDisplayIMD(faction, fortImd), 0, modStructTeam(psStructure->player), brightness, pieFlag | ecmFlag, pieFlagData, modelMatrix, viewMatrix, stretch);
 		}
 		else if (imd)
 		{
 			const iIMDShape *shape = getFactionDisplayIMD(faction, imd->displayModel());
-			if (!modDrawGroundLevels(shape, psStructure, getPlayerColour(psStructure->player), brightness, pieFlag | ecmFlag, pieFlagData, viewMatrix))
+			if (!modDrawGroundLevels(shape, psStructure, modStructTeam(psStructure->player), brightness, pieFlag | ecmFlag, pieFlagData, viewMatrix))
 			{
 				// MOD (Wunsch 23.11. 18:38 Container: "das Ziehen an den Boden wegmachen"): Mauer-Modelle mit NOSTRETCH (TYPE 0x1000) werden
 				// nicht mehr bis zum Boden gezogen
-				pie_Draw3DShape(shape, 0, getPlayerColour(psStructure->player), brightness, pieFlag | ecmFlag, pieFlagData, modelMatrix, viewMatrix, (shape->flags & iV_IMD_NOSTRETCH) ? 0.f : stretch);
+				pie_Draw3DShape(shape, 0, modStructTeam(psStructure->player), brightness, pieFlag | ecmFlag, pieFlagData, modelMatrix, viewMatrix, (shape->flags & iV_IMD_NOSTRETCH) ? 0.f : stretch);
 			}
 		}
 	}

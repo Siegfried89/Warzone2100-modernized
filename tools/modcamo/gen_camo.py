@@ -60,6 +60,13 @@ bool modCamoActive(vec4 teamColour)
 	return teamColour.a < 0.02;
 }
 
+// (Wunsch 05.12. 16:02 "warum sind die Scav- und anderen Gebaeude so dunkel ... ich brauche sie hell und farbig wie normal"): Gebaeude melden
+// ihr Tarnmuster mit Alpha 2/255 (Einheiten 1/255) - dort wird das Muster nur als Farbton bei gleicher Helligkeit aufgelegt
+bool modCamoStructure(vec4 teamColour)
+{
+	return teamColour.a > 0.006 && teamColour.a < 0.02;
+}
+
 // Palette (4 Toene), Musterart und Massstab je Spielerfarbe
 void modCamoScheme(float s, out vec3 c0, out vec3 c1, out vec3 c2, out vec3 c3, out float style, out float scale)
 {''')
@@ -164,11 +171,18 @@ float modCamoIndex(vec3 p, float style, float scale)
 // Teamfarbe auf die Textur legen (base: Licht x Textur in Anzeige-Farben). Feste Teamfarbe: Grain Merge wie im Grundspiel. Tarnmuster
 // (05.12. "Kanonentuerme zu dunkel"): Musterfarbe, schattiert mit der Helligkeit der Textur (mittleres Grau = Musterfarbe) - mit Grain Merge
 // machten die dunklen Tarntoene (alle unter 50 % Grau) die Teamfarben-Flaechen fast schwarz
-vec4 modCamoBlend(vec4 base, vec4 tc, float mask, bool camo)
+// Gebaeude (structure): Musterfarbe geteilt durch die mittlere Helligkeit des Musters (tc.a) - die Textur behaelt ihre Helligkeit und
+// Farbe, das Muster faerbt sie nur ein (helle/dunkle Flecken um 1 herum)
+vec4 modCamoBlend(vec4 base, vec4 tc, float mask, bool camo, bool structure)
 {
 	if (!camo)
 	{
 		return base + (tc - 0.5) * mask;
+	}
+	if (structure)
+	{
+		vec3 rel = tc.rgb / max(tc.a, 0.05);
+		return vec4(mix(base.rgb, base.rgb * mix(vec3(1.0), rel, 0.8), mask), base.a);
 	}
 	float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
 	vec3 lit = tc.rgb * clamp(lum * 2.2, 0.25, 1.6);
@@ -185,7 +199,9 @@ vec4 modCamoColour(vec3 p, vec4 teamColour)
 	if (idx > 2.5) { c = c3; }
 	else if (idx > 1.5) { c = c2; }
 	else if (idx > 0.5) { c = c1; }
-	return vec4(c, 1.0);
+	// Alpha = mittlere Helligkeit der vier Mustertoene (fuer Gebaeude, siehe modCamoBlend)
+	vec3 W = vec3(0.299, 0.587, 0.114);
+	return vec4(c, 0.25 * (dot(c0, W) + dot(c1, W) + dot(c2, W) + dot(c3, W)));
 }
 ''')
 out = "\n".join(glsl)

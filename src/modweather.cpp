@@ -74,6 +74,11 @@ constexpr float NIGHT_DIF[3] = {0.20f, 0.26f, 0.52f};
 // Nur an der Oberflaeche (Untergrund und Orbit wie bisher).
 constexpr float DAY_AMB[3] = {2.60f, 2.50f, 2.30f};
 constexpr float DAY_DIF[3] = {1.25f, 1.20f, 1.12f};
+// (Wunsch 05.12. 16:02/16:25 "warum sind die Scav- und anderen Gebaeude so dunkel ... betrifft so ziemlich alles. Bitte eingehende Untersuchung
+// der Ursache"): seit 27.11. bekam nur der Boden das helle Tageslicht (Umgebung x2,6, Sonne x1,25) - alle Modelle (Gebaeude, Einheiten,
+// Felsen, Baeume ...) standen bei Tag nur halb so hell daneben und wirkten dunkel und matt. (16:45 "warum nicht alles und nur einen
+// Teil?"): die Modelle bekommen das volle Tageslicht wie der Boden (Exponent 1).
+constexpr float MODEL_DAY_EXP = 1.0f;
 const char *const NIGHT_SKY_KEY = "sky-night";
 // (Wunsch 17.11. 20:21) "Den Nighttime-Mod auch reinnehmen": Sternenhimmel von Berg aus "wz2100 nighttime 3.2.3" (Mod-Paket nighttime.py);
 // statt abgedunkelter Texturen dunkelt die Engine das Licht ab (gilt so auch fuer alle Mod-Modelle). Einstellung "Tageszeit".
@@ -221,8 +226,12 @@ void applyLighting(float level, float flash)
 			dif[i] *= nd;
 			if (dayBoost)
 			{
-				tAmb[i] = lerp(DAY_AMB[i], NIGHT_AMB[i], nk) / na;
-				tDif[i] = lerp(DAY_DIF[i], NIGHT_DIF[i], nk) / nd;
+				const float ma = lerp(std::pow(DAY_AMB[i], MODEL_DAY_EXP), 1.f, nk);   // (05.12.) Anteil der Modelle am Tageslicht
+				const float md = lerp(std::pow(DAY_DIF[i], MODEL_DAY_EXP), 1.f, nk);
+				amb[i] *= ma;
+				dif[i] *= md;
+				tAmb[i] = lerp(DAY_AMB[i], NIGHT_AMB[i], nk) / (na * ma);   // Boden unveraendert
+				tDif[i] = lerp(DAY_DIF[i], NIGHT_DIF[i], nk) / (nd * md);
 			}
 		}
 	}

@@ -7,13 +7,13 @@ var richness = 3; //how much oil is in the map, must be >=1
 var playerPositioningYStrictness = 0; //higher = player positioning more predictable (vertically). Values too high may cause generation to freeze. 0 = completely random
 var trucksPerPlayer = 2; //number of starting trucks for each player, must be >=1
 var minFieldSize = 10; //size of smallest areas of terrain
-var targetFieldSize = 1100; //target size of generated areas of terrain
+var targetFieldSize = 750; //target size of generated areas of terrain
 var maxDifference = 192; //max height difference between connectable areas of terrain
 var playerPositioningIters = 400; //how many times we should try to find better positions for the players during map generation. Higher values cause longer generation times. Must be >=1
 var decorationMode = 1; //0 = no decorations, 1 = decorate everything except near structures, 2 = decorate everything
 var decorationDensity = 0.006; //how much decoration we want in the map. Must be >=0
 var decorationFreeRange = 5; //when decorationMode is set to 1, this determines the range around structures that should be free of decorations
-var minReachable = 0.88; //how much of the map should be reachable by tanks to be considered acceptable
+var minReachable = 0.82; //how much of the map should be reachable by tanks to be considered acceptable
 var noCraters = false; //if set to true, oils will not have a crater texture under them, that way you can't know where they are until they're within sensor range
 
 var mapSize = mapWidth*mapHeight;
@@ -167,7 +167,7 @@ function genRegions(fields) {
 		var regions = [];
 		for (var i = 0; i < fields.count; ++i) {
 			var textureType = textureTypes[gameRand(textureTypes.length)];
-			var height = textureType.isWater? 0 : gameRand(300) + 60;
+			var height = textureType.isWater? 0 : gameRand(440) + 30;
 			regions.push({texture: textureType, height: height, avg: fields.avg[i], reachable: false});
 		}
 
@@ -550,7 +550,7 @@ while (stuff === null) {
 
 // MOD (04.12.): ebener, freier Bauplatz um jede Startbasis (Feldzug-Schlachtkarten) - Hoehe der Basis im Radius FLAT_R, weicher
 // Uebergang bis FLAT_R + FLAT_BLEND; Klippen und Wasser darin werden zu Boden, Deko (nicht Oel) wird entfernt
-var FLAT_R = 18, FLAT_BLEND = 10;
+var FLAT_R = 15, FLAT_BLEND = 8;   // (05.12.) die erzeugten Stuetzpunkte sind kleiner (Mauer + Igel + Draht bis ~15 Felder)
 (function () {
 	var hq = [];
 	for (var k = 0; k < stuff.structures.length; ++k) {

@@ -420,7 +420,16 @@ bool texLoad(const char *fileName)
 					const std::string altPath = astringf("texpages/modisland-%d/tile-%d-%s.png", extSize, 256 + k, voidVariant);
 					if (PHYSFS_exists(altPath.c_str())) { extPath = altPath; }
 				}
-				tile_base_filepaths.push_back(gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(extPath)));
+				// MOD (Wunsch 05.12. "der Betonboden ist bei Remastered (HQ) extrem ueberhell"): die HQ-Kacheln sind im Mittel nur gut halb so hell
+				// wie die klassischen (Beton-Kachel 22: 68 statt 117), das HQ-Licht ist darauf abgestimmt - Zusatzkacheln mit eigener HQ-Fassung
+				// (tile-N-hq.png, z.B. der Fundament-Beton) nehmen dort diese
+				std::string basePath = extPath;
+				if (has_auxillary_texture_info)
+				{
+					const std::string hq = extPath.substr(0, extPath.size() - 4) + "-hq.png";
+					if (PHYSFS_exists(hq.c_str())) { basePath = hq; }
+				}
+				tile_base_filepaths.push_back(gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(basePath)));
 				if (has_nm && has_auxillary_texture_info)
 				{
 					// MOD (01.12. 17:22): Normalenkarte der Insel-/Untergrundkachel, falls vorhanden
