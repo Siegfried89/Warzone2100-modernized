@@ -394,6 +394,7 @@ bool loadWeaponStats(WzConfig &ini)
 	ASSERT(ini.isAtDocumentRoot(), "WzConfig instance is in the middle of traversal");
 	std::vector<WzString> list = ini.childGroups();
 	statsAllocWeapons(list.size());
+	modsub::resetWeapons(list.size());   // MOD (05.12.): Torpedos
 	// Hack to make sure ZNULLWEAPON is always first in list
 	auto nullweapon = std::find(list.begin(), list.end(), WzString::fromUtf8("ZNULLWEAPON"));
 	ASSERT_OR_RETURN(false, nullweapon != list.end(), "ZNULLWEAPON is mandatory");
@@ -406,6 +407,7 @@ bool loadWeaponStats(WzConfig &ini)
 		ini.beginGroup(list[i]);
 		loadCompStats(ini, psStats, i);
 		psStats->compType = COMP_WEAPON;
+		modsub::setTorpedo(i, ini.value("torpedo", false).toBool());   // MOD (05.12.): Torpedo - nur gegen Schiffe und U-Boote
 
 		psStats->radiusLife = ini.value("radiusLife", 0).toUInt();
 

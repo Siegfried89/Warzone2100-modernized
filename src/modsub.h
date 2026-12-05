@@ -9,7 +9,9 @@
 #include <cstddef>
 
 struct PROPULSION_STATS;
+struct WEAPON_STATS;
 struct DROID;
+struct BASE_OBJECT;
 
 namespace modsub
 {
@@ -30,4 +32,12 @@ bool isSubmarineProp(const PROPULSION_STATS *p);
 bool isSubmarine(const DROID *d);
 /// U-Boot ist gerade getaucht (nicht kurz nach dem eigenen Feuern)
 bool submerged(const DROID *d);
+
+// (Nutzer 05.12. 12:17 "Torpedos ... passend unterbringen"): Torpedo-Waffen (weapons.json "torpedo": 1) treffen nur Schiffe und U-Boote;
+// ein getauchtes U-Boot ist umgekehrt nur fuer Torpedos ein Ziel
+void resetWeapons(size_t count);
+void setTorpedo(size_t weaponIndex, bool torpedo);
+bool isTorpedo(const WEAPON_STATS *w);
+/// darf diese Waffe dieses Ziel beschiessen? (nur die Torpedo-/U-Boot-Regeln)
+bool torpedoRuleAllows(const WEAPON_STATS *w, const BASE_OBJECT *target);
 }

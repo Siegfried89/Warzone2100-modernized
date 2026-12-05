@@ -13,6 +13,31 @@ namespace modsub
 namespace
 {
 std::vector<bool> s_sub;   // je Antrieb (Index in asPropulsionStats)
+std::vector<bool> s_torp;  // je Waffe (Index in asWeaponStats)
+}
+
+void resetWeapons(size_t count) { s_torp.assign(count, false); }
+
+void setTorpedo(size_t weaponIndex, bool torpedo)
+{
+	if (weaponIndex >= s_torp.size()) { s_torp.resize(weaponIndex + 1, false); }
+	s_torp[weaponIndex] = torpedo;
+}
+
+bool isTorpedo(const WEAPON_STATS *w)
+{
+	if (w == nullptr || asWeaponStats.empty() || w < asWeaponStats.data() || w >= asWeaponStats.data() + asWeaponStats.size()) { return false; }
+	const size_t i = static_cast<size_t>(w - asWeaponStats.data());
+	return i < s_torp.size() && s_torp[i];
+}
+
+bool torpedoRuleAllows(const WEAPON_STATS *w, const BASE_OBJECT *target)
+{
+	if (target == nullptr) { return true; }
+	const DROID *td = target->type == OBJ_DROID ? static_cast<const DROID *>(target) : nullptr;
+	const bool naval = td != nullptr && td->asBits[COMP_PROPULSION] != 0 && td->getPropulsionStats()->propulsionType == PROPULSION_TYPE_PROPELLOR;
+	if (isTorpedo(w)) { return naval; }            // Torpedo: nur Schiffe und U-Boote
+	return !(td != nullptr && submerged(td));       // getauchtes U-Boot: nur Torpedos
 }
 
 void resetProps(size_t count) { s_sub.assign(count, false); }
