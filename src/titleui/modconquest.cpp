@@ -24,6 +24,7 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
 #include "lib/framework/physfs_ext.h"
+#include "lib/ivis_opengl/png_util.h"
 #include "lib/framework/wzapp.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/ivis_opengl/piepalette.h"
@@ -97,6 +98,8 @@ struct Sector
 	int kind = 0;                                  // (04.12.) Basenart (BaseKind)
 	int baseOwner = 1;                             // wer die Basis gebaut hat (1 Spieler, 2 New Paradigm) - Besitzerwechsel zerstoert sie
 	int shelled = 0;                               // (04.12.) Beschuss: geschwaechte Verteidigung in Prozent (0..60), klingt ab
+	int townLv = 0;                                // (05.12. Nutzer 10:34 "erst Huettensiedlung, dann Hochhaussiedlung (bringt mehr)") 0 Huetten, 1 Hochhaeuser
+	double townReady = 0.0;                        // Hochhaeuser im Bau, fertig an diesem Tag
 };
 // (Wunsch 04.12. 14:28/14:31/14:37 "Feuerbasen ... vorgelagerte Sensorbase ... Flugbasen influencen das Gebiet drumherum ... Beschuss soll
 // Sektoren nur schwaechen, nie allein erobern ... New Paradigm baut ebenfalls Sensor- und Feuerbasen" und 16:02 "Neue Basenart:
@@ -113,6 +116,11 @@ const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600, 6000, 8000, 16
 const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2, 6, 8, 3};
 const int BASE_KIND_TECH[BK_COUNT] = {1, 1, 1, 1, 1, 3, 4, 1};   // ab dieser Technikstufe baubar
 const int NUKE_EVERY_DAYS = 8;
+// (05.12. Nutzer 10:34 "Anzahl der Basen pro Karte etwas begrenzen ... um ein Drittel?"): hoechstens zwei Drittel der eigenen Sektoren
+// einer Karte tragen eine Basis (im Bau mitgezaehlt, das Hauptquartier nicht) - rueckwaertige Unterstuetzungsbasen bleiben moeglich
+const int BASE_LIMIT_NUM = 2, BASE_LIMIT_DEN = 3;
+// Siedlung ausbauen: Huetten -> Hochhaeuser
+const int TOWN_UP_COST = 1500, TOWN_UP_DAYS = 3, TOWN_UP_TECH = 2;
 /// Basenarten, die bei dieser Technikstufe baubar sind (Reihenfolge der Knoepfe)
 std::vector<int> buildableKinds(int tech)
 {
@@ -348,7 +356,13 @@ void saveState()
 	for (size_t i = 0; i < s_d.sectors.size(); ++i)
 	{
 		const Sector &q = s_d.sectors[i];
-		if (q.base || q.baseReady > 0.0) { bs.push_back({{"s", static_cast<int>(i)}, {"ready", q.base ? 0.0 : q.baseReady}, {"k", q.kind}, {"o", q.baseOwner}}); }
+		if (q.base || q.baseReady > 0.0)
+		{
+			nlohmann::json e = {{"s", static_cast<int>(i)}, {"ready", q.base ? 0.0 : q.baseReady}, {"k", q.kind}, {"o", q.baseOwner}};
+			if (q.townLv > 0) { e["lv"] = q.townLv; }
+			if (q.townReady > 0.0) { e["up"] = q.townReady; }
+			bs.push_back(e);
+		}
 	}
 	j["bases"] = bs;
 	nlohmann::json sh = nlohmann::json::array();
@@ -457,6 +471,8 @@ void loadState()
 		if (r > 0.0) { q.baseReady = r; } else { q.base = true; }
 		q.kind = std::clamp(b.value("k", 0), 0, BK_COUNT - 1);
 		q.baseOwner = std::clamp(b.value("o", 1), 1, 5);
+		q.townLv = std::clamp(b.value("lv", 0), 0, 1);
+		q.townReady = b.value("up", 0.0);
 	}
 	for (const auto &e : j->value("shelled", nlohmann::json::array()))
 	{
@@ -712,8 +728,34 @@ bool airCover(int owner, int target)
 	return false;
 }
 
-/// Siedlung: Huetten +5 Mannstaerke je Tag, ab Technikstufe 3 Hochhaeuser +12
-int townManpower(int tech) { return tech >= 3 ? 12 : 5; }
+/// Siedlung: Huetten +5 Mannstaerke je Tag, ausgebaut (Hochhaeuser) +14
+int townManpower(int level) { return level > 0 ? 14 : 5; }   // Huetten / Hochhaeuser
+
+/// (05.12.) eigene Basen der Karte (fertig oder im Bau, ohne Hauptquartier) und die Obergrenze (2/3 der eigenen Sektoren)
+int ownBaseCount()
+{
+	int n = 0;
+	for (size_t i = 0; i < s_d.sectors.size(); ++i)
+	{
+		const Sector &q = s_d.sectors[i];
+		if (q.owner == 1 && q.baseOwner == 1 && (q.base || q.baseReady > 0.0) && static_cast<int>(i) != s_d.hq[1]) { ++n; }
+	}
+	return n;
+}
+int ownBaseLimit()
+{
+	int own = 0;
+	for (const Sector &q : s_d.sectors) { if (q.owner == 1) { ++own; } }
+	return std::max(1, own * BASE_LIMIT_NUM / BASE_LIMIT_DEN);
+}
+
+/// eigene Huettensiedlung, die zu Hochhaeusern ausgebaut werden kann (oder gerade wird)
+bool townUpgradable(int idx)
+{
+	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size())) { return false; }
+	const Sector &q = s_d.sectors[static_cast<size_t>(idx)];
+	return q.owner == 1 && q.base && q.baseOwner == 1 && q.kind == BK_TOWN && q.townLv == 0;
+}
 
 /// zeigt der Spieler eine Basis von New Paradigm? (von einer Sensorbasis gesehen oder direkt an der eigenen Front)
 bool enemyBaseVisible(int idx)
@@ -900,7 +942,13 @@ void basesDayTick()
 	}
 	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
 	{
-		if (hasKind(i, BK_TOWN, 1)) { s_c.manpower += townManpower(s_c.tech); }
+		Sector &tq = s_d.sectors[static_cast<size_t>(i)];
+		if (tq.townReady > 0.0 && s_c.day >= tq.townReady)
+		{
+			tq.townReady = 0.0;
+			if (hasKind(i, BK_TOWN, 1)) { tq.townLv = 1; showMsg(astringf(_("High-rises in %s are finished."), tq.name.c_str())); }
+		}
+		if (hasKind(i, BK_TOWN, 1)) { s_c.manpower += townManpower(tq.townLv); }
 	}
 	// Lasersatellit: jeden Tag jeder Feindsektor ein wenig (bis 24 = Verteidigung -7 %), egal wie weit
 	bool sat = false;
@@ -940,7 +988,7 @@ void basesDayTick()
 			Sector &q = s_d.sectors[static_cast<size_t>(target)];
 			q.shelled = 60;
 			const bool hadBase = q.base;
-			q.base = false; q.baseReady = 0.0;
+			q.base = false; q.baseReady = 0.0; q.townLv = 0; q.townReady = 0.0;
 			for (EnemyArmy &e : s_enemy) { if (e.from == target) { e.strength = std::max(40, e.strength / 2); } }
 			showMsg(hadBase ? astringf(_("Nuclear strike on %s - the enemy base there is destroyed."), q.name.c_str()) : astringf(_("Nuclear strike on %s - its defence is broken."), q.name.c_str()));
 			sectorPing(target, modping::NUKE);
@@ -1100,7 +1148,7 @@ void advanceClock()
 		s_c.manpower += ownedBy(1) + oOwned;
 		for (Sector &bs : s_d.sectors)
 		{
-			if ((bs.base || bs.baseReady > 0.0) && bs.owner != bs.baseOwner) { bs.base = false; bs.baseReady = 0.0; continue; }   // erobert/verloren: Basis weg
+			if ((bs.base || bs.baseReady > 0.0) && bs.owner != bs.baseOwner) { bs.base = false; bs.baseReady = 0.0; bs.townLv = 0; bs.townReady = 0.0; continue; }   // erobert/verloren: Basis weg
 			if (bs.baseReady > 0.0 && static_cast<double>(d) >= bs.baseReady)
 			{
 				bs.base = true; bs.baseReady = 0.0;
@@ -1677,7 +1725,128 @@ Vector2f avoidFocus(const Layout &l, float x0, float y0, float x1, float y1, con
 // Knoepfe in der unteren Leiste (selbst gezeichnet, Stil wie die Balken im Video)
 // (Wunsch 05.12. 01:11 M5 "Untergrund-Variante ... die ein oder andere Topographiedarstellung, die es schon in der Ingame-Minimap gibt.
 // Auch mit Ressourcenanzeigen usw."): Kartendarstellungen (Knopf / Taste T schaltet weiter)
-enum TopoMode { TOPO_MOSAIC = 0, TOPO_RELIEF, TOPO_HEIGHT, TOPO_COMBINED, TOPO_OWNERS, TOPO_RESOURCES, TOPO_UNDER, TOPO_COUNT };
+// (Nutzer 05.12. 10:26 "eine Topographievariante in diesem Stil mit diesen Farben" - Bild: gruene Vektor-Weltkarte auf Schwarz wie im Film
+// WarGames): TOPO_RADAR - schwarz, gruene Kuestenlinie mit Nachleuchten, Hoehenlinien, Laengen-/Breitengitter, rote Linien durch den Sektor
+enum TopoMode { TOPO_MOSAIC = 0, TOPO_RELIEF, TOPO_HEIGHT, TOPO_COMBINED, TOPO_OWNERS, TOPO_RESOURCES, TOPO_UNDER, TOPO_RADAR, TOPO_COUNT };
+
+/// Linien der Radar-Karte aus dem Hoehenbild der Region (Meer = 0): Kueste und drei Hoehenlinien, Koordinaten 0..1 ueber die ganze Karte
+struct RadarLines { std::string path; std::vector<glm::vec4> coast; std::array<std::vector<glm::vec4>, 3> iso; };
+RadarLines s_radar;
+
+/// Marching Squares: Schwellwert-Linie durch das Graustufenbild
+void radarIso(const std::vector<float> &px, int w, int h, float thr, std::vector<glm::vec4> &out)
+{
+	const float sx = 1.f / static_cast<float>(std::max(1, w - 1)), sy = 1.f / static_cast<float>(std::max(1, h - 1));
+	auto lerp = [thr](float a, float b) { const float d = b - a; return std::abs(d) < 1e-6f ? 0.5f : std::clamp((thr - a) / d, 0.f, 1.f); };
+	for (int y = 0; y + 1 < h; ++y)
+	{
+		for (int x = 0; x + 1 < w; ++x)
+		{
+			const float a = px[static_cast<size_t>(y * w + x)], b = px[static_cast<size_t>(y * w + x + 1)];
+			const float c = px[static_cast<size_t>((y + 1) * w + x + 1)], d = px[static_cast<size_t>((y + 1) * w + x)];
+			const int idx = (a > thr ? 8 : 0) | (b > thr ? 4 : 0) | (c > thr ? 2 : 0) | (d > thr ? 1 : 0);
+			if (idx == 0 || idx == 15) { continue; }
+			const float fx = static_cast<float>(x), fy = static_cast<float>(y);
+			const glm::vec2 T((fx + lerp(a, b)) * sx, fy * sy), R((fx + 1.f) * sx, (fy + lerp(b, c)) * sy);
+			const glm::vec2 B((fx + lerp(d, c)) * sx, (fy + 1.f) * sy), L(fx * sx, (fy + lerp(a, d)) * sy);
+			auto seg = [&](const glm::vec2 &p, const glm::vec2 &q) { out.emplace_back(p.x, p.y, q.x, q.y); };
+			switch (idx)
+			{
+			case 1: case 14: seg(L, B); break;
+			case 2: case 13: seg(B, R); break;
+			case 3: case 12: seg(L, R); break;
+			case 4: case 11: seg(T, R); break;
+			case 6: case 9: seg(T, B); break;
+			case 7: case 8: seg(L, T); break;
+			case 5: seg(L, T); seg(B, R); break;
+			case 10: seg(T, R); seg(L, B); break;
+			default: break;
+			}
+		}
+	}
+}
+
+void radarPrepare()
+{
+	if (s_radar.path == s_d.imgHeight) { return; }
+	s_radar = RadarLines();
+	s_radar.path = s_d.imgHeight;
+	if (s_d.imgHeight.empty() || !PHYSFS_exists(s_d.imgHeight.c_str())) { return; }
+	iV_Image im;
+	if (!iV_loadImage_PNG2(s_d.imgHeight.c_str(), im, false, true) || im.bmp() == nullptr) { return; }
+	const int w = static_cast<int>(im.width()), h = static_cast<int>(im.height());
+	const unsigned ch = std::max(1u, im.channels());
+	std::vector<float> px(static_cast<size_t>(w) * static_cast<size_t>(h));
+	float top = 0.f;
+	for (size_t i = 0; i < px.size(); ++i) { px[i] = static_cast<float>(im.bmp()[i * ch]) / 255.f; top = std::max(top, px[i]); }
+	radarIso(px, w, h, 0.5f / 255.f, s_radar.coast);
+	for (int k = 0; k < 3; ++k) { radarIso(px, w, h, top * (0.25f + 0.22f * static_cast<float>(k)), s_radar.iso[static_cast<size_t>(k)]); }
+}
+
+/// Radar-Karte zeichnen (nur Linien im Sichtfenster der Karte)
+void drawRadarMap(const Layout &l, int selectedSector)
+{
+	radarPrepare();
+	const float ax = std::max(l.mx, l.vx0), ay = std::max(l.my, l.vy0), bx = std::min(l.mx + l.mw, l.vx1), by = std::min(l.my + l.mh, l.vy1);
+	pie_UniTransBoxFill(ax, ay, bx, by, rgba(0, 6, 4, 255));
+	auto inView = [&](float x, float y) { return x >= ax && x <= bx && y >= ay && y <= by; };
+	auto toScreen = [&](const std::vector<glm::vec4> &src, float dx, float dy, std::vector<glm::ivec4> &dst) {
+		dst.clear();
+		dst.reserve(src.size());
+		for (const glm::vec4 &v : src)
+		{
+			const float x0 = l.mx + v.x * l.mw + dx, y0 = l.my + v.y * l.mh + dy, x1 = l.mx + v.z * l.mw + dx, y1 = l.my + v.w * l.mh + dy;
+			if (inView(x0, y0) && inView(x1, y1)) { dst.emplace_back(static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1)); }
+		}
+	};
+	// Laengen- und Breitengitter (alle 10 Grad durchgezogen, dazwischen gestrichelt)
+	if (s_region >= 0 && s_region < static_cast<int>(s_regions.size()))
+	{
+		const RegionInfo &ri = s_regions[static_cast<size_t>(s_region)];
+		const float lonSpan = ri.lon1 - ri.lon0, latSpan = ri.lat1 - ri.lat0;
+		if (lonSpan > 0.f && latSpan > 0.f)
+		{
+			std::vector<glm::ivec4> solid, dash;
+			for (int lon = static_cast<int>(std::ceil(ri.lon0 / 5.f)) * 5; static_cast<float>(lon) <= ri.lon1; lon += 5)
+			{
+				const float x = l.mx + (static_cast<float>(lon) - ri.lon0) / lonSpan * l.mw;
+				if (x < ax || x > bx) { continue; }
+				if (lon % 10 == 0) { solid.emplace_back(static_cast<int>(x), static_cast<int>(ay), static_cast<int>(x), static_cast<int>(by)); }
+				else { for (float y = ay; y < by; y += 12.f) { dash.emplace_back(static_cast<int>(x), static_cast<int>(y), static_cast<int>(x), static_cast<int>(std::min(by, y + 6.f))); } }
+			}
+			for (int lat = static_cast<int>(std::ceil(ri.lat0 / 5.f)) * 5; static_cast<float>(lat) <= ri.lat1; lat += 5)
+			{
+				const float y = l.my + (ri.lat1 - static_cast<float>(lat)) / latSpan * l.mh;
+				if (y < ay || y > by) { continue; }
+				if (lat % 10 == 0) { solid.emplace_back(static_cast<int>(ax), static_cast<int>(y), static_cast<int>(bx), static_cast<int>(y)); }
+				else { for (float x = ax; x < bx; x += 12.f) { dash.emplace_back(static_cast<int>(x), static_cast<int>(y), static_cast<int>(std::min(bx, x + 6.f)), static_cast<int>(y)); } }
+			}
+			iV_Lines(solid, rgba(40, 170, 90, 120));
+			iV_Lines(dash, rgba(40, 170, 90, 80));
+		}
+	}
+	std::vector<glm::ivec4> lines;
+	for (size_t k = 0; k < s_radar.iso.size(); ++k)
+	{
+		toScreen(s_radar.iso[k], 0.f, 0.f, lines);
+		iV_Lines(lines, rgba(50, 190, 100, static_cast<int>(70 + 25 * k)));
+	}
+	// Kueste mit Nachleuchten (Phosphor)
+	toScreen(s_radar.coast, 1.f, 0.f, lines); iV_Lines(lines, rgba(60, 255, 150, 70));
+	toScreen(s_radar.coast, 0.f, 1.f, lines); iV_Lines(lines, rgba(60, 255, 150, 70));
+	toScreen(s_radar.coast, 0.f, 0.f, lines); iV_Lines(lines, rgba(130, 255, 170, 255));
+	// rote Linien durch den gewaehlten Sektor
+	if (selectedSector >= 0 && selectedSector < static_cast<int>(s_d.sectors.size()))
+	{
+		float x0, y0, x1, y1; sectorRect(l, selectedSector, x0, y0, x1, y1);
+		const float cx = (x0 + x1) / 2.f, cy = (y0 + y1) / 2.f;
+		std::vector<glm::ivec4> red;
+		if (cy >= ay && cy <= by) { red.emplace_back(static_cast<int>(ax), static_cast<int>(cy), static_cast<int>(bx), static_cast<int>(cy)); red.emplace_back(static_cast<int>(ax), static_cast<int>(cy) + 1, static_cast<int>(bx), static_cast<int>(cy) + 1); }
+		if (cx >= ax && cx <= bx) { red.emplace_back(static_cast<int>(cx), static_cast<int>(ay), static_cast<int>(cx), static_cast<int>(by)); }
+		iV_Lines(red, rgba(235, 50, 40, 200));
+		pie_UniTransBoxFill(cx - 3.f, cy - 3.f, cx + 3.f, cy + 3.f, rgba(235, 60, 40, 255));
+	}
+}
 enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_FLEETS, BTN_SAVES, BTN_COUNT };
 struct BtnRect { float x0, y0, x1, y1; };
 std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
@@ -1848,8 +2017,10 @@ std::string sectorStatus(int idx)
 			case BK_SENSOR: return astringf(_("Sensor base: sees enemy sectors up to %d away"), sensorRange(1));
 			case BK_FIRE: return astringf(_("Fire base (range %d): %d targets in sight"), fireRange(1), static_cast<int>(fireTargets(idx).size()));
 			case BK_AIR: return astringf(_("Air base: air cover up to %d sectors away"), AIR_RANGE);
-			case BK_TOWN: return s_c.tech >= 3 ? astringf(_("City with high-rises: +%d manpower per day"), townManpower(3))
-			                                   : astringf(_("Settlement with huts: +%d manpower per day"), townManpower(1));
+			case BK_TOWN:
+				if (s.townLv > 0) { return astringf(_("High-rise settlement: +%d manpower per day"), townManpower(1)); }
+				if (s.townReady > 0.0) { return astringf(_("Hut settlement: +%d manpower per day - high-rises ready on day %d"), townManpower(0), static_cast<int>(s.townReady)); }
+				return astringf(_("Hut settlement: +%d manpower per day (high-rises: +%d)"), townManpower(0), townManpower(1));
 			case BK_NUKE: return astringf(_("Nuclear missile base: next strike on day %d"), std::max(static_cast<int>(s_c.day) + 1, s_c.lastNukeDay + NUKE_EVERY_DAYS));
 			case BK_SAT: return _("Laser satellite: weakens every enemy sector each day");
 			case BK_LAB: return astringf(_("Research base: +1 research slot (%d slots in total)"), modcqunits::slotCount());
@@ -1873,7 +2044,7 @@ std::string baseKindHint(int k)
 	case BK_SENSOR: return astringf(_("%s: %d energy, %d days - sees enemy sectors %d around"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], sensorRange(1));
 	case BK_FIRE: return astringf(_("%s: %d energy, %d days - shells seen sectors up to %d away"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], fireRange(1));
 	case BK_AIR: return astringf(_("%s: %d energy, %d days - air cover %d around, airlifts"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], AIR_RANGE);
-	case BK_TOWN: return astringf(_("%s: %d energy, %d days - +%d manpower per day"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], townManpower(s_c.tech));
+	case BK_TOWN: return astringf(_("%s: %d energy, %d days - huts, +%d manpower per day (later high-rises: +%d)"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], townManpower(0), townManpower(1));
 	case BK_NUKE: return astringf(_("%s: %d energy, %d days - every %d days a nuclear strike on the strongest enemy sector"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], NUKE_EVERY_DAYS);
 	case BK_SAT: return astringf(_("%s: %d energy, %d days - laser satellite weakens all enemy sectors"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	case BK_LAB: return astringf(_("%s: %d energy, %d days - one more research slot (at most %d)"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], modcqunits::MAX_SLOTS);
@@ -1971,7 +2142,7 @@ void spawnArmyUnits(const Army &a, unsigned player)
 // (Wunsch 04.12. 14:28 "im 3D dann als 4er Batterie dicht nebeneinander, mit Mayday-Mauern") die Basenart in der Schlacht und bei der
 // Besichtigung sichtbar machen: neben dem Hauptquartier aufbauen - Feuerbasis = Viererbatterie (T1 Moerser, T2 Ripple, ab T3 Archangel)
 // in einem Mayday-Mauerring mit Tor, Sensorbasis = Sensorturm (ab T2 mit Gegenbatterie-Turm, ab T3 Breitband), Flugbasis = VTOL-Fabrik mit
-// vier Landeplaetzen, Siedlung = Huetten (ab T3 Hochhaeuser)
+// vier Landeplaetzen, Siedlung = Huetten (ausgebaut Hochhaeuser)
 STRUCTURE_STATS *structByName(std::initializer_list<const char *> ids)
 {
 	for (const char *id : ids)
@@ -2349,7 +2520,8 @@ void drawBriefing(const Layout &l, int idx)
 	if (s.base && s.owner == s.baseOwner && (mine || enemyBaseVisible(idx)))
 	{
 		static const Glyph KG[BK_COUNT] = {G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT, G_LAB};
-		Symbol &y = add(KG[std::clamp(s.kind, 0, BK_COUNT - 1)], s.baseOwner == 1 ? F_FRIEND : F_HOSTILE, ownerCol(s.baseOwner), true);
+		const Glyph kg = (s.kind == BK_TOWN && s.townLv > 0) ? G_CITY : KG[std::clamp(s.kind, 0, BK_COUNT - 1)];
+		Symbol &y = add(kg, s.baseOwner == 1 ? F_FRIEND : F_HOSTILE, ownerCol(s.baseOwner), true);
 		y.unconfirmed = s.baseReady > s_c.day;   // noch im Bau
 	}
 	// Besatzung feindlicher Sektoren: Scavenger-Banden bzw. Garnison der Fraktion (nicht aufgeklaert: gestrichelt, unbekannt)
@@ -2514,7 +2686,7 @@ void tick()
 			const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
 			if (isBase(s_battle) && s_battle != s_d.hq[1] && q.kind != BK_BASE)
 			{
-				const Vector2i at = placeBaseKind(q.kind, s_c.tech, selectedPlayer);
+				const Vector2i at = placeBaseKind(q.kind, q.kind == BK_TOWN ? (q.townLv > 0 ? 3 : 1) : s_c.tech, selectedPlayer);
 				if (s_inspect && at.x >= 0) { setViewPos(static_cast<UDWORD>(at.x), static_cast<UDWORD>(at.y), true); }   // Besichtigung: Blick auf den Aufbau
 			}
 			// Sensor-/Feuerbasis von New Paradigm im angegriffenen Sektor: beim Gegner (Platz 2) aufbauen
@@ -3023,6 +3195,10 @@ TITLECODE WzConquestTitleUI::run()
 							const int k = kinds[kb];
 							if (!inBtn(pb[kb], x, y)) { continue; }
 							if (s_c.power < BASE_KIND_COST[k]) { showMsg(astringf(_("A %s needs %d energy."), gettext(BASE_NAME[k]), BASE_KIND_COST[k])); }
+							else if (ownBaseCount() >= ownBaseLimit())
+							{
+								showMsg(astringf(_("Base limit reached: %d of %d - at most two thirds of your sectors can carry a base."), ownBaseCount(), ownBaseLimit()));
+							}
 							else
 							{
 								s_c.power -= BASE_KIND_COST[k];
@@ -3033,6 +3209,23 @@ TITLECODE WzConquestTitleUI::run()
 								textsFor = -2;
 								showMsg(astringf(_("Construction of a %s in %s started - ready on day %d."), gettext(BASE_NAME[k]), bs.name.c_str(), static_cast<int>(bs.baseReady)));
 							}
+						}
+					}
+				}
+				else if (townUpgradable(selected))
+				{
+					Sector &ts = s_d.sectors[static_cast<size_t>(selected)];
+					if (inBtn(panelButtons(pr, 1)[0], x, y) && ts.townReady <= 0.0)
+					{
+						if (s_c.tech < TOWN_UP_TECH) { showMsg(astringf(_("High-rises need tech level %d."), TOWN_UP_TECH)); }
+						else if (s_c.power < TOWN_UP_COST) { showMsg(astringf(_("High-rises need %d energy."), TOWN_UP_COST)); }
+						else
+						{
+							s_c.power -= TOWN_UP_COST;
+							ts.townReady = s_c.day + TOWN_UP_DAYS;
+							saveState();
+							textsFor = -2;
+							showMsg(astringf(_("High-rises in %s under construction - ready on day %d."), ts.name.c_str(), static_cast<int>(ts.townReady)));
 						}
 					}
 				}
@@ -3290,6 +3483,7 @@ void WzConquestTitleUI::render()
 		case TOPO_OWNERS: pie_UniTransBoxFill(l.mx, l.my, l.mx + l.mw, l.my + l.mh, rgba(14, 24, 26, 255)); drawTex(s_d.tex[LEVELS - 1], 0.18f); break;
 		case TOPO_RESOURCES: drawTex(s_d.tex[LEVELS - 1], 1.f); pie_UniTransBoxFill(l.mx, l.my, l.mx + l.mw, l.my + l.mh, rgba(6, 12, 14, 150)); break;
 		case TOPO_UNDER: drawTex(s_d.under != nullptr ? s_d.under : s_d.tex[LEVELS - 1], 1.f); break;
+		case TOPO_RADAR: drawRadarMap(l, selected >= 0 ? selected : sectorAt(l, mouseX(), mouseY())); break;
 		default: drawTex(s_d.tex[LEVELS - 1], 1.f); break;
 		}
 	}
@@ -3316,7 +3510,7 @@ void WzConquestTitleUI::render()
 			const PIELIGHT c = s_d.owners[static_cast<size_t>(s.owner)].colour;
 			if (topoMode == TOPO_OWNERS && s.owner == 3) { pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>(70.f * a))); }
 			if (s.owner == 3 || s.owner > 5) { continue; }
-			pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>((topoMode == TOPO_OWNERS ? 150.f : (s.owner <= 2 ? 42.f : 60.f)) * a)));
+			pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>((topoMode == TOPO_OWNERS ? 150.f : (topoMode == TOPO_RADAR ? 22.f : (s.owner <= 2 ? 42.f : 60.f))) * a)));
 			auto other = [&](int c2, int r2) { return c2 < 0 || r2 < 0 || c2 >= s_d.cols || r2 >= s_d.rows || s_d.sectors[static_cast<size_t>(r2 * s_d.cols + c2)].owner != s.owner; };
 			const int ix0 = static_cast<int>(x0) + 1, iy0 = static_cast<int>(y0) + 1, ix1 = static_cast<int>(x1) - 1, iy1 = static_cast<int>(y1) - 1;
 			if (other(s.c - 1, s.r)) { border[s.owner].push_back(glm::ivec4(ix0, iy0, ix0, iy1)); }
@@ -3518,9 +3712,22 @@ void WzConquestTitleUI::render()
 				case BK_AIR:      // Flugzeug von oben
 					sym = {glm::ivec4(mx, my - 2 * u, mx, my + 2 * u), glm::ivec4(mx - 2 * u, my, mx + 2 * u, my), glm::ivec4(mx - u, my + 2 * u, mx + u, my + 2 * u)};
 					break;
-				case BK_TOWN:     // zwei Haeuser (ab T3 hoeher)
+				case BK_TOWN:     // Huetten bzw. (ausgebaut) Hochhaeuser
 				{
-					const int hh = s_c.tech >= 3 ? 2 * u : u;
+					if (bs.townLv > 0)
+					{
+						// drei Hochhaeuser verschiedener Hoehe mit Fensterreihen
+						const int hs3[3] = {3 * u, 2 * u + u / 2, 2 * u};
+						for (int k = 0; k < 3; ++k)
+						{
+							const int ox = mx - 2 * u + k * (3 * u / 2), top = my + 2 * u - hs3[k] - u;
+							sym.push_back(glm::ivec4(ox, my + 2 * u, ox, top)); sym.push_back(glm::ivec4(ox, top, ox + u, top)); sym.push_back(glm::ivec4(ox + u, top, ox + u, my + 2 * u));
+							for (int wy = top + u / 2 + 1; wy < my + 2 * u - 1; wy += std::max(2, u / 2 + 1)) { sym.push_back(glm::ivec4(ox + 1, wy, ox + u - 1, wy)); }
+						}
+						sym.push_back(glm::ivec4(mx - 3 * u, my + 2 * u, mx + 3 * u, my + 2 * u));
+						break;
+					}
+					const int hh = u;
 					sym = {glm::ivec4(mx - 2 * u, my + u, mx - 2 * u, my + u - hh), glm::ivec4(mx - 2 * u, my + u - hh, mx - u / 2, my + u - hh - u), glm::ivec4(mx - u / 2, my + u - hh - u, mx - u / 2, my + u),
 					       glm::ivec4(mx + u / 2, my + u, mx + u / 2, my), glm::ivec4(mx + u / 2, my, mx + 2 * u, my - u), glm::ivec4(mx + 2 * u, my - u, mx + 2 * u, my + u), glm::ivec4(mx - 2 * u, my + u, mx + 2 * u, my + u)};
 					break;
@@ -3693,7 +3900,7 @@ void WzConquestTitleUI::render()
 	int busy = 0;
 	for (const auto &sl : modcqunits::slots()) { busy += sl.id.empty() ? 0 : 1; }
 	const std::string resLabel = astringf(_("Research (%d/%d)"), busy, modcqunits::slotCount());
-	static const char *const TOPO_NAME[TOPO_COUNT] = {N_("Map: mosaic"), N_("Map: relief"), N_("Map: height"), N_("Map: combined"), N_("Map: owners"), N_("Map: resources"), N_("Map: underground")};
+	static const char *const TOPO_NAME[TOPO_COUNT] = {N_("Map: mosaic"), N_("Map: relief"), N_("Map: height"), N_("Map: combined"), N_("Map: owners"), N_("Map: resources"), N_("Map: underground"), N_("Map: radar")};
 	const char *labels[BTN_COUNT] = {_("Back"), gettext(TOPO_NAME[std::clamp(topoMode, 0, TOPO_COUNT - 1)]), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str(), _("Fleets & designer"), _("Saved campaigns")};
 	for (int i = 0; i < BTN_COUNT; ++i)
 	{
@@ -3759,6 +3966,7 @@ void WzConquestTitleUI::render()
 		const bool ownBase = info == selected && isBase(info);
 		const bool isHQ = ownBase && canRaise(info);   // Verbaende aufstellen nur am Hauptquartier und an normalen Basen
 		const bool canBuildBase = info == selected && s.owner == 1 && !isBase(info);
+		const bool canUpTown = info == selected && townUpgradable(info);
 		int hoverKind = -1;   // Bau-Knopf unter der Maus: Erklaerung statt Zeile 5
 		const bool special = info == s_special.sector;
 		if (textsFor != info)
@@ -3775,7 +3983,7 @@ void WzConquestTitleUI::render()
 			}
 			else texts->infoLines[4].setText(WzString::fromUtf8(sectorStatus(info)), font_regular);
 		}
-		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || (special && info == selected));
+		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || canUpTown || (special && info == selected));
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 		const float px = pr.x0, py = pr.y0, ph = pr.y1 - pr.y0;
 		pie_DrawRoundedBox(px, py, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
@@ -3828,6 +4036,14 @@ void WzConquestTitleUI::render()
 					        (kk == BK_NUKE || kk == BK_SAT) ? rgba(120, 60, 40, 245) : (kk == BK_LAB ? rgba(70, 90, 140, 245) : rgba(80, 110, 60, 245)), texts->kindBtn[kk], font_small);
 				}
 			}
+		}
+		if (canUpTown)
+		{
+			const auto pb = panelButtons(pr, 1);
+			const bool can = s.townReady <= 0.0 && s_c.tech >= TOWN_UP_TECH && s_c.power >= TOWN_UP_COST;
+			const std::string lbl = s.townReady > 0.0 ? astringf(_("High-rises ready on day %d"), static_cast<int>(s.townReady))
+			                                         : astringf(_("Build high-rises: %d energy, %d days"), TOWN_UP_COST, TOWN_UP_DAYS);
+			drawBtn(pb[0], lbl, can, rgba(50, 70, 40, 235), rgba(80, 110, 60, 245), texts->armyBtn[0], font_regular_bold);
 		}
 		if (ownBase)
 		{
