@@ -46,6 +46,7 @@
 #include "projectile.h"
 #include "lib/netplay/netplay.h"								// the netplay library.
 #include "multiplay.h"
+#include "modfencepower.h"
 #include "modgroundfire.h"   // MOD
 #include "multigifts.h"
 #include "multirecv.h"
@@ -352,6 +353,24 @@ void sendStructureGroundFire(const STRUCTURE *psStruct, int32_t worldX, int32_t 
 	NETend(w);
 }
 
+// MOD (05.12.): Maschendrahtzaun ans Stromnetz - alle Rechner setzen den Stromkasten (modfencepower::connect)
+void sendStructureFencePower(const STRUCTURE *psStruct, const OrderSource &source)
+{
+	uint8_t  player = psStruct->player;
+	uint32_t structId = psStruct->id;
+	uint8_t  structureInfo = STRUCTUREINFO_MOD_FENCEPOWER;
+
+	orderProvenanceRecord(player, source.origin(), false);
+
+	auto w = NETbeginEncode(NETgameQueue(realSelectedPlayer), GAME_STRUCTUREINFO);
+	NETuint8_t(w, player);
+	NETuint32_t(w, structId);
+	NETuint8_t(w, structureInfo);
+	OrderProvenanceWire provenance = orderProvenanceFromSource(source);
+	NETOrderProvenance(w, provenance);
+	NETend(w);
+}
+
 void recvStructureInfo(NETQUEUE queue)
 {
 	uint8_t         player = 0;
@@ -407,7 +426,7 @@ void recvStructureInfo(NETQUEUE queue)
 	NETOrderProvenance(r, provenance);
 	bool validMessage = NETend(r);
 
-	if (!validMessage || player >= MAX_PLAYERS || structureInfo > STRUCTUREINFO_MOD_GROUNDFIRE || nameLength > MAX_TEMPLATE_NAME_LENGTH)
+	if (!validMessage || player >= MAX_PLAYERS || structureInfo > STRUCTUREINFO_MOD_FENCEPOWER || nameLength > MAX_TEMPLATE_NAME_LENGTH)
 	{
 		if (recordInvalidMessage(queue.index, GAME_STRUCTUREINFO))
 		{
@@ -441,6 +460,14 @@ void recvStructureInfo(NETQUEUE queue)
 			orderProvenanceRecordReported(player, static_cast<OrderOrigin>(provenance.origin));
 			modgroundfire::structureFireAt(psStruct, Vector2i(groundX, groundY));
 		}
+		return;
+	}
+
+	if (structureInfo == STRUCTUREINFO_MOD_FENCEPOWER)
+	{
+		// MOD (05.12.): Stromkasten neben den Zaun (prueft selbst: Maschendrahtzaun, Quelle in Reichweite, Platz)
+		orderProvenanceRecordReported(player, static_cast<OrderOrigin>(provenance.origin));
+		modfencepower::connect(psStruct);
 		return;
 	}
 
