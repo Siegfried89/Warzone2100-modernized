@@ -2153,10 +2153,28 @@ void neonLines(const std::vector<glm::ivec4> &v, PIELIGHT c)
 }
 
 enum DefconIcon { DI_RADAR = 0, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_TANK, DI_PLANE, DI_ARTY, DI_BATTLESHIP, DI_CARRIER, DI_SUB, DI_PORT, DI_BOMBER,
-                  DI_MISSILE, DI_CROSSHAIR };
+                  DI_MISSILE, DI_CROSSHAIR, DI_LAUNCHER, DI_DESTROYER };
 
 /// Neon-Umrisssymbol im Stil von DEFCON, unten mittig auf (cx, by), Groesse s (halbe Breite)
-void defconIcon(int kind, float cx, float by, float s, PIELIGHT c, float rot = 0.f)
+/// gefuelltes Dreieck (Bildschirmkoordinaten) aus waagerechten Linien
+void fillTriangle(glm::vec2 a, glm::vec2 b, glm::vec2 c, PIELIGHT col)
+{
+	if (a.y > b.y) { std::swap(a, b); }
+	if (a.y > c.y) { std::swap(a, c); }
+	if (b.y > c.y) { std::swap(b, c); }
+	std::vector<glm::ivec4> f;
+	for (float y = std::ceil(a.y); y <= c.y; y += 1.f)
+	{
+		auto ix = [&](glm::vec2 p, glm::vec2 q) { return std::abs(q.y - p.y) < 0.01f ? p.x : p.x + (q.x - p.x) * (y - p.y) / (q.y - p.y); };
+		const float x0 = ix(a, c), x1 = y < b.y ? ix(a, b) : ix(b, c);
+		f.emplace_back(static_cast<int>(std::min(x0, x1)), static_cast<int>(y), static_cast<int>(std::max(x0, x1)), static_cast<int>(y));
+	}
+	iV_Lines(f, col);
+}
+
+/// Neon-Umrisssymbol (eigene Zeichnung nach den DEFCON-Bildern des Nutzers, bewusst abgewandelt), unten mittig auf (cx, by), Groesse s
+/// (halbe Breite); rot dreht um die Mitte (Flugzeuge, Raketen); ticks = Vorratsstriche (Flugbasis: Flugzeuge, Werfer: Raketen), -1 Standard
+void defconIcon(int kind, float cx, float by, float s, PIELIGHT c, float rot = 0.f, int ticks = -1)
 {
 	std::vector<glm::ivec4> o;
 	const float cr = std::cos(rot), sr = std::sin(rot);
@@ -2170,27 +2188,45 @@ void defconIcon(int kind, float cx, float by, float s, PIELIGHT c, float rot = 0
 		const size_t n = v.size() / 2;
 		for (size_t k = 0; k + 1 < n + (closed ? 1 : 0); ++k) { const size_t j = (k + 1) % n; L(v[k * 2], v[k * 2 + 1], v[j * 2], v[j * 2 + 1]); }
 	};
-	auto comb = [&](float x0, float x1, float y) { L(x0, y, x1, y); for (float x = x0; x <= x1 + 0.01f; x += (x1 - x0) / 6.f) { L(x, y, x, y + 0.18f); } };
+	auto circle = [&](float x, float y, float r, int n) {
+		for (int k = 0; k < n; ++k)
+		{
+			const float a0 = 6.2831853f * static_cast<float>(k) / static_cast<float>(n), a1 = 6.2831853f * static_cast<float>(k + 1) / static_cast<float>(n);
+			L(x + r * std::cos(a0), y + r * std::sin(a0), x + r * std::cos(a1), y + r * std::sin(a1));
+		}
+	};
+	// Vorratskamm: Grundlinie mit n Strichen nach unten (n Flugzeuge / Raketen bereit)
+	auto comb = [&](float x0, float x1, float y, int n) {
+		L(x0, y, x1, y);
+		for (int k = 0; k < n; ++k) { const float x = x0 + (x1 - x0) * (static_cast<float>(k) + 0.5f) / 8.f; L(x, y, x, y + 0.2f); }
+	};
+	std::vector<std::array<glm::vec2, 3>> fills;
+	auto fill = [&](float ax, float ay, float bx, float byy, float qx, float qy) { fills.push_back({P(ax, ay), P(bx, byy), P(qx, qy)}); };
 	switch (kind)
 	{
-	case DI_RADAR:      // Schuessel auf Mast
+	case DI_RADAR:      // Parabolschuessel auf schraegem Fuss
 		poly({-0.95f, -0.85f, -0.85f, -0.35f, -0.55f, -0.02f, -0.1f, 0.12f, 0.3f, 0.05f}, false);
 		L(-0.95f, -0.85f, 0.3f, 0.05f);
 		L(-0.32f, -0.4f, 0.15f, -0.9f); L(0.15f, -0.9f, 0.3f, -0.85f);   // Empfaenger
-		L(-0.15f, 0.08f, 0.f, 0.75f); L(0.f, 0.75f, 0.2f, 0.75f);
-		comb(-0.55f, 0.55f, 0.8f);
+		L(-0.15f, 0.08f, -0.35f, 0.8f); L(-0.05f, 0.1f, 0.25f, 0.8f); L(-0.55f, 0.8f, 0.45f, 0.8f);
 		break;
-	case DI_AIRBASE:    // schraeges Rollfeld auf Pfosten, Kamm-Sockel (Flugbasis)
+	case DI_AIRBASE:    // Flugbasis: Kontrollturm links, Rollbahn nach rechts, Striche = Flugzeuge bereit
+		circle(-0.62f, -0.55f, 0.2f, 10);
+		L(-0.62f, -0.35f, -0.62f, 0.75f);
+		comb(-0.62f, 0.95f, 0.75f, ticks < 0 ? 4 : std::min(ticks, 7));
+		break;
+	case DI_LAUNCHER:   // Raketenwerfer auf Pfosten (Silo in Abwehrstellung), Striche = Raketen bereit
 		poly({-0.75f, -0.25f, 0.45f, -0.95f, 0.75f, -0.45f, -0.45f, 0.25f}, true);
+		L(-0.25f, -0.45f, 0.25f, -0.75f);
 		L(0.f, -0.1f, 0.f, 0.75f);
-		comb(-0.7f, 0.7f, 0.78f);
+		comb(-0.7f, 0.7f, 0.78f, ticks < 0 ? 3 : std::min(ticks, 7));
 		break;
 	case DI_FACTORY:    // Halle mit Saegezahn-Dach und Schlot
 		poly({-0.9f, 0.8f, -0.9f, -0.2f, -0.45f, -0.55f, -0.45f, -0.2f, 0.f, -0.55f, 0.f, -0.2f, 0.45f, -0.55f, 0.45f, 0.8f}, true);
 		poly({0.55f, 0.8f, 0.55f, -0.95f, 0.8f, -0.95f, 0.8f, 0.8f}, false);
 		L(-0.3f, 0.8f, -0.3f, 0.35f); L(-0.3f, 0.35f, 0.05f, 0.35f); L(0.05f, 0.35f, 0.05f, 0.8f);
 		break;
-	case DI_SILO:       // Dreieck (Atomraketen-Silo wie in DEFCON)
+	case DI_SILO:       // Dreieck (Silo in Startstellung)
 		poly({0.f, -0.95f, 0.95f, 0.8f, -0.95f, 0.8f}, true);
 		poly({0.f, -0.55f, 0.6f, 0.55f, -0.6f, 0.55f}, true);
 		break;
@@ -2198,7 +2234,7 @@ void defconIcon(int kind, float cx, float by, float s, PIELIGHT c, float rot = 0
 		poly({-0.2f, -0.4f, 0.2f, -0.4f, 0.2f, 0.2f, -0.2f, 0.2f}, true);
 		poly({-0.95f, -0.3f, -0.35f, -0.3f, -0.35f, 0.1f, -0.95f, 0.1f}, true);
 		poly({0.35f, -0.3f, 0.95f, -0.3f, 0.95f, 0.1f, 0.35f, 0.1f}, true);
-		L(0.f, 0.2f, 0.f, 0.75f); comb(-0.4f, 0.4f, 0.78f);
+		L(0.f, 0.2f, 0.f, 0.75f); L(-0.4f, 0.78f, 0.4f, 0.78f);
 		break;
 	case DI_LAB:        // Kolben
 		poly({-0.18f, -0.95f, -0.18f, -0.35f, -0.75f, 0.75f, 0.75f, 0.75f, 0.18f, -0.35f, 0.18f, -0.95f}, false);
@@ -2210,43 +2246,48 @@ void defconIcon(int kind, float cx, float by, float s, PIELIGHT c, float rot = 0
 		L(0.35f, -0.08f, 1.05f, -0.2f);
 		for (float x = -0.6f; x <= 0.65f; x += 0.3f) { L(x, 0.5f, x + 0.05f, 0.5f); }
 		break;
-	case DI_PLANE:      // Jaeger von oben
-		poly({0.f, -0.95f, 0.12f, -0.3f, 0.9f, 0.25f, 0.12f, 0.15f, 0.08f, 0.6f, 0.35f, 0.85f, -0.35f, 0.85f, -0.08f, 0.6f, -0.12f, 0.15f, -0.9f, 0.25f, -0.12f, -0.3f}, true);
+	case DI_PLANE:      // Jaeger von oben (Spitze oben): gerade Fluegel, Leitwerk - kreuzfoermig
+		L(0.f, -0.95f, 0.f, 0.8f);
+		poly({-0.85f, -0.05f, -0.1f, -0.25f, 0.1f, -0.25f, 0.85f, -0.05f, 0.85f, 0.1f, -0.85f, 0.1f}, true);
+		L(-0.38f, 0.75f, 0.38f, 0.75f); L(-0.38f, 0.75f, 0.f, 0.55f); L(0.38f, 0.75f, 0.f, 0.55f);
 		break;
-	case DI_BATTLESHIP: // Schlachtschiff von der Seite: Rumpf, Aufbau, Turm mit Rohr
-		poly({-1.f, 0.35f, 1.f, 0.35f, 0.8f, 0.8f, -0.85f, 0.8f}, true);
-		poly({-0.55f, 0.35f, -0.55f, -0.1f, 0.05f, -0.1f, 0.05f, 0.35f}, false);
-		poly({-0.35f, -0.1f, -0.35f, -0.5f, -0.15f, -0.5f, -0.15f, -0.1f}, false);
-		L(0.25f, 0.35f, 0.25f, 0.12f); L(0.25f, 0.12f, 0.55f, 0.12f); L(0.55f, 0.12f, 0.55f, 0.35f); L(0.5f, 0.15f, 0.95f, -0.05f);
+	case DI_BOMBER:     // Bomber von oben (Spitze oben): Pfeil mit Kerbe hinten
+		poly({0.f, -0.95f, 0.85f, 0.8f, 0.f, 0.35f, -0.85f, 0.8f}, true);
+		L(0.f, -0.5f, 0.f, 0.35f);
 		break;
-	case DI_CARRIER:    // Flugzeugtraeger: flaches Deck, Insel rechts
-		poly({-1.f, 0.2f, 1.f, 0.2f, 0.85f, 0.8f, -0.8f, 0.8f}, true);
-		L(-0.95f, 0.45f, 0.8f, 0.45f);
-		poly({0.35f, 0.2f, 0.35f, -0.3f, 0.65f, -0.3f, 0.65f, 0.2f}, false);
-		L(0.5f, -0.3f, 0.5f, -0.6f);
+	case DI_BATTLESHIP: // Schlachtschiff: langer Rumpf mit spitzem Bug, Bruecke, Reihe von Geschuetztuermen
+		poly({-1.f, 0.3f, 0.75f, 0.3f, 1.f, 0.05f, 0.85f, 0.75f, -0.85f, 0.75f}, true);
+		poly({-0.55f, 0.3f, -0.55f, -0.3f, -0.25f, -0.3f, -0.25f, 0.3f}, false);
+		for (int k = 0; k < 4; ++k) { const float x = -0.1f + static_cast<float>(k) * 0.2f; L(x, 0.3f, x, 0.08f); L(x, 0.08f, x + 0.1f, -0.02f); }
 		break;
-	case DI_SUB:        // U-Boot: langer flacher Rumpf, Turm
-		poly({-1.f, 0.55f, -0.75f, 0.3f, 0.75f, 0.3f, 1.f, 0.55f, 0.75f, 0.8f, -0.75f, 0.8f}, true);
-		poly({-0.25f, 0.3f, -0.2f, -0.05f, 0.2f, -0.05f, 0.25f, 0.3f}, false);
-		L(0.f, -0.05f, 0.f, -0.35f);
+	case DI_CARRIER:    // Flugzeugtraeger: flaches Deck, hohe Insel hinten, Flugzeuge an Deck (gefuellt)
+		poly({-1.f, 0.25f, 1.f, 0.25f, 0.82f, 0.78f, -0.85f, 0.78f}, true);
+		poly({-0.7f, 0.25f, -0.7f, -0.6f, -0.45f, -0.6f, -0.45f, 0.25f}, false);
+		L(-0.6f, -0.6f, -0.6f, -0.85f);
+		for (int k = 0; k < 3; ++k) { const float x = -0.15f + static_cast<float>(k) * 0.32f; fill(x, 0.25f, x + 0.22f, 0.25f, x + 0.11f, 0.02f); }
 		break;
-	case DI_BOMBER:     // Bomber von oben: Pfeilfluegel, Leitwerk
-		poly({0.f, -0.95f, 0.18f, -0.35f, 0.95f, 0.35f, 0.95f, 0.5f, 0.15f, 0.25f, 0.12f, 0.6f, 0.45f, 0.85f, -0.45f, 0.85f, -0.12f, 0.6f, -0.15f, 0.25f, -0.95f, 0.5f, -0.95f, 0.35f, -0.18f, -0.35f}, true);
+	case DI_DESTROYER:  // Begleitschiff: Rumpf, Schornstein, schraeges Geschuetz vorn
+		poly({-1.f, 0.35f, 0.8f, 0.35f, 1.f, 0.15f, 0.85f, 0.78f, -0.85f, 0.78f}, true);
+		poly({-0.5f, 0.35f, -0.5f, -0.45f, -0.22f, -0.45f, -0.22f, 0.35f}, false);
+		poly({-0.22f, 0.35f, -0.22f, 0.05f, 0.15f, 0.05f, 0.15f, 0.35f}, false);
+		L(0.45f, 0.35f, 0.45f, 0.18f); L(0.45f, 0.18f, 0.9f, -0.12f); L(0.5f, 0.24f, 0.95f, -0.04f);
 		break;
-	case DI_MISSILE:    // Rakete im Flug (Spitze oben): schmaler Koerper, Leitwerk
-		poly({0.f, -0.95f, 0.13f, -0.6f, 0.13f, 0.5f, 0.32f, 0.85f, -0.32f, 0.85f, -0.13f, 0.5f, -0.13f, -0.6f}, true);
+	case DI_SUB:        // U-Boot: flacher Rumpf, kleiner Turm
+		poly({-1.f, 0.55f, -0.75f, 0.32f, 0.75f, 0.32f, 1.f, 0.55f, 0.75f, 0.8f, -0.75f, 0.8f}, true);
+		poly({-0.25f, 0.32f, -0.2f, 0.f, 0.2f, 0.f, 0.25f, 0.32f}, false);
+		L(0.f, 0.f, 0.f, -0.3f);
 		break;
-	case DI_CROSSHAIR:  // Zielkreuz: Kreis mit vier Strichen nach innen (Marschziel)
-	{
-		const int N = 24;
-		for (int k = 0; k < N; ++k)
+	case DI_MISSILE:    // Rakete im Flug (Spitze oben): runde Spitze, schlanker Koerper, kleines Leitwerk
+		poly({0.f, -0.95f, 0.1f, -0.85f, 0.14f, -0.65f, 0.14f, 0.55f, 0.3f, 0.85f, -0.3f, 0.85f, -0.14f, 0.55f, -0.14f, -0.65f, -0.1f, -0.85f}, true);
+		break;
+	case DI_CROSSHAIR:  // Zielkreuz: Ring mit vier gefuellten Zacken nach innen
+		circle(0.f, 0.f, 0.85f, 28); circle(0.f, 0.f, 0.72f, 28);
+		for (int k = 0; k < 4; ++k)
 		{
-			const float a0 = 6.2831853f * static_cast<float>(k) / N, a1 = 6.2831853f * static_cast<float>(k + 1) / N;
-			L(0.8f * std::cos(a0), 0.8f * std::sin(a0), 0.8f * std::cos(a1), 0.8f * std::sin(a1));
+			const float a = 1.5707963f * static_cast<float>(k), ca = std::cos(a), sa = std::sin(a);
+			fill(0.72f * ca - 0.18f * sa, 0.72f * sa + 0.18f * ca, 0.72f * ca + 0.18f * sa, 0.72f * sa - 0.18f * ca, 0.42f * ca, 0.42f * sa);
 		}
-		L(0.f, -0.8f, 0.f, -0.35f); L(0.f, 0.8f, 0.f, 0.35f); L(-0.8f, 0.f, -0.35f, 0.f); L(0.8f, 0.f, 0.35f, 0.f);
 		break;
-	}
 	case DI_PORT:       // Anker (Marinebasis)
 		poly({-0.15f, -0.95f, 0.15f, -0.95f, 0.15f, -0.65f, -0.15f, -0.65f}, true);
 		L(0.f, -0.65f, 0.f, 0.8f); L(-0.45f, -0.4f, 0.45f, -0.4f);
@@ -2260,6 +2301,7 @@ void defconIcon(int kind, float cx, float by, float s, PIELIGHT c, float rot = 0
 	default: break;
 	}
 	neonLines(o, c);
+	for (const auto &t : fills) { fillTriangle(t[0], t[1], t[2], c); }
 }
 
 /// gefuellte Raute (Stadt) mit Rand
@@ -4602,20 +4644,23 @@ void WzConquestTitleUI::render()
 		for (size_t ci = 0; ci < cap.size(); ++ci)
 		{
 			float x0, y0, x1, y1; sectorRect(l, cap[ci], x0, y0, x1, y1);
-			const float cx = (x0 + x1) / 2.f, cy = (y0 + y1) / 2.f, R = (x1 - x0) * 0.85f;
+			const float cx = (x0 + x1) / 2.f, cy = (y0 + y1) / 2.f, R = (x1 - x0) * 0.95f;
+			// Patrouille: Sechseck um die Basis, Jaeger fliegen die Kanten ab; Spur gestrichelt
+			glm::vec2 hex[6];
+			for (int k = 0; k < 6; ++k) { const float a = 1.0471976f * static_cast<float>(k) + 0.3f * static_cast<float>(ci); hex[k] = glm::vec2(cx + R * std::cos(a), cy + R * 0.75f * std::sin(a)); }
+			std::vector<glm::ivec4> path;
+			for (int k = 0; k < 6; ++k)
+			{
+				const glm::vec2 a = hex[k], b = hex[(k + 1) % 6];
+				for (int d = 0; d < 6; d += 2) { const glm::vec2 p0 = a + (b - a) * (static_cast<float>(d) / 6.f), p1 = a + (b - a) * (static_cast<float>(d + 1) / 6.f); path.emplace_back(static_cast<int>(p0.x), static_cast<int>(p0.y), static_cast<int>(p1.x), static_cast<int>(p1.y)); }
+			}
+			iV_Lines(path, rgba(90, 255, 140, 70));
 			for (int k = 0; k < 2; ++k)
 			{
-				const float a = static_cast<float>(realTime % 5200) / 5200.f * 6.2831853f + static_cast<float>(k) * 3.1415927f + static_cast<float>(ci) * 0.9f;
-				std::vector<glm::ivec4> tr;
-				for (int s2 = 0; s2 < 8; ++s2)
-				{
-					const float a0 = a - 0.18f * static_cast<float>(s2 + 1), a1 = a0 + 0.09f;
-					tr.emplace_back(static_cast<int>(cx + R * std::cos(a0)), static_cast<int>(cy + R * 0.7f * std::sin(a0)), static_cast<int>(cx + R * std::cos(a1)), static_cast<int>(cy + R * 0.7f * std::sin(a1)));
-				}
-				neonLines(tr, rgba(90, 255, 140, 120));
-				const float px = cx + R * std::cos(a), py = cy + R * 0.7f * std::sin(a);
-				const float hx = -R * std::sin(a), hy = R * 0.7f * std::cos(a);   // Flugrichtung (Ableitung)
-				defconIcon(DI_PLANE, px, py + (x1 - x0) * 0.12f, (x1 - x0) * 0.12f, rgba(90, 255, 140, 240), std::atan2(hy, hx) + 1.5707963f);
+				const float u = std::fmod(static_cast<float>(realTime % 9000) / 9000.f * 6.f + static_cast<float>(k) * 3.f + static_cast<float>(ci) * 1.3f, 6.f);
+				const int e = static_cast<int>(u);
+				const glm::vec2 a = hex[e], b = hex[(e + 1) % 6], pos = a + (b - a) * (u - static_cast<float>(e));
+				defconIcon(DI_PLANE, pos.x, pos.y + (x1 - x0) * 0.12f, (x1 - x0) * 0.12f, rgba(90, 255, 140, 240), std::atan2(b.y - a.y, b.x - a.x) + 1.5707963f);
 			}
 		}
 	}
@@ -4668,7 +4713,26 @@ void WzConquestTitleUI::render()
 			if (!dc) { pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, rgba(16, 34, 70, 225), 2.f, sel ? rgba(255, 255, 255, 255) : rgba(140, 200, 255, 230), sel ? 2.f : 1.f); }
 			const int icon = f.kind == FK_CARRIER ? DI_CARRIER : (f.kind == FK_SUB ? DI_SUB : DI_BATTLESHIP);
 			const int alpha = f.kind == FK_SUB ? (150 + static_cast<int>(60.f * std::sin(static_cast<float>(realTime % 2000) / 2000.f * 6.2831853f))) : 255;   // U-Boot: getaucht
-			defconIcon(icon, cx, r.y1 - (dc ? 0.f : 2.f), w * (dc ? 0.5f : 0.4f), sel ? rgba(255, 255, 255, 255) : (dc ? rgba(90, 255, 140, alpha) : rgba(190, 225, 255, alpha)));
+			const PIELIGHT fc = sel ? rgba(255, 255, 255, 255) : (dc ? rgba(90, 255, 140, alpha) : rgba(190, 225, 255, alpha));
+			if (dc && f.kind != FK_SUB)
+			{
+				// DEFCON: Verband - Begleitschiffe hinter dem Hauptschiff (Schlachtschiff: zwei, Traeger: eins)
+				const int escorts = f.kind == FK_BATTLESHIP ? 2 : 1;
+				for (int e = 0; e < escorts; ++e)
+				{
+					const float ex = cx - w * 0.35f + static_cast<float>(e) * w * 0.7f, ey = r.y1 - w * 0.32f;
+					defconIcon(DI_DESTROYER, ex, ey, w * 0.32f, rgba(fc.byte.r, fc.byte.g, fc.byte.b, fc.byte.a * 3 / 4));
+				}
+			}
+			defconIcon(icon, cx, r.y1 - (dc ? 0.f : 2.f), w * (dc ? 0.5f : 0.4f), fc);
+			if (dc && sel)
+			{
+				// Auswahlring (duenner weisser Kreis) um den gewaehlten Verband
+				std::vector<glm::ivec4> ring;
+				const float rr = w * 0.75f;
+				for (int k = 0; k < 32; ++k) { const float a0 = 0.19635f * static_cast<float>(k), a1 = a0 + 0.19635f; ring.emplace_back(static_cast<int>(cx + rr * std::cos(a0)), static_cast<int>(cy + rr * std::sin(a0)), static_cast<int>(cx + rr * std::cos(a1)), static_cast<int>(cy + rr * std::sin(a1))); }
+				iV_Lines(ring, rgba(230, 236, 240, 200));
+			}
 			if (f.strength < 100) { pie_UniTransBoxFill(r.x0, r.y1 + 2.f, r.x0 + w * static_cast<float>(f.strength) / 100.f, r.y1 + 4.f, rgba(90, 200, 255, 200)); }
 		}
 	}
@@ -4703,7 +4767,14 @@ void WzConquestTitleUI::render()
 					dashedArrow(cx, cy, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f, rgba(90, 255, 140, 210));
 					defconIcon(DI_CROSSHAIR, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f + (tx1 - tx0) * 0.22f, (tx1 - tx0) * 0.22f, rgba(70, 110, 255, 240));   // Marschziel
 				}
-				defconIcon(a.air ? DI_PLANE : (a.type == AT_ARTY ? DI_ARTY : DI_TANK), cx, r.y1, w * 0.55f, sel ? rgba(255, 255, 255, 255) : rgba(90, 255, 140, 255));
+				defconIcon(a.air ? DI_PLANE : (a.type == AT_ARTY ? DI_ARTY : (a.type == AT_AIR ? DI_BOMBER : DI_TANK)), cx, r.y1, w * 0.55f, sel ? rgba(255, 255, 255, 255) : rgba(90, 255, 140, 255));
+				if (sel)
+				{
+					std::vector<glm::ivec4> ring;
+					const float rr = w * 0.8f;
+					for (int k = 0; k < 32; ++k) { const float a0 = 0.19635f * static_cast<float>(k), a1 = a0 + 0.19635f; ring.emplace_back(static_cast<int>(cx + rr * std::cos(a0)), static_cast<int>(cy + rr * std::sin(a0)), static_cast<int>(cx + rr * std::cos(a1)), static_cast<int>(cy + rr * std::sin(a1))); }
+					iV_Lines(ring, rgba(230, 236, 240, 200));
+				}
 				const float bw2 = w * static_cast<float>(a.strength) / 100.f;
 				pie_UniTransBoxFill(r.x0, r.y1 + 2.f, r.x0 + bw2, r.y1 + 4.f, rgba(90, 255, 140, 200));
 				continue;
@@ -4782,8 +4853,25 @@ void WzConquestTitleUI::render()
 					if (bs.kind == BK_TOWN) { defconDiamond(cx, (y0 + y1) / 2.f, sw * (bs.townLv > 0 ? 0.10f : 0.075f), col); label = true; }
 					else
 					{
-						static const int KI[BK_COUNT] = {DI_FACTORY, DI_RADAR, DI_ARTY, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_PORT};
-						defconIcon(KI[std::clamp(bs.kind, 0, BK_COUNT - 1)], cx, y1 - sw * 0.1f, sw * 0.3f, col);
+						static const int KI[BK_COUNT] = {DI_FACTORY, DI_RADAR, DI_ARTY, DI_AIRBASE, DI_FACTORY, DI_LAUNCHER, DI_SAT, DI_LAB, DI_PORT};
+						int icon = KI[std::clamp(bs.kind, 0, BK_COUNT - 1)], ticks = -1;
+						if (bs.kind == BK_AIR)
+						{
+							// Striche = Flugzeuge am Boden (je Bomber in der Luft einer weniger)
+							int out = 0;
+							for (const StrikeFx &f : s_fx) { if (f.kind == SK_BOMBER && f.from == i && realTime >= f.t0) { ++out; } }
+							ticks = std::max(0, 4 - out);
+						}
+						if (bs.kind == BK_NUKE)
+						{
+							// Silo: in Abwehrstellung Werfer mit Vorratsstrichen (laedt bis zum naechsten Schlag), schussbereit/startend Dreieck
+							bool launching = false;
+							for (const StrikeFx &f : s_fx) { if (f.kind == SK_NUKE && f.from == i && realTime >= f.t0 && realTime < f.t0 + 2200) { launching = true; } }
+							const int since = static_cast<int>(s_c.day) - s_c.lastNukeDay;
+							if (launching || (mine && since >= NUKE_EVERY_DAYS - 1)) { icon = DI_SILO; }
+							else { ticks = std::clamp(since * 4 / std::max(1, NUKE_EVERY_DAYS), 0, 4); }
+						}
+						defconIcon(icon, cx, y1 - sw * 0.1f, sw * 0.3f, col, 0.f, ticks);
 					}
 				}
 				else if (mine && bs.baseReady > 0.0) { defconIcon(DI_FACTORY, cx, y1 - sw * 0.1f, sw * 0.3f, rgba(90, 255, 140, 110)); }
@@ -4960,6 +5048,25 @@ void WzConquestTitleUI::render()
 	}
 	// --- Einschlaege (Boegen und Aufleuchten)
 	if (built) { drawStrikeFx(l, topoMode == TOPO_DEFCON); }
+	// --- (DEFCON) Randmarken: anrueckende Feinde (rot) und Atomziele (gelb) ausserhalb des Kartenausschnitts
+	if (built && topoMode == TOPO_DEFCON)
+	{
+		const float ax = std::max(l.mx, l.vx0) + 14.f, ay = std::max(l.my, l.vy0) + 14.f, bx = std::min(l.mx + l.mw, l.vx1) - 14.f, by = std::min(l.my + l.mh, l.vy1) - 14.f;
+		const float mcx = (ax + bx) / 2.f, mcy = (ay + by) / 2.f;
+		auto edgeMark = [&](int sector, PIELIGHT col) {
+			float x0, y0, x1, y1; sectorRect(l, sector, x0, y0, x1, y1);
+			const float px = (x0 + x1) / 2.f, py = (y0 + y1) / 2.f;
+			if (px >= ax && px <= bx && py >= ay && py <= by) { return; }
+			const float dx = px - mcx, dy = py - mcy;
+			const float t = std::min(dx != 0.f ? ((dx > 0 ? bx : ax) - mcx) / dx : 1e9f, dy != 0.f ? ((dy > 0 ? by : ay) - mcy) / dy : 1e9f);
+			const glm::vec2 tip(mcx + dx * t, mcy + dy * t);
+			const float ang = std::atan2(dy, dx), r = 11.f;
+			const glm::vec2 b1(tip.x - r * std::cos(ang - 0.5f), tip.y - r * std::sin(ang - 0.5f)), b2(tip.x - r * std::cos(ang + 0.5f), tip.y - r * std::sin(ang + 0.5f));
+			fillTriangle(tip, b1, b2, col);
+		};
+		for (const EnemyArmy &e : s_enemy) { edgeMark(e.from, rgba(255, 64, 96, 230)); }
+		for (const StrikeFx &f : s_fx) { if (f.kind == SK_NUKE && realTime >= f.t0 && realTime < f.t0 + 2200 && f.to >= 0) { edgeMark(f.to, rgba(255, 220, 20, 240)); } }
+	}
 	// --- (05.12.) SupCom-Pings auf der Feldzug-Karte
 	modping::drawMapPings([&l](float u, float v, Vector2i &out) {
 		out = Vector2i(static_cast<int>(l.mx + u * l.mw), static_cast<int>(l.my + v * l.mh));
