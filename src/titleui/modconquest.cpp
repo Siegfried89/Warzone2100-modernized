@@ -2274,7 +2274,7 @@ namespace
 void drawBriefing(const Layout &l, int idx)
 {
 	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size())) { return; }
-	const float x0 = 10.f, x1 = std::min(l.mx - 10.f, 10.f + 340.f);
+	const float x0 = 10.f, x1 = std::min(l.fx - 10.f, 10.f + 340.f);   // (05.12. M4) feste Breite der linken Leiste (die Karte kann darunter liegen)
 	if (x1 - x0 < 150.f) { return; }
 	const float y0 = static_cast<float>(l.barH) + 10.f;
 	const float y1 = std::min(y0 + (x1 - x0) * 0.92f, static_cast<float>(l.H - l.barH) - 10.f);
