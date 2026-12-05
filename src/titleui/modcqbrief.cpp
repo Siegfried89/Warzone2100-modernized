@@ -96,6 +96,8 @@ void terrainScale(const std::string &t, float &mul, float &minR)
 	else if (t == "Forest") { mul = 0.75f; minR = 0.13f; }
 	else if (t == "Plateau") { mul = 0.70f; minR = 0.11f; }
 	else if (t == "Desert") { mul = 0.45f; minR = 0.05f; }
+	else if (t == "Jungle") { mul = 0.70f; minR = 0.10f; }    // (05.12. M4) Mittelamerika
+	else if (t == "Tundra") { mul = 0.50f; minR = 0.06f; }    // (05.12. M4) Kanada
 	else { mul = 0.60f; minR = 0.08f; }
 }
 

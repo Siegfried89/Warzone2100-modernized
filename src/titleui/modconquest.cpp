@@ -149,6 +149,26 @@ struct Data
 };
 Data s_d;
 
+// (Wunsch 05.12. 01:11 M4 "Mittelamerika, Kanada und der Osten ... in die benachbarte Region herueberspringen", 01:15 "in der linken
+// Leiste eine kleine Minikarte (Gebietskarte)"): mehrere Regionen im selben Massstab. Die angezeigte Region steht oben im Spielstand,
+// die anderen unter "regionStates" (Besitz, Basen, Verbaende ...); Kasse, Mannstaerke, Tag und Forschung sind gemeinsam. Verbaende ziehen
+// an der Grenze in die Nachbarregion ("transit", 2 Tage). Nur die angezeigte Region laeuft (die anderen ruhen).
+struct RegionInfo { std::string id, title, file; float lon0 = 0, lon1 = 0, lat0 = 0, lat1 = 0; };
+struct RegionLite { bool loaded = false; struct Sec { float lon = 0, lat = 0, land = 0; int oil = 0; }; std::vector<Sec> sec; };
+std::vector<RegionInfo> s_regions;
+int s_region = 0;
+std::map<std::string, nlohmann::json> s_regionStates;
+std::map<std::string, RegionLite> s_regionLite;
+struct Transit { std::string region; int sector = -1; double arrive = 0.0; nlohmann::json army; };
+std::vector<Transit> s_transit;
+struct MiniMap { std::string image; float lon0 = -180, lon1 = 180, lat0 = -72, lat1 = 84; gfx_api::texture *tex = nullptr; bool tried = false; };
+MiniMap s_mini;
+struct MapView { float zoom = 1.f, px = 0.f, py = 0.f; };   // (05.12. M4) Karte zoomen (Mausrad) und schieben (mittlere Maustaste, Pfeiltasten)
+MapView s_view;
+bool s_freshRegion = false;    // die angezeigte Region wird zum ersten Mal besucht
+const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "enemy", "alertSize", "alertOwner", "special", "hq"};
+const std::string &regionId() { static const std::string none = "westus"; return s_regions.empty() ? none : s_regions[static_cast<size_t>(s_region)].id; }
+
 // (Konzept Feldzug-Modus, Bauabschnitt 3, 04.12.): durchgehende Zeit in Tagen (L1) mit Zeitknopf, gemeinsame Kasse aus gehaltenen
 // Oelfeldern (L4), Mannstaerke, Gegenangriffe von New Paradigm. Die Zeit laeuft nur auf der Karte (in der Schlacht steht sie).
 const UDWORD DAY_MS[4] = {0, 60000, 20000, 4000};   // angehalten / langsam / normal / sehr schnell
@@ -285,6 +305,7 @@ void freeTextures()
 	for (auto &t : s_d.tex) { delete t; t = nullptr; }
 	delete s_d.relief; s_d.relief = nullptr;
 	for (int k = 0; k < 7; ++k) { delete s_d.art[k]; s_d.art[k] = nullptr; s_d.artTried[k] = false; }
+	delete s_mini.tex; s_mini.tex = nullptr; s_mini.tried = false;
 }
 
 /// (Wunsch 04.12. 18:19 "die bisherigen Wallpaper lassen sich gut als Grafiken im Feldzug einbauen") Bild k (0..6) aus images/modconquest-art-k.png
@@ -341,6 +362,14 @@ void saveState()
 	j["special"] = {{"sector", s_special.sector}, {"type", s_special.type}, {"until", s_special.until}};
 	j["hq"] = {s_d.hq[1], s_d.hq[2], s_d.hq[3], s_d.hq[4], s_d.hq[5]};
 	try { j["research"] = nlohmann::json::parse(modcqunits::saveState()); } catch (...) {}
+	// (05.12. M4) Regionen
+	j["region"] = regionId();
+	nlohmann::json rs = nlohmann::json::object();
+	for (const auto &e : s_regionStates) { if (e.first != regionId()) { rs[e.first] = e.second; } }
+	j["regionStates"] = rs;
+	nlohmann::json tr = nlohmann::json::array();
+	for (const Transit &t : s_transit) { tr.push_back({{"region", t.region}, {"sector", t.sector}, {"arrive", t.arrive}, {"army", t.army}}); }
+	j["transit"] = tr;
 	PHYSFS_mkdir("userdata");
 	saveJSONToFile(j, FILE_STATE);
 }
@@ -429,19 +458,65 @@ void loadState()
 		const int i = e[0].get<int>();
 		if (i >= 0 && i < static_cast<int>(s_d.sectors.size())) { s_d.sectors[static_cast<size_t>(i)].shelled = std::clamp(e[1].get<int>(), 0, 60); }
 	}
+	// (05.12. M4) andere Regionen, Verbaende im Durchzug, zum ersten Mal besuchte Region
+	s_regionStates.clear();
+	if (j->contains("regionStates") && (*j)["regionStates"].is_object())
+	{
+		for (auto it = (*j)["regionStates"].begin(); it != (*j)["regionStates"].end(); ++it) { s_regionStates[it.key()] = it.value(); }
+	}
+	s_transit.clear();
+	for (const auto &t : j->value("transit", nlohmann::json::array()))
+	{
+		Transit tr; tr.region = t.value("region", std::string()); tr.sector = t.value("sector", -1); tr.arrive = t.value("arrive", 0.0);
+		tr.army = t.value("army", nlohmann::json::object());
+		if (!tr.region.empty() && tr.sector >= 0) { s_transit.push_back(tr); }
+	}
+	s_freshRegion = j->value("freshRegion", false);
 }
 
 bool loadData()
 {
 	if (s_d.loaded) { return true; }
 	if (s_d.failed) { return false; }
-	auto j = PHYSFS_exists(FILE_DATA) ? parseJsonFile(FILE_DATA) : nonstd::nullopt;
-	if (!j.has_value() || !j->is_object())
+	auto j0 = PHYSFS_exists(FILE_DATA) ? parseJsonFile(FILE_DATA) : nonstd::nullopt;
+	if (!j0.has_value() || !j0->is_object())
 	{
 		debug(LOG_ERROR, "Eroberungskarte: %s fehlt", FILE_DATA);
 		s_d.failed = true;
 		return false;
 	}
+	// (05.12. M4) Regionenliste (fehlt sie, ist die Datei selbst die einzige Region) und Gebietskarte
+	s_regions.clear();
+	for (const auto &r : j0->value("regions", nlohmann::json::array()))
+	{
+		RegionInfo ri; ri.id = r.value("id", std::string()); ri.title = r.value("title", ri.id); ri.file = r.value("file", std::string());
+		const auto lo = r.value("lon", nlohmann::json::array({0, 0})), la = r.value("lat", nlohmann::json::array({0, 0}));
+		ri.lon0 = lo[0].get<float>(); ri.lon1 = lo[1].get<float>(); ri.lat0 = la[0].get<float>(); ri.lat1 = la[1].get<float>();
+		if (!ri.id.empty() && !ri.file.empty() && PHYSFS_exists(ri.file.c_str())) { s_regions.push_back(ri); }
+	}
+	if (s_regions.empty())
+	{
+		RegionInfo ri; ri.id = j0->value("region", std::string("westus")); ri.title = j0->value("title", std::string("Conquest")); ri.file = FILE_DATA;
+		s_regions.push_back(ri);
+	}
+	if (j0->contains("mini") && (*j0)["mini"].is_object())
+	{
+		const auto &m = (*j0)["mini"];
+		s_mini.image = m.value("image", std::string());
+		const auto lo = m.value("lon", nlohmann::json::array({-180, 180})), la = m.value("lat", nlohmann::json::array({-72, 84}));
+		s_mini.lon0 = lo[0].get<float>(); s_mini.lon1 = lo[1].get<float>(); s_mini.lat0 = la[0].get<float>(); s_mini.lat1 = la[1].get<float>();
+	}
+	s_region = 0;
+	if (PHYSFS_exists(FILE_STATE))
+	{
+		auto st = parseJsonFile(FILE_STATE);
+		const std::string rid = (st.has_value() && st->is_object()) ? st->value("region", std::string()) : std::string();
+		for (size_t k = 0; k < s_regions.size(); ++k) { if (s_regions[k].id == rid) { s_region = static_cast<int>(k); } }
+	}
+	const RegionInfo &R = s_regions[static_cast<size_t>(s_region)];
+	auto jr = R.file == FILE_DATA ? j0 : parseJsonFile(R.file.c_str());
+	if (!jr.has_value() || !jr->is_object()) { debug(LOG_ERROR, "Eroberungskarte: %s fehlt", R.file.c_str()); s_d.failed = true; return false; }
+	const nlohmann::json *j = &*jr;
 	s_d.title = j->value("title", std::string("Conquest"));
 	s_d.cols = j->value("cols", 0); s_d.rows = j->value("rows", 0);
 	const auto lon = j->value("lon", nlohmann::json::array({0, 1})), lat = j->value("lat", nlohmann::json::array({0, 1}));
@@ -449,6 +524,7 @@ bool loadData()
 	s_d.imgMap = j->value("image", std::string());
 	s_d.imgRelief = j->value("relief", std::string());
 	s_d.imgHeight = j->value("height", std::string());
+	s_d.owners.clear(); s_d.sectors.clear();
 	for (const auto &o : j->value("owners", nlohmann::json::array()))
 	{
 		Owner ow; ow.name = o.value("name", std::string()); ow.colour = hexColour(o.value("colour", std::string("808080")), 255);
@@ -473,7 +549,7 @@ bool loadData()
 	}
 	if (s_d.cols <= 0 || s_d.rows <= 0 || static_cast<int>(s_d.sectors.size()) != s_d.cols * s_d.rows || s_d.imgMap.empty())
 	{
-		debug(LOG_ERROR, "Eroberungskarte: %s ist unvollstaendig", FILE_DATA);
+		debug(LOG_ERROR, "Eroberungskarte: %s ist unvollstaendig", R.file.c_str());
 		s_d.failed = true;
 		return false;
 	}
@@ -640,11 +716,47 @@ bool enemyBaseVisible(int idx)
 	return false;
 }
 
+/// (05.12. M4) Sektordaten einer anderen Region (Lage, Land, Oel) - einmal gelesen
+const RegionLite &regionLite(int k)
+{
+	RegionLite &rl = s_regionLite[s_regions[static_cast<size_t>(k)].id];
+	if (rl.loaded) { return rl; }
+	rl.loaded = true;
+	auto j = parseJsonFile(s_regions[static_cast<size_t>(k)].file.c_str());
+	if (!j.has_value() || !j->is_object()) { return rl; }
+	for (const auto &e : j->value("sectors", nlohmann::json::array()))
+	{
+		RegionLite::Sec q; q.lon = e.value("lon", 0.f); q.lat = e.value("lat", 0.f); q.land = e.value("land", 0.f); q.oil = e.value("oil", 0);
+		rl.sec.push_back(q);
+	}
+	return rl;
+}
+
+/// Einkommen bzw. eigene Sektoren der ruhenden Regionen (aus deren gespeichertem Besitz)
+void otherRegionsOwned(int &oil, int &owned)
+{
+	oil = 0; owned = 0;
+	for (int k = 0; k < static_cast<int>(s_regions.size()); ++k)
+	{
+		if (k == s_region) { continue; }
+		auto it = s_regionStates.find(s_regions[static_cast<size_t>(k)].id);
+		if (it == s_regionStates.end() || !it->second.contains("owners") || !it->second["owners"].is_array()) { continue; }
+		const auto &own = it->second["owners"];
+		const RegionLite &rl = regionLite(k);
+		for (size_t i = 0; i < own.size() && i < rl.sec.size(); ++i)
+		{
+			if (own[i].is_number_integer() && own[i].get<int>() == 1 && rl.sec[i].land >= 0.15f) { oil += rl.sec[i].oil; ++owned; }
+		}
+	}
+}
+
 int incomePerDay()
 {
 	int n = 0;
 	for (const Sector &s : s_d.sectors) { if (s.owner == 1) { n += s.oil * INCOME_PER_OIL; } }
-	return n;
+	int oil = 0, owned = 0;
+	otherRegionsOwned(oil, owned);
+	return n + oil * INCOME_PER_OIL;
 }
 
 int ownedBy(int o)
@@ -920,13 +1032,17 @@ bool enemyArrivals()
 	}
 	return false;
 }
+void pullTransit();
+
 // Zeit weiterlaufen lassen: je angebrochenem Tag Einkommen aus gehaltenen Oelfeldern und Mannstaerke (1 je eigenem Sektor)
 void advanceClock()
 {
 	const UDWORD now = realTime;
 	const UDWORD dt = s_lastClock == 0 ? 0 : std::min<UDWORD>(now - s_lastClock, 500);
 	s_lastClock = now;
-	if (s_c.speed <= 0 || s_c.alert >= 0 || s_fight >= 0 || ownedBy(1) == 0 || dt == 0) { return; }
+	int oOil = 0, oOwned = 0;
+	otherRegionsOwned(oOil, oOwned);
+	if (s_c.speed <= 0 || s_c.alert >= 0 || s_fight >= 0 || (ownedBy(1) + oOwned == 0 && s_transit.empty()) || dt == 0) { return; }
 	const int before = static_cast<int>(s_c.day);
 	s_c.day += static_cast<double>(dt) / static_cast<double>(DAY_MS[s_c.speed]);
 	const int after = static_cast<int>(s_c.day);
@@ -950,7 +1066,7 @@ void advanceClock()
 	for (int d = before + 1; d <= after; ++d)
 	{
 		s_c.power += incomePerDay();
-		s_c.manpower += ownedBy(1);
+		s_c.manpower += ownedBy(1) + oOwned;
 		for (Sector &bs : s_d.sectors)
 		{
 			if ((bs.base || bs.baseReady > 0.0) && bs.owner != bs.baseOwner) { bs.base = false; bs.baseReady = 0.0; continue; }   // erobert/verloren: Basis weg
@@ -961,6 +1077,7 @@ void advanceClock()
 			}
 		}
 		basesDayTick();
+		pullTransit();   // (05.12. M4) Verbaende aus der Nachbarregion
 		// Forschung des Feldzugs: ein Tag auf allen Forschungsplaetzen
 		for (const std::string &n : modcqunits::advanceDay(s_c.power))
 		{
@@ -992,6 +1109,101 @@ void startArmies()
 	Army a2; a2.sector = s_d.hq[1]; a2.type = AT_INF; s_armies.push_back(a2);
 	s_fresh = false;
 	saveState();
+}
+
+void applySetupTerritory();
+
+/// (05.12. M4) angekommene Verbaende aus dem Durchzug in die angezeigte Region holen (vor einem feindlichen Sektor: Entscheidung)
+void pullTransit()
+{
+	bool any = false;
+	for (size_t i = 0; i < s_transit.size();)
+	{
+		const Transit &t = s_transit[i];
+		if (t.region != regionId() || s_c.day < t.arrive || t.sector < 0 || t.sector >= static_cast<int>(s_d.sectors.size())) { ++i; continue; }
+		Army a;
+		a.type = std::clamp(t.army.value("type", 1), 0, AT_COUNT - 1); a.size = std::clamp(t.army.value("size", 1), 1, 4);
+		a.strength = std::clamp(t.army.value("strength", 100), 1, 100);
+		a.sector = t.sector;
+		if (s_d.sectors[static_cast<size_t>(t.sector)].owner == 1) { a.target = -1; }
+		else { a.target = t.sector; a.arrive = s_c.day; }   // vor einem feindlichen Grenzsektor: die Entscheidung kommt im naechsten Schritt
+		s_armies.push_back(a);
+		showMsg(astringf(_("%s has arrived in %s."), armyName(a).c_str(), s_d.sectors[static_cast<size_t>(t.sector)].name.c_str()));
+		sectorPing(t.sector, modping::MOVE);
+		s_transit.erase(s_transit.begin() + static_cast<std::ptrdiff_t>(i));
+		any = true;
+	}
+	if (any) { s_textsDirty = true; saveState(); }
+}
+
+/// Region k anzeigen: der Zustand der bisherigen wandert nach "regionStates", der der neuen nach oben (erster Besuch: Gebiete nach den
+/// zugeschalteten Gegnern verteilt)
+bool switchRegion(int k)
+{
+	if (k == s_region || k < 0 || k >= static_cast<int>(s_regions.size())) { return false; }
+	if (s_c.alert >= 0 || s_fight >= 0) { showMsg(_("Decide the pending battle first.")); return false; }
+	saveState();
+	auto j = parseJsonFile(FILE_STATE);
+	if (!j.has_value() || !j->is_object()) { return false; }
+	const std::string from = regionId(), to = s_regions[static_cast<size_t>(k)].id;
+	nlohmann::json cur = nlohmann::json::object();
+	for (const char *key : REGION_KEYS) { if (j->contains(key)) { cur[key] = (*j)[key]; j->erase(key); } }
+	if (!(*j)["regionStates"].is_object()) { (*j)["regionStates"] = nlohmann::json::object(); }
+	(*j)["regionStates"][from] = cur;
+	bool fresh = true;
+	if ((*j)["regionStates"].contains(to))
+	{
+		const nlohmann::json next = (*j)["regionStates"][to];
+		for (auto it = next.begin(); it != next.end(); ++it) { (*j)[it.key()] = it.value(); }
+		(*j)["regionStates"].erase(to);
+		fresh = false;
+	}
+	(*j)["region"] = to;
+	if (fresh) { (*j)["freshRegion"] = true; } else { j->erase("freshRegion"); }
+	if (!saveJSONToFile(*j, FILE_STATE)) { return false; }
+	freeTextures();
+	s_d = Data();
+	s_armies.clear(); s_enemy.clear(); s_special = Special();
+	s_selArmy = -1; s_airliftMode = false;
+	s_view = MapView();
+	if (!loadData()) { return false; }
+	if (s_freshRegion) { applySetupTerritory(); s_freshRegion = false; }
+	ensureTextures();
+	findHQs();
+	pullTransit();
+	saveState();
+	s_textsDirty = true;
+	showMsg(astringf(_("Region: %s"), s_d.title.c_str()));
+	return true;
+}
+
+/// Verband ueber die Grenze in Region k schicken: er muss in einem Sektor direkt an der Grenze stehen; Ziel ist der naechste Landsektor
+/// drueben (hoechstens etwa ein Sektor weit), 2 Tage unterwegs
+bool sendToRegion(int army, int k)
+{
+	if (army < 0 || army >= static_cast<int>(s_armies.size()) || k == s_region || k < 0 || k >= static_cast<int>(s_regions.size())) { return false; }
+	const Army &a = s_armies[static_cast<size_t>(army)];
+	if (a.target >= 0) { showMsg(_("The strike force is already on the march.")); return false; }
+	const Sector &from = s_d.sectors[static_cast<size_t>(a.sector)];
+	const RegionLite &rl = regionLite(k);
+	int best = -1; float bd = 1e9f;
+	for (size_t i = 0; i < rl.sec.size(); ++i)
+	{
+		if (rl.sec[i].land < 0.15f) { continue; }
+		const float d = std::max(std::abs(rl.sec[i].lon - from.lon), std::abs(rl.sec[i].lat - from.lat));
+		if (d < bd) { bd = d; best = static_cast<int>(i); }
+	}
+	const RegionInfo &R = s_regions[static_cast<size_t>(k)];
+	if (best < 0 || bd > 2.6f) { showMsg(astringf(_("%s must stand at the border to %s."), armyName(a).c_str(), R.title.c_str())); return false; }
+	Transit t; t.region = R.id; t.sector = best; t.arrive = s_c.day + 2.0;
+	t.army = {{"type", a.type}, {"size", a.size}, {"strength", a.strength}};
+	s_transit.push_back(t);
+	showMsg(astringf(_("%s marches to %s (2 days)."), armyName(a).c_str(), R.title.c_str()));
+	s_armies.erase(s_armies.begin() + army);
+	if (s_selArmy == army) { s_selArmy = -1; } else if (s_selArmy > army) { --s_selArmy; }
+	s_textsDirty = true;
+	saveState();
+	return true;
 }
 
 void resetCampaign()
@@ -1214,7 +1426,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 		const std::string b = lev->psBaseData != nullptr ? lev->psBaseData->pName : std::string();
 		return b.find("CAM_3") != std::string::npos ? 3 : (b.find("CAM_2") != std::string::npos ? 2 : 1);
 	};
-	const int pref = s.terrain == "Mountains" ? 3 : 1;          // Wald: Wuesten-Kartensatz mit dem gruenen Biom
+	const int pref = (s.terrain == "Mountains" || s.terrain == "Tundra") ? 3 : 1;   // Wald/Dschungel: Wuesten-Kartensatz mit dem gruenen Biom; (05.12.) Tundra: Gebirgs-Kartensatz
 	std::vector<std::string> maps;
 	for (int want : {pref, pref == 1 ? 3 : 1, 2})
 	{
@@ -1300,7 +1512,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	s_lastPower = -1;
 	s_powerSet = false;
 	saveState();
-	s_green = s.terrain == "Forest";
+	s_green = s.terrain == "Forest" || s.terrain == "Jungle";
 	s_desert = s.terrain == "Desert";
 	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
 	changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
@@ -1310,7 +1522,9 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 struct Layout
 {
 	int W = 0, H = 0, barH = 0;
-	float mx = 0, my = 0, mw = 0, mh = 0;   // Kartenbild auf dem Bildschirm
+	float mx = 0, my = 0, mw = 0, mh = 0;   // Kartenbild auf dem Bildschirm (gezoomt/verschoben)
+	float fx = 0, fw = 0;                    // ungezoomtes Kartenbild bei "passt in die Hoehe" (linke Kante, Breite) - Platz der linken Leiste
+	float vx0 = 0, vy0 = 0, vx1 = 0, vy1 = 0;   // (05.12. M4) Sichtfenster der Karte (ohne linke Leiste und Balken)
 };
 
 Layout layout()
@@ -1319,14 +1533,40 @@ Layout layout()
 	l.W = static_cast<int>(pie_GetVideoBufferWidth()); l.H = static_cast<int>(pie_GetVideoBufferHeight());
 	l.barH = std::max(28, l.H * 7 / 100);
 	const float aw = static_cast<float>(l.W) - 40.f, ah = static_cast<float>(l.H - 2 * l.barH) - 24.f;
-	const float aspect = 1664.f / 1280.f;
-	l.mw = std::min(aw, ah * aspect); l.mh = l.mw / aspect;
-	l.mx = (static_cast<float>(l.W) - l.mw) / 2.f; l.my = static_cast<float>(l.barH) + (static_cast<float>(l.H - 2 * l.barH) - l.mh) / 2.f;
+	// (05.12. M4) Seitenverhaeltnis der Region (Sektoren sind quadratisch); breite Regionen (Kanada) passen in die Hoehe und werden
+	// seitlich geschoben; Zoom mit dem Mausrad
+	const float aspect = (s_d.cols > 0 && s_d.rows > 0) ? static_cast<float>(s_d.cols) / static_cast<float>(s_d.rows) : 1664.f / 1280.f;
+	const float westAspect = 1664.f / 1280.f;
+	l.fw = std::min(aw, ah * westAspect);
+	l.fx = (static_cast<float>(l.W) - l.fw) / 2.f;
+	l.vx0 = std::max(20.f, std::min(l.fx, 10.f + 340.f + 10.f)); l.vx1 = static_cast<float>(l.W) - 20.f;
+	l.vy0 = static_cast<float>(l.barH) + 12.f; l.vy1 = static_cast<float>(l.H - l.barH) - 12.f;
+	float mh = ah, mw = ah * aspect;
+	if (mw < aw && aspect >= westAspect - 0.01f) { mw = std::min(aw, ah * aspect); mh = mw / aspect; }
+	const float z = std::clamp(s_view.zoom, 1.f, 4.f);
+	l.mw = mw * z; l.mh = mh * z;
+	const float cx = static_cast<float>(l.W) / 2.f, cy = static_cast<float>(l.barH) + (static_cast<float>(l.H - 2 * l.barH)) / 2.f;
+	l.mx = cx - l.mw / 2.f + s_view.px; l.my = cy - l.mh / 2.f + s_view.py;
+	// nicht aus dem Sichtfenster schieben: groesser als das Fenster -> Raender buendig, sonst mittig
+	const float vw = l.vx1 - l.vx0, vh = l.vy1 - l.vy0;
+	if (l.mw > vw) { l.mx = std::clamp(l.mx, l.vx1 - l.mw, l.vx0); }
+	else if (z > 1.f || mw > aw) { l.mx = l.vx0 + (vw - l.mw) / 2.f; }
+	if (l.mh > vh) { l.my = std::clamp(l.my, l.vy1 - l.mh, l.vy0); }
 	return l;
+}
+
+/// Verschiebung nach dem Begrenzen zurueckschreiben (sonst "klebt" sie am Rand)
+void clampView()
+{
+	const Layout l = layout();
+	const float cx = static_cast<float>(l.W) / 2.f, cy = static_cast<float>(l.barH) + (static_cast<float>(l.H - 2 * l.barH)) / 2.f;
+	s_view.px = l.mx - (cx - l.mw / 2.f);
+	s_view.py = l.my - (cy - l.mh / 2.f);
 }
 
 int sectorAt(const Layout &l, int x, int y)
 {
+	if (x < l.vx0 || x >= l.vx1 || y < l.vy0 || y >= l.vy1) { return -1; }   // (05.12. M4) linke Leiste, Balken
 	if (x < l.mx || y < l.my || x >= l.mx + l.mw || y >= l.my + l.mh) { return -1; }
 	const int c = std::clamp(static_cast<int>((static_cast<float>(x) - l.mx) / l.mw * static_cast<float>(s_d.cols)), 0, s_d.cols - 1);
 	const int r = std::clamp(static_cast<int>((static_cast<float>(y) - l.my) / l.mh * static_cast<float>(s_d.rows)), 0, s_d.rows - 1);
@@ -1945,6 +2185,88 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player, int owner = 1)
 
 } // namespace
 
+/// (05.12. M4) Platz der Gebietskarte in der linken Leiste (unter dem Lagebild); ok = false, wenn kein Platz ist
+struct MiniRect { bool ok = false; float x0 = 0, y0 = 0, x1 = 0, y1 = 0, mx0 = 0, my0 = 0, mx1 = 0, my1 = 0; };
+MiniRect miniRect(const Layout &l)
+{
+	MiniRect r;
+	const float x0 = 10.f, x1 = std::min(l.fx - 10.f, 10.f + 340.f);
+	if (x1 - x0 < 150.f || s_regions.size() < 2) { return r; }
+	const float by0 = static_cast<float>(l.barH) + 10.f;
+	const float by1 = std::min(by0 + (x1 - x0) * 0.92f, static_cast<float>(l.H - l.barH) - 10.f);
+	const float title = static_cast<float>(iV_GetTextLineSize(font_small)) + 6.f;
+	const float mw = (x1 - x0) - 12.f, mh = mw * (s_mini.lat1 - s_mini.lat0) / std::max(1.f, s_mini.lon1 - s_mini.lon0);
+	r.x0 = x0; r.x1 = x1; r.y0 = by1 + 8.f; r.y1 = r.y0 + title + mh + title + 10.f;
+	if (r.y1 > static_cast<float>(l.H - l.barH) - 6.f) { return r; }
+	r.mx0 = x0 + 6.f; r.mx1 = r.mx0 + mw; r.my0 = r.y0 + title; r.my1 = r.my0 + mh;
+	r.ok = true;
+	return r;
+}
+
+/// Region unter dem Punkt (Gebietskarte), sonst -1
+int miniRegionAt(const MiniRect &r, int x, int y)
+{
+	if (!r.ok || x < r.mx0 || x >= r.mx1 || y < r.my0 || y >= r.my1) { return -1; }
+	const float lon = s_mini.lon0 + (static_cast<float>(x) - r.mx0) / (r.mx1 - r.mx0) * (s_mini.lon1 - s_mini.lon0);
+	const float lat = s_mini.lat1 - (static_cast<float>(y) - r.my0) / (r.my1 - r.my0) * (s_mini.lat1 - s_mini.lat0);
+	for (size_t k = 0; k < s_regions.size(); ++k)
+	{
+		const RegionInfo &R = s_regions[k];
+		if (lon >= R.lon0 && lon < R.lon1 && lat >= R.lat0 && lat < R.lat1) { return static_cast<int>(k); }
+	}
+	return -1;
+}
+
+void drawRegionMap(const Layout &l, int mxp, int myp)
+{
+	const MiniRect r = miniRect(l);
+	if (!r.ok) { return; }
+	if (!s_mini.tried)
+	{
+		s_mini.tried = true;
+		if (!s_mini.image.empty() && PHYSFS_exists(s_mini.image.c_str())) { s_mini.tex = gfx_api::context::get().loadTextureFromFile(s_mini.image.c_str(), gfx_api::texture_type::user_interface, -1, -1, true); }
+	}
+	static WzText title, name;
+	pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, rgba(2, 12, 6, 238), 4.f, rgba(70, 200, 100, 190), 1.5f);
+	title.setText(_("Regions"), font_small);
+	title.render(r.x0 + 8.f, r.y0 + static_cast<float>(iV_GetTextLineSize(font_small)) * 0.85f, rgba(110, 255, 130, 255));
+	if (s_mini.tex != nullptr) { iV_DrawImageAnisotropic(*s_mini.tex, Vector2i(static_cast<int>(r.mx0), static_cast<int>(r.my0)), Vector2f(0.f, 0.f), Vector2f(r.mx1 - r.mx0, r.my1 - r.my0), 0.f, rgba(255, 255, 255, 255)); }
+	else { pie_UniTransBoxFill(r.mx0, r.my0, r.mx1, r.my1, rgba(30, 60, 60, 255)); }
+	const int hov = miniRegionAt(r, mxp, myp);
+	auto toX = [&](float lon) { return r.mx0 + (lon - s_mini.lon0) / (s_mini.lon1 - s_mini.lon0) * (r.mx1 - r.mx0); };
+	auto toY = [&](float lat) { return r.my0 + (s_mini.lat1 - lat) / (s_mini.lat1 - s_mini.lat0) * (r.my1 - r.my0); };
+	for (size_t k = 0; k < s_regions.size(); ++k)
+	{
+		const RegionInfo &R = s_regions[k];
+		const float a = toX(R.lon0), b = toX(R.lon1), c = toY(R.lat1), d = toY(R.lat0);
+		const bool cur = static_cast<int>(k) == s_region, over = static_cast<int>(k) == hov;
+		if (cur) { pie_UniTransBoxFill(a, c, b, d, rgba(80, 255, 110, 60)); }
+		else if (over) { pie_UniTransBoxFill(a, c, b, d, rgba(250, 236, 170, 50)); }
+		const PIELIGHT lc = cur ? rgba(110, 255, 130, 255) : (over ? rgba(250, 236, 170, 255) : rgba(200, 220, 200, 150));
+		iV_Lines({glm::ivec4(static_cast<int>(a), static_cast<int>(c), static_cast<int>(b), static_cast<int>(c)), glm::ivec4(static_cast<int>(b), static_cast<int>(c), static_cast<int>(b), static_cast<int>(d)),
+		          glm::ivec4(static_cast<int>(b), static_cast<int>(d), static_cast<int>(a), static_cast<int>(d)), glm::ivec4(static_cast<int>(a), static_cast<int>(d), static_cast<int>(a), static_cast<int>(c))}, lc);
+	}
+	// Verbaende im Durchzug als blinkende Punkte am Ziel
+	if ((realTime / 400) % 2 == 0)
+	{
+		for (const Transit &t : s_transit)
+		{
+			for (size_t k = 0; k < s_regions.size(); ++k)
+			{
+				if (s_regions[k].id != t.region) { continue; }
+				const RegionLite &rl = regionLite(static_cast<int>(k));
+				if (t.sector < 0 || t.sector >= static_cast<int>(rl.sec.size())) { continue; }
+				const float px = toX(rl.sec[static_cast<size_t>(t.sector)].lon), py = toY(rl.sec[static_cast<size_t>(t.sector)].lat);
+				pie_UniTransBoxFill(px - 2.f, py - 2.f, px + 2.f, py + 2.f, rgba(80, 255, 110, 255));
+			}
+		}
+	}
+	std::string label = s_regions[static_cast<size_t>(hov >= 0 ? hov : s_region)].title;
+	if (hov >= 0 && hov != s_region) { label = astringf(s_selArmy >= 0 ? _("Click: send the strike force to %s") : _("Click: show %s"), label.c_str()); }
+	name.setText(WzString::fromUtf8(label), font_small);
+	name.render(r.x0 + 8.f, r.y1 - 7.f, rgba(80, 200, 110, 255));
+}
+
 // (Wunsch 05.12. 01:11 M1 "Mayday-Missionsbesprechung ... gruenes Gelaendegitternetz ... im Conquest-Modus am linken Rand oben ...
 // Einheitensymbole je nach Besetzung des Feldes"): Lagebild des Sektors - Besatzung, Anlagen, Verbaende, Anmarsch, Oel, Beschuss
 namespace
@@ -2299,9 +2621,11 @@ void WzConquestTitleUI::start()
 	modcqunits::reloadDesigns();   // eigene Entwuerfe koennen sich im Einheiten-Designer geaendert haben
 	if (loadData())
 	{
+		if (s_freshRegion) { applySetupTerritory(); s_freshRegion = false; }
 		ensureTextures();
 		findHQs();
 		startArmies();
+		pullTransit();
 	}
 	s_lastClock = 0;
 	startTime = realTime;
@@ -2475,6 +2799,44 @@ TITLECODE WzConquestTitleUI::run()
 	}
 	else if (s_fight >= 0) { s_fight = -1; }
 	if (keyPressed(KEY_T)) { showRelief = !showRelief; }
+	// (05.12. M4) Karte zoomen (Mausrad, um den Mauszeiger) und schieben (mittlere Maustaste ziehen, Pfeiltasten)
+	{
+		static int lastX = 0, lastY = 0;
+		static bool panning = false;
+		const bool overMap = x >= l.vx0 && x < l.vx1 && y >= l.vy0 && y < l.vy1;
+		const float z0 = s_view.zoom;
+		if (overMap && mousePressed(MOUSE_WUP)) { s_view.zoom = std::min(4.f, s_view.zoom * 1.25f); }
+		if (overMap && mousePressed(MOUSE_WDN)) { s_view.zoom = std::max(1.f, s_view.zoom / 1.25f); }
+		if (s_view.zoom != z0)
+		{
+			const float u = (static_cast<float>(x) - l.mx) / l.mw, v = (static_cast<float>(y) - l.my) / l.mh;
+			const float nw = l.mw * s_view.zoom / z0, nh = l.mh * s_view.zoom / z0;
+			const float cx = static_cast<float>(l.W) / 2.f, cy = static_cast<float>(l.barH) + (static_cast<float>(l.H - 2 * l.barH)) / 2.f;
+			s_view.px = (static_cast<float>(x) - u * nw) - (cx - nw / 2.f);
+			s_view.py = (static_cast<float>(y) - v * nh) - (cy - nh / 2.f);
+			clampView();
+		}
+		if (mousePressed(MOUSE_MMB) && overMap) { panning = true; lastX = x; lastY = y; }
+		if (panning && mouseDown(MOUSE_MMB)) { s_view.px += static_cast<float>(x - lastX); s_view.py += static_cast<float>(y - lastY); lastX = x; lastY = y; clampView(); }
+		else { panning = false; }
+		const float step = 14.f;
+		if (keyDown(KEY_LEFTARROW)) { s_view.px += step; clampView(); }
+		if (keyDown(KEY_RIGHTARROW)) { s_view.px -= step; clampView(); }
+		if (keyDown(KEY_UPARROW)) { s_view.py += step; clampView(); }
+		if (keyDown(KEY_DOWNARROW)) { s_view.py -= step; clampView(); }
+	}
+	// (05.12. M4) Gebietskarte: Klick zeigt die Region - mit gewaehltem Verband: Marsch ueber die Grenze
+	if (mouseReleased(MOUSE_LMB))
+	{
+		const int k = miniRegionAt(miniRect(l), x, y);
+		if (k >= 0 && k != s_region)
+		{
+			if (s_selArmy >= 0) { sendToRegion(s_selArmy, k); }
+			else { switchRegion(k); selected = -1; textsFor = -2; }
+			return TITLECODE_CONTINUE;
+		}
+		if (k >= 0) { return TITLECODE_CONTINUE; }
+	}
 	if (mouseReleased(MOUSE_LMB))
 	{
 		const CardsRect cr = cardsPanel(l);
@@ -3220,9 +3582,12 @@ void WzConquestTitleUI::render()
 	// Kasse, Mannstaerke und Tag (Konzept: Zeit in Tagen, gemeinsame Kasse aus Oelfeldern)
 	texts->res.setText(WzString::fromUtf8(astringf(_("Day %d     Researched %d/%d     Energy %d (+%d/day)     Manpower %d"), static_cast<int>(s_c.day), static_cast<int>(modcqunits::researchedCount()), static_cast<int>(modcqunits::topicCount()), s_c.power, incomePerDay(), s_c.manpower)), font_medium_bold);
 	texts->res.render(W - static_cast<float>(texts->res.width()) - 24.f, bar / 2.f + static_cast<float>(iV_GetTextLineSize(font_medium_bold)) / 3.f, rgba(250, 236, 170, 255));
-	texts->hint.setText(_("Left click: select sector   Right mouse drag: draw on the map   T: topography   Space: pause   Esc: back"), font_small);
-	pie_UniTransBoxFill(l.mx, l.my + l.mh - 22.f, l.mx + static_cast<float>(texts->hint.width()) + 16.f, l.my + l.mh, rgba(8, 26, 28, 170));
-	texts->hint.render(l.mx + 8.f, l.my + l.mh - 7.f, rgba(170, 210, 200, 255));
+	texts->hint.setText(_("Left click: select sector   Right mouse drag: draw on the map   Wheel: zoom   Middle mouse / arrows: scroll   T: topography   Space: pause   Esc: back"), font_small);
+	{
+		const float hx = std::max(l.mx, l.vx0), hy = std::min(l.my + l.mh, l.vy1);   // (05.12. M4) sichtbarer Teil der Karte
+		pie_UniTransBoxFill(hx, hy - 22.f, hx + static_cast<float>(texts->hint.width()) + 16.f, hy, rgba(8, 26, 28, 170));
+		texts->hint.render(hx + 8.f, hy - 7.f, rgba(170, 210, 200, 255));
+	}
 	// Zeitknopf
 	{
 		const auto tb = timeButtons(l);
@@ -3251,12 +3616,14 @@ void WzConquestTitleUI::render()
 	}
 	// --- (05.12. M1) Lagebild links oben: Sektor unter der Maus, sonst der gewaehlte, sonst das Hauptquartier
 	if (built && zoomSector < 0) { drawBriefing(l, hover >= 0 ? hover : (selected >= 0 ? selected : s_d.hq[1])); }
+	if (built && zoomSector < 0) { drawRegionMap(l, mxp, myp); }   // (05.12. M4) Gebietskarte
 	// --- Meldung nach einer Schlacht (Sieg/Niederlage/abgebrochen), unten in der Mitte des Kartenbilds
 	if (!s_msg.empty() && realTime - s_msgTime < 9000)
 	{
 		texts->msg.setText(WzString::fromUtf8(s_msg), font_medium_bold);
 		const float tw = static_cast<float>(texts->msg.width()) + 40.f, th = static_cast<float>(iV_GetTextLineSize(font_medium_bold)) + 18.f;
-		float tx = l.mx + (l.mw - tw) / 2.f, tyy = l.my + l.mh - th - 16.f;   // unten mittig - oben rechts liegt das Info-Fenster
+		const float vxa = std::max(l.mx, l.vx0), vxb = std::min(l.mx + l.mw, l.vx1), vyb = std::min(l.my + l.mh, l.vy1);
+		float tx = vxa + (vxb - vxa - tw) / 2.f, tyy = vyb - th - 16.f;   // unten mittig - oben rechts liegt das Info-Fenster
 		const Vector2f md = avoidFocus(l, tx, tyy, tx + tw, tyy + th, focusSectors());   // (04.12.) nie ueber dem Sektor, um den es geht
 		tx += md.x; tyy += md.y;
 		pie_DrawRoundedBox(tx, tyy, tx + tw, tyy + th, rgba(12, 40, 38, 225), 2.f, rgba(240, 236, 170, 230), 1.5f);
@@ -3388,14 +3755,18 @@ void WzConquestTitleUI::render()
 		}
 	}
 	// --- Feldzug gewonnen / verloren
+	// (05.12. M4) verloren erst ohne eigenen Sektor in allen Regionen (und ohne Verband im Durchzug); "befreit" gilt der angezeigten Region
+	int oOil = 0, oOwned = 0;
+	otherRegionsOwned(oOil, oOwned);
 	const int mine = ownedBy(1), land = ownedBy(1) + ownedBy(2) + ownedBy(3) + ownedBy(4) + ownedBy(5);
-	if (mine == 0 || mine == land)
+	const bool lost = mine + oOwned == 0 && s_transit.empty();
+	if (lost || (mine > 0 && mine == land))
 	{
-		texts->banner.setText(mine == 0 ? _("CAMPAIGN LOST - start a new campaign at the bottom right") : _("THE WESTERN UNITED STATES ARE LIBERATED!"), font_large);
+		texts->banner.setText(lost ? _("CAMPAIGN LOST - start a new campaign at the bottom right") : WzString::fromUtf8(astringf(_("%s IS LIBERATED!"), s_d.title.c_str())), font_large);
 		const float tw = static_cast<float>(texts->banner.width()) + 60.f, th = static_cast<float>(iV_GetTextLineSize(font_large)) + 30.f;
-		const float tx = (W - tw) / 2.f, ty = l.my + l.mh * 0.42f;
-		pie_DrawRoundedBox(tx, ty, tx + tw, ty + th, rgba(10, 30, 32, 235), 3.f, mine == 0 ? rgba(255, 110, 90, 240) : rgba(120, 255, 150, 240), 2.f);
-		texts->banner.render(tx + 30.f, ty + th / 2.f + static_cast<float>(iV_GetTextLineSize(font_large)) / 3.f, mine == 0 ? rgba(255, 190, 170, 255) : rgba(190, 255, 200, 255));
+		const float tx = (W - tw) / 2.f, ty = l.vy0 + (l.vy1 - l.vy0) * 0.42f;
+		pie_DrawRoundedBox(tx, ty, tx + tw, ty + th, rgba(10, 30, 32, 235), 3.f, lost ? rgba(255, 110, 90, 240) : rgba(120, 255, 150, 240), 2.f);
+		texts->banner.render(tx + 30.f, ty + th / 2.f + static_cast<float>(iV_GetTextLineSize(font_large)) / 3.f, lost ? rgba(255, 190, 170, 255) : rgba(190, 255, 200, 255));
 	}
 	// --- (04.12.) Einheiten-Leiste: 3D-Karten der Einheiten des gewaehlten Verbands (einklappbar)
 	{
