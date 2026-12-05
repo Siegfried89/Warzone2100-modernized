@@ -6,6 +6,7 @@
 #include "lib/framework/frame.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/ivis_opengl/piepalette.h"
+#include "lib/ivis_opengl/modcamotable.h"
 #include "lib/netplay/netplay.h"
 #include "lib/widget/button.h"
 #include "lib/widget/widget.h"
@@ -50,19 +51,20 @@ public:
 		PIELIGHT c = pal_GetTeamColour(colour);
 		if (!ok) { c.byte.r /= 3; c.byte.g /= 3; c.byte.b /= 3; }
 		pie_BoxFill(x0 + 2, y0 + 2, x1 - 2, y1 - 2, c);
-		if (colour == MOD_COLOUR_DESERT_CAMO)
+		if (colour >= 0 && colour < modcamo::NUM_SCHEMES)
 		{
-			// (18.11.) Wuestentarn: kleines digitales Tarnmuster (Farben wie im Shader modcamo.glsl)
-			static const uint8_t pat[5][5] = { { 0, 1, 2, 2, 0 }, { 1, 2, 2, 1, 0 }, { 0, 1, 0, 0, 3 }, { 2, 0, 0, 1, 2 }, { 2, 1, 0, 2, 2 } };
-			static const PIELIGHT pal[4] = { { 205, 187, 149, 255 }, { 171, 149, 113, 255 }, { 128, 106, 77, 255 }, { 225, 214, 184, 255 } };
+			// (05.12.) Tarnmuster: 8x8 Ausschnitt des Musters (wie im Shader modcamo.glsl, siehe modcamo::sampleIndex)
 			const int w = std::max(1, x1 - x0 - 4), h = std::max(1, y1 - y0 - 4);
-			for (int j = 0; j < 5; ++j)
+			const int n = 8;
+			for (int j = 0; j < n; ++j)
 			{
-				for (int i = 0; i < 5; ++i)
+				for (int i = 0; i < n; ++i)
 				{
-					PIELIGHT p = pal[pat[j][i]];
+					const int k = modcamo::sampleIndex(colour, static_cast<float>(i) * 2.2f, static_cast<float>(n - j) * 2.2f);
+					const uint8_t *pc = modcamo::SCHEMES[colour].pal[k];
+					PIELIGHT p = pal_RGBA(pc[0], pc[1], pc[2], 255);
 					if (!ok) { p.byte.r /= 3; p.byte.g /= 3; p.byte.b /= 3; }
-					pie_BoxFill(x0 + 2 + i * w / 5, y0 + 2 + j * h / 5, x0 + 2 + (i + 1) * w / 5, y0 + 2 + (j + 1) * h / 5, p);
+					pie_BoxFill(x0 + 2 + i * w / n, y0 + 2 + j * h / n, x0 + 2 + (i + 1) * w / n, y0 + 2 + (j + 1) * h / n, p);
 				}
 			}
 		}
@@ -105,8 +107,10 @@ const char *colourName(int c)
 {
 	// Namen je FARBE (getPlayerColourName erwartet einen Spieler)
 	static const char *names[MOD_NUM_PLAYER_COLOURS] = {
-		N_("Green"), N_("Orange"), N_("Grey"), N_("Black"), N_("Red"), N_("Blue"), N_("Pink"), N_("Cyan"), N_("Yellow"), N_("Purple"),
-		N_("White"), N_("Bright blue"), N_("Neon green"), N_("Infrared"), N_("Ultraviolet"), N_("Brown"), N_("Desert camo"), N_("No colour") };
+		// (05.12.) Tarnmuster (modcamotable.h), 17 = keine Spielerfarbe
+		N_("Woodland"), N_("Desert tiger"), N_("Urban"), N_("Night"), N_("Rust"), N_("Navy"), N_("Flecktarn"), N_("Splinter"), N_("Chocolate chip"),
+		N_("Tiger stripes"), N_("Snow"), N_("Sky grey"), N_("Digital woodland"), N_("Danish dots"), N_("Multi-terrain"), N_("Autumn"), N_("Desert camo"),
+		N_("No colour") };
 	return (c >= 0 && c < MOD_NUM_PLAYER_COLOURS) ? gettext(names[c]) : "";
 }
 

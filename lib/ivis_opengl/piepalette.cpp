@@ -21,6 +21,7 @@
 #include "lib/framework/file.h"
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/piepalette.h"
+#include "lib/ivis_opengl/modcamotable.h"
 #include "screen.h"
 
 PIELIGHT psPalette[WZCOL_MAX];
@@ -84,6 +85,12 @@ void pal_ShutDown()
 
 PIELIGHT pal_GetTeamColour(int team)
 {
+	// MOD (05.12.): Spielerfarben 0..16 sind Tarnmuster - Oberflaeche, Karte und Minikarte zeigen ihren Mittelton (modcamotable.h)
+	if (team >= 0 && team < modcamo::NUM_SCHEMES)
+	{
+		const uint8_t *m = modcamo::SCHEMES[team].mid;
+		return PIELIGHT{ m[0], m[1], m[2], 255 };
+	}
 	PIELIGHT tcolour;
 
 	// set correct team colour based on team

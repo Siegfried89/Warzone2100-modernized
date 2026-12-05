@@ -2083,24 +2083,25 @@ const char *getPlayerColourName(int player)
 {
 	static const char *playerColors[] =
 	{
-		N_("Green"),
-		N_("Orange"),
-		N_("Grey"),
-		N_("Black"),
-		N_("Red"),
-		N_("Blue"),
-		N_("Pink"),
-		N_("Cyan"),
-		N_("Yellow"),
-		N_("Purple"),
-		N_("White"),
-		N_("Bright blue"),
-		N_("Neon green"),
-		N_("Infrared"),
-		N_("Ultraviolet"),
-		N_("Brown"),
-		N_("Desert camo"),   // MOD (18.11.): Farbe 16
-		N_("No colour"),     // MOD (04.12.): Farbe 17 - keine Spielerfarbe
+		// MOD (05.12.): Spielerfarben sind Tarnmuster (modcamotable.h), 17 = keine Spielerfarbe
+		N_("Woodland"),
+		N_("Desert tiger"),
+		N_("Urban"),
+		N_("Night"),
+		N_("Rust"),
+		N_("Navy"),
+		N_("Flecktarn"),
+		N_("Splinter"),
+		N_("Chocolate chip"),
+		N_("Tiger stripes"),
+		N_("Snow"),
+		N_("Sky grey"),
+		N_("Digital woodland"),
+		N_("Danish dots"),
+		N_("Multi-terrain"),
+		N_("Autumn"),
+		N_("Desert camo"),
+		N_("No colour"),
 	};
 	STATIC_ASSERT(MAX_PLAYERS <= ARRAY_SIZE(playerColors));
 

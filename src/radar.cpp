@@ -109,26 +109,25 @@ static std::shared_ptr<RadarWidget> pRadarWidget;
 
 PIELIGHT clanColours[] =
 {
-	// see frontend2.png for team color order.
-	// [r,g,b,a]
-	{{0, 255, 0, 255}},		// green  Player 0
-	{{255, 192, 40, 255}},          // orange Player 1
-	{{255, 255, 255, 255}},	// grey   Player 2
-	{{0, 0, 0, 255}},			// black  Player 3
-	{{255, 0, 0, 255}},		// red    Player 4
-	{{20, 20, 255, 255}},		// blue   Player 5
-	{{255, 0, 192, 255}},           // pink   Player 6
-	{{0, 255, 255, 255}},		// cyan   Player 7
-	{{255, 255, 0, 255}},           // yellow Player 8
-	{{144, 0, 255, 255}},           // purple Player 9
-	{{200, 255, 255, 255}},         // white  Player A (Should be brighter than grey, but grey is already maximum.)
-	{{128, 128, 255, 255}},         // bright blue Player B
-	{{128, 255, 128, 255}},         // neon green  Player C
-	{{128, 0, 0, 255}},             // infrared    Player D
-	{{64, 0, 128, 255}},            // ultraviolet Player E
-	{{128, 128, 0, 255}},           // brown       Player F
-	{{214, 186, 128, 255}},         // MOD: Wuestentarn (Farbe 16)
-	{{170, 170, 176, 255}},         // MOD (04.12.): keine Spielerfarbe (Farbe 17)
+	// MOD (05.12.): Spielerfarben sind Tarnmuster - Minikarte im Mittelton des Musters, etwas aufgehellt (modcamotable.h)
+	{{127, 126, 82, 255}},	// 0 Woodland
+	{{177, 147, 106, 255}},	// 1 Desert tiger
+	{{147, 147, 148, 255}},	// 2 Urban
+	{{121, 121, 125, 255}},	// 3 Night
+	{{177, 104, 64, 255}},	// 4 Rust
+	{{100, 123, 168, 255}},	// 5 Navy
+	{{124, 134, 77, 255}},	// 6 Flecktarn
+	{{129, 127, 95, 255}},	// 7 Splinter
+	{{186, 161, 121, 255}},	// 8 Chocolate chip
+	{{122, 129, 79, 255}},	// 9 Tiger stripes
+	{{218, 222, 227, 255}},	// 10 Snow
+	{{150, 163, 178, 255}},	// 11 Sky grey
+	{{127, 125, 85, 255}},	// 12 Digital woodland
+	{{117, 138, 66, 255}},	// 13 Danish dots
+	{{162, 152, 116, 255}},	// 14 Multi-terrain
+	{{150, 115, 80, 255}},	// 15 Autumn
+	{{199, 177, 139, 255}},	// 16 Desert camo
+	{{170, 170, 176, 255}},	// 17 keine Spielerfarbe
 };
 
 static PIELIGHT flashColours[] =

@@ -168,8 +168,8 @@ void main()
 	{
 		// Get mask for team colors from texture
 		float maskAlpha = texture(TextureTcmask, texCoord, WZ_MIP_LOAD_BIAS).r;
-		// MOD (18.11.): Spielerfarbe Wuestentarn - Tarnmuster statt fester Teamfarbe (modcamo.glsl)
-		vec4 tc = modCamoActive(teamcolour) ? modCamoColour(posLocal) : teamcolour;
+		// MOD (18.11./05.12.): Spielerfarben sind Tarnmuster statt fester Teamfarbe (modcamo.glsl)
+		vec4 tc = modCamoActive(teamcolour) ? modCamoColour(posLocal, teamcolour) : teamcolour;
 
 		// Apply color using grain merge with tcmask
 		if (linearLighting != 0)

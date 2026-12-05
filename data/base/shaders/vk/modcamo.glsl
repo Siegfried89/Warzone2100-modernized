@@ -1,8 +1,11 @@
-// MOD (18.11. 19:20 "Die Wuesten-Tarnfarbe der Soldaten (Hosen) bitte als neue Spielerfarbe einfuehren. Sodass dann ganze Panzerketten mit
-// dem Wuestentarn cool aussehen koennen."): Spielerfarbe 16 "Wuestentarn" = digitales Wuestentarnmuster wie die Hosen der NP-Soldaten
-// (Farben aus page-32-npsoldc.png: Sand, Hellbraun, Braun, vereinzelt helle Pixel). Die Engine meldet es mit Teamfarbe-Alpha < 0.02
-// (iIMDShape::getTeamColourForModel). Das Muster haengt am Modell (Punkt vor der Modell-Matrix): es faehrt mit, flimmert nicht und hat auf
-// allen Fahrzeugen und Gebaeuden dieselbe Pixelgroesse. In der Ferne geht es weich in den Mittelton ueber (kein Flimmern).
+// MOD: Tarnmuster als Spielerfarben.
+// (18.11. 19:20) Spielerfarbe 16 "Wuestentarn" = digitales Muster wie die Hosen der NP-Soldaten.
+// (Nutzer 05.12. 11:39 "Die Spielerfarben ab jetzt ausschliesslich die Camo-Varianten ... total unrealistische Farben wie Magenta weg ...
+// Woodland, Tiger stripes"; 11:41 Daenisches Punktmuster M/84): JEDE Spielerfarbe 0..16 ist ein Tarnmuster (Tabelle: gen_camo.py).
+// Die Engine meldet es mit Teamfarbe-Alpha 1/255, die Nummer des Musters steht im Rotanteil (iIMDShape::getTeamColourForModel).
+// Das Muster haengt am Modell (Punkt vor der Modell-Matrix): es faehrt mit, flimmert nicht und hat auf allen Fahrzeugen und Gebaeuden
+// dieselbe Groesse. Arten: 0 digital, 1 Flecken (Woodland), 2 Tigerstreifen, 3 Flecktarn, 4 Splitter, 5 Schokoladenflecken, 6 Punkte.
+// ERZEUGT von gen_camo.py - nicht von Hand aendern.
 
 float modCamoHash(vec3 q)
 {
@@ -26,37 +29,174 @@ bool modCamoActive(vec4 teamColour)
 	return teamColour.a < 0.02;
 }
 
-// p = Punkt im Modell (Modell-Einheiten)
-vec4 modCamoColour(vec3 p)
+// Palette (4 Toene), Musterart und Massstab je Spielerfarbe
+void modCamoScheme(float s, out vec3 c0, out vec3 c1, out vec3 c2, out vec3 c3, out float style, out float scale)
 {
-	const float CELL = 1.8;                      // Kantenlaenge eines Tarn-Pixels
-	const vec3 SAND = vec3(0.804, 0.733, 0.584);  // 205 187 149
-	const vec3 TAN = vec3(0.671, 0.584, 0.443);   // 171 149 113
-	const vec3 BROWN = vec3(0.502, 0.416, 0.302); // 128 106  77
-	const vec3 LIGHT = vec3(0.882, 0.839, 0.722); // 225 214 184
-	vec3 q = floor(p / CELL);
-	float big = modCamoNoise(q / 4.5 + 17.0);    // grosse Flecken
-	float mid = modCamoNoise(q / 1.9 + 3.0);     // ausgefranste Raender
-	float px = modCamoHash(q);                   // einzelne Pixel
-	float v = 0.60 * big + 0.30 * mid + 0.10 * px;
-	vec3 c = SAND;
-	if (v > 0.595)
+	if (s < 0.5)   // 0 Woodland
 	{
-		c = BROWN;
+		c0 = vec3(0.361, 0.420, 0.251); c1 = vec3(0.400, 0.302, 0.200); c2 = vec3(0.118, 0.118, 0.102); c3 = vec3(0.600, 0.561, 0.400); style = 1.0; scale = 1.00;
 	}
-	else if (v > 0.50)
+	else if (s < 1.5)   // 1 Desert tiger
 	{
-		c = TAN;
+		c0 = vec3(0.741, 0.639, 0.459); c1 = vec3(0.522, 0.380, 0.239); c2 = vec3(0.302, 0.220, 0.149); c3 = vec3(0.851, 0.780, 0.620); style = 2.0; scale = 1.00;
 	}
-	else if (px > 0.93)
+	else if (s < 2.5)   // 2 Urban
 	{
-		c = LIGHT;
+		c0 = vec3(0.659, 0.659, 0.659); c1 = vec3(0.471, 0.471, 0.478); c2 = vec3(0.282, 0.282, 0.290); c3 = vec3(0.122, 0.122, 0.129); style = 0.0; scale = 1.00;
 	}
-#ifndef MODCAMO_NO_DERIVATIVES
-	// weit weg (ein Tarn-Pixel kleiner als ein Bildpunkt): weich in den Mittelton
-	float w = length(fwidth(p)) / CELL;
-	vec3 avg = 0.52 * SAND + 0.26 * TAN + 0.20 * BROWN + 0.02 * LIGHT;
-	c = mix(c, avg, smoothstep(0.45, 1.1, w));
-#endif
+	else if (s < 3.5)   // 3 Night
+	{
+		c0 = vec3(0.200, 0.200, 0.212); c1 = vec3(0.078, 0.078, 0.090); c2 = vec3(0.302, 0.310, 0.271); c3 = vec3(0.380, 0.380, 0.400); style = 1.0; scale = 1.10;
+	}
+	else if (s < 4.5)   // 4 Rust
+	{
+		c0 = vec3(0.549, 0.302, 0.180); c1 = vec3(0.302, 0.180, 0.122); c2 = vec3(0.141, 0.110, 0.090); c3 = vec3(0.702, 0.451, 0.251); style = 1.0; scale = 1.30;
+	}
+	else if (s < 5.5)   // 5 Navy
+	{
+		c0 = vec3(0.200, 0.259, 0.380); c1 = vec3(0.349, 0.400, 0.502); c2 = vec3(0.102, 0.122, 0.180); c3 = vec3(0.502, 0.522, 0.561); style = 0.0; scale = 1.00;
+	}
+	else if (s < 6.5)   // 6 Flecktarn
+	{
+		c0 = vec3(0.522, 0.580, 0.329); c1 = vec3(0.329, 0.431, 0.220); c2 = vec3(0.420, 0.302, 0.200); c3 = vec3(0.141, 0.149, 0.110); style = 3.0; scale = 1.40;
+	}
+	else if (s < 7.5)   // 7 Splinter
+	{
+		c0 = vec3(0.549, 0.561, 0.451); c1 = vec3(0.451, 0.329, 0.231); c2 = vec3(0.302, 0.380, 0.239); c3 = vec3(0.200, 0.239, 0.161); style = 4.0; scale = 1.00;
+	}
+	else if (s < 8.5)   // 8 Chocolate chip
+	{
+		c0 = vec3(0.800, 0.722, 0.561); c1 = vec3(0.549, 0.420, 0.278); c2 = vec3(0.349, 0.251, 0.169); c3 = vec3(0.110, 0.102, 0.094); style = 5.0; scale = 1.20;
+	}
+	else if (s < 9.5)   // 9 Tiger stripes
+	{
+		c0 = vec3(0.380, 0.439, 0.259); c1 = vec3(0.502, 0.502, 0.322); c2 = vec3(0.271, 0.200, 0.141); c3 = vec3(0.102, 0.102, 0.078); style = 2.0; scale = 1.00;
+	}
+	else if (s < 10.5)   // 10 Snow
+	{
+		c0 = vec3(0.902, 0.910, 0.922); c1 = vec3(0.741, 0.761, 0.780); c2 = vec3(0.549, 0.569, 0.600); c3 = vec3(0.302, 0.310, 0.329); style = 0.0; scale = 1.00;
+	}
+	else if (s < 11.5)   // 11 Sky grey
+	{
+		c0 = vec3(0.620, 0.678, 0.741); c1 = vec3(0.478, 0.522, 0.561); c2 = vec3(0.780, 0.812, 0.839); c3 = vec3(0.322, 0.361, 0.420); style = 4.0; scale = 1.10;
+	}
+	else if (s < 12.5)   // 12 Digital woodland
+	{
+		c0 = vec3(0.361, 0.400, 0.259); c1 = vec3(0.420, 0.341, 0.239); c2 = vec3(0.580, 0.541, 0.400); c3 = vec3(0.129, 0.129, 0.110); style = 0.0; scale = 0.90;
+	}
+	else if (s < 13.5)   // 13 Danish dots
+	{
+		c0 = vec3(0.549, 0.620, 0.302); c1 = vec3(0.361, 0.451, 0.200); c2 = vec3(0.200, 0.278, 0.141); c3 = vec3(0.078, 0.090, 0.071); style = 6.0; scale = 1.30;
+	}
+	else if (s < 14.5)   // 14 Multi-terrain
+	{
+		c0 = vec3(0.620, 0.569, 0.431); c1 = vec3(0.420, 0.439, 0.302); c2 = vec3(0.451, 0.341, 0.239); c3 = vec3(0.780, 0.741, 0.620); style = 1.0; scale = 0.80;
+	}
+	else if (s < 15.5)   // 15 Autumn
+	{
+		c0 = vec3(0.451, 0.329, 0.220); c1 = vec3(0.278, 0.200, 0.141); c2 = vec3(0.620, 0.541, 0.380); c3 = vec3(0.122, 0.110, 0.090); style = 1.0; scale = 1.00;
+	}
+	else   // 16 Desert camo
+	{
+		c0 = vec3(0.804, 0.733, 0.584); c1 = vec3(0.671, 0.584, 0.443); c2 = vec3(0.502, 0.416, 0.302); c3 = vec3(0.882, 0.839, 0.722); style = 0.0; scale = 1.00;
+	}
+}
+
+// Ton 0..3 des Musters am Punkt p (Modell-Einheiten)
+float modCamoIndex(vec3 p, float style, float scale)
+{
+	float idx = 0.0;
+	// gedreht: Flecken nicht am Gitter des Modells ausgerichtet (sonst wirken sie auf ebenen Flaechen kastig)
+	vec3 rp = vec3(dot(vec3(0.732, -0.358, 0.580), p), dot(vec3(0.620, 0.702, -0.349), p), dot(vec3(-0.282, 0.616, 0.736), p));
+	if (style < 0.5)
+	{
+		// digital: Tarn-Pixel 1,8 Einheiten, grosse Flecken mit ausgefransten Raendern, einzelne helle Pixel
+		vec3 q = floor(p / (1.8 * scale));
+		float big = modCamoNoise(q / 4.5 + 17.0);
+		float mid = modCamoNoise(q / 1.9 + 3.0);
+		float px = modCamoHash(q);
+		float v = 0.60 * big + 0.30 * mid + 0.10 * px;
+		if (v > 0.595) { idx = 2.0; }
+		else if (v > 0.50) { idx = 1.0; }
+		else if (px > 0.93) { idx = 3.0; }
+	}
+	else if (style < 1.5 || (style > 4.5 && style < 5.5))
+	{
+		// Flecken (Woodland): weiche, unregelmaessige Flaechen; Schokoladenflecken: dazu kleine schwarze und helle Tupfer
+		vec3 r = rp / (9.0 * scale);
+		r += 0.45 * vec3(modCamoNoise(r * 1.7 + 40.0), modCamoNoise(r * 1.7 + 50.0), modCamoNoise(r * 1.7 + 60.0));   // ausgefranste Raender
+		float n1 = 0.70 * modCamoNoise(r + 5.3) + 0.30 * modCamoNoise(r * 2.3 + 1.7);
+		float n2 = 0.70 * modCamoNoise(r * 1.3 + 11.1) + 0.30 * modCamoNoise(r * 2.9 + 7.7);
+		if (n1 > 0.57) { idx = 1.0; }
+		if (n2 > 0.63) { idx = 2.0; }
+		if (n1 < 0.34 && n2 < 0.46) { idx = 3.0; }
+		if (style > 4.5)
+		{
+			idx = (n1 > 0.55) ? 1.0 : 0.0;
+			if (n2 > 0.66) { idx = 2.0; }
+			float h = modCamoHash(floor(rp / (1.3 * scale)));
+			float cl = modCamoNoise(rp / (5.0 * scale) + 31.0);
+			if (h > 0.90 && cl > 0.55) { idx = 3.0; }
+			else if (h < 0.06 && cl > 0.5) { idx = 0.0; }
+		}
+	}
+	else if (style < 2.5)
+	{
+		// Tigerstreifen: waagerecht gestreckte, verbogene Streifen mit dunklem Kern auf leicht wolkigem Grund
+		vec3 r = vec3(p.x / (14.0 * scale), p.y / (2.4 * scale), p.z / (14.0 * scale));
+		float warp = modCamoNoise(vec3(r.x, r.y * 0.25, r.z) + 3.1) * 2.4;
+		float stripe = modCamoNoise(vec3(r.x * 0.9 + 4.0, r.y + warp, r.z * 0.9 - 2.0));
+		float big = modCamoNoise(p / (12.0 * scale) + 21.0);
+		if (big > 0.60) { idx = 1.0; }
+		if (stripe > 0.60) { idx = 2.0; }
+		if (stripe > 0.73) { idx = 3.0; }
+	}
+	else if (style < 3.5)
+	{
+		// Flecktarn: gehaeufte kleine runde Flecken in drei Toenen
+		float m = modCamoNoise(rp / (7.0 * scale) + 8.0);
+		float a = modCamoNoise(rp / (2.0 * scale) + 2.0);
+		float b = modCamoNoise(rp / (2.0 * scale) + 31.0);
+		float c = modCamoNoise(rp / (1.6 * scale) + 57.0);
+		if (a > 0.62 && m > 0.40) { idx = 1.0; }
+		if (b > 0.66 && m < 0.62) { idx = 2.0; }
+		if (c > 0.74 && m > 0.52) { idx = 3.0; }
+	}
+	else if (style < 4.5)
+	{
+		// Splitter: schraeg geschnittene, kantige Felder, dazu feine senkrechte Regenstriche
+		float ca = 0.819, sa = 0.574;
+		vec3 sp = vec3(ca * p.x - sa * p.z, p.y, sa * p.x + ca * p.z);
+		vec3 g = floor(vec3((sp.x + 0.45 * sp.y) / (6.0 * scale), sp.y / (4.5 * scale), (sp.z - 0.30 * sp.x) / (6.0 * scale)));
+		float v = 0.65 * modCamoNoise(g * 0.6 + 1.0) + 0.35 * modCamoHash(g);
+		if (v > 0.60) { idx = 1.0; }
+		else if (v < 0.32) { idx = 2.0; }
+		float rain = fract(p.x / (1.1 * scale) + 0.31 * floor(p.z / (1.1 * scale)));
+		if (rain < 0.10 && modCamoNoise(vec3(p.x, p.y * 0.4, p.z) / (3.0 * scale) + 9.0) > 0.62) { idx = 3.0; }
+	}
+	else
+	{
+		// Punkte (daenisches M/84): dichte kleine Punkte in Dunkelgruen und Schwarz auf hellem Gruen, leicht gehaeuft
+		float m = modCamoNoise(rp / (6.0 * scale) + 4.0);
+		float a = modCamoNoise(rp / (1.7 * scale) + 1.3);
+		float b = modCamoNoise(rp / (1.7 * scale) + 23.7);
+		float c = modCamoNoise(rp / (1.3 * scale) + 51.1);
+		if (a > 0.60 - 0.10 * m) { idx = 1.0; }
+		if (b > 0.68 - 0.08 * m) { idx = 2.0; }
+		if (c > 0.76 && m > 0.35) { idx = 3.0; }
+	}
+	return idx;
+}
+
+// p = Punkt im Modell (Modell-Einheiten), teamColour = gemeldete Teamfarbe (Rotanteil = Nummer des Musters)
+vec4 modCamoColour(vec3 p, vec4 teamColour)
+{
+	vec3 c0; vec3 c1; vec3 c2; vec3 c3; float style; float scale;
+	modCamoScheme(floor(teamColour.r * 255.0 + 0.5), c0, c1, c2, c3, style, scale);
+	float idx = modCamoIndex(p, style, scale);
+	vec3 c = c0;
+	if (idx > 2.5) { c = c3; }
+	else if (idx > 1.5) { c = c2; }
+	else if (idx > 0.5) { c = c1; }
 	return vec4(c, 1.0);
 }
