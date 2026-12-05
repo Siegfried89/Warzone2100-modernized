@@ -286,10 +286,12 @@ const iIMDShapeTextures& iIMDShape::getTextures() const
 
 PIELIGHT iIMDShape::getTeamColourForModel(int team) const
 {
-	if (team == MOD_COLOUR_DESERT_CAMO)
+	if (team >= 0 && team < MOD_COLOUR_NONE)
 	{
-		// MOD (18.11.): Wuestentarn - Alpha 1/255 meldet dem Shader "Tarnmuster statt fester Farbe" (modcamo.glsl)
+		// MOD (18.11./05.12.): jede Spielerfarbe ausser "keine Farbe" ist ein Tarnmuster - Alpha 1/255 meldet dem Shader "Tarnmuster statt
+		// fester Farbe", der Rotanteil die Nummer des Musters (modcamo.glsl / modcamotable.h)
 		PIELIGHT c = pal_GetTeamColour(team);
+		c.byte.r = static_cast<uint8_t>(team);
 		c.byte.a = 1;
 		return c;
 	}
