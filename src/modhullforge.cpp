@@ -30,6 +30,7 @@
 #include "modlayer.h"
 #include "modui.h"
 #include "modwzhd.h"
+#include "modcolour.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
@@ -38,6 +39,7 @@
 #include "lib/gamelib/gtime.h"
 #include "lib/ivis_opengl/bitimage.h"
 #include "lib/ivis_opengl/imd.h"
+#include "lib/ivis_opengl/modcamotable.h"
 #include "lib/ivis_opengl/ivisdef.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/ivis_opengl/piedef.h"
@@ -286,7 +288,8 @@ std::vector<size_t> s_alBtns, s_alHullBtns, s_alLibBtns;
 bool s_alHasUndo = false;       // eine Stufe zurueck (letzte Aenderung aus der Liste)
 modcompbody::Def s_alUndo;
 std::vector<modcompbody::AnimSetInfo> s_alSets;   // eigene Saetze (beim Oeffnen und nach Aenderungen gelesen)
-constexpr float PM_X = 262, PM_Y = 158, PM_W = 206, PM_H = 176;   // Parts-Fenster (unten rechts in der Ansicht; (27.11.) hoeher: Antriebsplaetze)
+constexpr float PM_X = 262, PM_Y = 114, PM_W = 206, PM_H = 220;   // Parts-Fenster (unten rechts in der Ansicht; (27.11.) hoeher: Antriebsplaetze; (05.12.) Farben)
+constexpr float PM_DY = 44;     // (05.12.) Antriebs-Zeilen unter der Farb-Leiste
 const float SHAPE_STEPS[3] = { 0.05f, 0.10f, 0.25f };
 int s_step = 1, s_angle = 1;
 float s_yaw = 215.f, s_pitch = 24.f, s_zoom = 1.f;
@@ -1465,6 +1468,98 @@ void shapeReset()
 }
 
 void partsShow(bool on);
+
+// (Wunsch 05.12. "Alle diese Farben auch in der Hull Forge ... um damit Bodies, Propulsion und Turrets einfaerben zu koennen"):
+// eigene Farbe (Tarnmuster 0..16, 17 = keine Farbe, -1 = Spielerfarbe) fuer das gewaehlte Teil / alle Teile, den gewaehlten
+// Antriebsplatz oder den gewaehlten Waffenplatz
+bool mountSelectedHF()
+{
+	return s_selMount >= 0 && s_selMount < static_cast<int>(s_def.mounts.size());
+}
+
+/// aktuelle Farbe des Ziels; -2 = gemischt / nichts gewaehlt
+int paintOfTarget()
+{
+	if (mountSelectedHF()) { return s_def.mounts[static_cast<size_t>(s_selMount)].paint; }
+	if (s_selDrive >= 0 && s_selDrive < static_cast<int>(s_def.drives.size())) { return s_def.drives[static_cast<size_t>(s_selDrive)].paint; }
+	if (s_def.parts.empty()) { return -2; }
+	std::vector<int> idx;
+	if (s_texAll) { for (size_t i = 0; i < s_def.parts.size(); ++i) { idx.push_back(static_cast<int>(i)); } }
+	else { idx = selSet(); }
+	if (idx.empty()) { return -2; }
+	const int first = s_def.parts[static_cast<size_t>(idx[0])].paint;
+	for (int k : idx) { if (s_def.parts[static_cast<size_t>(k)].paint != first) { return -2; } }
+	return first;
+}
+
+std::string paintName(int c)
+{
+	if (c == -1) { return "player colour"; }
+	if (c == -2) { return "mixed"; }
+	return modcolour::name(c);
+}
+
+void setPaint(int c)
+{
+	std::string what;
+	if (mountSelectedHF()) { s_def.mounts[static_cast<size_t>(s_selMount)].paint = c; what = "weapon slot " + std::to_string(s_selMount + 1); }
+	else if (s_selDrive >= 0 && s_selDrive < static_cast<int>(s_def.drives.size())) { s_def.drives[static_cast<size_t>(s_selDrive)].paint = c; what = "drive " + std::to_string(s_selDrive + 1); }
+	else if (s_def.parts.empty()) { setStatus("Add a hull first.", true); return; }
+	else if (s_texAll) { for (Part &p : s_def.parts) { p.paint = c; } what = "whole hull"; }
+	else
+	{
+		const std::vector<int> idx = selSet();
+		if (idx.empty()) { setStatus("Select a part, drive or weapon slot first (or choose Whole hull).", true); return; }
+		for (int k : idx) { s_def.parts[static_cast<size_t>(k)].paint = c; }
+		what = idx.size() == 1 ? "part " + std::to_string(idx[0] + 1) : std::to_string(idx.size()) + " parts";
+	}
+	s_dirty = true;
+	setStatus(what + ": " + paintName(c));
+}
+
+/// Farbfeld-Knopf: Tarnmuster als 8x8 Ausschnitt (wie die Spielerfarben-Auswahl); Wert steht in der Beschriftung
+void paintSwatchDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
+{
+	const W_BUTTON *b = static_cast<const W_BUTTON *>(psWidget);
+	const size_t bi = static_cast<size_t>(b->UserData);
+	if (bi >= s_btns.size()) { return; }
+	const int val = std::atoi(s_btns[bi].label.c_str());
+	const int x0 = static_cast<int>(xOffset) + psWidget->x(), y0 = static_cast<int>(yOffset) + psWidget->y();
+	const int x1 = x0 + psWidget->width() - 1, y1 = y0 + psWidget->height() - 1;
+	const bool chosen = paintOfTarget() == val;
+	if (chosen) { pie_UniTransBoxFill(x0 - 2, y0 - 2, x1 + 2, y1 + 2, pal_RGBA(64, 220, 255, 90)); }
+	pie_BoxFill(x0, y0, x1, y1, pal_RGBA(8, 16, 26, 255));
+	const int scheme = val >= 0 ? val : teamColour();
+	if (scheme >= 0 && scheme < modcamo::NUM_SCHEMES)
+	{
+		const int w = std::max(1, x1 - x0 - 2), h = std::max(1, y1 - y0 - 2);
+		const int n = 6;
+		for (int j = 0; j < n; ++j)
+		{
+			for (int i = 0; i < n; ++i)
+			{
+				const int k = modcamo::sampleIndex(scheme, static_cast<float>(i) * 2.6f, static_cast<float>(n - j) * 2.6f);
+				const uint8_t *pc = modcamo::SCHEMES[scheme].pal[k];
+				pie_BoxFill(x0 + 1 + i * w / n, y0 + 1 + j * h / n, x0 + 1 + (i + 1) * w / n, y0 + 1 + (j + 1) * h / n, pal_RGBA(pc[0], pc[1], pc[2], 255));
+			}
+		}
+	}
+	else
+	{
+		// keine Farbe: blankes Metall mit rotem Strich
+		pie_BoxFill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, pal_RGBA(150, 154, 160, 255));
+		pie_BoxFill(x0 + 1, (y0 + y1) / 2, x1 - 1, y1 - 1, pal_RGBA(104, 108, 114, 255));
+		iV_Line(x0 + 2, y1 - 2, x1 - 2, y0 + 2, pal_RGBA(230, 70, 60, 255));
+	}
+	if (val == -1)
+	{
+		// Spielerfarbe: dunkler Rand mit "P"
+		const Ctx c = ctx();
+		pie_UniTransBoxFill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, pal_RGBA(0, 0, 0, 110));
+		wzText("P", x0 + (x1 - x0) / 2 - c.L(3), y0 + (y1 - y0) / 2 - c.L(5), WZCOL_WHITE, TK_SMALL, c.S);
+	}
+	iV_Box(x0, y0, x1, y1, chosen ? pal_RGBA(120, 240, 255, 255) : ((b->getState() & WBUT_HIGHLIGHT) != 0 ? WZCOL_FORM_HILITE : pal_RGBA(40, 70, 100, 255)));
+}
 void animShow(bool on);
 void alistShow(bool on);
 void shapeShow(bool on)
@@ -2039,8 +2134,9 @@ void drawBay(const Ctx &c)
 		if (b == nullptr || b->model == nullptr || b->model->displayModel() == nullptr) { continue; }
 		const glm::mat4 pw = base * AW(static_cast<int>(i));
 		const iIMDShape *flipped = modcompbody::bakedShape(p);   // (27.11.) gespiegelt, umgefaerbt und/oder geschnitten
-		if (flipped != nullptr) { pie_Draw3DShape(flipped, 0, team, WZCOL_WHITE, pie_BUTTON, 0, pw * modcompbody::partMatrix(p, false), view); }
-		else { pie_Draw3DShape(b->model->displayModel(), 0, team, WZCOL_WHITE, pie_BUTTON, 0, pw * modcompbody::partMatrix(p), view); }
+		const int pteam = p.paint >= 0 ? p.paint : team;   // (05.12.) eigene Farbe des Teils
+		if (flipped != nullptr) { pie_Draw3DShape(flipped, 0, pteam, WZCOL_WHITE, pie_BUTTON, 0, pw * modcompbody::partMatrix(p, false), view); }
+		else { pie_Draw3DShape(b->model->displayModel(), 0, pteam, WZCOL_WHITE, pie_BUTTON, 0, pw * modcompbody::partMatrix(p), view); }
 	}
 	// gewaehltes Teil: Rahmen ((27.11.) alle gewaehlten; das aktive pulsiert)
 	for (int fsel : (partSelected() ? selSet() : std::vector<int>()))
@@ -2098,7 +2194,7 @@ void drawBay(const Ctx &c)
 		const modcompbody::Drive &dr = s_def.drives[i];
 		const glm::mat4 dm = base * modcompbody::driveMatrix(dr);
 		const iIMDShape *sh = driveShape(dr);
-		drawDrive(dr, dm, team, view);   // (30.11.) fester Antrieb oder gelber Platzhalter
+		drawDrive(dr, dm, dr.paint >= 0 ? dr.paint : team, view);   // (30.11.) fester Antrieb oder gelber Platzhalter; (05.12.) eigene Farbe
 		const bool dsel = static_cast<int>(i) == s_selDrive;
 		Vector2i sp;
 		if (sh != nullptr && dsel)
@@ -2132,10 +2228,11 @@ void drawBay(const Ctx &c)
 		                     * glm::rotate(glm::mat4(1.f), glm::radians(m.roll), glm::vec3(0.f, 0.f, 1.f));
 		if (nt != nullptr)
 		{
-			pie_Draw3DShape(nt, 0, team, WZCOL_WHITE, pie_BUTTON, 0, mm, view);
+			const int mteam = m.paint >= 0 ? m.paint : team;   // (05.12.) eigene Farbe des Turms
+			pie_Draw3DShape(nt, 0, mteam, WZCOL_WHITE, pie_BUTTON, 0, mm, view);
 			glm::mat4 gm = mm;
 			if (!nt->connectors.empty()) { gm *= glm::translate(glm::mat4(1.f), glm::vec3(nt->connectors[0].xzy())); }
-			if (ng != nullptr) { pie_Draw3DShape(ng, 0, team, WZCOL_WHITE, pie_BUTTON, 0, gm, view); }
+			if (ng != nullptr) { pie_Draw3DShape(ng, 0, mteam, WZCOL_WHITE, pie_BUTTON, 0, gm, view); }
 		}
 		Vector2i sp;
 		if (!project(mbase, m.pos + glm::vec3(0.f, 3.f, 0.f), sp)) { continue; }
@@ -2412,7 +2509,15 @@ void drawScreen(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 		}
 		wzText("Colours:", c.X(PM_X + 6), c.Y(PM_Y + 36), WZCOL_TEXT_BRIGHT, TK_ROW, S);
 		wzText(fitW(col, c.L(PM_W - 64), TK_ROW, S), c.X(PM_X + 58), c.Y(PM_Y + 36), pal_RGBA(255, 226, 140, 255), TK_ROW, S);
-		if (s_texPick) { wzText("click a hull on the left", c.X(PM_X + 6), c.Y(PM_Y + 72), pal_RGBA(120, 255, 170, 255), TK_ROW, S); }
+		if (s_texPick) { wzText("click a hull on the left", c.X(PM_X + 6), c.Y(PM_Y + 70), pal_RGBA(120, 255, 170, 255), TK_ROW, S); }
+		// (05.12.) Farbe: Ziel ist der gewaehlte Waffenplatz, sonst der gewaehlte Antrieb, sonst das Teil / der ganze Rumpf
+		{
+			std::string tgt = mountSelectedHF() ? "slot " + std::to_string(s_selMount + 1) : (driveSelected() ? "drive " + std::to_string(s_selDrive + 1) : (s_texAll ? std::string("hull") : std::string("part")));
+			wzText("Paint " + tgt + ":", c.X(PM_X + 6), c.Y(PM_Y + 74 + 8), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+			const int pv = paintOfTarget();
+			wzText(fitW(pv == -2 && !mountSelectedHF() && !driveSelected() && !s_texAll && selSet().empty() ? std::string("-") : paintName(pv), c.L(PM_W - 96), TK_ROW, S),
+			       c.X(PM_X + 90), c.Y(PM_Y + 74 + 8), pal_RGBA(255, 226, 140, 255), TK_ROW, S);
+		}
 		// (27.11.) Antriebsplaetze
 		std::string dl = "Drives " + std::to_string(s_def.drives.size()) + "/" + std::to_string(modcompbody::MAX_DRIVES);
 		if (driveSelected())
@@ -2421,8 +2526,8 @@ void drawScreen(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 			dl += "   drive " + std::to_string(s_selDrive + 1) + ": " + drivePropName(sd) + ", " + bodyName(driveBodyId(sd)) + " size";
 		}
 		else if (s_def.drives.empty()) { dl += "   (none: one drive under the chassis)"; }
-		wzText(fitW(dl, c.L(PM_W - 12), TK_ROW, S), c.X(PM_X + 6), c.Y(PM_Y + 92), WZCOL_TEXT_BRIGHT, TK_ROW, S);
-		if (s_drivePick) { wzText("click a hull on the left: its drive size", c.X(PM_X + 6), c.Y(PM_Y + 144), pal_RGBA(120, 255, 170, 255), TK_ROW, S); }
+		wzText(fitW(dl, c.L(PM_W - 12), TK_ROW, S), c.X(PM_X + 6), c.Y(PM_Y + PM_DY + 92), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+		if (s_drivePick) { wzText("click a hull on the left: its drive size", c.X(PM_X + 6), c.Y(PM_Y + PM_DY + 144), pal_RGBA(120, 255, 170, 255), TK_ROW, S); }
 	}
 
 	// ---- (27.11. 23:19) Animations-Liste (Knoepfe und Zeilen-Rahmen zeichnen sich selbst darueber)
@@ -2849,29 +2954,38 @@ void buildScreen()
 			setStatus(s_texPick ? std::string("Click a hull on the left - its colours go onto ") + (s_texAll ? "all parts" : "part " + std::to_string(s_sel + 1)) + " (Esc cancels)" : "Cancelled.");
 		}, []() { return s_texPick; });
 		addBtn0(parent, PM_X + 104, PM_Y + 52, 60, 16, -1, "Own", "Back to the part's own colours", []() { s_texPick = false; setTexFrom(std::string(), std::string()); });
+		// (05.12.) Farbfelder: 17 Tarnmuster, keine Farbe, Spielerfarbe
+		for (int k = 0; k < modcamo::NUM_SCHEMES + 2; ++k)
+		{
+			const int val = k < modcamo::NUM_SCHEMES ? k : (k == modcamo::NUM_SCHEMES ? MOD_COLOUR_NONE : -1);
+			const int col = k % 10, row = k / 10;
+			auto bw = addBtn(parent, PM_X + 5 + static_cast<float>(col) * 19.8f, PM_Y + 96 + static_cast<float>(row) * 15.f, 18, 13, -1, std::to_string(val), nullptr,
+			                 [val](bool) { setPaint(val); }, nullptr, paintSwatchDisplay);
+			bw->setTip(val == -1 ? std::string("Player colour (as chosen in the menu)") : std::string(modcolour::name(val)));
+		}
 		// (Wunsch 27.11. 19:16) Antriebsplaetze: anfuegen, Groesse von einem Rumpf, kleiner/groesser
-		addBtn0(parent, PM_X + 4, PM_Y + 106, 54, 16, -1, "+ Drive", "Add a drive slot (up to 8; with drives the hull stands on them instead of one drive under the chassis)", []() { addDrive(); });
-		addBtn0(parent, PM_X + 60, PM_Y + 106, 84, 16, -1, "Size from hull...", "Then click a hull on the left: the selected drive gets its drive size (Esc cancels)", []() {
+		addBtn0(parent, PM_X + 4, PM_Y + PM_DY + 106, 54, 16, -1, "+ Drive", "Add a drive slot (up to 8; with drives the hull stands on them instead of one drive under the chassis)", []() { addDrive(); });
+		addBtn0(parent, PM_X + 60, PM_Y + PM_DY + 106, 84, 16, -1, "Size from hull...", "Then click a hull on the left: the selected drive gets its drive size (Esc cancels)", []() {
 			if (!driveSelected()) { setStatus("Select a drive first (SLOTS list or click it).", true); return; }
 			s_drivePick = !s_drivePick;
 			s_texPick = false;
 			setStatus(s_drivePick ? "Click a hull on the left - drive " + std::to_string(s_selDrive + 1) + " takes its drive size (Esc cancels)" : std::string("Cancelled."));
 		}, []() { return s_drivePick; });
-		addBtn0(parent, PM_X + 146, PM_Y + 106, 27, 16, -1, "-", "Selected drive smaller", []() { scaleDrive(1.f / 1.1f); });
-		addBtn0(parent, PM_X + 175, PM_Y + 106, 27, 16, -1, "+", "Selected drive bigger", []() { scaleDrive(1.1f); });
+		addBtn0(parent, PM_X + 146, PM_Y + PM_DY + 106, 27, 16, -1, "-", "Selected drive smaller", []() { scaleDrive(1.f / 1.1f); });
+		addBtn0(parent, PM_X + 175, PM_Y + PM_DY + 106, 27, 16, -1, "+", "Selected drive bigger", []() { scaleDrive(1.1f); });
 		// (Wunsch 30.11.) Antriebsart je Platz: frei (Unit Designer) oder fest - Ketten, Hover, Raeder ... beliebig gemischt
-		addBtn0(parent, PM_X + 4, PM_Y + 125, 66, 16, -1, "< Type", "Previous propulsion type for the selected drive (free = chosen in the Unit Designer)", []() { cycleDriveProp(-1); });
-		addBtn0(parent, PM_X + 72, PM_Y + 125, 66, 16, -1, "Type >", "Next propulsion type for the selected drive (tracks, hover, wheels ... any mix)", []() { cycleDriveProp(1); });
-		addBtn0(parent, PM_X + 140, PM_Y + 125, 62, 16, -1, "Free", "The selected drive gets its propulsion in the Unit Designer again", []() {
+		addBtn0(parent, PM_X + 4, PM_Y + PM_DY + 125, 66, 16, -1, "< Type", "Previous propulsion type for the selected drive (free = chosen in the Unit Designer)", []() { cycleDriveProp(-1); });
+		addBtn0(parent, PM_X + 72, PM_Y + PM_DY + 125, 66, 16, -1, "Type >", "Next propulsion type for the selected drive (tracks, hover, wheels ... any mix)", []() { cycleDriveProp(1); });
+		addBtn0(parent, PM_X + 140, PM_Y + PM_DY + 125, 62, 16, -1, "Free", "The selected drive gets its propulsion in the Unit Designer again", []() {
 			if (!driveSelected()) { setStatus("Select a drive first (SLOTS list or click it).", true); return; }
 			s_def.drives[static_cast<size_t>(s_selDrive)].prop.clear();
 			s_dirty = true;
 			setStatus("Drive " + std::to_string(s_selDrive + 1) + ": free - chosen in the Unit Designer");
 		});
-		addBtn0(parent, PM_X + 4, PM_Y + 157, 70, 16, -1, "Edit parts", "Back to moving and turning the parts (instead of a weapon slot or drive)", []() {
+		addBtn0(parent, PM_X + 4, PM_Y + PM_DY + 157, 70, 16, -1, "Edit parts", "Back to moving and turning the parts (instead of a weapon slot or drive)", []() {
 			s_selMount = -1; s_selDrive = -1; if (s_sel < 0 && !s_def.parts.empty()) { s_sel = 0; }
 		});
-		addBtn0(parent, PM_X + PM_W - 64, PM_Y + 157, 60, 16, -1, "Done", "Close the parts window", []() { partsShow(false); });
+		addBtn0(parent, PM_X + PM_W - 64, PM_Y + PM_DY + 157, 60, 16, -1, "Done", "Close the parts window", []() { partsShow(false); });
 		s_partsBtns.clear();
 		for (size_t k = first; k < s_btns.size(); ++k) { s_partsBtns.push_back(k); }
 	}

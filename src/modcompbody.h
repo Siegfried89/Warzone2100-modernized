@@ -79,6 +79,9 @@ struct Part
 	float cutPos = 0.f;                ///< Versatz der Schnittebene von der Mitte (Teil-Raum)
 	bool cutFlip = false;              ///< die andere Haelfte behalten
 	int group = 0;                     ///< (Wunsch 27.11. 21:27 "Parts joinen wie in Blender") Verbund-Nummer; 0 = einzeln
+	/// (Wunsch 05.12. "alle Farben auch in der Hull Forge ... Bodies, Propulsion und Turrets einfaerben"): eigene Spielerfarbe (Tarnmuster
+	/// 0..16, 17 = keine Farbe) dieses Teils; -1 = Farbe des Spielers
+	int paint = -1;
 };
 
 struct Mount
@@ -90,6 +93,7 @@ struct Mount
 	float pitch = 0.f;
 	float roll = 0.f;
 	int part = -1;                     ///< (27.11.) Teil, an dem der Platz sitzt (bewegt sich mit dessen Animation); -1 = unbekannt
+	int paint = -1;                    ///< (05.12.) eigene Farbe des Turms auf diesem Platz (wie Part::paint)
 };
 
 /// (Wunsch 27.11. 19:16 "um so eine Einheit wie den Fatboy zu machen, braeuchten wir mehrere Propulsion-Slots ... bis zu 8"): Antriebsplaetze
@@ -101,6 +105,7 @@ struct Drive
 	float scale = 1.f;                 ///< Groesse
 	std::string body;                  ///< Rumpf, dessen Laufwerk-Modelle (Groesse) es traegt; leer = Fahrgestell (Teil 0)
 	std::string prop;                  ///< (Wunsch 30.11.) fester Antrieb dieses Platzes (Antriebs-ID); leer = im Unit Designer waehlbar
+	int paint = -1;                    ///< (05.12.) eigene Farbe des Laufwerks (wie Part::paint)
 };
 
 /// Schwenkbereich der Waffen auf Verbundrumpfen: halber Winkel um die Blickrichtung des Platzes (Wunsch 23.11. 03:05: "maximal 180 Grad")
@@ -283,6 +288,10 @@ void evalAnim(const Def &d, const AnimCtx &c, std::vector<glm::mat4> &partW);
 bool animated(size_t bodyIdx);
 bool animate(size_t bodyIdx, const AnimCtx &c, std::vector<glm::mat4> &partW);
 int levelPart(size_t bodyIdx, size_t level);
+/// (05.12.) eigene Farbe (Spielerfarben-Nummer) der Modell-Ebene / des Anschlusses / des Antriebsplatzes; -1 = Farbe des Spielers
+int levelPaint(size_t bodyIdx, size_t level);
+int mountPaint(size_t bodyIdx, size_t connector);
+int drivePaint(size_t bodyIdx, size_t drive);
 int mountPart(size_t bodyIdx, size_t connector);
 
 }

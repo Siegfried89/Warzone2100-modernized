@@ -149,12 +149,12 @@ void main()
 		if (linearLighting != 0)
 		{
 			// Grain merge (neutral at 0.5) and the color multiply also run in display space, as tuned
-			vec4 blended = vec4(wzLinearToSrgb(light.rgb), light.a) + (tc - 0.5) * maskAlpha;
+			vec4 blended = modCamoBlend(vec4(wzLinearToSrgb(light.rgb), light.a), tc, maskAlpha, modCamoActive(teamcolour));
 			fragColour = vec4(wzSrgbToLinear(max(blended.rgb, vec3(0.0)) * wzLinearToSrgb(colour.rgb)), blended.a * colour.a);
 		}
 		else
 		{
-			vec4 blended = light + (tc - 0.5) * maskAlpha;
+			vec4 blended = modCamoBlend(light, tc, maskAlpha, modCamoActive(teamcolour));
 			fragColour = blended * colour;
 		}
 	}
