@@ -1509,30 +1509,23 @@ bool loadPropulsionSounds(const char *pFileName)
 	for (i = 0; i < list.size(); ++i)
 	{
 		ini.beginGroup(list[i]);
-		if (!statsGetAudioIDFromString(list[i], ini.value("szStart").toWzString(), &startID))
-		{
-			return false;
-		}
-		if (!statsGetAudioIDFromString(list[i], ini.value("szIdle").toWzString(), &idleID))
-		{
-			return false;
-		}
-		if (!statsGetAudioIDFromString(list[i], ini.value("szMoveOff").toWzString(), &moveOffID))
-		{
-			return false;
-		}
-		if (!statsGetAudioIDFromString(list[i], ini.value("szMove").toWzString(), &moveID))
-		{
-			return false;
-		}
-		if (!statsGetAudioIDFromString(list[i], ini.value("szHiss").toWzString(), &hissID))
-		{
-			return false;
-		}
-		if (!statsGetAudioIDFromString(list[i], ini.value("szShutDown").toWzString(), &shutDownID))
-		{
-			return false;
-		}
+		// MOD (05.12., SupCom-Fahrgeraeusche aus dem Mod-Paket): ein unbekannter Klang (z. B. ohne Tonausgabe sind die Mod-Klaenge aus
+		// audio.json nicht geladen) ist kein Ladefehler mehr - der Antrieb bleibt dann an dieser Stelle stumm (wie bei den Waffen)
+		const auto soundOf = [&](const char *key) {
+			int id = NO_SOUND;
+			if (!statsGetAudioIDFromString(list[i], ini.value(key).toWzString(), &id))
+			{
+				debug(LOG_WZ, "Propulsion sound %s (%s) not known for %s", ini.value(key).toWzString().toUtf8().c_str(), key, list[i].toUtf8().c_str());
+				id = NO_SOUND;
+			}
+			return id;
+		};
+		startID = soundOf("szStart");
+		idleID = soundOf("szIdle");
+		moveOffID = soundOf("szMoveOff");
+		moveID = soundOf("szMove");
+		hissID = soundOf("szHiss");
+		shutDownID = soundOf("szShutDown");
 		if (!getPropulsionType(list[i].toUtf8().c_str(), &type))
 		{
 			debug(LOG_FATAL, "Invalid Propulsion type - %s", list[i].toUtf8().c_str());
