@@ -1359,6 +1359,8 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 			const PROPULSION_STATS &dps = asPropulsionStats[prop];
 			const BODY_STATS &sb = asBodyStats[sizeBody];
 			const glm::mat4 mm = driveBase * dm;
+			const int dpaint = modcompbody::drivePaint(psDroid->asBits[COMP_BODY], di);   // MOD (05.12.): eigene Farbe des Laufwerks
+			const UDWORD dcol = dpaint >= 0 ? static_cast<UDWORD>(dpaint) : colour;
 			const iIMDBaseShape *models[2] = { nullptr, nullptr };
 			if (dps.walkerIMD != nullptr) { models[0] = dps.walkerIMD; }
 			else
@@ -1374,13 +1376,13 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 			{
 				const iIMDShape *dshape = dmodel != nullptr ? dmodel->displayModel() : nullptr;
 				if (dshape == nullptr) { continue; }
-				if (pie_Draw3DShape(dshape, modTrackFrame(psDroid, dshape, bButton), colour, brightness, pieFlag, iPieData, mm, viewMatrix, -(psDroid->heightAboveMap)))
+				if (pie_Draw3DShape(dshape, modTrackFrame(psDroid, dshape, bButton), dcol, brightness, pieFlag, iPieData, mm, viewMatrix, -(psDroid->heightAboveMap)))
 				{
 					didDrawSomething = true;
 				}
 				if (!bButton && psDroid->shieldPoints > 0)
 				{
-					pie_Draw3DShape(dshape, modTrackFrame(psDroid, dshape, bButton), colour, brightness, shieldPieFlag, iShieldPieData, mm, viewMatrix, -(psDroid->heightAboveMap));
+					pie_Draw3DShape(dshape, modTrackFrame(psDroid, dshape, bButton), dcol, brightness, shieldPieFlag, iShieldPieData, mm, viewMatrix, -(psDroid->heightAboveMap));
 				}
 			}
 		}
@@ -1500,13 +1502,15 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 		while (strImd)
 		{
 			const glm::mat4 lvlMatrix = modAnimBody ? modPartMatrix(modcompbody::levelPart(modBodyIdx, modLevel), bodyMatrix) : bodyMatrix;
-			if (drawShape(strImd, bodyAnimStart, colour, brightness, pieFlag, iPieData, lvlMatrix, viewMatrix, -(psDroid->heightAboveMap)))
+			const int lvlPaint = modcompbody::levelPaint(modBodyIdx, modLevel);   // MOD (05.12.): eigene Farbe des Teils (Hull Forge; sonst -1)
+			const UDWORD lvlCol = lvlPaint >= 0 ? static_cast<UDWORD>(lvlPaint) : colour;
+			if (drawShape(strImd, bodyAnimStart, lvlCol, brightness, pieFlag, iPieData, lvlMatrix, viewMatrix, -(psDroid->heightAboveMap)))
 			{
 				didDrawSomething = true;
 			}
 			if (!bButton && psDroid->shieldPoints > 0)
 			{
-				if (drawShape(strImd, psDroid->timeAnimationStarted, colour, brightness, shieldPieFlag, iShieldPieData, lvlMatrix, viewMatrix, -(psDroid->heightAboveMap)))
+				if (drawShape(strImd, psDroid->timeAnimationStarted, lvlCol, brightness, shieldPieFlag, iShieldPieData, lvlMatrix, viewMatrix, -(psDroid->heightAboveMap)))
 				{
 					didDrawSomething = true;
 				}
@@ -1641,6 +1645,8 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					//to skip number of VTOL_CONNECTOR_START ground unit connectors
 					size_t bodyConnectorIndex = (iConnector < VTOL_CONNECTOR_START) ? static_cast<size_t>(psDroid->modSlots.conn(i)) : iConnector + i;   // MOD (23.11. 02:16): frei belegte Plaetze
 					if (iConnector < VTOL_CONNECTOR_START) { localModelMatrix = modPartMatrix(modcompbody::mountPart(modBodyIdx, bodyConnectorIndex), localModelMatrix); }   // MOD (27.11.)
+					const int wpaint = iConnector < VTOL_CONNECTOR_START ? modcompbody::mountPaint(modBodyIdx, bodyConnectorIndex) : -1;   // MOD (05.12.): eigene Farbe des Turms (Hull Forge)
+					const UDWORD wcol = wpaint >= 0 ? static_cast<UDWORD>(wpaint) : colour;
 					if (bodyConnectorIndex < connBody->connectors.size())
 					{
 						localModelMatrix *= glm::translate(glm::vec3(connBody->connectors[bodyConnectorIndex].xzy()));
@@ -1692,13 +1698,13 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 						{
 							const iIMDBaseShape *mountBase = WEAPON_MOUNT_IMD(psDroid, i);
 							const iIMDShape *mountShape = mountBase ? mountBase->displayModel() : nullptr;
-							if (mountShape && pie_Draw3DShape(mountShape, 0, colour, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+							if (mountShape && pie_Draw3DShape(mountShape, 0, wcol, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
 							{
 								didDrawSomething = true;
 							}
 							for (int a = 0; a < armPose.nArms; ++a)
 							{
-								if (armPose.arms[a].shape && pie_Draw3DShape(armPose.arms[a].shape, 0, colour, brightness, pieFlag, iPieData,
+								if (armPose.arms[a].shape && pie_Draw3DShape(armPose.arms[a].shape, 0, wcol, brightness, pieFlag, iPieData,
 								                                             localModelMatrix * armPose.arms[a].m, viewMatrix, -localHeightAboveTerrain))
 								{
 									didDrawSomething = true;
@@ -1709,7 +1715,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 							if (gunShape)
 							{
 								const glm::mat4 gunMatrix = localModelMatrix * armPose.gun;
-								if (pie_Draw3DShape(gunShape, 0, colour, brightness, pieFlag, iPieData, gunMatrix, viewMatrix, -localHeightAboveTerrain))
+								if (pie_Draw3DShape(gunShape, 0, wcol, brightness, pieFlag, iPieData, gunMatrix, viewMatrix, -localHeightAboveTerrain))
 								{
 									didDrawSomething = true;
 								}
@@ -1735,13 +1741,13 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					/* Draw it */
 					if (psShape)
 					{
-						if (pie_Draw3DShape(psShape, 0, colour, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+						if (pie_Draw3DShape(psShape, 0, wcol, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
 						{
 							didDrawSomething = true;
 						}
 						if (!bButton && psDroid->shieldPoints > 0)
 						{
-							if (pie_Draw3DShape(psShape, 0, colour, brightness, shieldPieFlag, iShieldPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+							if (pie_Draw3DShape(psShape, 0, wcol, brightness, shieldPieFlag, iShieldPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
 							{
 								didDrawSomething = true;
 							}
@@ -1780,7 +1786,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					// We have a weapon so we draw it and a muzzle flash from weapon connector
 					if (psShape)
 					{
-						if (pie_Draw3DShape(psShape, 0, colour, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+						if (pie_Draw3DShape(psShape, 0, wcol, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
 						{
 							didDrawSomething = true;
 						}
@@ -1791,7 +1797,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 						}
 						if (!bButton && psDroid->shieldPoints > 0)
 						{
-							if (pie_Draw3DShape(psShape, 0, colour, brightness, shieldPieFlag, iShieldPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+							if (pie_Draw3DShape(psShape, 0, wcol, brightness, shieldPieFlag, iShieldPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
 							{
 								didDrawSomething = true;
 							}

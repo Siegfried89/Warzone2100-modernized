@@ -161,6 +161,20 @@ float modCamoIndex(vec3 p, float style, float scale)
 	return idx;
 }
 
+// Teamfarbe auf die Textur legen (base: Licht x Textur in Anzeige-Farben). Feste Teamfarbe: Grain Merge wie im Grundspiel. Tarnmuster
+// (05.12. "Kanonentuerme zu dunkel"): Musterfarbe, schattiert mit der Helligkeit der Textur (mittleres Grau = Musterfarbe) - mit Grain Merge
+// machten die dunklen Tarntoene (alle unter 50 % Grau) die Teamfarben-Flaechen fast schwarz
+vec4 modCamoBlend(vec4 base, vec4 tc, float mask, bool camo)
+{
+	if (!camo)
+	{
+		return base + (tc - 0.5) * mask;
+	}
+	float lum = dot(base.rgb, vec3(0.299, 0.587, 0.114));
+	vec3 lit = tc.rgb * clamp(lum * 2.2, 0.25, 1.6);
+	return vec4(mix(base.rgb, lit, mask), base.a);
+}
+
 // p = Punkt im Modell (Modell-Einheiten), teamColour = gemeldete Teamfarbe (Rotanteil = Nummer des Musters)
 vec4 modCamoColour(vec3 p, vec4 teamColour)
 {
