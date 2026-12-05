@@ -209,17 +209,6 @@ glm::ivec4 L(float x0, float y0, float x1, float y1)
 }
 
 /// Vieleck (geschlossen oder offen) aus Punkten in Rahmen-Koordinaten (-1..1) -> Linien
-void poly(std::vector<glm::ivec4> &out, float cx, float cy, float hw, float hh, std::initializer_list<float> pts, bool closed)
-{
-	std::vector<float> v(pts);
-	const size_t n = v.size() / 2;
-	for (size_t k = 0; k + 1 < n + (closed ? 1 : 0); ++k)
-	{
-		const size_t a = k, b = (k + 1) % n;
-		out.push_back(L(cx + v[a * 2] * hw, cy + v[a * 2 + 1] * hh, cx + v[b * 2] * hw, cy + v[b * 2 + 1] * hh));
-	}
-}
-
 void ellipse(std::vector<glm::ivec4> &out, float cx, float cy, float rx, float ry, int seg = 12, float a0 = 0.f, float a1 = 2.f * PI_F)
 {
 	for (int k = 0; k < seg; ++k)
@@ -230,51 +219,262 @@ void ellipse(std::vector<glm::ivec4> &out, float cx, float cy, float rx, float r
 }
 
 /// Zeichen im Rahmen (Mitte cx/cy, halbe Breite/Hoehe des Innenraums)
-void glyph(std::vector<glm::ivec4> &o, Glyph g, float cx, float cy, float hw, float hh)
+// (05.12. Nutzer: "Jetzt nur noch die Symbole" - Mayday-Briefing): kleine Piktogramme wie im Mayday-Einsatzbriefing - eigene weiss, Feinde
+// rot mit Schein, flaechig mit dunklen Innenlinien, direkt auf dem Gelaende stehend. '#' = Farbe, 'o' = dunkle Linie, '.' = frei.
+// (Eigene Nachzeichnungen nach dem Briefing-Bildschirm; die Original-Symbole liefert der Nutzer spaeter nach.)
+struct Pix { int w, h; const char *const *rows; };
+#define MODCQ_PIX(name, ...) const char *const name##_rows[] = {__VA_ARGS__}; \
+	const Pix name = {static_cast<int>(std::char_traits<char>::length(name##_rows[0])), static_cast<int>(sizeof(name##_rows) / sizeof(name##_rows[0])), name##_rows};
+MODCQ_PIX(P_SOLDIER,
+	"......##........",
+	".....####.......",
+	".....#oo#.......",
+	"......##........",
+	"....######......",
+	"...########.....",
+	"...#o####o######",
+	"...#o####o######",
+	"...########.....",
+	"....###o##......",
+	"....##..##......",
+	"....##..##......",
+	"...###..###.....")
+MODCQ_PIX(P_TANK,
+	"......######....",
+	"#############...",
+	"......#######...",
+	"..############..",
+	".##############.",
+	".#o#o#o#o#o#o##.",
+	".##############.",
+	"..############..")
+MODCQ_PIX(P_ARTY,
+	"............###.",
+	"..........###...",
+	"........###.....",
+	"......###.......",
+	"...######.......",
+	"..########......",
+	".##########.....",
+	".#o#o#o#o##.....",
+	"..########......")
+MODCQ_PIX(P_AA,
+	"...#.....#......",
+	"....#.....#.....",
+	".....#.....#....",
+	"......######....",
+	".....#######....",
+	"..############..",
+	".##############.",
+	".#o#o#o#o#o#o##.",
+	"..############..")
+MODCQ_PIX(P_AIR,
+	".......##.......",
+	".......##.......",
+	"......####......",
+	"..############..",
+	"################",
+	".......##.......",
+	".......##.......",
+	".....######.....",
+	"......####......")
+MODCQ_PIX(P_UNKNOWN,
+	".....######.....",
+	"....##....##....",
+	"..........##....",
+	".........##.....",
+	"........##......",
+	".......##.......",
+	".......##.......",
+	"................",
+	".......##.......")
+MODCQ_PIX(P_HQ,
+	".......#........",
+	".......#........",
+	".....#####......",
+	".....#ooo#......",
+	".....#####......",
+	".....#ooo#......",
+	"....#######.....",
+	"....#ooooo#.....",
+	"..###########...",
+	".#############..",
+	".######o######..",
+	".######o######..")
+MODCQ_PIX(P_FACTORY,
+	"......#..#......",
+	"......#..#......",
+	".....######.....",
+	"....########....",
+	"...##########...",
+	"..############..",
+	"..############..",
+	".######oo######.",
+	".#####oooo#####.",
+	".#####oooo#####.")
+MODCQ_PIX(P_HANGAR,
+	"..........#.#...",
+	"..........#.#...",
+	"...##########...",
+	"..############..",
+	".#####oooo#####.",
+	".####oooooo####.",
+	".###oooooooo###.",
+	".###oooooooo###.",
+	"####oooooooo####")
+MODCQ_PIX(P_SENSOR,
+	"..##........##..",
+	"...##......##...",
+	"....########....",
+	".....######.....",
+	"......####......",
+	".......##.......",
+	".......##.......",
+	"......####......",
+	".....######.....",
+	"....########....")
+MODCQ_PIX(P_FIRE,
+	"................",
+	"......#######...",
+	"#############...",
+	"......#######...",
+	"...##########...",
+	"..############..",
+	".######oo######.",
+	".#####oooo#####.",
+	"################")
+MODCQ_PIX(P_TOWN,
+	"...##...........",
+	"..####....####..",
+	".######...#oo#..",
+	"########..####..",
+	".#o##o#...#oo#..",
+	".######.######..",
+	".#o##o#.#o##o#..",
+	".######.######..")
+MODCQ_PIX(P_NUKE,
+	".......##.......",
+	"......####......",
+	"......#oo#......",
+	"......####......",
+	"......####......",
+	"......####......",
+	".....######.....",
+	"..############..",
+	".##oooooooooo##.",
+	".##############.")
+MODCQ_PIX(P_SAT,
+	"#####..##..#####",
+	"#o#o#.####.#o#o#",
+	"#####o####o#####",
+	"#o#o#.####.#o#o#",
+	"#####..##..#####",
+	".......##.......",
+	"......####......")
+MODCQ_PIX(P_LAB,
+	".......#........",
+	"......###.......",
+	"....#######.....",
+	"...##ooooo##....",
+	"..###########...",
+	"..#o#o#o#o#o#...",
+	".#############..",
+	".######o######..",
+	".######o######..")
+MODCQ_PIX(P_RESCUE,
+	".....######.....",
+	".....##oo##.....",
+	".....##oo##.....",
+	"..####oooo####..",
+	"..#oooooooooo#..",
+	"..#oooooooooo#..",
+	"..####oooo####..",
+	".....##oo##.....",
+	".....##oo##.....",
+	".....######.....")
+MODCQ_PIX(P_CONVOY,
+	"..........####..",
+	"#########.#oo##.",
+	"#########.#####.",
+	"################",
+	"################",
+	".#o#.....#o#.#o#")
+MODCQ_PIX(P_PILOT,
+	"...##########...",
+	".##############.",
+	"#o....o##o....o#",
+	".#....#..#....#.",
+	"..#...#..#...#..",
+	"...#..#..#..#...",
+	"....#.#..#.#....",
+	"......####......",
+	".......##.......",
+	"......#..#......")
+#undef MODCQ_PIX
+
+const Pix &pixFor(Glyph g)
 {
 	switch (g)
 	{
-	case G_INF: poly(o, cx, cy, hw, hh, {-1, -1, 1, 1}, false); poly(o, cx, cy, hw, hh, {-1, 1, 1, -1}, false); break;
-	case G_ARMOUR: ellipse(o, cx, cy, hw * 0.7f, hh * 0.5f); break;
-	case G_ARTY: for (int k = -1; k <= 1; ++k) { o.push_back(L(cx - hh * 0.25f, cy + static_cast<float>(k), cx + hh * 0.25f, cy + static_cast<float>(k))); } break;
-	case G_AA: ellipse(o, cx, cy + hh * 0.9f, hw * 0.75f, hh * 1.1f, 8, PI_F, 2.f * PI_F); break;
-	case G_MIXED: poly(o, cx, cy, hw, hh, {-1, -1, 1, 1}, false); poly(o, cx, cy, hw, hh, {-1, 1, 1, -1}, false); ellipse(o, cx, cy, hw * 0.6f, hh * 0.45f); break;
-	case G_AIR: poly(o, cx, cy, hw, hh, {-0.8f, -0.55f, 0.8f, 0.55f, 0.8f, -0.55f, -0.8f, 0.55f}, true); break;
-	case G_UNKNOWN: ellipse(o, cx, cy - hh * 0.35f, hw * 0.3f, hh * 0.35f, 6, -PI_F, 0.5f * PI_F); o.push_back(L(cx, cy, cx, cy + hh * 0.35f)); o.push_back(L(cx, cy + hh * 0.7f, cx, cy + hh * 0.85f)); break;
-	case G_BASE: o.push_back(L(cx - hw * 0.5f, cy + hh * 0.9f, cx - hw * 0.5f, cy - hh * 0.9f)); poly(o, cx, cy, hw, hh, {-0.5f, -0.9f, 0.7f, -0.45f, -0.5f, 0.0f}, false); break;
-	case G_SENSOR: ellipse(o, cx, cy - hh * 0.1f, hw * 0.6f, hh * 0.55f, 6, 0.15f * PI_F, 0.85f * PI_F); o.push_back(L(cx, cy + hh * 0.3f, cx, cy + hh * 0.9f)); o.push_back(L(cx, cy + hh * 0.3f, cx + hw * 0.35f, cy - hh * 0.6f)); break;
-	case G_FIRE: ellipse(o, cx, cy, hh * 0.7f, hh * 0.7f, 10); o.push_back(L(cx - hh, cy, cx + hh, cy)); o.push_back(L(cx, cy - hh, cx, cy + hh)); break;
-	case G_AIRBASE: o.push_back(L(cx, cy - hh * 0.95f, cx, cy + hh * 0.95f)); poly(o, cx, cy, hw, hh, {-0.9f, 0.05f, 0.0f, -0.35f, 0.9f, 0.05f}, false); poly(o, cx, cy, hw, hh, {-0.35f, 0.9f, 0.0f, 0.7f, 0.35f, 0.9f}, false); break;
-	case G_TOWN: poly(o, cx - hw * 0.45f, cy, hw * 0.4f, hh, {-1, 0.9f, -1, -0.1f, 0, -0.8f, 1, -0.1f, 1, 0.9f}, false); poly(o, cx + hw * 0.45f, cy, hw * 0.4f, hh, {-1, 0.9f, -1, -0.4f, 1, -0.4f, 1, 0.9f}, false); break;
-	case G_NUKE: ellipse(o, cx, cy, hh * 0.2f, hh * 0.2f, 6); for (int k = 0; k < 3; ++k) { const float a = -PI_F / 2.f + static_cast<float>(k) * 2.f * PI_F / 3.f; ellipse(o, cx, cy, hh * 0.85f, hh * 0.85f, 3, a - 0.45f, a + 0.45f); o.push_back(L(cx + std::cos(a - 0.45f) * hh * 0.35f, cy + std::sin(a - 0.45f) * hh * 0.35f, cx + std::cos(a - 0.45f) * hh * 0.85f, cy + std::sin(a - 0.45f) * hh * 0.85f)); o.push_back(L(cx + std::cos(a + 0.45f) * hh * 0.35f, cy + std::sin(a + 0.45f) * hh * 0.35f, cx + std::cos(a + 0.45f) * hh * 0.85f, cy + std::sin(a + 0.45f) * hh * 0.85f)); } break;
-	case G_SAT: poly(o, cx, cy, hw, hh, {-0.2f, -0.35f, 0.2f, -0.35f, 0.2f, 0.35f, -0.2f, 0.35f}, true); poly(o, cx, cy, hw, hh, {-0.95f, -0.25f, -0.35f, -0.25f, -0.35f, 0.25f, -0.95f, 0.25f}, true); poly(o, cx, cy, hw, hh, {0.35f, -0.25f, 0.95f, -0.25f, 0.95f, 0.25f, 0.35f, 0.25f}, true); break;
-	case G_HQ:
-	{
-		std::vector<float> s;
-		for (int k = 0; k < 10; ++k) { const float a = -PI_F / 2.f + static_cast<float>(k) * PI_F / 5.f, r = (k % 2) ? 0.42f : 1.f; s.push_back(std::cos(a) * r * hh / hw); s.push_back(std::sin(a) * r); }
-		for (size_t k = 0; k < 10; ++k) { const size_t b = (k + 1) % 10; o.push_back(L(cx + s[k * 2] * hw, cy + s[k * 2 + 1] * hh, cx + s[b * 2] * hw, cy + s[b * 2 + 1] * hh)); }
-		break;
-	}
-	case G_LAB:   // Forschungsbasis: Kolben
-		o.push_back(L(cx - hw * 0.18f, cy - hh * 0.85f, cx - hw * 0.18f, cy - hh * 0.2f)); o.push_back(L(cx + hw * 0.18f, cy - hh * 0.85f, cx + hw * 0.18f, cy - hh * 0.2f));
-		poly(o, cx, cy, hw, hh, {-0.18f, -0.2f, -0.7f, 0.85f, 0.7f, 0.85f, 0.18f, -0.2f}, false);
-		o.push_back(L(cx - hw * 0.45f, cy + hh * 0.35f, cx + hw * 0.45f, cy + hh * 0.35f));
-		break;
-	case G_RESCUE: o.push_back(L(cx - hh * 0.8f, cy, cx + hh * 0.8f, cy)); o.push_back(L(cx, cy - hh * 0.8f, cx, cy + hh * 0.8f)); o.push_back(L(cx - hh * 0.8f, cy + 1, cx + hh * 0.8f, cy + 1)); o.push_back(L(cx + 1, cy - hh * 0.8f, cx + 1, cy + hh * 0.8f)); break;
-	case G_CONVOY: poly(o, cx, cy, hw, hh, {-0.9f, 0.4f, -0.9f, -0.5f, 0.3f, -0.5f, 0.3f, 0.4f}, true); poly(o, cx, cy, hw, hh, {0.3f, -0.2f, 0.75f, -0.2f, 0.9f, 0.1f, 0.9f, 0.4f, 0.3f, 0.4f}, false); ellipse(o, cx - hw * 0.55f, cy + hh * 0.6f, hh * 0.2f, hh * 0.2f, 6); ellipse(o, cx + hw * 0.55f, cy + hh * 0.6f, hh * 0.2f, hh * 0.2f, 6); break;
-	case G_PILOT: ellipse(o, cx, cy - hh * 0.1f, hw * 0.75f, hh * 0.7f, 8, PI_F, 2.f * PI_F); poly(o, cx, cy, hw, hh, {-0.75f, -0.1f, 0.0f, 0.8f, 0.75f, -0.1f}, false); o.push_back(L(cx, cy - hh * 0.1f, cx, cy + hh * 0.8f)); break;
-	default: break;
+	case G_INF: return P_SOLDIER;
+	case G_ARMOUR: case G_MIXED: return P_TANK;
+	case G_ARTY: return P_ARTY;
+	case G_AA: return P_AA;
+	case G_AIR: return P_AIR;
+	case G_HQ: return P_HQ;
+	case G_BASE: return P_FACTORY;
+	case G_AIRBASE: return P_HANGAR;
+	case G_SENSOR: return P_SENSOR;
+	case G_FIRE: return P_FIRE;
+	case G_TOWN: return P_TOWN;
+	case G_NUKE: return P_NUKE;
+	case G_SAT: return P_SAT;
+	case G_LAB: return P_LAB;
+	case G_RESCUE: return P_RESCUE;
+	case G_CONVOY: return P_CONVOY;
+	case G_PILOT: return P_PILOT;
+	default: return P_UNKNOWN;
 	}
 }
 
-void lineDashed(std::vector<glm::ivec4> &o, float x0, float y0, float x1, float y1, float dash)
+/// Piktogramm zeichnen, unten mittig auf (cx, by); px = Bildpunktgroesse. Erst Schein/Schatten, dann Flaeche, dann dunkle Linien
+/// (waagerechte Laeufe gleicher Farbe als ein Kasten - wenige Zeichenaufrufe)
+void drawPix(const Pix &pc, float cx, float by, float px, PIELIGHT body, PIELIGHT glow, int alpha)
 {
-	const float len = std::hypot(x1 - x0, y1 - y0);
-	const int n = std::max(1, static_cast<int>(len / dash));
-	for (int k = 0; k < n; k += 2)
+	const float x0 = cx - static_cast<float>(pc.w) * px * 0.5f, y0 = by - static_cast<float>(pc.h) * px;
+	for (int pass = 0; pass < 3; ++pass)
 	{
-		const float a = static_cast<float>(k) / static_cast<float>(n), b = std::min(1.f, static_cast<float>(k + 1) / static_cast<float>(n));
-		o.push_back(L(x0 + (x1 - x0) * a, y0 + (y1 - y0) * a, x0 + (x1 - x0) * b, y0 + (y1 - y0) * b));
+		for (int r = 0; r < pc.h; ++r)
+		{
+			const char *row = pc.rows[r];
+			int c = 0;
+			while (c < pc.w)
+			{
+				const char ch = row[c];
+				int e = c + 1;
+				const bool solid = ch == '#' || ch == 'o';
+				if (pass < 2)
+				{
+					if (!solid) { c = e; continue; }
+					while (e < pc.w && (row[e] == '#' || row[e] == 'o')) { ++e; }
+				}
+				else
+				{
+					if (ch != 'o') { c = e; continue; }
+					while (e < pc.w && row[e] == 'o') { ++e; }
+				}
+				const float ax = x0 + static_cast<float>(c) * px, bx = x0 + static_cast<float>(e) * px;
+				const float ay = y0 + static_cast<float>(r) * px, byy = ay + px;
+				if (pass == 0)
+				{
+					const float g = std::max(1.f, px * 0.8f);   // Schein (Feind rot) bzw. dunkler Rand
+					pie_UniTransBoxFill(ax - g, ay - g, bx + g, byy + g, withAlpha(glow, glow.byte.a * alpha / 255));
+				}
+				else if (pass == 1) { pie_UniTransBoxFill(ax, ay, bx, byy, withAlpha(body, alpha)); }
+				else { pie_UniTransBoxFill(ax, ay, bx, byy, col(10, 14, 10, alpha)); }
+				c = e;
+			}
+		}
 	}
 }
 
@@ -333,63 +533,28 @@ void drawSymbol(const Proj &p, const Placed &pl, float sc)
 		ar.push_back(L(bx, by, bx - ux * hs + uy * hs * 0.6f, by - uy * hs - ux * hs * 0.6f));
 		iV_Lines(ar, withAlpha(c, 230));
 	}
-	const float stem = 13.f * sc, hw = 11.f * sc, hh = 7.5f * sc;
-	const float cx = gx, cy = gy - stem - hh;
-	// Stiel mit Fusspunkt
-	o.push_back(L(gx, gy, gx, cy + hh)); o.push_back(L(gx - 2.f * sc, gy, gx + 2.f * sc, gy));
-	// dunkler Grund hinter dem Zeichen
-	if (s.frame == F_HOSTILE)
+	// Mayday-Piktogramm(e) direkt auf dem Boden: eigene weiss, Feinde rot mit rotem Schein, sonstige in ihrer Farbe;
+	// Verbandsgroesse = Anzahl der Figuren (Kompanie 1, Regiment 2, Brigade/Division 3), nicht aufgeklaert = blass und flackernd
+	const Pix &pc = pixFor(s.glyph);
+	const float px = std::max(1.f, 1.5f * sc);
+	PIELIGHT body = s.colour, glow = col(0, 0, 0, 150);
+	if (s.frame == F_FRIEND) { body = col(238, 242, 236, 255); glow = col(0, 0, 0, 150); }
+	else if (s.frame == F_HOSTILE) { body = col(236, 46, 34, 255); glow = col(255, 40, 20, 45); }
+	int alpha = 255;
+	if (s.unconfirmed) { alpha = 120 + static_cast<int>(60.f * std::sin(static_cast<float>(realTime) / 260.f)); }
+	const int figures = s.installation ? 1 : (s.echelon >= 3 ? 3 : std::max(1, s.echelon));
+	const float step = static_cast<float>(pc.w) * px * 0.62f;
+	for (int k = figures - 1; k >= 0; --k)   // hinten zuerst
 	{
-		std::vector<glm::ivec4> fill;
-		const float r = hh * 1.6f;
-		for (float yy = -r + 1; yy < r; yy += 1.f) { const float w = (r - std::abs(yy)) * (hw / hh) * 0.95f; fill.push_back(L(cx - w, cy + yy, cx + w, cy + yy)); }
-		iV_Lines(fill, col(0, 10, 4, 215));
+		const float off = (static_cast<float>(k) - static_cast<float>(figures - 1) / 2.f);
+		const float fx = gx + off * step, fy = gy - (figures > 1 ? (k % 2) * 3.f * sc : 0.f);
+		drawPix(pc, fx, fy, px, body, glow, alpha);
 	}
-	else { pie_UniTransBoxFill(cx - hw, cy - hh, cx + hw, cy + hh, col(0, 10, 4, 215)); }
-	// Rahmen
-	if (s.frame == F_HOSTILE)
-	{
-		const float r = hh * 1.6f, rw = r * (hw / hh) * 0.95f;
-		const float P[4][2] = {{cx, cy - r}, {cx + rw, cy}, {cx, cy + r}, {cx - rw, cy}};
-		for (int k = 0; k < 4; ++k)
-		{
-			const float *a = P[k], *b = P[(k + 1) % 4];
-			if (s.unconfirmed) { lineDashed(o, a[0], a[1], b[0], b[1], 3.f * sc); } else { o.push_back(L(a[0], a[1], b[0], b[1])); }
-		}
-		if (s.installation) { o.push_back(L(cx - rw * 0.35f, cy - r * 0.65f - 3.f * sc, cx + rw * 0.35f, cy - r * 0.65f - 3.f * sc)); }
-		glyph(o, s.glyph, cx, cy, hw * 0.55f, hh * 0.62f);
-	}
-	else
-	{
-		const float P[4][2] = {{cx - hw, cy - hh}, {cx + hw, cy - hh}, {cx + hw, cy + hh}, {cx - hw, cy + hh}};
-		for (int k = 0; k < 4; ++k)
-		{
-			const float *a = P[k], *b = P[(k + 1) % 4];
-			if (s.unconfirmed) { lineDashed(o, a[0], a[1], b[0], b[1], 3.f * sc); } else { o.push_back(L(a[0], a[1], b[0], b[1])); }
-		}
-		if (s.installation) { pie_UniTransBoxFill(cx - hw * 0.4f, cy - hh - 3.f * sc, cx + hw * 0.4f, cy - hh, c); }
-		glyph(o, s.glyph, cx, cy, hw * 0.78f, hh * 0.72f);
-	}
-	// Staerke-Striche (I / III / X / XX)
-	if (s.echelon > 0)
-	{
-		const float ey = cy - hh * (s.frame == F_HOSTILE ? 1.6f : 1.f) - 3.f * sc - (s.installation ? 3.f * sc : 0.f);
-		const float t = 4.f * sc;
-		auto bar = [&](float x) { o.push_back(L(x, ey, x, ey - t)); };
-		auto cross = [&](float x) { o.push_back(L(x - t * 0.5f, ey, x + t * 0.5f, ey - t)); o.push_back(L(x - t * 0.5f, ey - t, x + t * 0.5f, ey)); };
-		switch (s.echelon)
-		{
-		case 1: bar(cx); break;
-		case 2: bar(cx - 3.f * sc); bar(cx); bar(cx + 3.f * sc); break;
-		case 3: cross(cx); break;
-		default: cross(cx - 3.f * sc); cross(cx + 3.f * sc); break;
-		}
-	}
-	iV_Lines(o, c);
+	const float cx = gx, hw = std::max(static_cast<float>(pc.w) * px * 0.5f, step * static_cast<float>(figures) * 0.5f);
 	// Staerke-Balken
 	if (s.strength < 100)
 	{
-		const float by = cy + hh * (s.frame == F_HOSTILE ? 1.6f : 1.f) + 2.f * sc;
+		const float by = gy + 2.f * sc;
 		pie_UniTransBoxFill(cx - hw, by, cx + hw, by + 2.f * sc, col(30, 30, 30, 220));
 		const float f = std::clamp(static_cast<float>(s.strength) / 100.f, 0.f, 1.f);
 		pie_UniTransBoxFill(cx - hw, by, cx - hw + 2.f * hw * f, by + 2.f * sc, f > 0.5f ? col(90, 230, 90, 240) : (f > 0.25f ? col(240, 200, 60, 240) : col(240, 70, 50, 240)));
