@@ -72,6 +72,9 @@
 #include <ctime>
 #include <map>
 #include <cmath>
+#include <deque>
+#include <random>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -3084,7 +3087,7 @@ void putStruct(STRUCTURE_STATS *st, int tx, int ty, uint16_t dir, unsigned playe
 // WZ), Baracken usw."): statt der zusammengewuerfelten Startbasis der Karte steht der Stuetzpunkt als Vorlage aus dem Schlachtplan -
 // Hauptquartier = "Betonbasis: Festung", jeder andere Stuetzpunkt = "Betonbasis: Bunkerring" (Hardcrete, Bauwerke nach Technikstufe);
 // dazu eine Landezone wie in der Kampagne (3x3 Landefeld mit Lichtern), Flugleitturm und Baracken. Bohrtuerme der Karte bleiben stehen.
-constexpr int TPL_BUNKER_RING = 8, TPL_FORTRESS = 9;
+bool s_kindDone[MAX_PLAYERS] = {};   // (05.12.) das Bauwerk der Basenart steht schon im Innenhof (Stuetzpunkt-Erzeuger)
 
 /// Bauwerk mit Mittelpunkt (Welt) aufstellen, wenn seine Grundflaeche frei ist
 bool putAtWorld(STRUCTURE_STATS *st, const Vector2i &world, uint16_t dir, unsigned player)
@@ -3098,24 +3101,6 @@ bool putAtWorld(STRUCTURE_STATS *st, const Vector2i &world, uint16_t dir, unsign
 }
 
 Vector2i planWorld(const Vector2i &t) { return Vector2i(t.x * DIST_TILE + DIST_TILE / 2, t.y * DIST_TILE + DIST_TILE / 2); }
-
-void placePlan(const std::vector<modbuild::Placement> &plan, unsigned player)
-{
-	for (const modbuild::Placement &p : plan)
-	{
-		if (p.stats == nullptr) { continue; }
-		if (!p.line) { putAtWorld(p.stats, planWorld(p.tile), static_cast<uint16_t>(p.direction), player); continue; }
-		const int dx = (p.tile2.x > p.tile.x) - (p.tile2.x < p.tile.x), dy = (p.tile2.y > p.tile.y) - (p.tile2.y < p.tile.y);
-		const uint16_t dir = dx != 0 ? 0 : 0x4000;
-		Vector2i t = p.tile;
-		for (int guard = 0; guard < 256; ++guard)
-		{
-			putAtWorld(p.stats, planWorld(t), dir, player);
-			if (t == p.tile2) { break; }
-			t += Vector2i(dx, dy);
-		}
-	}
-}
 
 /// Hauptquartier eines Spielers (Weltmitte), (-1, -1) ohne
 Vector2i hqWorldOf(unsigned player)
@@ -3159,45 +3144,432 @@ bool paintLandingZone(int cx, int cy)
 	return true;
 }
 
-/// Stuetzpunkt-Vorlage fuer den Spieler aufstellen; gibt die Mitte (Kachel) zurueck oder (-1, -1)
-Vector2i placeTemplateBase(int tpl, int tech, unsigned player, bool own)
+/// (Nutzer 05.12. "viele Oelquellen auf der Map sind den Basen im Weg"): Oelquellen samt Bohrtuermen im Grundriss der Vorlage (Halbmesser
+/// belt Plan-Kacheln um die Mitte) auf dem Strahl von der Mitte nach aussen knapp vor den Guertel verlegen (freies, befahrbares Feld)
+void relocateOil(const Vector2i &centre, int belt)
+{
+	if (oilResFeature == nullptr) { return; }
+	const int half = (belt + 1) * DIST_TILE;
+	auto inside = [&](const Position &p) { return std::abs(p.x - centre.x) <= half && std::abs(p.y - centre.y) <= half; };
+	// Bohrtuerme abbauen (die Oelquelle kommt zurueck), Besitzer merken
+	std::vector<std::pair<Vector2i, std::pair<unsigned, STRUCTURE_STATS *>>> derricks;
+	for (unsigned pl = 0; pl < MAX_PLAYERS; ++pl)
+	{
+		std::vector<STRUCTURE *> rm;
+		for (STRUCTURE *st : gameWorld.objects.structures[pl])
+		{
+			if (st != nullptr && !st->died && st->pStructureType->type == REF_RESOURCE_EXTRACTOR && inside(st->pos)) { rm.push_back(st); }
+		}
+		for (STRUCTURE *st : rm)
+		{
+			derricks.push_back({ map_coord(st->pos.xy()), { pl, st->pStructureType } });
+			removeStruct(st, true, gameWorld);
+		}
+	}
+	std::vector<FEATURE *> oils;
+	for (FEATURE *f : gameWorld.objects.features[0])
+	{
+		if (f != nullptr && !f->died && f->psStats->subType == FEAT_OIL_RESOURCE && inside(f->pos)) { oils.push_back(f); }
+	}
+	int moved = 0;
+	for (FEATURE *f : oils)
+	{
+		const Vector2i from = map_coord(f->pos.xy());
+		const int dx = f->pos.x - centre.x, dy = f->pos.y - centre.y;
+		const int cheb = std::max(1, std::max(std::abs(dx), std::abs(dy)));
+		const Vector2i perp = std::abs(dx) >= std::abs(dy) ? Vector2i(0, 1) : Vector2i(1, 0);
+		Vector2i to(-1, -1);
+		for (int k = belt + 2; k <= belt + 7 && to.x < 0; ++k)
+		{
+			const float sc = static_cast<float>(k * DIST_TILE) / static_cast<float>(cheb);
+			const Vector2i w(centre.x + static_cast<int>(std::lround(static_cast<float>(dx) * sc)), centre.y + static_cast<int>(std::lround(static_cast<float>(dy) * sc)));
+			for (int sh : { 0, 1, -1, 2, -2, 3, -3 })
+			{
+				const Vector2i t = map_coord(w) + perp * sh;
+				if (areaFree(t.x - 1, t.y - 1, t.x + 1, t.y + 1)) { to = t; break; }
+			}
+		}
+		if (to.x < 0) { continue; }
+		removeFeature(f, gameWorld);
+		buildFeature(gameWorld, oilResFeature, static_cast<UDWORD>(world_coord(to.x) + TILE_UNITS / 2), static_cast<UDWORD>(world_coord(to.y) + TILE_UNITS / 2), false);
+		for (const auto &d : derricks)
+		{
+			if (d.first == from) { putStruct(d.second.second, to.x, to.y, 0, d.second.first); }
+		}
+		++moved;
+	}
+	if (moved > 0) { debug(LOG_INFO, "Eroberungskarte: %d Oelquellen aus dem Grundriss verlegt", moved); }
+}
+
+/// (05.12.) Bauteil einer Basenart: linke obere Kachel relativ zur Mitte (Rasterkacheln)
+struct KindPiece { STRUCTURE_STATS *st; int dx, dy; uint16_t dir; };
+
+std::vector<KindPiece> kindPieces(int kind, int tech, int owner)
+{
+	std::vector<KindPiece> v;
+	auto put = [&v](STRUCTURE_STATS *st, int dx, int dy, uint16_t dir) { if (st != nullptr) { v.push_back({ st, dx, dy, dir }); } };
+	switch (kind)
+	{
+	case BK_FIRE:
+	{
+		STRUCTURE_STATS *gun = tech >= 3 ? structByName({"Emplacement-HvART-pit", "Emplacement-MdART-pit", "Emplacement-Rocket06-IDF", "Emplacement-MortarPit01"})
+		                                 : (tech == 2 ? structByName({"Emplacement-Rocket06-IDF", "Emplacement-MortarPit01"}) : structByName({"Emplacement-MortarPit01"}));
+		for (int dy = -1; dy <= 0; ++dy) { for (int dx = -1; dx <= 0; ++dx) { put(gun, dx, dy, 0); } }
+		// (Nutzer 04.12. 19:49 "Fuer Artillerie-Basen mit T3 auch die Hardcrete-Mauern verwenden, aber nur mit 1 Ring")
+		STRUCTURE_STATS *wall = tech >= 3 ? structByName({"A0HardcreteMk1Wall"}) : structByName({"A0MaydayWall", "A0HardcreteMk1Wall"});
+		STRUCTURE_STATS *gate = tech >= 3 ? structByName({"A0HardcreteMk1Gate"}) : structByName({"A0MaydayGate", "A0HardcreteMk1Gate"});
+		for (int x = -3; x <= 2; ++x) { put(wall, x, -3, 0); put((x == -1 || x == 0) ? gate : wall, x, 2, 0); }
+		for (int y = -2; y <= 1; ++y) { put(wall, -3, y, 0x4000); put(wall, 2, y, 0x4000); }
+		break;
+	}
+	case BK_SENSOR:
+		// (C2 Variante 2: "MF-Teleport ... im Feldzug: 3D-Modell der Sensorbasis") Gegner-Fraktionen zeigen ihren MF-Teleport daneben
+		if (owner == 2 || owner == 4 || owner == 5) { put(structByName({owner == 2 ? "MFS_X9" : (owner == 4 ? "MFS_Y9" : "MFS_Z9")}), -2, 0, 0); }
+		put(tech >= 3 ? structByName({"Sys-SensoTowerWS", "Sys-SensoTower02"}) : structByName({"Sys-SensoTower02", "Sys-SensoTower01"}), 0, 0, 0);
+		if (tech >= 2) { put(structByName({"Sys-CB-Tower01"}), 2, 0, 0); }
+		break;
+	case BK_AIR:
+		put(structByName({"A0VTolFactory1"}), -2, -1, 0);
+		for (int k = 0; k < 4; ++k) { put(structByName({"A0VtolPad"}), 1 + (k % 2) * 2, -2 + (k / 2) * 3, 0); }
+		break;
+	case BK_TOWN:
+		if (tech >= 3)
+		{
+			STRUCTURE_STATS *city = structByName({"A0SettleCity"});
+			for (int k = 0; k < 4; ++k) { put(city, -3 + (k % 2) * 3, -3 + (k / 2) * 3, 0); }
+		}
+		else
+		{
+			STRUCTURE_STATS *hut = structByName({"A0BaBaHut"});
+			for (int k = 0; k < 6; ++k) { put(hut, -2 + (k % 3) * 2, -2 + (k / 3) * 3, static_cast<uint16_t>((k * 0x4000) & 0xffff)); }
+		}
+		break;
+	case BK_NUKE:   // Atomraketen-Silo im Betonring
+	{
+		put(structByName({"A0NukeSilo", "A0RocketSilo"}), -1, -1, 0);
+		STRUCTURE_STATS *wall = structByName({"A0MaydayWall", "A0HardcreteMk1Wall"});
+		STRUCTURE_STATS *gate = structByName({"A0MaydayGate", "A0HardcreteMk1Gate"});
+		for (int x = -3; x <= 2; ++x) { put(wall, x, -3, 0); put(x == -1 || x == 0 ? gate : wall, x, 2, 0); }
+		for (int y = -2; y <= 1; ++y) { put(wall, -3, y, 0x4000); put(wall, 2, y, 0x4000); }
+		break;
+	}
+	case BK_LAB:    // Forschungsbasis: Forschungsanlage(n) mit Modul, ab T3 zwei
+	{
+		STRUCTURE_STATS *lab = structByName({"A0ResearchFacility"});
+		STRUCTURE_STATS *mod = structByName({"A0ResearchModule1"});
+		const int nLab = tech >= 3 ? 2 : 1;
+		for (int k = 0; k < nLab; ++k)
+		{
+			put(lab, -2 + k * 3, -1, 0);
+			if (tech >= 2) { put(mod, -2 + k * 3, -1, 0); }
+		}
+		break;
+	}
+	case BK_SAT:    // NASDA: Lasersatelliten-Kommandoposten mit Uplink
+		put(structByName({"A0LasSatCommand"}), -2, -1, 0);
+		put(structByName({"A0MaydaySatStation", "A0Sat-linkCentre"}), 1, -1, 0);
+		break;
+	case BK_NAVAL:  // Marinebasis: Werkhalle, Reparatur, Kuestenbunker
+		put(structByName({"A0LightFactory"}), -2, -1, 0);
+		put(structByName({"A0RepairCentre3"}), 2, -1, 0);
+		for (int k = 0; k < 2; ++k) { put(structByName({tech >= 3 ? "Emplacement-HvyATrocket" : "PillBox1", "PillBox1"}), -2 + k * 4, 2, 0); }
+		break;
+	default: break;
+	}
+	return v;
+}
+
+
+/// (Wunsch 05.12. 16:02 "jede Basis soll in Zukunft mehr so aussehen. Eher mit Knick, manche mit Nischen ... die meisten mit nur einem Knick.
+/// Der kann auch manchmal laenger oder kuerzer sein. Aber nicht langgezogen. Und dieses Setup mit den Panzersperren und Stacheldraht. Es soll
+/// eben immer ein Feeling von militaerischer Basis sein. Scheinwerfertuerme ... Sensortuerme ... ein Projekt-Kraftwerk (ohne Modul) ... bei
+/// einer Forschungsbasis ein Forschungszentrum. Diese Layouts selber und immer automatisch generieren." / 16:09 "wie Area 51" / 16:22 "an der
+/// Vorderseite kann der Draht auch zweilagig sein"): jeder Stuetzpunkt wird neu erzeugt (Zufall je Sektor, immer gleich fuer denselben):
+///  - Betonmauer (Mayday) als Rechteck mit meist einem Knick (eine Ecke eingezogen, 2-4 Felder), selten Nischen (1-2); Tor mit Torpfeilern
+///    vorn (zur Kartenmitte) und hinten
+///  - davor zwei Betonbunker neben der Strasse; Igel-Feld (Panzersperren) zwei bis vier Felder vor der Mauer; Stacheldraht (Rolle) dem Umriss
+///    folgend, vorn doppelt; aussen ein Maschendrahtzaun mit Tor; Strassen durch die Tore
+///  - innen: Hauptquartier, Landezone mit Flugleitturm, Bauwerk der Basenart, Projekt-Kraftwerk mit Umspannwerk und Masten, Fabrik (Haupt-
+///    und Grundbasis), Scheinwerfer- und Sensortuerme (bei der Sensorbasis ist ihr grosser Turm der Radarturm)
+/// Gibt die Mitte (Kachel) zurueck oder (-1, -1).
+Vector2i generateBase(bool isHQ, int kind, int tech, unsigned player, bool own, uint32_t seed, int owner)
 {
 	const Vector2i c = hqWorldOf(player);
-	if (c.x < 0) { return Vector2i(-1, -1); }
+	if (c.x < 0 || player >= MAX_PLAYERS) { return Vector2i(-1, -1); }
 	const bool oldMulti = bMultiMessages;
 	bMultiMessages = false;
-	// Startbasis der Karte abraeumen (ausser Bohrtuermen)
-	std::vector<STRUCTURE *> old;
+	s_kindDone[player] = false;
+	std::vector<STRUCTURE *> old;   // Startbasis der Karte abraeumen (ausser Bohrtuermen - die verlegt relocateOil)
 	for (STRUCTURE *st : gameWorld.objects.structures[player])
 	{
 		if (st != nullptr && !st->died && st->pStructureType->type != REF_RESOURCE_EXTRACTOR) { old.push_back(st); }
 	}
 	for (STRUCTURE *st : old) { removeStruct(st, true, gameWorld); }
-	placePlan(modpaint::conquestTemplate(tpl, c, tech), player);
-	// (Nutzer 04.12. 19:49 "Die LZ soll in der Basis sein"): Landezone innen vor einem Tor - Festung zwischen den beiden Mauerringen,
-	// Bunkerring zwischen Mauer und Bunkerlinie; Flugleitturm und Landeplatz daneben; zuerst die Seite zur Kartenmitte. Baracken im Innenhof.
-	const Vector2i ct(c.x / DIST_TILE, c.y / DIST_TILE);   // Vorlagen-Kacheln (Original-Kachel)
-	const int lzK = tpl == TPL_FORTRESS ? 11 : 9;          // Abstand der Landezonen-Mitte von der Basismitte
-	const int atcK = tpl == TPL_FORTRESS ? 12 : 10;
-	std::vector<Vector2i> sideDir = { Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0) };
+
+	std::mt19937 rng(seed * 2654435761u + player * 97u + 12345u);
+	auto rnd = [&](int lo, int hi) { return hi <= lo ? lo : lo + static_cast<int>(rng() % static_cast<unsigned>(hi - lo + 1)); };
+	auto chance = [&](int pct) { return static_cast<int>(rng() % 100u) < pct; };
+	const Vector2i ct(c.x / DIST_TILE, c.y / DIST_TILE);
 	const Vector2i toMid = map_coord(Vector2i(world_coord(gameWorld.map.width) / 2, world_coord(gameWorld.map.height) / 2)) - map_coord(c);
-	std::stable_sort(sideDir.begin(), sideDir.end(), [&](const Vector2i &a, const Vector2i &b) { return a.x * toMid.x + a.y * toMid.y > b.x * toMid.x + b.y * toMid.y; });
-	for (const Vector2i &d : sideDir)
+	const Vector2i f = std::abs(toMid.x) > std::abs(toMid.y) ? Vector2i(toMid.x > 0 ? 1 : -1, 0) : Vector2i(0, toMid.y >= 0 ? 1 : -1);   // vorn
+	const Vector2i l(-f.y, f.x);   // quer
+	auto W = [&](int a, int b) { return ct + l * a + f * b; };
+	const int hx = rnd(6, 7) + (isHQ ? 1 : 0), hy = rnd(5, 6) + (isHQ ? 1 : 0);
+	constexpr int WIRE = 7, FENCE = 12;
+	const int G = std::max(hx, hy) + FENCE + 3, N = 2 * G + 1;
+	auto idx = [&](int a, int b) { return static_cast<size_t>((b + G) * N + (a + G)); };
+	auto onGrid = [&](int a, int b) { return a >= -G && a <= G && b >= -G && b <= G; };
+	std::vector<uint8_t> in(static_cast<size_t>(N * N), 0);
+	for (int b = -hy; b <= hy; ++b) { for (int a = -hx; a <= hx; ++a) { in[idx(a, b)] = 1; } }
+	// Knick: eine Ecke eingezogen (meist), Laenge 2-4, nie langgezogen
+	if (chance(isHQ ? 70 : 85))
 	{
-		const Vector2i lz = ct + d * lzK;
-		const Vector2i g = map_coord(planWorld(lz));   // Rasterkachel
-		if (!paintLandingZone(g.x, g.y)) { continue; }
-		debug(LOG_INFO, "Eroberungskarte: Landezone bei (%d, %d)", g.x, g.y);
-		if (own && player == selectedPlayer) { setNoGoArea(static_cast<uint16_t>(g.x - 1), static_cast<uint16_t>(g.y - 1), static_cast<uint16_t>(g.x + 1), static_cast<uint16_t>(g.y + 1), 0); }
-		const Vector2i side(d.y != 0 ? 1 : 0, d.x != 0 ? 1 : 0);   // entlang der Mauer
-		putAtWorld(structByName({"A0BaBaATC"}), planWorld(ct + d * atcK + side * 3), 0, player);
-		putAtWorld(structByName({"A0BaBaVtolPad", "A0VtolPad"}), planWorld(ct + d * atcK - side * 3), 0, player);
-		break;
+		const int sa = chance(50) ? 1 : -1, sb = chance(50) ? 1 : -1;
+		const int kx = rnd(2, std::min(4, hx - 3)), ky = rnd(2, std::min(4, hy - 2));
+		for (int b = -hy; b <= hy; ++b) { for (int a = -hx; a <= hx; ++a) { if (sa * a >= hx - kx + 1 && sb * b >= hy - ky + 1) { in[idx(a, b)] = 0; } } }
 	}
-	const std::vector<Vector2i> barracks = tpl == TPL_FORTRESS ? std::vector<Vector2i>{ Vector2i(-6, -6), Vector2i(6, 6) } : std::vector<Vector2i>{ Vector2i(-4, -4), Vector2i(4, 4) };
-	for (const Vector2i &b : barracks) { putAtWorld(structByName({"A0CryoFarm", "A0CyborgFactory"}), planWorld(ct + b), 0, player); }
+	// Nischen: selten eine, ganz selten zwei - an den Seiten oder hinten, nicht an den Toren, nicht im Knick
+	const int niches = chance(10) ? 2 : (chance(25) ? 1 : 0);
+	for (int n = 0; n < niches; ++n)
+	{
+		for (int tries = 0; tries < 12; ++tries)
+		{
+			const int side = rnd(0, 2);   // 0 links, 1 rechts, 2 hinten
+			const int w = rnd(2, 3), d = rnd(1, 2);
+			std::vector<Vector2i> cells;
+			if (side < 2)
+			{
+				const int sg = side == 0 ? -1 : 1, b0 = rnd(-hy + 2, hy - 2 - w + 1);
+				for (int b = b0; b < b0 + w; ++b) { for (int k = 0; k < d; ++k) { cells.push_back(Vector2i(sg * (hx - k), b)); } }
+			}
+			else
+			{
+				const int a0 = chance(50) ? rnd(3, hx - 2 - w + 1) : -rnd(3, hx - 2 - w + 1) - w + 1;
+				for (int a = a0; a < a0 + w; ++a) { for (int k = 0; k < d; ++k) { cells.push_back(Vector2i(a, -(hy - k))); } }
+			}
+			bool fine = true;   // ganze Nische noch innerhalb (nicht im Knick), Nachbarn daneben auch
+			for (const Vector2i &q : cells) { fine = fine && onGrid(q.x, q.y) && in[idx(q.x, q.y)] != 0 && std::abs(q.x) >= 2; }
+			if (!fine) { continue; }
+			for (const Vector2i &q : cells) { in[idx(q.x, q.y)] = 0; }
+			break;
+		}
+	}
+	auto inside = [&](int a, int b) { return onGrid(a, b) && in[idx(a, b)] != 0; };
+	auto isWall = [&](int a, int b) {
+		if (!inside(a, b)) { return false; }
+		for (int db = -1; db <= 1; ++db) { for (int da = -1; da <= 1; ++da) { if (!inside(a + da, b + db)) { return true; } } }
+		return false;
+	};
+	auto interior = [&](int a, int b) { return inside(a, b) && !isWall(a, b); };
+	// Abstand nach aussen (Felder, Schachbrett-Metrik)
+	std::vector<int> dist(static_cast<size_t>(N * N), 999);
+	std::deque<Vector2i> qu;
+	for (int b = -G; b <= G; ++b) { for (int a = -G; a <= G; ++a) { if (inside(a, b)) { dist[idx(a, b)] = 0; qu.push_back(Vector2i(a, b)); } } }
+	while (!qu.empty())
+	{
+		const Vector2i p = qu.front(); qu.pop_front();
+		for (int db = -1; db <= 1; ++db) { for (int da = -1; da <= 1; ++da)
+		{
+			const int a = p.x + da, b = p.y + db;
+			if (!onGrid(a, b) || dist[idx(a, b)] <= dist[idx(p.x, p.y)] + 1) { continue; }
+			dist[idx(a, b)] = dist[idx(p.x, p.y)] + 1; qu.push_back(Vector2i(a, b));
+		} }
+	}
+	const bool backGate = isWall(0, -hy) && isWall(-1, -hy) && isWall(1, -hy);
+	auto lane = [&](int a, int b, int w) { return std::abs(a) <= w && (b > hy || (backGate && b < -hy)); };
+
+	// Platz schaffen: Oelquellen (samt Bohrtuermen) nach draussen, Felsen/Baeume im Grundriss weg
+	relocateOil(c, std::max(hx, hy) + FENCE + 1);
+	{
+		const int half = (std::max(hx, hy) + FENCE + 1) * DIST_TILE;
+		std::vector<FEATURE *> rm;
+		for (FEATURE *ft : gameWorld.objects.features[0])
+		{
+			if (ft != nullptr && !ft->died && ft->psStats->subType != FEAT_OIL_RESOURCE && std::abs(ft->pos.x - c.x) <= half && std::abs(ft->pos.y - c.y) <= half) { rm.push_back(ft); }
+		}
+		for (FEATURE *ft : rm) { removeFeature(ft, gameWorld); }
+	}
+
+	auto dirAlong = [&](const Vector2i &axis) -> uint16_t { return axis.x != 0 ? 0 : 0x4000; };
+	auto putCell = [&](STRUCTURE_STATS *st, int a, int b, uint16_t dir) { if (st != nullptr) { putAtWorld(st, planWorld(W(a, b)), dir, player); } };
+	// ---- Mauer, Tore
+	STRUCTURE_STATS *wallS = structByName({"A0MaydayWall", "A0HardcreteMk1Wall", "A0BaBaHorizontalWall"});
+	STRUCTURE_STATS *gateS = structByName({"A0MaydayGate", "A0HardcreteMk1Gate", "A0BaBaGate"});
+	STRUCTURE_STATS *postS = structByName({"A0MaydayGatePost"});
+	for (int b = -G; b <= G; ++b)
+	{
+		for (int a = -G; a <= G; ++a)
+		{
+			if (!isWall(a, b)) { continue; }
+			const bool row = (b == hy || b == -hy) && std::abs(a) <= 1 && (b == hy || backGate);
+			const bool alongL = !(isWall(a, b - 1) && isWall(a, b + 1) && !isWall(a - 1, b) && !isWall(a + 1, b));
+			const uint16_t dir = alongL ? dirAlong(l) : dirAlong(f);
+			if (row && a == 0) { putCell(gateS, a, b, dirAlong(l)); }
+			else if (row) { putCell(postS != nullptr ? postS : wallS, a, b, dirAlong(l)); }
+			else { putCell(wallS, a, b, dir); }
+		}
+	}
+	// ---- Strassen (A0Road je Rasterkachel) durch die Tore bis hinter den Zaun
+	if (STRUCTURE_STATS *road = structByName({"A0Road"}))
+	{
+		auto roadCell = [&](int a, int b) {
+			const Vector2i p = W(a, b);
+			const int m0x = p.x * DIST_TILE / TILE_UNITS, m0y = p.y * DIST_TILE / TILE_UNITS, n = std::max(1, DIST_TILE / TILE_UNITS);
+			for (int y = m0y; y < m0y + n; ++y) { for (int x = m0x; x < m0x + n; ++x) { if (areaFree(x, y, x, y)) { putStruct(road, x, y, 0, player); } } }
+		};
+		for (int b = hy + 1; b <= hy + FENCE + 6; ++b) { if (dist[idx(0, std::min(b, G))] != FENCE) { roadCell(0, b); } }
+		if (backGate) { for (int b = -hy - 1; b >= -hy - FENCE - 4; --b) { if (dist[idx(0, std::max(b, -G))] != FENCE) { roadCell(0, b); } } }
+	}
+	// ---- vor der Mauer: Betonbunker an der Strasse, Igel-Feld, Stacheldraht (vorn doppelt), Maschendrahtzaun mit Tor
+	STRUCTURE_STATS *bunkerS = structByName({"A0BaBaBunkerConcrete", "PillBox1"});
+	STRUCTURE_STATS *hedgeS = structByName({"A0BaBaHedgehog", "A0TankTrap"});
+	STRUCTURE_STATS *wireS = structByName({"A0BarbedWire"});
+	STRUCTURE_STATS *fenceS = structByName({"A0ChainFence", "A0BarbedWire"});
+	STRUCTURE_STATS *fgateS = structByName({"A0BaBaGate"});
+	auto faceOut = [&](const Vector2i &d) -> uint16_t { const Vector2i w = d; return w.y < 0 ? 0x8000 : (w.y > 0 ? 0 : (w.x > 0 ? 0x4000 : 0xC000)); };
+	auto frontEdge = [&](int a) { int b = hy; while (b > -hy && !inside(a, b)) { --b; } return b; };
+	for (int s2 : { -3, 3 })
+	{
+		const int b = frontEdge(s2) + 2;
+		if (bunkerS != nullptr) { putAtWorld(bunkerS, planWorld(W(s2, b)), static_cast<uint16_t>((faceOut(f) - bunkerS->frontDir) & 0xFFFF), player); }
+	}
+	if (backGate && isHQ && bunkerS != nullptr)
+	{
+		for (int s2 : { -3, 3 }) { putAtWorld(bunkerS, planWorld(W(s2, -hy - 2)), static_cast<uint16_t>((faceOut(-f) - bunkerS->frontDir) & 0xFFFF), player); }
+	}
+	for (int b = -G; b <= G; ++b)
+	{
+		for (int a = -G; a <= G; ++a)
+		{
+			const int d = dist[idx(a, b)];
+			if (d >= 3 && d <= 5 && !lane(a, b, 2) && ((a + b + d) & 1) == 0 && chance(85)) { putCell(hedgeS, a, b, 0); }
+			else if ((d == WIRE || (d == WIRE + 1 && b > hy)) && !lane(a, b, 1)) { putCell(wireS, a, b, 0); }
+			else if (d == FENCE)
+			{
+				if (lane(a, b, 0)) { putCell(fgateS, a, b, dirAlong(l)); }
+				else { putCell(fenceS, a, b, 0); }
+			}
+		}
+	}
+
+	// ---- Innenhof: Belegung in Plan-Kacheln (Weltlage), Gasse von den Toren zur Mitte bleibt frei
+	std::set<std::pair<int, int>> used;
+	auto localOf = [&](const Vector2i &p) { const Vector2i d = p - ct; return Vector2i(d.x * l.x + d.y * l.y, d.x * f.x + d.y * f.y); };
+	auto freeCell = [&](const Vector2i &p, bool nearWallOk) {
+		const Vector2i q = localOf(p);
+		if (!interior(q.x, q.y) || used.count({ p.x, p.y }) != 0) { return false; }
+		if (q.x == 0 && (q.y > 0 || backGate)) { return false; }   // Gasse
+		if (std::abs(q.x) <= 1 && (q.y >= hy - 1 || (backGate && q.y <= -hy + 1))) { return false; }   // vor den Toren
+		(void)nearWallOk;
+		return true;
+	};
+	const int plPerMap = TILE_UNITS;   // Rasterkacheln -> Plan-Kacheln
+	auto planSize = [&](STRUCTURE_STATS *st) {
+		const Vector2i sz = st->size(0);
+		return Vector2i(std::max(1, (sz.x * plPerMap + DIST_TILE - 1) / DIST_TILE), std::max(1, (sz.y * plPerMap + DIST_TILE - 1) / DIST_TILE));
+	};
+	// Rechteck (Weltlage, Plan-Kacheln) moeglichst nahe am Wunschpunkt (lokal) suchen; gibt die linke obere Ecke zurueck
+	auto findRect = [&](Vector2i sz, Vector2i wantLocal, Vector2i &tl) {
+		const Vector2i want = W(wantLocal.x, wantLocal.y);
+		int best = 1 << 30;
+		for (int y = ct.y - G; y <= ct.y + G; ++y)
+		{
+			for (int x = ct.x - G; x <= ct.x + G; ++x)
+			{
+				bool okR = true;
+				for (int yy = y; yy < y + sz.y && okR; ++yy) { for (int xx = x; xx < x + sz.x && okR; ++xx) { okR = freeCell(Vector2i(xx, yy), false); } }
+				if (!okR) { continue; }
+				const int cx2 = 2 * x + sz.x - 1 - 2 * want.x, cy2 = 2 * y + sz.y - 1 - 2 * want.y;
+				const int score = cx2 * cx2 + cy2 * cy2;
+				if (score < best) { best = score; tl = Vector2i(x, y); }
+			}
+		}
+		return best < (1 << 30);
+	};
+	auto occupy = [&](const Vector2i &tl, const Vector2i &sz) { for (int y = tl.y; y < tl.y + sz.y; ++y) { for (int x = tl.x; x < tl.x + sz.x; ++x) { used.insert({ x, y }); } } };
+	auto rectWorld = [&](const Vector2i &tl, const Vector2i &sz) { return Vector2i(tl.x * DIST_TILE + sz.x * DIST_TILE / 2, tl.y * DIST_TILE + sz.y * DIST_TILE / 2); };
+	auto place = [&](STRUCTURE_STATS *st, Vector2i want) -> bool {
+		if (st == nullptr) { return false; }
+		const Vector2i sz = planSize(st);
+		Vector2i tl;
+		if (!findRect(sz, want, tl)) { return false; }
+		occupy(tl, sz);
+		return putAtWorld(st, rectWorld(tl, sz), 0, player);
+	};
+	// Hauptquartier zuerst (die Karte braucht es als Mitte)
+	place(structByName({"A0CommandCentre", "A0CommandCentreNP", "A0CommandCentreCO", "A0CommandCentreNE"}), Vector2i(-2, 0));
+	// Landezone (3x3 Rasterkacheln) mit Flugleitturm daneben - vorn, seitlich der Gasse
+	{
+		const int lzN = std::max(1, (3 * TILE_UNITS + DIST_TILE - 1) / DIST_TILE);
+		Vector2i tl;
+		const int side = chance(50) ? 1 : -1;
+		if (findRect(Vector2i(lzN, lzN), Vector2i(side * (hx - 3), hy - 3), tl) || findRect(Vector2i(lzN, lzN), Vector2i(-side * (hx - 3), hy - 3), tl))
+		{
+			const Vector2i g = map_coord(rectWorld(tl, Vector2i(lzN, lzN)));
+			if (paintLandingZone(g.x, g.y))
+			{
+				occupy(tl, Vector2i(lzN, lzN));
+				debug(LOG_INFO, "Eroberungskarte: Landezone bei (%d, %d)", g.x, g.y);
+				if (own && player == selectedPlayer) { setNoGoArea(static_cast<uint16_t>(g.x - 1), static_cast<uint16_t>(g.y - 1), static_cast<uint16_t>(g.x + 1), static_cast<uint16_t>(g.y + 1), 0); }
+				const Vector2i lzL = localOf(tl);
+				place(structByName({"A0BaBaATC"}), lzL + Vector2i(side * 2, -2));
+			}
+		}
+	}
+	// Bauwerk der Basenart im Innenhof (Siedlung: eigener Ort draussen, wie bisher)
+	if (!isHQ && kind != BK_BASE && kind != BK_TOWN)
+	{
+		std::vector<KindPiece> pieces;
+		if (kind == BK_LAB)   // (05.12. "bei einer Forschungsbasis ein Forschungszentrum")
+		{
+			if (STRUCTURE_STATS *lab = structByName({"A0ResearchFacility-Orig", "A0ResearchFacility"})) { pieces.push_back({ lab, 0, 0, 0 }); }
+		}
+		else if (kind == BK_FIRE)   // Geschuetzgruben ohne eigene Mauer
+		{
+			STRUCTURE_STATS *gun = tech >= 3 ? structByName({"Emplacement-HvART-pit", "Emplacement-MdART-pit", "Emplacement-Rocket06-IDF", "Emplacement-MortarPit01"})
+			                                 : (tech == 2 ? structByName({"Emplacement-Rocket06-IDF", "Emplacement-MortarPit01"}) : structByName({"Emplacement-MortarPit01"}));
+			if (gun != nullptr) { for (int k = 0; k < 4; ++k) { pieces.push_back({ gun, (k % 2) * gun->size(0).x, (k / 2) * gun->size(0).y, 0 }); } }
+		}
+		else if (kind == BK_NUKE)   // Silo ohne eigenen Betonring
+		{
+			if (STRUCTURE_STATS *silo = structByName({"A0NukeSilo", "A0RocketSilo"})) { pieces.push_back({ silo, 0, 0, 0 }); }
+		}
+		else { pieces = kindPieces(kind, tech, owner); }
+		if (!pieces.empty())
+		{
+			int bx0 = 1 << 20, by0 = 1 << 20, bx1 = -(1 << 20), by1 = -(1 << 20);
+			for (const KindPiece &p : pieces)
+			{
+				const Vector2i sz = p.st->size(p.dir);
+				bx0 = std::min(bx0, p.dx); by0 = std::min(by0, p.dy); bx1 = std::max(bx1, p.dx + sz.x - 1); by1 = std::max(by1, p.dy + sz.y - 1);
+			}
+			const Vector2i szPl(std::max(1, ((bx1 - bx0 + 1) * TILE_UNITS + DIST_TILE - 1) / DIST_TILE), std::max(1, ((by1 - by0 + 1) * TILE_UNITS + DIST_TILE - 1) / DIST_TILE));
+			Vector2i tl;
+			if (findRect(szPl, Vector2i(chance(50) ? hx - 3 : -(hx - 3), -(hy - 3)), tl))
+			{
+				occupy(tl, szPl);
+				const int mx = tl.x * DIST_TILE / TILE_UNITS, my = tl.y * DIST_TILE / TILE_UNITS;
+				for (const KindPiece &p : pieces) { putStruct(p.st, mx + p.dx - bx0, my + p.dy - by0, p.dir, player); }
+				if (kind == BK_LAB && tech >= 2) { if (STRUCTURE_STATS *m = structByName({"A0ResearchModule1-Orig", "A0ResearchModule1"})) { putStruct(m, mx, my, 0, player); } }
+				s_kindDone[player] = true;
+			}
+		}
+	}
+	// Projekt-Kraftwerk (ohne Modul, helles Betongrau und Rot) mit Umspannwerk; Fabrik bei Haupt- und Grundbasis; Baracken bei der Hauptbasis
+	const int ps = chance(50) ? 1 : -1;
+	place(structByName({"A0PowerGenerator-Orig", "A0PowerGenerator"}), Vector2i(ps * (hx - 3), 0));
+	place(structByName({"A0Substation"}), Vector2i(ps * (hx - 2), 2));
+	if (isHQ || kind == BK_BASE) { place(structByName({"A0LightFactory", "A0BaBaFactory"}), Vector2i(-ps * (hx - 3), 1)); }
+	if (isHQ) { place(structByName({"A0CryoFarm", "A0CyborgFactory"}), Vector2i(-ps * (hx - 3), -(hy - 3))); }
+	for (const Vector2i &pl : { Vector2i(2, 2), Vector2i(-2, -2), Vector2i(ps * (hx - 2), -(hy - 2)) }) { place(structByName({"A0PowerPole"}), pl); }
+	// Scheinwerfertuerme in den Ecken, ein Sensorturm (die Sensorbasis hat ihren grossen Radarturm)
+	STRUCTURE_STATS *lightS = structByName({"A0BaBaSearchlight"});
+	const Vector2i corners[4] = { Vector2i(-(hx - 1), hy - 1), Vector2i(hx - 1, -(hy - 1)), Vector2i(hx - 1, hy - 1), Vector2i(-(hx - 1), -(hy - 1)) };
+	for (int k = 0; k < (isHQ ? 4 : 2); ++k) { place(lightS, corners[k]); }
+	if (kind != BK_SENSOR) { place(structByName({"Sys-SensoTower02", "Sys-SensoTower01"}), corners[isHQ ? 0 : 2] + Vector2i(corners[isHQ ? 0 : 2].x > 0 ? -1 : 1, 0)); }
 	bMultiMessages = oldMulti;
-	debug(LOG_INFO, "Eroberungskarte: Vorlage %d (Technik %d) fuer Spieler %u bei (%d, %d) aufgestellt", tpl, tech, player, ct.x, ct.y);
+	debug(LOG_INFO, "Eroberungskarte: Stuetzpunkt erzeugt (Spieler %u, %s, Basenart %d, Mauer %dx%d, Knick/Nischen zufaellig, Basenart innen %d)",
+	      player, isHQ ? "Hauptbasis" : "Basis", kind, 2 * hx + 1, 2 * hy + 1, s_kindDone[player] ? 1 : 0);
 	return map_coord(c);
 }
 
@@ -3211,8 +3583,19 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player, int owner = 1)
 		if (st != nullptr && !st->died && st->pStructureType->type == REF_HQ) { c = map_coord(st->pos.xy()); break; }
 	}
 	if (c.x < 0) { return Vector2i(-1, -1); }
-	const int R = (kind == BK_FIRE || kind == BK_TOWN || kind == BK_NUKE) ? 3 : 2;
+	if (s_kindDone[player]) { return c; }   // (05.12.) steht schon im Innenhof des erzeugten Stuetzpunkts
+	const std::vector<KindPiece> pieces = kindPieces(kind, tech, owner);
+	if (pieces.empty()) { return Vector2i(-1, -1); }
+	// Umriss aller Teile (Rasterkacheln relativ zur Mitte)
+	int bx0 = 1 << 20, by0 = 1 << 20, bx1 = -(1 << 20), by1 = -(1 << 20);
+	for (const KindPiece &p : pieces)
+	{
+		const Vector2i sz = p.st->size(p.dir);
+		bx0 = std::min(bx0, p.dx); by0 = std::min(by0, p.dy);
+		bx1 = std::max(bx1, p.dx + sz.x - 1); by1 = std::max(by1, p.dy + sz.y - 1);
+	}
 	Vector2i at(-1, -1);
+	const int R = (kind == BK_FIRE || kind == BK_TOWN || kind == BK_NUKE) ? 3 : 2;
 	for (int ring = R + 5; ring <= 24 && at.x < 0; ring += 2)
 	{
 		for (int k = 0; k < 16 && at.x < 0; ++k)
@@ -3223,86 +3606,11 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player, int owner = 1)
 		}
 	}
 	if (at.x < 0) { debug(LOG_INFO, "Eroberungskarte: kein Platz fuer die Basenart %d", kind); return Vector2i(-1, -1); }
-	const int cx = at.x, cy = at.y;
 	const bool oldMulti = bMultiMessages;
 	bMultiMessages = false;
-	switch (kind)
-	{
-	case BK_FIRE:
-	{
-		STRUCTURE_STATS *gun = tech >= 3 ? structByName({"Emplacement-HvART-pit", "Emplacement-MdART-pit", "Emplacement-Rocket06-IDF", "Emplacement-MortarPit01"})
-		                                 : (tech == 2 ? structByName({"Emplacement-Rocket06-IDF", "Emplacement-MortarPit01"}) : structByName({"Emplacement-MortarPit01"}));
-		for (int dy = -1; dy <= 0; ++dy) { for (int dx = -1; dx <= 0; ++dx) { putStruct(gun, cx + dx, cy + dy, 0, player); } }
-		// (Nutzer 04.12. 19:49 "Fuer Artillerie-Basen mit T3 auch die Hardcrete-Mauern verwenden, aber nur mit 1 Ring")
-		STRUCTURE_STATS *wall = tech >= 3 ? structByName({"A0HardcreteMk1Wall"}) : structByName({"A0MaydayWall", "A0HardcreteMk1Wall"});
-		STRUCTURE_STATS *gate = tech >= 3 ? structByName({"A0HardcreteMk1Gate"}) : structByName({"A0MaydayGate", "A0HardcreteMk1Gate"});
-		for (int x = cx - 3; x <= cx + 2; ++x)
-		{
-			putStruct(wall, x, cy - 3, 0, player);
-			putStruct((x == cx - 1 || x == cx) ? gate : wall, x, cy + 2, 0, player);
-		}
-		for (int y = cy - 2; y <= cy + 1; ++y)
-		{
-			putStruct(wall, cx - 3, y, 0x4000, player);
-			putStruct(wall, cx + 2, y, 0x4000, player);
-		}
-		break;
-	}
-	case BK_SENSOR:
-		// (C2 Variante 2: "MF-Teleport ... im Feldzug: 3D-Modell der Sensorbasis") Gegner-Fraktionen zeigen ihren MF-Teleport daneben
-		if (owner == 2 || owner == 4 || owner == 5) { putStruct(structByName({owner == 2 ? "MFS_X9" : (owner == 4 ? "MFS_Y9" : "MFS_Z9")}), cx - 2, cy, 0, player); }
-		putStruct(tech >= 3 ? structByName({"Sys-SensoTowerWS", "Sys-SensoTower02"}) : structByName({"Sys-SensoTower02", "Sys-SensoTower01"}), cx, cy, 0, player);
-		if (tech >= 2) { putStruct(structByName({"Sys-CB-Tower01"}), cx + 2, cy, 0, player); }
-		break;
-	case BK_AIR:
-		putStruct(structByName({"A0VTolFactory1"}), cx - 2, cy - 1, 0, player);
-		for (int k = 0; k < 4; ++k) { putStruct(structByName({"A0VtolPad"}), cx + 1 + (k % 2) * 2, cy - 2 + (k / 2) * 3, 0, player); }
-		break;
-	case BK_TOWN:
-		if (tech >= 3)
-		{
-			STRUCTURE_STATS *city = structByName({"A0SettleCity"});
-			for (int k = 0; k < 4; ++k) { putStruct(city, cx - 3 + (k % 2) * 3, cy - 3 + (k / 2) * 3, 0, player); }
-		}
-		else
-		{
-			STRUCTURE_STATS *hut = structByName({"A0BaBaHut"});
-			for (int k = 0; k < 6; ++k) { putStruct(hut, cx - 2 + (k % 3) * 2, cy - 2 + (k / 3) * 3, static_cast<uint16_t>((k * 0x4000) & 0xffff), player); }
-		}
-		break;
-	case BK_NUKE:   // Atomraketen-Silo im Betonring
-	{
-		putStruct(structByName({"A0NukeSilo", "A0RocketSilo"}), cx - 1, cy - 1, 0, player);
-		STRUCTURE_STATS *wall = structByName({"A0MaydayWall", "A0HardcreteMk1Wall"});
-		for (int x = cx - 3; x <= cx + 2; ++x) { putStruct(wall, x, cy - 3, 0, player); putStruct(x == cx - 1 || x == cx ? structByName({"A0MaydayGate", "A0HardcreteMk1Gate"}) : wall, x, cy + 2, 0, player); }
-		for (int y = cy - 2; y <= cy + 1; ++y) { putStruct(wall, cx - 3, y, 0x4000, player); putStruct(wall, cx + 2, y, 0x4000, player); }
-		break;
-	}
-	case BK_LAB:    // Forschungsbasis: Forschungsanlage(n) mit Modul, ab T3 zwei
-	{
-		STRUCTURE_STATS *lab = structByName({"A0ResearchFacility"});
-		STRUCTURE_STATS *mod = structByName({"A0ResearchModule1"});
-		const int nLab = tech >= 3 ? 2 : 1;
-		for (int k = 0; k < nLab; ++k)
-		{
-			putStruct(lab, cx - 2 + k * 3, cy - 1, 0, player);
-			if (tech >= 2) { putStruct(mod, cx - 2 + k * 3, cy - 1, 0, player); }
-		}
-		break;
-	}
-	case BK_SAT:    // NASDA: Lasersatelliten-Kommandoposten mit Uplink
-		putStruct(structByName({"A0LasSatCommand"}), cx - 2, cy - 1, 0, player);
-		putStruct(structByName({"A0MaydaySatStation", "A0Sat-linkCentre"}), cx + 1, cy - 1, 0, player);
-		break;
-	case BK_NAVAL:  // Marinebasis: Werkhalle, Reparatur, Kuestenbunker
-		putStruct(structByName({"A0LightFactory"}), cx - 2, cy - 1, 0, player);
-		putStruct(structByName({"A0RepairCentre3"}), cx + 2, cy - 1, 0, player);
-		for (int k = 0; k < 2; ++k) { putStruct(structByName({tech >= 3 ? "Emplacement-HvyATrocket" : "PillBox1", "PillBox1"}), cx - 2 + k * 4, cy + 2, 0, player); }
-		break;
-	default: break;
-	}
+	for (const KindPiece &p : pieces) { putStruct(p.st, at.x + p.dx, at.y + p.dy, p.dir, player); }
 	bMultiMessages = oldMulti;
-	debug(LOG_INFO, "Eroberungskarte: Basenart %d (Technik %d) fuer Spieler %u bei (%d, %d) aufgebaut", kind, tech, player, cx, cy);
+	debug(LOG_INFO, "Eroberungskarte: Basenart %d (Technik %d) fuer Spieler %u bei (%d, %d) aufgebaut", kind, tech, player, at.x, at.y);
 	return at;
 }
 
@@ -3622,12 +3930,12 @@ void tick()
 			const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
 			if (isBase(s_battle))
 			{
-				const Vector2i at = placeTemplateBase(s_battle == s_d.hq[1] ? TPL_FORTRESS : TPL_BUNKER_RING, s_c.tech, selectedPlayer, true);
+				const Vector2i at = generateBase(s_battle == s_d.hq[1], q.kind, s_c.tech, selectedPlayer, true, static_cast<uint32_t>(s_battle), 1);
 				if (s_inspect && at.x >= 0 && (s_battle == s_d.hq[1] || q.kind == BK_BASE)) { setViewPos(static_cast<UDWORD>(at.x), static_cast<UDWORD>(at.y), true); }
 			}
 			else if (!s_inspect && isFaction(q.owner) && (s_battle == s_d.hq[q.owner] || (q.base && q.baseOwner == q.owner)))
 			{
-				placeTemplateBase(s_battle == s_d.hq[q.owner] ? TPL_FORTRESS : TPL_BUNKER_RING, techOf(q.owner), selectedPlayer == 0 ? 1u : 0u, false);
+				generateBase(s_battle == s_d.hq[q.owner], q.base ? q.kind : BK_BASE, techOf(q.owner), selectedPlayer == 0 ? 1u : 0u, false, static_cast<uint32_t>(s_battle) + 7919u, q.owner);
 			}
 		}
 	}

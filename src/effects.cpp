@@ -1705,7 +1705,8 @@ static void renderExplosionEffect(const EFFECT *psEffect, const glm::mat4 &viewM
 		{
 			scale = .45f;
 		}
-		modelMatrix *= glm::scale(glm::vec3(psEffect->size / 100.f - scale));
+		// MOD (05.12.): kleine Funken (Elektrozaun, size < 100) schrumpfen anteilig statt um einen festen Betrag
+		modelMatrix *= glm::scale(glm::vec3(psEffect->size < TESLA_SIZE ? psEffect->size / 100.f * (1.f - scale) : psEffect->size / 100.f - scale));
 	}
 	else if (psEffect->type == EXPLOSION_TYPE_PLASMA)
 	{
@@ -2552,7 +2553,10 @@ static void effectStructureUpdates()
 							const int along = lo + rand() % std::max(1, hi - lo + 1), side = (rand() % 2) ? 32 : -32, h = 3 + rand() % 7;
 							const Vector3i local = alongZ ? Vector3i(side, h, along) : Vector3i(along, h, side);
 							Vector3i eventPos = psStructure->pos.xzy() + Affine3F().RotY(psStructure->rot.direction) * local;
-							addEffect(&eventPos, EFFECT_EXPLOSION, EXPLOSION_TYPE_TESLA, false, nullptr, 0, graphicsTime + static_cast<UDWORD>(90 * k));
+							// (Wunsch 05.12. "Der Stromeffekt der Stromzaeune soll viel lokaler, nur am Zaun und viel kleiner sein"): ein
+							// winziger Funke (14 % der Tesla-Groesse) genau am Draht, der nicht aufsteigt
+							effectSetSize(14 + rand() % 8);
+							addEffect(&eventPos, EFFECT_EXPLOSION, EXPLOSION_TYPE_TESLA, true, getDisplayImdFromIndex(MI_TESLA), 0, graphicsTime + static_cast<UDWORD>(90 * k));
 						}
 						if (rand() % 8 == 0) { audio_PlayObjStaticTrack(psStructure, ID_SOUND_POWER_SPARK); }
 					}

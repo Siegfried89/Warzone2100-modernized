@@ -143,6 +143,8 @@ PIELIGHT pal_GetTeamColour(int team);
 // MOD (Nutzer 04.12. 21:25 "Neue Farbe ohne Spielerfarbenmaske - quasi Farbe, die keine Spielerfarbe ist"): Teamfarbe 50 % Grau ist im
 // Shader (Grain Merge: Licht + (Teamfarbe - 0,5) x Maske) neutral - die Modelle zeigen ihre eigenen Texturfarben
 #define MOD_COLOUR_NONE 17
+/// (05.12.) Teamfarben-Nummer + MOD_TEAM_STRUCTURE = dasselbe Tarnmuster fuer ein Gebaeude (Shader: nur Farbton, Helligkeit bleibt)
+#define MOD_TEAM_STRUCTURE 64
 #define MOD_NUM_PLAYER_COLOURS 18
 
 static inline PIELIGHT WZ_DECL_PURE pal_Colour(UBYTE r, UBYTE g, UBYTE b)
