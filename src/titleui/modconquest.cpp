@@ -4146,10 +4146,10 @@ TITLECODE WzConquestTitleUI::run()
 					std::vector<int> fk;
 					for (int k = 0; k < FK_COUNT; ++k) { if (s_c.tech >= FLEET_TECH[k]) { fk.push_back(k); } }
 					const auto pb = panelButtons(pr, static_cast<int>(fk.size()));
-					for (size_t b = 0; b < fk.size(); ++b)
+					for (size_t fb = 0; fb < fk.size(); ++fb)
 					{
-						if (!inBtn(pb[b], x, y)) { continue; }
-						const int k = fk[b];
+						if (!inBtn(pb[fb], x, y)) { continue; }
+						const int k = fk[fb];
 						if (static_cast<int>(s_fleets.size()) >= MAX_FLEETS) { showMsg(astringf(_("At most %d fleets."), MAX_FLEETS)); }
 						else if (s_c.power < FLEET_COST[k] || s_c.manpower < FLEET_CREW[k]) { showMsg(astringf(_("A %s needs %d energy and %d manpower."), gettext(FLEET_NAME[k]), FLEET_COST[k], FLEET_CREW[k])); }
 						else
@@ -5155,11 +5155,11 @@ void WzConquestTitleUI::render()
 			for (int k = 0; k < FK_COUNT; ++k) { if (s_c.tech >= FLEET_TECH[k]) { fk.push_back(k); } }
 			const auto pb = panelButtons(pr, static_cast<int>(fk.size()));
 			static WzText s_fleetBtn[FK_COUNT];
-			for (size_t b = 0; b < fk.size(); ++b)
+			for (size_t fb = 0; fb < fk.size(); ++fb)
 			{
-				const int k = fk[b];
+				const int k = fk[fb];
 				const bool can = s_c.power >= FLEET_COST[k] && s_c.manpower >= FLEET_CREW[k] && static_cast<int>(s_fleets.size()) < MAX_FLEETS;
-				drawBtn(pb[b], gettext(FLEET_SHORT[k]), can, rgba(30, 50, 80, 235), rgba(60, 90, 140, 245), s_fleetBtn[k], font_small);
+				drawBtn(pb[fb], gettext(FLEET_SHORT[k]), can, rgba(30, 50, 80, 235), rgba(60, 90, 140, 245), s_fleetBtn[k], font_small);
 			}
 		}
 		if (isHQ)
