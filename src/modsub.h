@@ -15,8 +15,8 @@ struct BASE_OBJECT;
 
 namespace modsub
 {
-/// Sonar: so nah muss ein Gegner kommen, um ein getauchtes U-Boot zu sehen (Weltkoordinaten, 4 Felder)
-constexpr int DETECT_RANGE = 4 * 128;
+/// Sonar: so nah muss ein Gegner kommen, um ein getauchtes U-Boot zu sehen (Weltkoordinaten, 3 Felder - Nutzer 05.12. 13:20)
+constexpr int DETECT_RANGE = 3 * 128;
 /// so lange nach dem letzten Schuss aufgetaucht (Spielzeit, ms)
 constexpr unsigned REVEAL_MS = 6000;
 /// Tauchtiefe beim Zeichnen (Weltkoordinaten unter der Wasseroberflaeche; normale Schiffe: 9)
