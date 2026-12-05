@@ -89,6 +89,7 @@ const glm::mat4& getModelUVLightmapMatrix();
 
 void markTileDirty(int i, int j);
 void dirtyAllSectors();
+void reloadTerrainTextures();   // MOD (05.12. M2): Untergrund-Texturen neu laden (Mayday-Wueste nach dem Laden eines Spielstands)
 
 enum TerrainShaderType
 {

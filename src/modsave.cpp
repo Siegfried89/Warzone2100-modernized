@@ -164,7 +164,7 @@ static nlohmann::json buildJson()
 {
 		nlohmann::json j = nlohmann::json::object();
 		j["version"] = 1;
-		j["biome"] = static_cast<int>(modbiome::active());   // MOD (01.12.): Gelaende-Variante (0 Standard, 1 Gruen)
+		j["biome"] = static_cast<int>(modbiome::active());   // MOD (01.12.): Gelaende-Variante (0 Standard, 1 Gruen, 2 Mayday-Wueste)
 		{
 			// MOD (03.12.): Welt-Aufbau (Planeten, Ebenen an/aus) und ob die Rohstoffe der weiteren Planeten schon gesetzt sind
 			const modlayer::WorldConfig &wc = modlayer::config();
@@ -338,7 +338,7 @@ static void applyJson(const nlohmann::json *j)
 		// MOD (01.12.): Gelaende-Variante zuerst - aeltere Spielstaende ohne Eintrag sind Standard
 		{
 			const int bv = (j->contains("biome") && (*j)["biome"].is_number_integer()) ? (*j)["biome"].get<int>() : 0;
-			modbiome::setActive(bv == 1 ? modbiome::Biome::Gruen : modbiome::Biome::Standard);
+			modbiome::setActive(modbiome::fromInt(bv));
 		}
 		modguard::run("modbiome", [&] { modbiome::syncAfterLoad(); });
 		{

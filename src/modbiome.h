@@ -20,10 +20,21 @@ enum class Biome : uint8_t
 {
 	Standard = 0,
 	Gruen = 1,
+	MaydayWueste = 2,   // (Wunsch 05.12. M2) Mayday-Wuestentexturen auf dem Wuesten-Kartensatz
 };
 
-/// Bodenkachel-Satz, der jetzt gilt: 0 Standard, 1 gruen
+/// Bodenkachel-Satz, der jetzt gilt: 0 Standard, 1 gruen, 2 Mayday-Wueste
 int tileVariant();
+/// Verzeichnis-Stamm der Ersatzkacheln zur Variante ("gruen", "mdwueste")
+const char *tileVariantDir(int variant);
+
+/// (05.12. M2) Mayday-Wueste aktiv (Gefecht + Wuesten-Kartensatz): eigene Kacheln, Radarfarben und Untergruende (Normal/Hoch)
+bool maydayDesert();
+/// Untergrund-Liste fuer den Wuesten-Kartensatz (Mayday-Wueste: tileset/tertilesc1hwGtype_mdwueste.txt, falls vorhanden)
+const char *arizonaGroundTypes();
+
+/// Biom aus einer Zahl (Spielstand, Gefechtsmenue)
+Biome fromInt(int v);
 
 /// Auswahl im Gefechtsmenue (gilt fuer das naechste Gefecht)
 Biome chosen();

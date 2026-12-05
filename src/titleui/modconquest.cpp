@@ -267,6 +267,7 @@ bool s_gameApplied = false;    // Forschung/Entwuerfe in der laufenden Schlacht 
 int s_result = -1;            // -1 nichts, 0 verloren, 1 gewonnen
 bool s_autostart = false;
 bool s_green = false;         // Wald-Sektor: Gefecht mit dem gruenen Biom
+bool s_desert = false;        // (05.12. M2) Wuesten-Sektor: Gefecht mit den Mayday-Wuestentexturen
 std::string s_msg;            // Meldung nach der Rueckkehr auf die Karte
 UDWORD s_msgTime = 0;
 
@@ -1300,6 +1301,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	s_powerSet = false;
 	saveState();
 	s_green = s.terrain == "Forest";
+	s_desert = s.terrain == "Desert";
 	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
 	changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
 	return true;
@@ -2058,6 +2060,11 @@ bool consumeAutostart()
 bool battleGreen()
 {
 	return s_battle >= 0 && s_green && challengeActive;
+}
+
+bool battleDesert()
+{
+	return s_battle >= 0 && s_desert && challengeActive;
 }
 
 void tick()

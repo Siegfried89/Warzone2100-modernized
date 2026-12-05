@@ -12,10 +12,12 @@
 #include "terrain.h"
 #include "texture.h"
 #include "lib/framework/wzstring.h"
+#include "lib/framework/physfs_ext.h"
 #include "lib/ivis_opengl/imd.h"
 #include "lib/ivis_opengl/ivisdef.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 
 namespace modbiome
@@ -33,11 +35,30 @@ void choose(Biome b) { s_chosen = b; }
 void startGame(bool fromSkirmishMenu)
 {
 	s_active = fromSkirmishMenu ? s_chosen : Biome::Standard;
+	if (const char *t = getenv("WZ_MOD_BIOME")) { s_active = fromInt(atoi(t)); }   // Sichttest (Xvfb): Biom erzwingen
 }
 
 int tileVariant()
 {
-	return greenTiles() ? 1 : 0;
+	return greenTiles() ? 1 : (maydayDesert() ? 2 : 0);
+}
+
+const char *tileVariantDir(int variant) { return variant == 2 ? "mdwueste" : "gruen"; }
+
+bool maydayDesert()
+{
+	return s_active == Biome::MaydayWueste && bMultiPlayer && currentMapTileset == MAP_TILESET::ARIZONA;
+}
+
+const char *arizonaGroundTypes()
+{
+	static const char *const MD = "tileset/tertilesc1hwGtype_mdwueste.txt";
+	return (maydayDesert() && PHYSFS_exists(MD)) ? MD : "tileset/tertilesc1hwGtype.txt";
+}
+
+Biome fromInt(int v)
+{
+	return v == 1 ? Biome::Gruen : (v == 2 ? Biome::MaydayWueste : Biome::Standard);
 }
 
 Biome active() { return s_active; }
@@ -81,7 +102,13 @@ void syncAfterLoad()
 {
 	if (!texTilesetTexturesLoaded() || tileVariant() == s_loadedVariant) { return; }
 	debug(LOG_INFO, "MOD: Gelaende-Variante wechselt (%d) - Bodenkacheln neu laden", tileVariant());
+	const bool groundChanged = (s_loadedVariant == 2) != (tileVariant() == 2);   // Mayday-Wueste hat eigene Untergruende (Normal/Hoch)
 	reloadTileTextures();
+	if (groundChanged)
+	{
+		mapReloadGroundTypes();
+		reloadTerrainTextures();
+	}
 	dirtyAllSectors();
 	setDefaultFogColour();
 	// Himmel: setSkyBox tauscht den Wuestenhimmel bei Gruen selbst - hier nur erneut auflegen

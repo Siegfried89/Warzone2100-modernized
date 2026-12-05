@@ -3502,6 +3502,7 @@ void startMultiplayerGame()
 
 	modbiome::startGame(!challengeActive);       // MOD (01.12.): Gelaende-Variante aus dem Gefechtsmenue (Herausforderungen: Standard)
 	if (modconquest::battleGreen()) { modbiome::setActive(modbiome::Biome::Gruen); }   // MOD (04.12.): Wald-Sektor der Eroberungskarte
+	else if (modconquest::battleDesert()) { modbiome::setActive(modbiome::Biome::MaydayWueste); }   // MOD (05.12. M2): Wuesten-Sektor -> Mayday-Wueste
 	modlayer::startGame(!challengeActive);       // MOD (03.12.): Planeten und Ebenen aus dem Gefechtsmenue
 	modunitlimit::startGame(!challengeActive);   // MOD (04.12., Punkt 22): Einheiten je Spieler aus dem Gefechtsmenue
 	decideWRF();										// set up swrf & game.map
@@ -5316,7 +5317,7 @@ bool loadSetup()
 	setScavengers(j.value("scavengers", static_cast<int>(game.scavengers)));
 	setAlliance(j.value("alliance", static_cast<int>(game.alliance)));
 	setTimeLimit(j.value("timeLimit", 0));
-	modbiome::choose(j.value("biome", 0) == static_cast<int>(modbiome::Biome::Gruen) ? modbiome::Biome::Gruen : modbiome::Biome::Standard);
+	modbiome::choose(modbiome::fromInt(j.value("biome", 0)));
 	modunitlimit::choose(j.value("unitLimit", 500));   // MOD (04.12.)
 	if (j.contains("world") && j["world"].is_object())   // MOD (03.12.)
 	{

@@ -338,7 +338,7 @@ const char *tilesetName()
 {
 	switch (modskirmishapi::tileset())
 	{
-	case 0: return modbiome::chosen() == modbiome::Biome::Gruen ? "Grün" : "Wüste";
+	case 0: return modbiome::chosen() == modbiome::Biome::Gruen ? "Grün" : (modbiome::chosen() == modbiome::Biome::MaydayWueste ? "Mayday-Wüste" : "Wüste");
 	case 1: return "Stadt";
 	case 2: return "Gebirge";
 	default: return "";
@@ -603,8 +603,8 @@ void buildAll()
 	// (01.12.) Gelaende-Variante der Wuestenkarten
 	if (modskirmishapi::tileset() == 0)
 	{
-		rules.push_back({"Gelände", {{"Wüste", 0}, {"Grün", 1}}, [] { return static_cast<int>(modbiome::chosen()); },
-			[](int v) { modbiome::choose(v == 1 ? modbiome::Biome::Gruen : modbiome::Biome::Standard); }});
+		rules.push_back({"Gelände", {{"Wüste", 0}, {"Grün", 1}, {"Mayday-Wüste", 2}}, [] { return static_cast<int>(modbiome::chosen()); },
+			[](int v) { modbiome::choose(modbiome::fromInt(v)); }});
 	}
 	// (Nutzer 03.12. "Ebenen in der Mapauswahl einfach hinzuschalten oder abziehen ... Mehrere Planeten eines Sonnensystems"): Welt-Aufbau.
 	// Jeder Planet hat dieselben Ebenen; die Heimatkarte ist Planet 1, die weiteren Planeten entstehen aus ihr (eigene Landschaft, Rohstoffe).
