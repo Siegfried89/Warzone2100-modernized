@@ -629,6 +629,7 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 		DROID *t = idleTruck(w, p);
 		Vector2i at;
 		if (t == nullptr || !findSpot(w, p, st, base, 5, 14, at)) { return false; }
+		debug(LOG_INFO, "MOD-KI Spieler %u: baut ein Raketensilo bei (%d, %d)", p, map_coord(at.x), map_coord(at.y));
 		orderDroidStatsLocDir(t, DORDER_BUILD, st, at.x, at.y, 0, ModeImmediate);
 		s_nextUp[p] = gameTime + 60000;
 		return true;

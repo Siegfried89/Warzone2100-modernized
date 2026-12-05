@@ -8,15 +8,15 @@ ff,0,0,ff	// health low
 0,ff,0,ff	// green
 ff,0,0,ff	// red
 ff,ff,0,ff	// yellow
-0,1,61,ff	// menu background
-0,15,f0,ff	// menu border
+e,16,24,ff	// menu background  (MOD 05.12. Plan D2: vorher 0,1,61)
+30,a0,c0,ff	// menu border  (MOD 05.12. Plan D2: vorher 0,15,f0)
 85,1,1,ff	// menu load border
 ff,ff,ff,ff	// cursor
 1,1,21,ff	// menu scores interior
 64,64,a0,ff	// menu separator
 ff,ff,ff,ff	// text bright
-a0,a0,ff,ff	// text medium
-60,60,ff,ff	// text dark
+a0,cd,dc,ff	// text medium  (MOD 05.12. Plan D2 Standard-Design: hell petrol statt lila - vorher a0,a0,ff)
+50,96,af,ff	// text dark  (MOD 05.12. Plan D2: vorher 60,60,ff)
 1,1,1,ff	// score box border
 0,0,58,80	// score box
 cf,cf,cf,ff	// tooltip text
@@ -29,7 +29,7 @@ ff,0,0,ff	// map outline bad
 55,55,55,ff	// keymap fixed
 ff,23,0,ff	// menu score loss
 37,ef,6f,ff	// menu score destroyed
-27,31,b9,ff	// menu score built
+16,5a,78,ff	// menu score built  (MOD 05.12. Plan D2 Standard-Design: Hervorhebung petrol statt knallblau - vorher 27,31,b9)
 eb,eb,13,ff	// menu score rank
 91,0,c3,ff	// frame border normal
 c8,c8,c8,ff	// console text system
@@ -93,7 +93,7 @@ ff,00,00,ff	// demolish beam
 98,98,98,ff	// Don't know this player.
 ff,ff,f0,ff	// Seen this player before.
 b0,b0,ff,ff	// Server knows this player.
-0c,16,86,d8	// Default filled GUI box colour  (MOD 18.11.: kraeftiger blau, weniger durchscheinend - vorher 10,10,80,96 wirkte ueber hellem Boden lila)
+0e,16,24,de	// Default filled GUI box colour  (MOD 05.12. Plan D2 Standard-Design: dunkles Marineblau wie die Menuefenster - 18.11. war 0c,16,86,d8, davor 10,10,80,96)
 1b,ff,5f,ff // Info messages text color
 10,10,80,bb	// Default notification box colour
 b0,8f,5f,ff	// Arizona fog

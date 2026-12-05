@@ -1094,7 +1094,8 @@ void WzModResearchView::Impl::drawHeader(int ox, int oy, int W, int headH, const
 		if (stateOf(static_cast<uint16_t>(i)) == NodeState::Researched) { ++done; }
 	}
 	txt("FORSCHUNG", font_large, ox + 56, oy + 8, 300, headH / 2 + 4, COL_TITLE);
-	txt(astringf("%d von %d erforscht · Klick = auswählen · Doppelklick = sofort erforschen", done, total), font_small, ox + 57, oy + 8 + headH / 2 + 2, W / 2 - 40, headH / 2 - 8, COL_SUB);
+	txt(cq() ? astringf("%d von %d erforscht · Klick = auswählen · Doppelklick = auf freien Forschungsplatz", done, total)
+	         : astringf("%d von %d erforscht · Klick = auswählen · Doppelklick = sofort erforschen", done, total), font_small, ox + 57, oy + 8 + headH / 2 + 2, W / 2 - 40, headH / 2 - 8, COL_SUB);
 
 	// Filter rechts, Suche davor (das Eingabefeld selbst ist ein Kind-Widget)
 	const char *const names[3] = {"Alles", "Nur mögliche", "Ziele ★"};
