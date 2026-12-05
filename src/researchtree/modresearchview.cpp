@@ -1564,10 +1564,16 @@ void WzModResearchView::Impl::drawLabs(int ox, int oy, int x0, int y0, int w, in
 	const int right = x0 + w - goalW - (goalW ? 8 : 0);
 	if (cq())
 	{
-		// Feldzug: Forschungsplaetze statt Labore
+		// Feldzug: Forschungsplaetze statt Labore (Forschungsbasen geben weitere Plaetze)
+		// (Konzept B5 "Energie beschleunigt Forschung"): Schalter rechts - kostet je belegtem Platz und Tag Energie, solange genug uebrig bleibt
+		const int turboW = std::min(230, std::max(150, w / 7));
+		const bool turbo = modcqunits::boost();
+		chip(ox, oy, right - turboW, y0, turboW, h, turbo ? astringf("Energie-Turbo AN · %d E/Platz/Tag", modcqunits::BOOST_COST) : std::string("Energie-Turbo aus · Klick: schneller"),
+		     turbo, font_small, 60100, [] { modcqunits::setBoost(!modcqunits::boost()); }, COL_GOLD);
+		const int slotsRight = right - turboW - 8;
 		const auto sl = modcqunits::slots();
 		const int n = std::max(1, static_cast<int>(sl.size()));
-		const int bw = std::max(60, (right - x - (n - 1) * 6) / n);
+		const int bw = std::max(60, (slotsRight - x - (n - 1) * 6) / n);
 		for (size_t k = 0; k < sl.size(); ++k)
 		{
 			const int bx = x + static_cast<int>(k) * (bw + 6);

@@ -112,6 +112,7 @@ struct State
 	std::set<std::string> done;
 	std::vector<Slot> slots = std::vector<Slot>(SLOTS);
 	std::string goal;
+	bool boost = false;   // (05.12. B5) Energie beschleunigt die Forschung
 };
 State s_st;
 bool s_battle = false, s_session = false;
@@ -332,7 +333,9 @@ void loadState(const std::string &json)
 		const nlohmann::json j = nlohmann::json::parse(json);
 		for (const auto &d : j.value("done", nlohmann::json::array())) { if (d.is_string()) { s_st.done.insert(d.get<std::string>()); } }
 		size_t k = 0;
-		for (const auto &s : j.value("slots", nlohmann::json::array()))
+		const auto saved = j.value("slots", nlohmann::json::array());
+		s_st.slots.resize(std::clamp<size_t>(saved.size(), static_cast<size_t>(SLOTS), static_cast<size_t>(MAX_SLOTS)));   // (05.12. B5) mit Forschungsbasen mehr Plaetze
+		for (const auto &s : saved)
 		{
 			if (k >= s_st.slots.size() || !s.is_object()) { break; }
 			s_st.slots[k].id = s.value("id", std::string());
@@ -342,6 +345,7 @@ void loadState(const std::string &json)
 			++k;
 		}
 		s_st.goal = j.value("goal", std::string());
+		s_st.boost = j.value("boost", false);
 	}
 	catch (const std::exception &e)
 	{
@@ -397,6 +401,7 @@ std::string saveState()
 	for (const Slot &s : s_st.slots) { sl.push_back({{"id", s.id}, {"pts", s.pts}, {"paid", s.paid}}); }
 	j["slots"] = sl;
 	j["goal"] = s_st.goal;
+	j["boost"] = s_st.boost;
 	return j.dump();
 }
 
@@ -488,7 +493,8 @@ std::vector<SlotInfo> slots()
 		{
 			i.name = t->name;
 			i.percent = t->points > 0 ? std::clamp(s.pts * 100 / t->points, 0, 100) : 100;
-			i.daysLeft = std::max(0, (t->points - s.pts + RP_PER_SLOT_DAY - 1) / RP_PER_SLOT_DAY);
+			const int rate = RP_PER_SLOT_DAY + (s_st.boost ? BOOST_RP : 0);   // (05.12. B5) mit Beschleunigung schneller
+			i.daysLeft = std::max(0, (t->points - s.pts + rate - 1) / rate);
 			i.paid = s.paid;
 		}
 		v.push_back(i);
@@ -522,6 +528,7 @@ std::vector<std::string> advanceDay(int &power)
 			s.paid = true;
 		}
 		s.pts += RP_PER_SLOT_DAY;
+		if (s_st.boost && power - BOOST_COST >= BOOST_RESERVE) { power -= BOOST_COST; s.pts += BOOST_RP; }   // (05.12. B5) Energie beschleunigt
 		if (s.pts >= t->points)
 		{
 			s_st.done.insert(s.id);
@@ -532,6 +539,26 @@ std::vector<std::string> advanceDay(int &power)
 	if (!s_st.goal.empty() && researched(s_st.goal)) { s_st.goal.clear(); }
 	return finished;
 }
+
+void setExtraSlots(int n)
+{
+	const size_t want = static_cast<size_t>(std::clamp(SLOTS + n, SLOTS, MAX_SLOTS));
+	if (s_st.slots.size() == want) { return; }
+	if (s_st.slots.size() > want)
+	{
+		// Forschungsbasis verloren: die hinteren Plaetze fallen weg - ihre Themen gehen auf freie vordere Plaetze, sonst verloren
+		for (size_t k = want; k < s_st.slots.size(); ++k)
+		{
+			if (s_st.slots[k].id.empty()) { continue; }
+			for (size_t f = 0; f < want; ++f) { if (s_st.slots[f].id.empty()) { s_st.slots[f] = s_st.slots[k]; break; } }
+		}
+	}
+	s_st.slots.resize(want);
+}
+
+int slotCount() { return static_cast<int>(s_st.slots.size()); }
+bool boost() { return s_st.boost; }
+void setBoost(bool on) { s_st.boost = on; }
 
 int techLevel()
 {

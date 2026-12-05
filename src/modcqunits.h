@@ -21,7 +21,11 @@ struct DROID_TEMPLATE;
 namespace modcqunits
 {
 constexpr int RP_PER_SLOT_DAY = 1500;   // Forschungspunkte je Forschungsplatz und Tag
-constexpr int SLOTS = 3;                // Forschungsplaetze des Feldzugs
+constexpr int SLOTS = 3;                // Grund-Forschungsplaetze des Feldzugs
+constexpr int MAX_SLOTS = 8;            // (05.12. B5) mit Forschungsbasen hoechstens so viele
+constexpr int BOOST_COST = 200;         // (05.12. B5) Energie je Platz und Tag fuer schnellere Forschung ...
+constexpr int BOOST_RP = 1000;          // ... und so viele Punkte mehr
+constexpr int BOOST_RESERVE = 1500;     // Beschleunigung nur, solange so viel Energie uebrig bleibt
 
 // ---------------------------------------------------------------- Forschung
 struct Topic
@@ -57,6 +61,12 @@ struct SlotInfo
 std::vector<SlotInfo> slots();
 /// ein Tag vergeht: freie Plaetze aus dem Ziel belegen, neue Themen bezahlen, forschen; Rueckgabe: Namen der fertigen Themen
 std::vector<std::string> advanceDay(int &power);
+/// (Konzept B5 "Forschungsplaetze je Forschungs-Basis, Energie beschleunigt Forschung"): zusaetzliche Plaetze (Forschungsbasen des
+/// Spielers in allen Regionen), Beschleunigung an/aus (kostet BOOST_COST je belegtem Platz und Tag, solange BOOST_RESERVE uebrig bleibt)
+void setExtraSlots(int n);
+int slotCount();
+bool boost();
+void setBoost(bool on);
 /// Technikstufe 1..4 aus dem Forschungsstand (fuer Stuetzpunkt-Vorlagen, Siedlungen, Basenarten)
 int techLevel();
 
