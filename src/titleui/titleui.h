@@ -140,7 +140,8 @@ private:
 	std::unique_ptr<Texts> texts;
 	UDWORD startTime = 0, selectTime = 0;
 	int selected = -1, textsFor = -2;
-	bool showRelief = false, showOwners = true, drawing = false;
+	int topoMode = 0;             // (05.12. M5) Kartendarstellung: Mosaik, Relief, Hoehe, kombiniert, nur Besitz, Rohstoffe, Untergrund
+	bool showOwners = true, drawing = false;
 	int zoomSector = -1;          // Zoom in den Sektor vor der Schlacht (wie im Video nach dem Klick)
 	UDWORD zoomStart = 0;
 };
