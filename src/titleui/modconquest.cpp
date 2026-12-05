@@ -296,6 +296,7 @@ bool s_research = false;
 bool s_researchOpened = false;
 bool s_researchQuit = false;
 bool s_gameApplied = false;    // Forschung/Entwuerfe in der laufenden Schlacht eingetragen
+UDWORD s_stripAt = 0;          // (05.12. M6) naechstes Nachziehen der Fraktions-Ausruestung des Gegners
 int s_result = -1;            // -1 nichts, 0 verloren, 1 gewonnen
 bool s_autostart = false;
 bool s_green = false;         // Wald-Sektor: Gefecht mit dem gruenen Biom
@@ -1585,6 +1586,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	s_kindPlaced = s_research;
 	s_basePlaced = s_research;
 	s_gameApplied = false;
+	s_stripAt = 0;
 	s_researchOpened = false;
 	s_researchQuit = false;
 	modcqunits::setBattle(!s_research);
@@ -2593,6 +2595,47 @@ void shutdown()
 
 namespace modconquest
 {
+// (Konzept M6, Nutzer 05.12. 10:26 bestaetigt): Fraktionen in der Eroberung nur mit ihrer eigenen Ausruestung (Lore: New Paradigm = GDI -
+// Raketen/Lenkwaffen plus normales Militaer; Kollektiv = Borg/Cybran - Laser, EMP; Nexus = Nod - Flammen, Brandwaffen, EMP, Nexus-Link).
+// Maschinengewehre hat jede Fraktion (Infanterie, fruehe Technikstufen). Was die Forschung freischaltet, wird regelmaessig wieder gesperrt.
+bool factionWeapon(int owner, const WEAPON_STATS &w)
+{
+	const std::string id = w.id.toUtf8();
+	const auto has = [&](const char *t) { return id.find(t) != std::string::npos; };
+	const WEAPON_SUBCLASS c = w.weaponSubClass;
+	if (c == WSC_MGUN || c == WSC_COMMAND) { return true; }
+	switch (owner)
+	{
+	case 2:   // New Paradigm
+		return c == WSC_ROCKET || c == WSC_MISSILE || c == WSC_SLOWROCKET || c == WSC_SLOWMISSILE || c == WSC_CANNON || c == WSC_MORTARS ||
+		       c == WSC_AAGUN || c == WSC_LAS_SAT || (c == WSC_BOMB && !has("Phosphor") && !has("Thermite") && !has("Plasmite"));
+	case 4:   // Kollektiv
+		return c == WSC_ENERGY || c == WSC_EMP;
+	case 5:   // Nexus
+		return c == WSC_FLAME || c == WSC_EMP || c == WSC_ELECTRONIC || c == WSC_AAGUN ||
+		       has("Incend") || has("Inferno") || has("Plasmite") || has("Thermite") || has("Phosphor") || has("Napalm");
+	default: return true;
+	}
+}
+
+void stripFaction(unsigned player, int owner)
+{
+	if (player >= MAX_PLAYERS || !isFaction(owner)) { return; }
+	int nw = 0, ns = 0;
+	for (size_t i = 0; i < asWeaponStats.size(); ++i)
+	{
+		UBYTE &a = apCompLists[player][COMP_WEAPON][i];
+		if (a == AVAILABLE && !factionWeapon(owner, asWeaponStats[i])) { a = UNAVAILABLE; ++nw; }
+	}
+	for (UDWORD i = 0; i < numStructureStats; ++i)
+	{
+		const STRUCTURE_STATS &st = asStructureStats[i];
+		if (st.numWeaps == 0 || st.psWeapStat[0] == nullptr || apStructTypeLists[player][i] != AVAILABLE) { continue; }
+		if (!factionWeapon(owner, *st.psWeapStat[0])) { apStructTypeLists[player][i] = UNAVAILABLE; ++ns; }
+	}
+	if (nw + ns > 0) { debug(LOG_INFO, "Feldzug: Fraktion %d (Spieler %u) - %d Waffen und %d Verteidigungen gesperrt", owner, player, nw, ns); }
+}
+
 bool consumeAutostart()
 {
 	const bool r = s_autostart && s_battle >= 0 && challengeActive;
@@ -2628,6 +2671,13 @@ void tick()
 				modcqunits::applyTier(selectedPlayer == 0 ? 1u : 0u, isFaction(opp) ? techOf(opp) : 1);
 			}
 		}
+	}
+	// (M6) Fraktions-Ausruestung des Gegners: alle paar Sekunden nachziehen (seine Forschung schaltet weiter frei)
+	if (s_gameApplied && !s_inspect && !s_research && s_battle < static_cast<int>(s_d.sectors.size()) && gameTime >= s_stripAt)
+	{
+		s_stripAt = gameTime + 5000;
+		const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
+		stripFaction(selectedPlayer == 0 ? 1u : 0u, s_c.defend ? s_alertOwner : q.owner);
 	}
 	// Forschungs-Sitzung: Menue oeffnen; ist es wieder zu, zurueck auf die Karte
 	if (s_research)
