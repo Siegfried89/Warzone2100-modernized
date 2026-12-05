@@ -40,7 +40,6 @@
 #include "component.h"
 #include "console.h"
 #include "radar.h"
-#include "modping.h"
 #include "mapdisplay.h"
 #include "hci.h"
 #include "geometry.h"
@@ -1158,12 +1157,6 @@ void RadarWidget::released(W_CONTEXT *context, WIDGET_KEY key)
 
 			CalcRadarPosition(gameWorld.map, x, y, &PosX, &PosY);
 
-			if (modping::armed())   // MOD (05.12.): Ping auf der Minikarte setzen
-			{
-				modping::placeArmed(Vector2i(PosX * TILE_UNITS + TILE_UNITS / 2, PosY * TILE_UNITS + TILE_UNITS / 2));
-				m_clickPosition[key].reset();
-				return;
-			}
 			modbigmap::radarClicked(PosX, PosY);   // MOD (Wunsch 17.11. 18:48): Klick auf die Minikarte oeffnet die strategische Karte
 			if (war_GetRadarJump())
 			{

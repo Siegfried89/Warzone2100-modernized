@@ -17,6 +17,4 @@ void tick();
 void shutdown();
 /// die Leiste zeigt Kartenname und Spielzeit selbst (display3d laesst sie dann weg - sie laegen unter dem Balken)
 bool ownsClock();
-/// Hoehe des Balkens unten (0 wenn nicht sichtbar) - Randpfeile u. a. bleiben darueber
-int reservedBottom();
 }

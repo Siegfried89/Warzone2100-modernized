@@ -49,7 +49,6 @@
 #include "lib/sound/audio.h"
 
 #include "intdisplay.h"
-#include "modping.h"
 #include "modfleetstyle.h"   // MOD: Energiebalken im Flotten-Stil
 #include "modwzhd.h"   // MOD (18.11.)
 
@@ -1821,7 +1820,6 @@ void drawRadarBlips(int radarX, int radarY, float pixSizeH, float pixSizeV, cons
 			iV_DrawImage(IntImages, imageID, x + radarX, y + radarY, modelViewProjection);
 		}
 	}
-	modping::drawRadar(radarX, radarY, pixSizeH, pixSizeV, modelViewProjection);   // MOD (05.12.): SupCom-Pings auf der Minikarte
 }
 
 

@@ -51,6 +51,7 @@
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
 #endif
+#include <random>
 #include <glm/gtx/transform.hpp>
 #include <glm/gtx/matrix_interpolation.hpp>
 
@@ -123,7 +124,6 @@
 #include "modicbm.h"
 #include "modscfx.h"
 #include "modunitbar.h"
-#include "modping.h"
 #include "modsat.h"
 #include "modmines.h"
 #include "modtactical.h"
@@ -813,6 +813,18 @@ void setSkyBox(const char *page, float mywind, float myscale)
 	{
 		page = "texpages/page-25-sky-urban.png";
 	}
+	// MOD (Wunsch 05.12. 19:03 "Mehrere Himmelstypen: den Wuestenhimmel anders einfaerben - in ein leuchtendes Giftgruen. Und eine Lila
+	// Version. Eine dunkelblaue/ultraviolette Version"): im Gefecht bekommt der Wuestenhimmel zufaellig eine Farbe - etwa jede zweite Karte
+	// bleibt wie gewohnt, die anderen gleich verteilt giftgruen / lila / ultraviolett (rein optisch; der Spielstand merkt sich die Variante,
+	// lighting.cpp setDefaultFogColour faerbt den Dunst passend; Bilder im Mod-Paket, skyvariants.py). Kampagne unveraendert.
+	else if (page != nullptr && bMultiPlayer && strcmp(page, "texpages/page-25-sky-arizona.png") == 0)
+	{
+		static std::mt19937 rng(std::random_device{}());
+		const unsigned r = rng() % 100;
+		const char *variantPage = r < 50 ? nullptr : (r < 67 ? "texpages/page-25-sky-arizona-gift.png"
+		                          : (r < 84 ? "texpages/page-25-sky-arizona-lila.png" : "texpages/page-25-sky-arizona-uv.png"));
+		if (variantPage != nullptr && PHYSFS_exists(variantPage)) { page = variantPage; }   // die Bilder liefert das Mod-Paket
+	}
 	windSpeed = mywind;
 	skybox_baseWindSpeed = mywind;
 	wind = 0.0f;
@@ -820,6 +832,11 @@ void setSkyBox(const char *page, float mywind, float myscale)
 	skybox_page = page;
 	pie_Skybox_Texture(page);
 	modweather::onSkybox(page); // MOD: Grundhimmel merken, Nacht erkennen
+	// MOD: Dunst zur Himmelsfarbe - nur bei einer Farbvariante bzw. beim Wechsel zurueck (sonst bleibt ein vom Skript gesetzter Dunst)
+	static bool s_skyVariantFog = false;
+	const bool variant = page != nullptr && strstr(page, "page-25-sky-arizona-") != nullptr;
+	if (variant || s_skyVariantFog) { setDefaultFogColour(); }
+	s_skyVariantFog = variant;
 }
 
 // MOD: Wetter legt zeitweise einen anderen Himmel auf (Unwetter) bzw. beschleunigt die Wolken; Grundhimmel bleibt unveraendert
@@ -1626,8 +1643,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	modguard::run("modtracks", [&] { modtracks::draw3D(viewMatrix); });   // MOD (18.11.): Fahrspuren
 	modguard::run("modrocket", [&] { modrocket::draw3D(viewMatrix); });   // MOD (17.11. 20:56): Raketen im Silo, Countdown-Dampf, Start   // MOD (17.11. 20:44): warmweisse Nachtlichter an Masten, Kraenen, Tuermen, Gebaeuden
 	display3DProjectiles(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
-	modguard::run("modbeam", [&] { modbeam::draw(viewMatrix); });
-	modguard::run("modping3d", [&] { modping::draw3D(viewMatrix); });   // MOD (05.12.): SupCom-Pings im 3D-Bild   // MOD (03.12.): Laserstrahlen wie Supreme Commander / C&C3
+	modguard::run("modbeam", [&] { modbeam::draw(viewMatrix); });   // MOD (03.12.): Laserstrahlen wie Supreme Commander / C&C3
 	wzPerfEnd(PERF_MODEL_INIT);
 
 	wzPerfBegin(PERF_PARTICLES, "3D scene - particles");
@@ -3005,11 +3021,22 @@ void	renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::m
 	{
 		brightness = pal_SetBrightness(avGetObjLightLevel((BASE_OBJECT *)psFeature, brightness.byte.r));
 	}
-	if (!hasSensorOnTile(mapTile(gameWorld.map, map_coord(psFeature->pos.x), map_coord(psFeature->pos.y)), selectedPlayer))
+	// MOD (Wunsch 05.12. 19:28 "warum dunkeln die Buesche nicht ab?"): Merkmale (Buesche, Baeume, Schrott ...) so hell wie der Boden
+	// darunter - vorher nur halbe Helligkeit ausserhalb der Sicht, der unerkundete Boden ist aber viel dunkler (Stufe ~1/5, im
+	// Gelaende-Shader "Hoch" zusaetzlich pow). Anteil = Helligkeitsstufe der Kachel / volle Stufe, wie im Gelaende-Shader gerechnet.
 	{
-		brightness.byte.r /= 2;
-		brightness.byte.g /= 2;
-		brightness.byte.b /= 2;
+		const MAPTILE *psTile = mapTile(gameWorld.map, map_coord(psFeature->pos.x), map_coord(psFeature->pos.y));
+		const float full = std::max(static_cast<float>(psTile->ambientOcclusion), 1.f) / 255.f;
+		const float lvl = std::clamp(static_cast<float>(psTile->level) / 255.f, 0.f, full);
+		float f = lvl / full;
+		if (getTerrainShaderQuality() == TerrainShaderQuality::NORMAL_MAPPING)
+		{
+			f = std::pow(lvl, 2.f - lvl) / std::max(std::pow(full, 2.f - full), 1e-3f);
+		}
+		f = std::clamp(f, 0.f, 1.f);
+		brightness.byte.r = static_cast<uint8_t>(std::lround(brightness.byte.r * f));
+		brightness.byte.g = static_cast<uint8_t>(std::lround(brightness.byte.g * f));
+		brightness.byte.b = static_cast<uint8_t>(std::lround(brightness.byte.b * f));
 	}
 
 	if (psFeature->psStats->subType == FEAT_BUILDING
@@ -6674,8 +6701,7 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 	modguard::run("modtunnel", [&] { modtunnel::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); }); // MOD (22.11.): eigene Tunnel / Grabungen
 	modguard::run("modtactical", [&] { modtactical::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (17.11. 18:48): taktische Symbole statt Modelle
 	modguard::run("modmines", [&] { modmines::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (17.11. 18:48): Shift = gelbe Minen-Zeichen
-	modguard::run("modgroundfire", [&] { modgroundfire::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });
-	modguard::run("modping", [&] { modping::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (05.12.): Ping-Beschriftung + Randpfeile  // MOD (27.11. 22:05): rote Fadenkreuze "Boden beschiessen"
+	modguard::run("modgroundfire", [&] { modgroundfire::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (27.11. 22:05): rote Fadenkreuze "Boden beschiessen"
 	drawDroidAndStructureSelections();
 	modguard::run("modbigmap", [&] { modbigmap::draw(); });   // MOD (17.11. 18:48): strategische Karte (ganzer Bildschirm oder linke Haelfte)
 

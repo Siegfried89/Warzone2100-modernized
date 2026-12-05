@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: Atomraketen-Silo (siehe modicbm.h)
 #include "modicbm.h"
-#include "modping.h"
-#include "ai.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/fixedpoint.h"
@@ -250,14 +248,6 @@ bool telWantsMove(const DROID *d)
 	return d->sMove.Status != MOVEINACTIVE && d->sMove.Status != MOVEHOVER;
 }
 
-/// (05.12.) SupCom-Pings: eigene/verbuendete Rakete - rotes Atomziel; gegnerische - gelbe Warnung am Startplatz (das Ziel bleibt geheim)
-void pingLaunch(int player, const Vector3i &src, const Vector3i &dst)
-{
-	if (selectedPlayer >= MAX_PLAYERS) { return; }
-	if (player == static_cast<int>(selectedPlayer) || aiCheckAlliances(static_cast<UDWORD>(player), selectedPlayer)) { modping::add(modping::NUKE, dst.x, dst.y); }
-	else { modping::add(modping::ALERT, src.x, src.y, "Atomstart erkannt!"); }
-}
-
 void telLaunch(DROID *d, Tel &t)
 {
 	float centreH = 80.f;
@@ -277,7 +267,6 @@ void telLaunch(DROID *d, Tel &t)
 	audio_QueueTrackPos(ID_SOUND_LAS_SAT_COUNTDOWN, f.dst.x, f.dst.y, f.dst.z);
 	if (d->player == selectedPlayer) { addConsoleMessage(_("Nuclear missile launched!"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE); }
 	else { addConsoleMessage(_("Warning: nuclear missile launch detected!"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE); }
-	pingLaunch(f.player, f.src, f.dst);   // MOD (05.12.): SupCom-Pings
 	t.mode = TEL_LOWER;
 	t.since = gameTime;
 	t.from = 1.f;
@@ -604,7 +593,6 @@ bool launch(STRUCTURE *psSilo, const BASE_OBJECT *psTarget)
 	{
 		addConsoleMessage(_("Warning: nuclear missile launch detected!"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
 	}
-	pingLaunch(player, f.src, f.dst);   // MOD (05.12.): SupCom-Pings
 	return true;
 }
 

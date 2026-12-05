@@ -57,7 +57,6 @@
 #include "modaidiff.h"
 #include "moddrama.h"
 #include "modlayer.h"
-#include "modping.h"
 #include "modlayermap.h"
 #include "modcrates.h"
 #include "modoil.h"
@@ -1007,7 +1006,6 @@ int32_t structureDamage(GameWorld& world, STRUCTURE *psStructure, PROJECTILE *ps
 	if (relativeDamage != 0)
 	{
 		modlayer::onUnderAttack(psStructure);   // MOD: Warnung, wenn ein eigenes Objekt in einer anderen Ebene getroffen wird
-		modping::onUnderAttack(psStructure);   // MOD (05.12.): SupCom-Ping "Wir werden angegriffen!" (ausserhalb des Blicks)
 		moddrama::onHit(psStructure, psProjectile);   // MOD: dramatische Rufe bei Gefechten (nur Ton)
 	}
 
