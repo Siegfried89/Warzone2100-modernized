@@ -64,6 +64,13 @@ std::vector<std::string> advanceDay(int &power);
 /// (Konzept B5 "Forschungsplaetze je Forschungs-Basis, Energie beschleunigt Forschung"): zusaetzliche Plaetze (Forschungsbasen des
 /// Spielers in allen Regionen), Beschleunigung an/aus (kostet BOOST_COST je belegtem Platz und Tag, solange BOOST_RESERVE uebrig bleibt)
 void setExtraSlots(int n);
+/// (Konzept B5 "mit Energie beschleunigen bis sofort"): ein laufendes Thema sofort fertig kaufen - INSTANT_PER_100RP Energie je 100
+/// offene Punkte (plus die Startkosten, wenn noch nicht bezahlt); die Kasse des Feldzugs bindet die Eroberungskarte
+constexpr int INSTANT_PER_100RP = 40;
+void bindPower(int *power);
+int power();                                   // Kasse des Feldzugs, -1 = nicht gebunden
+int finishNowCost(const std::string &id);      // -1 = nicht auf einem Platz
+bool finishNow(const std::string &id);         // false = nicht genug Energie / nicht auf einem Platz
 int slotCount();
 bool boost();
 void setBoost(bool on);

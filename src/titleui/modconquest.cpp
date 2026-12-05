@@ -383,6 +383,7 @@ bool s_fresh = false;          // kein Spielstand: neuer Feldzug (Startverbaende
 
 void loadState()
 {
+	modcqunits::bindPower(&s_c.power);   // (05.12. B5) Forschung sofort fertig kaufen zahlt aus der Kasse des Feldzugs
 	s_d.strokes.clear();
 	s_fresh = !PHYSFS_exists(FILE_STATE);
 	if (s_fresh) { s_armies.clear(); s_enemy.clear(); s_special = Special(); modcqunits::reset(); s_c.tech = modcqunits::techLevel(); return; }

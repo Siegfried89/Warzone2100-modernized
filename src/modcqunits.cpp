@@ -557,6 +557,34 @@ void setExtraSlots(int n)
 }
 
 int slotCount() { return static_cast<int>(s_st.slots.size()); }
+
+int *s_power = nullptr;
+void bindPower(int *p) { s_power = p; }
+int power() { return s_power != nullptr ? *s_power : -1; }
+
+int finishNowCost(const std::string &id)
+{
+	for (const Slot &s : s_st.slots)
+	{
+		if (s.id != id || id.empty()) { continue; }
+		const Topic *t = topic(id);
+		if (t == nullptr) { return -1; }
+		const int remaining = std::max(0, t->points - s.pts);
+		return (remaining * INSTANT_PER_100RP + 99) / 100 + (s.paid ? 0 : t->power);
+	}
+	return -1;
+}
+
+bool finishNow(const std::string &id)
+{
+	const int cost = finishNowCost(id);
+	if (cost < 0 || s_power == nullptr || *s_power < cost) { return false; }
+	*s_power -= cost;
+	for (Slot &s : s_st.slots) { if (s.id == id) { s = Slot(); } }
+	s_st.done.insert(id);
+	if (!s_st.goal.empty() && researched(s_st.goal)) { s_st.goal.clear(); }
+	return true;
+}
 bool boost() { return s_st.boost; }
 void setBoost(bool on) { s_st.boost = on; }
 
