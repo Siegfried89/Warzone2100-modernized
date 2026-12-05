@@ -45,6 +45,7 @@
 #include <string.h>
 #include <vector>
 #include <algorithm>
+#include <cctype>
 #include <unordered_set>
 #include <utility>
 
@@ -83,6 +84,70 @@ void pie_SetLightingScale(const glm::vec3 &ambientScale, const glm::vec3 &diffus
 {
 	modAmbientScale = ambientScale;
 	modDiffuseScale = diffuseScale;
+}
+// MOD (Wunsch 05.12. 17:21 "die Gebaeude sind sehr unterschiedlich in ihrer Grundhelligkeit ... die Mauer war vorher perfekt ... bitte
+// individueller auf das gleiche Niveau bringen"): unter dem hellen Tageslicht (Verstaerkung s_modDayBoost) wird JEDES MODELL nach seiner
+// mittleren Helligkeit (nur die Bildpunkte, die es wirklich benutzt - texpages/modmean.txt, sonst das Mittel seiner Texturseite) auf
+// dasselbe Niveau gebracht. Bezug ist die Mayday-Mauer (pie:__target__): sie und alles, was so hell oder heller ist, sieht genau so aus wie
+// vorher; dunklere Modelle (Scav-Gebaeude, Bunker, Felsen, Fraktionsgebaeude ...) werden bis auf ihr Niveau aufgehellt, hoechstens bis zum
+// vollen Tageslicht. Ueber die Helligkeitsfarbe des Zeichnens (nur abschwaechend) - Modelle ohne Eintrag sehen aus wie vorher.
+// s_modDayBoost = wie viel heller (Anzeige-Werte) ein klassisches Modell durch das Tageslicht wird: die Umgebungshelligkeit wird linear
+// verstaerkt, der Modell-Shader rechnet sie aber in Anzeige-Werten (wzLinearToSrgb) - bei HDR ist der sichtbare Faktor also kleiner
+static float s_modDayBoost = 1.f;
+constexpr float MOD_NORM_TARGET = 0.54f;
+static float modLinearToSrgb(float v)
+{
+	v = std::max(v, 0.f);
+	return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.f / 2.4f) - 0.055f;
+}
+void pie_SetModelDayBoost(float ambientBoost)
+{
+	if (ambientBoost <= 1.001f) { s_modDayBoost = 1.f; return; }
+	if (!gfx_api::context::get().linearLightingEnabled()) { s_modDayBoost = ambientBoost; return; }
+	const float base = (lighting0[LIGHT_AMBIENT][0] + lighting0[LIGHT_AMBIENT][1] + lighting0[LIGHT_AMBIENT][2]) / 3.f;
+	const float scale = std::max((modAmbientScale.r + modAmbientScale.g + modAmbientScale.b) / 3.f, 0.01f);
+	const float after = srgbChannelToLinear(base) * scale;
+	const float before = modLinearToSrgb(after / ambientBoost);
+	s_modDayBoost = before > 0.01f ? std::clamp(modLinearToSrgb(after) / before, 1.f, ambientBoost) : 1.f;
+}
+struct ModMeanCacheEntry { WzString name; float mean; };
+static std::unordered_map<const iIMDShape *, ModMeanCacheEntry> s_modMeanCache;
+static float modShapeMean(const iIMDShape *shape)
+{
+	auto it = s_modMeanCache.find(shape);
+	if (it != s_modMeanCache.end() && it->second.name == shape->modelName) { return it->second.mean; }
+	// Dateiname klein, ohne Ebenen-Anhang ("x.pie_2" -> "x.pie")
+	std::string file = shape->modelName.toStdString();
+	const size_t slash = file.find_last_of("/\\");
+	if (slash != std::string::npos) { file = file.substr(slash + 1); }
+	std::transform(file.begin(), file.end(), file.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	const size_t dotPie = file.rfind(".pie");
+	if (dotPie != std::string::npos) { file = file.substr(0, dotPie + 4); }
+	float mean = pie_ModelMean(file);
+	if (mean <= 0.f)
+	{
+		const size_t page = shape->getTextures().texpage;
+		mean = page != iV_TEX_INVALID ? pie_TexPageMean(page) : -1.f;
+	}
+	s_modMeanCache[shape] = ModMeanCacheEntry{shape->modelName, mean};
+	return mean;
+}
+static PIELIGHT modNormalisedColour(const iIMDShape *shape, PIELIGHT colour, int pieFlag)
+{
+	if (s_modDayBoost <= 1.001f || (pieFlag & (pie_ADDITIVE | pie_PREMULTIPLIED | pie_SHIELD)) != 0 || shape == nullptr)
+	{
+		return colour;
+	}
+	// Bezug (die Mayday-Mauer) aus der Datei, sonst 0,54
+	static const float target = [] { const float t = pie_ModelMean("__target__"); return t > 0.f ? t : MOD_NORM_TARGET; }();
+	float mean = modShapeMean(shape);
+	if (mean <= 0.f) { mean = target; }
+	const float gain = std::clamp(target / (mean * s_modDayBoost), 1.f / s_modDayBoost, 1.f);
+	if (gain >= 0.999f) { return colour; }
+	colour.byte.r = static_cast<uint8_t>(std::lround(colour.byte.r * gain));
+	colour.byte.g = static_cast<uint8_t>(std::lround(colour.byte.g * gain));
+	colour.byte.b = static_cast<uint8_t>(std::lround(colour.byte.b * gain));
+	return colour;
 }
 static glm::vec4 modScaled(LIGHTING_TYPE entry, glm::vec4 v)
 {
@@ -1544,7 +1609,7 @@ bool pie_Draw3DShape(const iIMDShape *shape, int frame, int team, PIELIGHT colou
 		}
 		else
 		{
-			retVal = instancedMeshRenderer.Draw3DShape(pCurrShape, frame, teamcolour, colour, pieFlag, pieFlagData, modelMatrix, viewMatrix, stretchDepth);
+			retVal = instancedMeshRenderer.Draw3DShape(pCurrShape, frame, teamcolour, modNormalisedColour(pCurrShape, colour, pieFlag), pieFlag, pieFlagData, modelMatrix, viewMatrix, stretchDepth);
 			if (retVal && s_modPickRecorder && !(pieFlag & (pie_ADDITIVE | pie_SHIELD)))
 			{
 				s_modPickRecorder(pCurrShape, modelMatrix, s_modPickUser);

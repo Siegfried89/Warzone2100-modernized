@@ -35,7 +35,9 @@
 #include "screen.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <cstring>
 #include <unordered_map>
 
 #if defined(__clang__)
@@ -107,6 +109,88 @@ size_t pie_NumberOfPages()
 bool pie_TexPageIsGlint(size_t page)
 {
 	return page < _TEX_PAGE.size() && _TEX_PAGE[page].filename.find("_glint") != std::string::npos;
+}
+
+// MOD (Wunsch 05.12. 17:21 "die Gebaeude sind sehr unterschiedlich in ihrer Grundhelligkeit ... bitte individueller auf das gleiche Niveau
+// bringen"): mittlere Helligkeit je Modell-Texturseite (das Mod-Paket liefert texpages/modmean.txt, erzeugt von texmean.py)
+static std::unordered_map<std::string, float> s_modMean;
+static std::unordered_map<std::string, float> s_modModelMean;   // "pie:<modell>" - nur die wirklich benutzten Bildpunkte des Modells
+static bool s_modMeanLoaded = false;
+static std::vector<float> s_modMeanPage;   // je Seite: -2 noch nicht nachgeschlagen, -1 unbekannt
+
+static std::string modMeanKey(std::string name)
+{
+	const size_t slash = name.find_last_of("/\\");
+	if (slash != std::string::npos) { name = name.substr(slash + 1); }
+	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	const size_t dot = name.rfind('.');
+	if (dot != std::string::npos) { name = name.substr(0, dot); }
+	return name + ".png";
+}
+
+static void modMeanLoad()
+{
+	if (!s_modMeanLoaded)
+	{
+		s_modMeanLoaded = true;
+		if (PHYSFS_File *f = PHYSFS_openRead("texpages/modmean.txt"))
+		{
+			const PHYSFS_sint64 len = PHYSFS_fileLength(f);
+			std::string buf(static_cast<size_t>(std::max<PHYSFS_sint64>(len, 0)), '\0');
+			if (len > 0) { PHYSFS_readBytes(f, &buf[0], static_cast<PHYSFS_uint64>(len)); }
+			PHYSFS_close(f);
+			size_t pos = 0;
+			while (pos < buf.size())
+			{
+				size_t e = buf.find('\n', pos);
+				if (e == std::string::npos) { e = buf.size(); }
+				const std::string line = buf.substr(pos, e - pos);
+				pos = e + 1;
+				const size_t sp = line.find(' ');
+				if (sp == std::string::npos) { continue; }
+				const float v = static_cast<float>(std::atof(line.c_str() + sp + 1));
+				if (v <= 0.f) { continue; }
+				if (line.compare(0, 4, "pie:") == 0) { s_modModelMean[line.substr(4, sp - 4)] = v; }
+				else { s_modMean[modMeanKey(line.substr(0, sp))] = v; }
+			}
+		}
+	}
+}
+
+float pie_ModelMean(const std::string &modelFile)
+{
+	modMeanLoad();
+	const auto it = s_modModelMean.find(modelFile);
+	return it != s_modModelMean.end() ? it->second : -1.f;
+}
+
+float pie_TexPageMean(size_t page)
+{
+	modMeanLoad();
+	if (page >= _TEX_PAGE.size()) { return -1.f; }
+	if (s_modMeanPage.size() < _TEX_PAGE.size()) { s_modMeanPage.resize(_TEX_PAGE.size(), -2.f); }
+	if (s_modMeanPage[page] < -1.5f)
+	{
+		float v = -1.f;
+		for (const std::string &n : { _TEX_PAGE[page].originalFilename, _TEX_PAGE[page].filename })
+		{
+			if (n.empty()) { continue; }
+			std::string k = modMeanKey(n);
+			auto it = s_modMean.find(k);
+			if (it == s_modMean.end())
+			{
+				// Kartensatz-Varianten (-rockies/-urban) wie die Wuesten-Seite behandeln
+				for (const char *ts : { "-rockies.png", "-urban.png" })
+				{
+					const size_t p2 = k.rfind(ts);
+					if (p2 != std::string::npos && p2 + std::strlen(ts) == k.size()) { it = s_modMean.find(k.substr(0, p2) + "-arizona.png"); }
+				}
+			}
+			if (it != s_modMean.end()) { v = it->second; break; }
+		}
+		s_modMeanPage[page] = v;
+	}
+	return s_modMeanPage[page];
 }
 
 size_t pie_ReserveTexture(const char *filename, const size_t& width, const size_t& height)

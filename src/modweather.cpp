@@ -78,7 +78,7 @@ constexpr float DAY_DIF[3] = {1.25f, 1.20f, 1.12f};
 // der Ursache"): seit 27.11. bekam nur der Boden das helle Tageslicht (Umgebung x2,6, Sonne x1,25) - alle Modelle (Gebaeude, Einheiten,
 // Felsen, Baeume ...) standen bei Tag nur halb so hell daneben und wirkten dunkel und matt. (16:45 "warum nicht alles und nur einen
 // Teil?"): die Modelle bekommen das volle Tageslicht wie der Boden (Exponent 1).
-constexpr float MODEL_DAY_EXP = 1.0f;
+constexpr float MODEL_DAY_EXP = 1.5f;   // (17:21) mehr Spielraum nach oben - piedraw nimmt helle Modelle auf "wie vorher" zurueck
 const char *const NIGHT_SKY_KEY = "sky-night";
 // (Wunsch 17.11. 20:21) "Den Nighttime-Mod auch reinnehmen": Sternenhimmel von Berg aus "wz2100 nighttime 3.2.3" (Mod-Paket nighttime.py);
 // statt abgedunkelter Texturen dunkelt die Engine das Licht ab (gilt so auch fuer alle Mod-Modelle). Einstellung "Tageszeit".
@@ -241,6 +241,9 @@ void applyLighting(float level, float flash)
 		for (int i = 0; i < 3; i++) { amb[i] *= 1.f + 2.2f * flash; dif[i] *= 1.f + 3.0f * flash; }
 	}
 	pie_SetLightingScale(glm::vec3(amb[0], amb[1], amb[2]), glm::vec3(dif[0], dif[1], dif[2]));
+	// (05.12. 17:21) Anteil des Tageslichts an den Modellen - piedraw hebt damit dunkle Modelle auf das Niveau der Mauer, helle wie vorher
+	pie_SetModelDayBoost(dayBoost ? (lerp(std::pow(DAY_AMB[0], MODEL_DAY_EXP), 1.f, nk) + lerp(std::pow(DAY_AMB[1], MODEL_DAY_EXP), 1.f, nk)
+	                                 + lerp(std::pow(DAY_AMB[2], MODEL_DAY_EXP), 1.f, nk)) / 3.f : 1.f);
 	// (Wunsch 18.11. 12:39 "Nebel an: bei Nacht koennte es trotzdem etwas dunkler sein") - die Nebelfarbe (Arizona sandbraun) blieb nachts
 	// gleich hell und faerbte Himmel und Ferne hellbraun. Nachts wird sie zu einem dunklen, leicht blaeulichen Dunst; die Grundfarbe
 	// (Kartenstil oder vom Skript gesetzt) wird erkannt, sobald jemand anderes sie aendert.
@@ -332,6 +335,7 @@ void reset()
 	s_nextBed = 0;
 	pie_SetLightingScale(glm::vec3(1.f), glm::vec3(1.f));
 	pie_SetTerrainLightingScale(glm::vec3(1.f), glm::vec3(1.f));
+	pie_SetModelDayBoost(1.f);
 }
 
 void onSkybox(const char *page)
