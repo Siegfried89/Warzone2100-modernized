@@ -1014,7 +1014,7 @@ void specialTick(int day)
 }
 
 // (DEFCON) Einschlaege fuer die Karte vormerken (Anzeige, siehe drawStrikeFx)
-enum StrikeKind { SK_SHELL = 0, SK_NUKE, SK_LASER, SK_MISSILE };
+enum StrikeKind { SK_SHELL = 0, SK_NUKE, SK_LASER, SK_MISSILE, SK_BOMBER, SK_TORPEDO };
 void addStrikeFx(int from, int to, int kind, int owner);
 
 // (04.12.) Wirkung der Basen je Tag: Feuerbasen beschiessen gesehene Feindsektoren in Reichweite (Verteidigung geschwaecht, Verbaende
@@ -1038,6 +1038,21 @@ void basesDayTick()
 			{
 				hit[static_cast<size_t>(t)]++;
 				addStrikeFx(f.sector, t, SK_SHELL, 1);
+			}
+		}
+	}
+	// (05.12. "Torpedos") U-Boote und Schlachtschiffe torpedieren Feindsektoren an der Kueste direkt neben ihrem Seesektor
+	for (const Fleet &f : s_fleets)
+	{
+		if ((f.kind != FK_SUB && f.kind != FK_BATTLESHIP) || f.target >= 0 || !seaSector(f.sector)) { continue; }
+		for (int t = 0; t < static_cast<int>(s_d.sectors.size()); ++t)
+		{
+			const Sector &q = s_d.sectors[static_cast<size_t>(t)];
+			if (isFaction(q.owner) && q.land >= 0.15f && chebDist(f.sector, t) == 1 && coastal(t))
+			{
+				hit[static_cast<size_t>(t)]++;
+				addStrikeFx(f.sector, t, SK_TORPEDO, 1);
+				break;
 			}
 		}
 	}
@@ -1074,8 +1089,17 @@ void basesDayTick()
 	}
 	for (EnemyArmy &e : s_enemy)
 	{
-		const int loss = 8 * hit[static_cast<size_t>(e.from)] + ((airCover(1, e.from) || airCover(1, e.target)) ? 5 : 0);
+		const bool air = airCover(1, e.from) || airCover(1, e.target);
+		const int loss = 8 * hit[static_cast<size_t>(e.from)] + (air ? 5 : 0);
 		if (loss > 0 && e.strength > 40) { e.strength = std::max(40, e.strength - loss); }
+		if (air)
+		{
+			// (05.12. "Bomber, Flugzeuge wie in den Screenshots") Bomber fliegen von der naechsten Flugbasis bzw. dem naechsten Traeger hin und zurueck
+			int from = -1, bd = 999;
+			for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i) { if (hasKind(i, BK_AIR, 1) && chebDist(i, e.from) < bd) { bd = chebDist(i, e.from); from = i; } }
+			for (const Fleet &f : s_fleets) { if (f.kind == FK_CARRIER && f.target < 0 && chebDist(f.sector, e.from) < bd) { bd = chebDist(f.sector, e.from); from = f.sector; } }
+			if (from >= 0) { addStrikeFx(from, e.from, SK_BOMBER, 1); }
+		}
 	}
 	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
 	{
@@ -2128,13 +2152,17 @@ void neonLines(const std::vector<glm::ivec4> &v, PIELIGHT c)
 	iV_Lines(v, c);
 }
 
-enum DefconIcon { DI_RADAR = 0, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_TANK, DI_PLANE, DI_ARTY, DI_BATTLESHIP, DI_CARRIER, DI_SUB, DI_PORT };
+enum DefconIcon { DI_RADAR = 0, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_TANK, DI_PLANE, DI_ARTY, DI_BATTLESHIP, DI_CARRIER, DI_SUB, DI_PORT, DI_BOMBER };
 
 /// Neon-Umrisssymbol im Stil von DEFCON, unten mittig auf (cx, by), Groesse s (halbe Breite)
-void defconIcon(int kind, float cx, float by, float s, PIELIGHT c)
+void defconIcon(int kind, float cx, float by, float s, PIELIGHT c, float rot = 0.f)
 {
 	std::vector<glm::ivec4> o;
-	auto P = [&](float x, float y) { return glm::vec2(cx + x * s, by + (y - 1.f) * s); };   // y 1 = Boden, -1 = oben
+	const float cr = std::cos(rot), sr = std::sin(rot);
+	auto P = [&](float x, float y) {   // y 1 = Boden, -1 = oben; rot dreht um die Mitte des Symbols (Flugzeuge in Flugrichtung)
+		const float rx = x * cr - y * sr, ry = x * sr + y * cr;
+		return glm::vec2(cx + rx * s, by + (ry - 1.f) * s);
+	};
 	auto L = [&](float ax, float ay, float bx, float byy) { const glm::vec2 a = P(ax, ay), b = P(bx, byy); o.emplace_back(static_cast<int>(a.x), static_cast<int>(a.y), static_cast<int>(b.x), static_cast<int>(b.y)); };
 	auto poly = [&](std::initializer_list<float> pts, bool closed) {
 		std::vector<float> v(pts);
@@ -2200,6 +2228,9 @@ void defconIcon(int kind, float cx, float by, float s, PIELIGHT c)
 		poly({-1.f, 0.55f, -0.75f, 0.3f, 0.75f, 0.3f, 1.f, 0.55f, 0.75f, 0.8f, -0.75f, 0.8f}, true);
 		poly({-0.25f, 0.3f, -0.2f, -0.05f, 0.2f, -0.05f, 0.25f, 0.3f}, false);
 		L(0.f, -0.05f, 0.f, -0.35f);
+		break;
+	case DI_BOMBER:     // Bomber von oben: Pfeilfluegel, Leitwerk
+		poly({0.f, -0.95f, 0.18f, -0.35f, 0.95f, 0.35f, 0.95f, 0.5f, 0.15f, 0.25f, 0.12f, 0.6f, 0.45f, 0.85f, -0.45f, 0.85f, -0.12f, 0.6f, -0.15f, 0.25f, -0.95f, 0.5f, -0.95f, 0.35f, -0.18f, -0.35f}, true);
 		break;
 	case DI_PORT:       // Anker (Marinebasis)
 		poly({-0.15f, -0.95f, 0.15f, -0.95f, 0.15f, -0.65f, -0.15f, -0.65f}, true);
@@ -2466,7 +2497,8 @@ void drawStrikeFx(const Layout &l, bool defcon)
 	for (size_t k = 0; k < s_fx.size();)
 	{
 		const StrikeFx &f = s_fx[k];
-		const UDWORD fly = f.kind == SK_NUKE ? 2200 : (f.kind == SK_LASER ? 350 : (f.kind == SK_MISSILE ? 1500 : 900)), glow = f.kind == SK_NUKE ? 2600 : (f.kind == SK_LASER ? 900 : (f.kind == SK_MISSILE ? 1600 : 1100));
+		const UDWORD fly = f.kind == SK_NUKE ? 2200 : (f.kind == SK_LASER ? 350 : (f.kind == SK_MISSILE ? 1500 : (f.kind == SK_BOMBER ? 3400 : (f.kind == SK_TORPEDO ? 1600 : 900))));
+		const UDWORD glow = f.kind == SK_NUKE ? 2600 : (f.kind == SK_LASER ? 900 : (f.kind == SK_MISSILE ? 1600 : (f.kind == SK_BOMBER ? 300 : (f.kind == SK_TORPEDO ? 900 : 1100))));
 		if (f.to < 0 || f.to >= ns || realTime > f.t0 + fly + glow) { s_fx.erase(s_fx.begin() + static_cast<std::ptrdiff_t>(k)); continue; }
 		++k;
 		if (realTime < f.t0) { continue; }
@@ -2478,6 +2510,60 @@ void drawStrikeFx(const Layout &l, bool defcon)
 		if (f.kind != SK_LASER && f.from >= 0 && f.from < ns) { float fx0, fy0, fx1, fy1; sectorRect(l, f.from, fx0, fy0, fx1, fy1); sx = (fx0 + fx1) / 2.f; sy = (fy0 + fy1) / 2.f; }
 		const PIELIGHT col = (f.kind == SK_NUKE || f.kind == SK_MISSILE) ? rgba(230, 240, 255, 240) : (f.owner == 1 ? rgba(90, 255, 140, 230) : rgba(255, 64, 96, 230));
 		const float t = std::min(1.f, static_cast<float>(realTime - f.t0) / static_cast<float>(fly));
+		if (f.kind == SK_BOMBER)
+		{
+			// hin (Bogen links), ueber dem Ziel drei kleine Einschlaege, zurueck (Bogen rechts); gestrichelte Spur hinter dem Flugzeug
+			const bool back = t > 0.5f;
+			const float u = back ? (t - 0.5f) * 2.f : t * 2.f;
+			const float ax = back ? ex : sx, ay = back ? ey : sy, bx = back ? sx : ex, byy = back ? sy : ey;
+			const float dx = bx - ax, dy = byy - ay, dist = std::max(1.f, std::sqrt(dx * dx + dy * dy));
+			const float side = back ? -0.28f : 0.28f;
+			const float qx = (ax + bx) / 2.f - dy / dist * dist * side, qy = (ay + byy) / 2.f + dx / dist * dist * side;
+			auto B = [&](float w) { const float a = (1 - w) * (1 - w), b = 2 * (1 - w) * w, c = w * w; return glm::vec2(a * ax + b * qx + c * bx, a * ay + b * qy + c * byy); };
+			std::vector<glm::ivec4> v;
+			for (int k2 = 0; k2 < 14; ++k2)
+			{
+				const float w0 = std::max(0.f, u - 0.45f + 0.45f * static_cast<float>(k2) / 14.f), w1 = std::max(0.f, u - 0.45f + 0.45f * (static_cast<float>(k2) + 0.5f) / 14.f);
+				if (w1 <= w0) { continue; }
+				const glm::vec2 p0 = B(w0), p1 = B(w1);
+				v.emplace_back(static_cast<int>(p0.x), static_cast<int>(p0.y), static_cast<int>(p1.x), static_cast<int>(p1.y));
+			}
+			neonLines(v, rgba(col.byte.r, col.byte.g, col.byte.b, 170));
+			const glm::vec2 hp = B(u), hp2 = B(std::min(1.f, u + 0.02f));
+			defconIcon(DI_BOMBER, hp.x, hp.y + sw * 0.18f, sw * 0.18f, col, std::atan2(hp2.y - hp.y, hp2.x - hp.x) + 1.5707963f);
+			if (t > 0.46f && t < 0.62f)
+			{
+				for (int k2 = 0; k2 < 3; ++k2)
+				{
+					const float bt = (t - 0.46f) / 0.16f - static_cast<float>(k2) * 0.25f;
+					if (bt < 0.f || bt > 1.f) { continue; }
+					const float bx2 = ex + (static_cast<float>(k2) - 1.f) * sw * 0.15f, by2 = ey + (static_cast<float>(k2 % 2) - 0.5f) * sw * 0.1f, rr = sw * 0.09f * (0.5f + bt);
+					pie_DrawRoundedBox(bx2 - rr, by2 - rr, bx2 + rr, by2 + rr, rgba(255, 250, 230, static_cast<int>(230.f * (1.f - bt))), rr);
+				}
+			}
+			continue;
+		}
+		if (f.kind == SK_TORPEDO)
+		{
+			// Torpedo: gerade, flach durchs Wasser - feine Strichspur, am Ziel eine kleine weisse Wassersaeule
+			const float hx = sx + (ex - sx) * t, hy = sy + (ey - sy) * t;
+			std::vector<glm::ivec4> v;
+			const float len = std::sqrt((hx - sx) * (hx - sx) + (hy - sy) * (hy - sy));
+			if (len > 2.f)
+			{
+				const float ux = (hx - sx) / len, uy = (hy - sy) / len;
+				for (float d0 = 0.f; d0 < len; d0 += 7.f) { const float d1 = std::min(len, d0 + 3.f); v.emplace_back(static_cast<int>(sx + ux * d0), static_cast<int>(sy + uy * d0), static_cast<int>(sx + ux * d1), static_cast<int>(sy + uy * d1)); }
+				const float fade = realTime > f.t0 + fly ? 1.f - static_cast<float>(realTime - f.t0 - fly) / static_cast<float>(glow) : 1.f;
+				iV_Lines(v, rgba(170, 230, 255, static_cast<int>(200.f * fade)));
+				if (t < 1.f) { iV_Lines({glm::ivec4(static_cast<int>(hx - ux * 6.f), static_cast<int>(hy - uy * 6.f), static_cast<int>(hx), static_cast<int>(hy))}, rgba(255, 255, 255, 255)); }
+			}
+			if (realTime >= f.t0 + fly)
+			{
+				const float g = static_cast<float>(realTime - f.t0 - fly) / static_cast<float>(glow), rr = sw * 0.16f * (0.6f + 0.6f * g);
+				pie_DrawRoundedBox(ex - rr, ey - rr, ex + rr, ey + rr, rgba(220, 245, 255, static_cast<int>(180.f * (1.f - g))), rr);
+			}
+			continue;
+		}
 		if (f.kind == SK_LASER)
 		{
 			if (t < 1.f || realTime < f.t0 + fly + 250) { neonLines({glm::ivec4(static_cast<int>(sx), static_cast<int>(sy), static_cast<int>(ex), static_cast<int>(sy + (ey - sy) * t))}, rgba(255, 120, 230, 240)); }
@@ -4481,6 +4567,32 @@ void WzConquestTitleUI::render()
 			rings.emplace_back((x0 + x1) / 2.f, (y0 + y1) / 2.f, (static_cast<float>(sensorRange(1)) + 0.5f) * (x1 - x0));
 		}
 		drawRings(l, rings, rgba(70, 255, 130, 46), rgba(235, 242, 255, 220));
+	}
+	// --- (DEFCON) Jaeger kreisen ueber eigenen Flugbasen und Traegern, mit gestricheltem Bogen dahinter
+	if (built && topoMode == TOPO_DEFCON)
+	{
+		std::vector<int> cap;
+		for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i) { if (hasKind(i, BK_AIR, 1)) { cap.push_back(i); } }
+		for (const Fleet &f : s_fleets) { if (f.kind == FK_CARRIER) { cap.push_back(f.sector); } }
+		for (size_t ci = 0; ci < cap.size(); ++ci)
+		{
+			float x0, y0, x1, y1; sectorRect(l, cap[ci], x0, y0, x1, y1);
+			const float cx = (x0 + x1) / 2.f, cy = (y0 + y1) / 2.f, R = (x1 - x0) * 0.85f;
+			for (int k = 0; k < 2; ++k)
+			{
+				const float a = static_cast<float>(realTime % 5200) / 5200.f * 6.2831853f + static_cast<float>(k) * 3.1415927f + static_cast<float>(ci) * 0.9f;
+				std::vector<glm::ivec4> tr;
+				for (int s2 = 0; s2 < 8; ++s2)
+				{
+					const float a0 = a - 0.18f * static_cast<float>(s2 + 1), a1 = a0 + 0.09f;
+					tr.emplace_back(static_cast<int>(cx + R * std::cos(a0)), static_cast<int>(cy + R * 0.7f * std::sin(a0)), static_cast<int>(cx + R * std::cos(a1)), static_cast<int>(cy + R * 0.7f * std::sin(a1)));
+				}
+				neonLines(tr, rgba(90, 255, 140, 120));
+				const float px = cx + R * std::cos(a), py = cy + R * 0.7f * std::sin(a);
+				const float hx = -R * std::sin(a), hy = R * 0.7f * std::cos(a);   // Flugrichtung (Ableitung)
+				defconIcon(DI_PLANE, px, py + (x1 - x0) * 0.12f, (x1 - x0) * 0.12f, rgba(90, 255, 140, 240), std::atan2(hy, hx) + 1.5707963f);
+			}
+		}
 	}
 	// --- Hauptquartiere: gruene (eigene) bzw. rote Markierung mit pulsierendem Ring und Fadenkreuz-Strichen
 	if (built && topoMode != TOPO_DEFCON)
