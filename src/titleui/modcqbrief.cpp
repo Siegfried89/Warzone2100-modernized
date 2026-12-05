@@ -322,6 +322,26 @@ MODCQ_PIX(P_HANGAR,
 	".###oooooooo###.",
 	".###oooooooo###.",
 	"####oooooooo####")
+MODCQ_PIX(P_SHIP,
+	"..........#.....",
+	"........####....",
+	"....#..######...",
+	"...###.######...",
+	"################",
+	".##############.",
+	"..############..",
+	"...oooooooooo...",
+	"................")
+MODCQ_PIX(P_PORT,
+	".......##.......",
+	"......#..#......",
+	".......##.......",
+	"....########....",
+	".......##.......",
+	".#.....##.....#.",
+	".##....##....##.",
+	"..###..##..###..",
+	"....########....")
 MODCQ_PIX(P_SENSOR,
 	"..##........##..",
 	"...##......##...",
@@ -442,6 +462,8 @@ const Pix &pixFor(Glyph g)
 	case G_NUKE: return P_NUKE;
 	case G_SAT: return P_SAT;
 	case G_LAB: return P_LAB;
+	case G_SHIP: return P_SHIP;
+	case G_PORT: return P_PORT;
 	case G_RESCUE: return P_RESCUE;
 	case G_CONVOY: return P_CONVOY;
 	case G_PILOT: return P_PILOT;

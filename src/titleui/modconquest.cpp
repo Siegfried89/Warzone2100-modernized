@@ -109,23 +109,25 @@ struct Sector
 // (ab T4) - der Lasersatellit schwaecht jeden Tag alle Feindsektoren ein wenig. Beides erobert nie.
 // (Konzept-Liste "Eroberung: Forschungsplaetze je Basis, Energie beschleunigt Forschung"): Forschungsbasis - jede fertige eigene
 // Forschungsbasis (in allen Regionen) gibt einen weiteren Forschungsplatz (hoechstens modcqunits::MAX_SLOTS)
-enum BaseKind { BK_BASE = 0, BK_SENSOR, BK_FIRE, BK_AIR, BK_TOWN, BK_NUKE, BK_SAT, BK_LAB, BK_COUNT };
-const char *const BASE_NAME[BK_COUNT] = {N_("Base"), N_("Sensor base"), N_("Fire base"), N_("Air base"), N_("Settlement"), N_("Nuclear missile base"), N_("Satellite centre (NASDA)"), N_("Research base")};
-const char *const BASE_SHORT[BK_COUNT] = {N_("Base"), N_("Sensor"), N_("Fire"), N_("Air"), N_("Town"), N_("Nuke"), N_("Sat"), N_("Lab")};
-const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600, 6000, 8000, 1600};
-const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2, 6, 8, 3};
-const int BASE_KIND_TECH[BK_COUNT] = {1, 1, 1, 1, 1, 3, 4, 1};   // ab dieser Technikstufe baubar
+// (Nutzer 05.12. 11:07 "Neue Basenart: Marinebasis fuer Schiffe") BK_NAVAL: nur an der Kueste, stellt Flotten auf (siehe Fleet)
+enum BaseKind { BK_BASE = 0, BK_SENSOR, BK_FIRE, BK_AIR, BK_TOWN, BK_NUKE, BK_SAT, BK_LAB, BK_NAVAL, BK_COUNT };
+const char *const BASE_NAME[BK_COUNT] = {N_("Base"), N_("Sensor base"), N_("Fire base"), N_("Air base"), N_("Settlement"), N_("Nuclear missile base"), N_("Satellite centre (NASDA)"), N_("Research base"), N_("Naval base")};
+const char *const BASE_SHORT[BK_COUNT] = {N_("Base"), N_("Sensor"), N_("Fire"), N_("Air"), N_("Town"), N_("Nuke"), N_("Sat"), N_("Lab"), N_("Naval")};
+const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600, 6000, 8000, 1600, 1400};
+const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2, 6, 8, 3, 3};
+const int BASE_KIND_TECH[BK_COUNT] = {1, 1, 1, 1, 1, 3, 4, 1, 1};   // ab dieser Technikstufe baubar
 const int NUKE_EVERY_DAYS = 8;
 // (05.12. Nutzer 10:34 "Anzahl der Basen pro Karte etwas begrenzen ... um ein Drittel?"): hoechstens zwei Drittel der eigenen Sektoren
 // einer Karte tragen eine Basis (im Bau mitgezaehlt, das Hauptquartier nicht) - rueckwaertige Unterstuetzungsbasen bleiben moeglich
 const int BASE_LIMIT_NUM = 2, BASE_LIMIT_DEN = 3;
 // Siedlung ausbauen: Huetten -> Hochhaeuser
 const int TOWN_UP_COST = 1500, TOWN_UP_DAYS = 3, TOWN_UP_TECH = 2;
-/// Basenarten, die bei dieser Technikstufe baubar sind (Reihenfolge der Knoepfe)
-std::vector<int> buildableKinds(int tech)
+bool coastal(int idx);
+/// Basenarten, die bei dieser Technikstufe in diesem Sektor baubar sind (Reihenfolge der Knoepfe); Marinebasis nur an der Kueste
+std::vector<int> buildableKinds(int tech, int idx)
 {
 	std::vector<int> v;
-	for (int k = 0; k < BK_COUNT; ++k) { if (tech >= BASE_KIND_TECH[k]) { v.push_back(k); } }
+	for (int k = 0; k < BK_COUNT; ++k) { if (tech >= BASE_KIND_TECH[k] && (k != BK_NAVAL || coastal(idx))) { v.push_back(k); } }
 	return v;
 }
 const int AIR_RANGE = 2;
@@ -237,6 +239,18 @@ struct Army
 	bool air = false;          // per Luftbruecke unterwegs
 };
 std::vector<Army> s_armies;
+// (05.12.) Flotten: an einer Marinebasis aufgestellt, fahren nur auf See (Sektoren mit wenig Land) und in eigene Marinebasen.
+// Schlachtschiffe beschiessen Feindsektoren an der Kueste, Traeger geben Luftdeckung, U-Boote feuern alle paar Tage eine Rakete.
+enum FleetKind { FK_BATTLESHIP = 0, FK_CARRIER, FK_SUB, FK_COUNT };
+const char *const FLEET_NAME[FK_COUNT] = {N_("Battleship group"), N_("Carrier group"), N_("Submarine")};
+const char *const FLEET_SHORT[FK_COUNT] = {N_("Battleship"), N_("Carrier"), N_("Submarine")};
+const int FLEET_COST[FK_COUNT] = {1400, 1800, 1000};
+const int FLEET_CREW[FK_COUNT] = {40, 60, 20};
+const int FLEET_TECH[FK_COUNT] = {1, 2, 2};
+const int MAX_FLEETS = 6, FLEET_MOVE = 4, BS_RANGE = 2, CARRIER_RANGE = 3, SUB_RANGE = 5, SUB_EVERY_DAYS = 5;
+struct Fleet { int sector = -1, kind = FK_BATTLESHIP, strength = 100, target = -1, lastShot = -100; double arrive = 0.0; };
+std::vector<Fleet> s_fleets;
+int s_selFleet = -1;
 // (04.12.) Verbaende von New Paradigm: marschieren sichtbar 2 Tage auf ihr Ziel zu, bevor sie angreifen - Zeit, eigene Verbaende
 // zur Verteidigung heranzufuehren
 struct EnemyArmy { int from = -1, target = -1, size = 1, strength = 100, owner = 2; double arrive = 0.0; };   // strength: (04.12.) Beschuss/Luftangriffe
@@ -373,7 +387,10 @@ void saveState()
 	             {"alert", s_c.alert}, {"fight", s_fight}, {"enemies", s_c.enemies}, {"lastNukeDay", s_c.lastNukeDay}};
 	nlohmann::json ar = nlohmann::json::array();
 	for (const Army &a : s_armies) { ar.push_back({{"sector", a.sector}, {"type", a.type}, {"size", a.size}, {"strength", a.strength}, {"target", a.target}, {"arrive", a.arrive}, {"air", a.air}}); }
+	nlohmann::json fl = nlohmann::json::array();
+	for (const Fleet &f : s_fleets) { fl.push_back({{"s", f.sector}, {"k", f.kind}, {"st", f.strength}, {"t", f.target}, {"a", f.arrive}, {"ls", f.lastShot}}); }
 	j["armies"] = ar;
+	j["fleets"] = fl;
 	nlohmann::json en = nlohmann::json::array();
 	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}, {"strength", e.strength}, {"owner", e.owner}}); }
 	j["enemy"] = en;
@@ -401,7 +418,7 @@ void loadState()
 	modcqunits::bindPower(&s_c.power);   // (05.12. B5) Forschung sofort fertig kaufen zahlt aus der Kasse des Feldzugs
 	s_d.strokes.clear();
 	s_fresh = !PHYSFS_exists(FILE_STATE);
-	if (s_fresh) { s_armies.clear(); s_enemy.clear(); s_special = Special(); modcqunits::reset(); s_c.tech = modcqunits::techLevel(); return; }
+	if (s_fresh) { s_armies.clear(); s_fleets.clear(); s_selFleet = -1; s_enemy.clear(); s_special = Special(); modcqunits::reset(); s_c.tech = modcqunits::techLevel(); return; }
 	auto j = parseJsonFile(FILE_STATE);
 	if (!j.has_value() || !j->is_object()) { return; }
 	for (const auto &a : j->value("strokes", nlohmann::json::array()))
@@ -438,9 +455,13 @@ void loadState()
 			if (a.sector >= 0 && a.sector < static_cast<int>(s_d.sectors.size())) { s_armies.push_back(a); }
 		}
 	}
-	else if (!j->contains("camp"))
+	s_fleets.clear(); s_selFleet = -1;
+	for (const auto &e : j->value("fleets", nlohmann::json::array()))
 	{
-		s_armies.clear();
+		Fleet f;
+		f.sector = e.value("s", -1); f.kind = std::clamp(e.value("k", 0), 0, FK_COUNT - 1); f.strength = std::clamp(e.value("st", 100), 1, 100);
+		f.target = e.value("t", -1); f.arrive = e.value("a", 0.0); f.lastShot = e.value("ls", -100);
+		if (f.sector >= 0 && f.sector < static_cast<int>(s_d.sectors.size())) { s_fleets.push_back(f); }
 	}
 	s_enemy.clear();
 	for (const auto &e : j->value("enemy", nlohmann::json::array()))
@@ -672,6 +693,62 @@ bool airliftFrom(int idx)
 	return isBase(idx) && (idx == s_d.hq[1] || s_d.sectors[static_cast<size_t>(idx)].kind == BK_BASE || s_d.sectors[static_cast<size_t>(idx)].kind == BK_AIR);
 }
 
+/// See: Sektor mit wenig Land (dort fahren Flotten)
+bool seaSector(int idx) { return idx >= 0 && idx < static_cast<int>(s_d.sectors.size()) && s_d.sectors[static_cast<size_t>(idx)].land < 0.15f; }
+
+/// Kuestensektor: Land mit mindestens einem Nachbarn auf See
+bool coastal(int idx)
+{
+	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size()) || seaSector(idx)) { return false; }
+	const Sector &q = s_d.sectors[static_cast<size_t>(idx)];
+	for (int dr = -1; dr <= 1; ++dr)
+	{
+		for (int dc = -1; dc <= 1; ++dc)
+		{
+			const int c = q.c + dc, r = q.r + dr;
+			if ((dc != 0 || dr != 0) && c >= 0 && r >= 0 && c < s_d.cols && r < s_d.rows && seaSector(r * s_d.cols + c)) { return true; }
+		}
+	}
+	return false;
+}
+
+/// fertige eigene Marinebasis
+bool navalBase(int idx)
+{
+	return isBase(idx) && idx != s_d.hq[1] && s_d.sectors[static_cast<size_t>(idx)].kind == BK_NAVAL && s_d.sectors[static_cast<size_t>(idx)].base;
+}
+
+/// Seeweg (Breitensuche ueber See und eigene Marinebasen, 8 Nachbarn): Anzahl Schritte, -1 wenn nicht erreichbar oder weiter als maxSteps
+int seaDistance(int from, int to, int maxSteps)
+{
+	if (from == to) { return 0; }
+	auto passable = [](int i) { return seaSector(i) || navalBase(i); };
+	if (!passable(to)) { return -1; }
+	std::vector<int> dist(s_d.sectors.size(), -1);
+	std::vector<int> q{from};
+	dist[static_cast<size_t>(from)] = 0;
+	for (size_t h = 0; h < q.size(); ++h)
+	{
+		const int cur = q[h], d = dist[static_cast<size_t>(cur)];
+		if (d >= maxSteps) { continue; }
+		const Sector &cs = s_d.sectors[static_cast<size_t>(cur)];
+		for (int dr = -1; dr <= 1; ++dr)
+		{
+			for (int dc = -1; dc <= 1; ++dc)
+			{
+				const int c = cs.c + dc, r = cs.r + dr;
+				if ((dc == 0 && dr == 0) || c < 0 || r < 0 || c >= s_d.cols || r >= s_d.rows) { continue; }
+				const int n = r * s_d.cols + c;
+				if (dist[static_cast<size_t>(n)] >= 0 || !passable(n)) { continue; }
+				dist[static_cast<size_t>(n)] = d + 1;
+				if (n == to) { return d + 1; }
+				q.push_back(n);
+			}
+		}
+	}
+	return -1;
+}
+
 int chebDist(int a, int b)
 {
 	const Sector &x = s_d.sectors[static_cast<size_t>(a)], &y = s_d.sectors[static_cast<size_t>(b)];
@@ -725,6 +802,10 @@ bool airCover(int owner, int target)
 	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
 	{
 		if (hasKind(i, BK_AIR, owner) && chebDist(i, target) <= AIR_RANGE) { return true; }
+	}
+	if (owner == 1)
+	{
+		for (const Fleet &f : s_fleets) { if (f.kind == FK_CARRIER && f.target < 0 && chebDist(f.sector, target) <= CARRIER_RANGE) { return true; } }
 	}
 	return false;
 }
@@ -916,7 +997,7 @@ void specialTick(int day)
 }
 
 // (DEFCON) Einschlaege fuer die Karte vormerken (Anzeige, siehe drawStrikeFx)
-enum StrikeKind { SK_SHELL = 0, SK_NUKE, SK_LASER };
+enum StrikeKind { SK_SHELL = 0, SK_NUKE, SK_LASER, SK_MISSILE };
 void addStrikeFx(int from, int to, int kind, int owner);
 
 // (04.12.) Wirkung der Basen je Tag: Feuerbasen beschiessen gesehene Feindsektoren in Reichweite (Verteidigung geschwaecht, Verbaende
@@ -928,6 +1009,40 @@ void basesDayTick()
 	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
 	{
 		for (int t : fireTargets(i)) { hit[static_cast<size_t>(t)]++; addStrikeFx(i, t, SK_SHELL, s_d.sectors[static_cast<size_t>(i)].baseOwner); }
+	}
+	// (05.12.) Schlachtschiffe beschiessen Feindsektoren an Land in Reichweite (wie eine Feuerbasis)
+	for (const Fleet &f : s_fleets)
+	{
+		if (f.kind != FK_BATTLESHIP || f.target >= 0) { continue; }
+		for (int t = 0; t < static_cast<int>(s_d.sectors.size()); ++t)
+		{
+			const Sector &q = s_d.sectors[static_cast<size_t>(t)];
+			if (isFaction(q.owner) && q.land >= 0.15f && chebDist(f.sector, t) <= BS_RANGE && (seenBy(1, t) || nextTo(t, 1) || chebDist(f.sector, t) <= 1))
+			{
+				hit[static_cast<size_t>(t)]++;
+				addStrikeFx(f.sector, t, SK_SHELL, 1);
+			}
+		}
+	}
+	// U-Boote: alle paar Tage eine Rakete auf den staerksten Feindsektor in Reichweite
+	for (Fleet &f : s_fleets)
+	{
+		if (f.kind != FK_SUB || f.target >= 0 || static_cast<int>(s_c.day) - f.lastShot < SUB_EVERY_DAYS) { continue; }
+		int best = -1, bestScore = -1;
+		for (int t = 0; t < static_cast<int>(s_d.sectors.size()); ++t)
+		{
+			const Sector &q = s_d.sectors[static_cast<size_t>(t)];
+			if (!isFaction(q.owner) || q.land < 0.15f || chebDist(f.sector, t) > SUB_RANGE) { continue; }
+			const int score = (t == s_d.hq[q.owner] ? 100 : 0) + (q.base ? 20 : 0) + enemyNeighbours(t);
+			if (score > bestScore) { bestScore = score; best = t; }
+		}
+		if (best < 0) { continue; }
+		f.lastShot = static_cast<int>(s_c.day);
+		Sector &q = s_d.sectors[static_cast<size_t>(best)];
+		q.shelled = std::min(60, q.shelled + 30);
+		for (EnemyArmy &e : s_enemy) { if (e.from == best && e.strength > 40) { e.strength = std::max(40, e.strength * 3 / 4); } }
+		addStrikeFx(f.sector, best, SK_MISSILE, 1);
+		showMsg(astringf(_("Submarine missile strike on %s."), q.name.c_str()));
 	}
 	for (size_t i = 0; i < s_d.sectors.size(); ++i)
 	{
@@ -1149,6 +1264,10 @@ void advanceClock()
 			return;
 		}
 	}
+	for (Fleet &f : s_fleets)
+	{
+		if (f.target >= 0 && s_c.day >= f.arrive) { f.sector = f.target; f.target = -1; s_textsDirty = true; }
+	}
 	if (enemyArrivals()) { saveState(); return; }
 	for (int d = before + 1; d <= after; ++d)
 	{
@@ -1251,7 +1370,7 @@ bool switchRegion(int k)
 	if (!saveJSONToFile(*j, FILE_STATE)) { return false; }
 	freeTextures();
 	s_d = Data();
-	s_armies.clear(); s_enemy.clear(); s_special = Special();
+	s_armies.clear(); s_fleets.clear(); s_selFleet = -1; s_enemy.clear(); s_special = Special();
 	s_selArmy = -1; s_airliftMode = false;
 	s_view = MapView();
 	if (!loadData()) { return false; }
@@ -1811,7 +1930,7 @@ void neonLines(const std::vector<glm::ivec4> &v, PIELIGHT c)
 	iV_Lines(v, c);
 }
 
-enum DefconIcon { DI_RADAR = 0, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_TANK, DI_PLANE, DI_ARTY, DI_BATTLESHIP, DI_CARRIER, DI_SUB };
+enum DefconIcon { DI_RADAR = 0, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_TANK, DI_PLANE, DI_ARTY, DI_BATTLESHIP, DI_CARRIER, DI_SUB, DI_PORT };
 
 /// Neon-Umrisssymbol im Stil von DEFCON, unten mittig auf (cx, by), Groesse s (halbe Breite)
 void defconIcon(int kind, float cx, float by, float s, PIELIGHT c)
@@ -1883,6 +2002,12 @@ void defconIcon(int kind, float cx, float by, float s, PIELIGHT c)
 		poly({-1.f, 0.55f, -0.75f, 0.3f, 0.75f, 0.3f, 1.f, 0.55f, 0.75f, 0.8f, -0.75f, 0.8f}, true);
 		poly({-0.25f, 0.3f, -0.2f, -0.05f, 0.2f, -0.05f, 0.25f, 0.3f}, false);
 		L(0.f, -0.05f, 0.f, -0.35f);
+		break;
+	case DI_PORT:       // Anker (Marinebasis)
+		poly({-0.15f, -0.95f, 0.15f, -0.95f, 0.15f, -0.65f, -0.15f, -0.65f}, true);
+		L(0.f, -0.65f, 0.f, 0.8f); L(-0.45f, -0.4f, 0.45f, -0.4f);
+		poly({-0.8f, 0.15f, -0.6f, 0.6f, -0.2f, 0.82f, 0.2f, 0.82f, 0.6f, 0.6f, 0.8f, 0.15f}, false);
+		L(-0.8f, 0.15f, -0.95f, 0.35f); L(0.8f, 0.15f, 0.95f, 0.35f);
 		break;
 	case DI_ARTY:       // Geschuetz mit langem Rohr
 		poly({-0.8f, 0.75f, -0.6f, 0.25f, 0.4f, 0.25f, 0.6f, 0.75f}, true);
@@ -2143,7 +2268,7 @@ void drawStrikeFx(const Layout &l, bool defcon)
 	for (size_t k = 0; k < s_fx.size();)
 	{
 		const StrikeFx &f = s_fx[k];
-		const UDWORD fly = f.kind == SK_NUKE ? 2200 : (f.kind == SK_LASER ? 350 : 900), glow = f.kind == SK_NUKE ? 2600 : (f.kind == SK_LASER ? 900 : 1100);
+		const UDWORD fly = f.kind == SK_NUKE ? 2200 : (f.kind == SK_LASER ? 350 : (f.kind == SK_MISSILE ? 1500 : 900)), glow = f.kind == SK_NUKE ? 2600 : (f.kind == SK_LASER ? 900 : (f.kind == SK_MISSILE ? 1600 : 1100));
 		if (f.to < 0 || f.to >= ns || realTime > f.t0 + fly + glow) { s_fx.erase(s_fx.begin() + static_cast<std::ptrdiff_t>(k)); continue; }
 		++k;
 		if (realTime < f.t0) { continue; }
@@ -2153,7 +2278,7 @@ void drawStrikeFx(const Layout &l, bool defcon)
 		const float ex = (tx0 + tx1) / 2.f, ey = (ty0 + ty1) / 2.f, sw = tx1 - tx0;
 		float sx = ex, sy = ey - sw * 4.f;
 		if (f.kind != SK_LASER && f.from >= 0 && f.from < ns) { float fx0, fy0, fx1, fy1; sectorRect(l, f.from, fx0, fy0, fx1, fy1); sx = (fx0 + fx1) / 2.f; sy = (fy0 + fy1) / 2.f; }
-		const PIELIGHT col = f.kind == SK_NUKE ? rgba(230, 240, 255, 240) : (f.owner == 1 ? rgba(90, 255, 140, 230) : rgba(255, 64, 96, 230));
+		const PIELIGHT col = (f.kind == SK_NUKE || f.kind == SK_MISSILE) ? rgba(230, 240, 255, 240) : (f.owner == 1 ? rgba(90, 255, 140, 230) : rgba(255, 64, 96, 230));
 		const float t = std::min(1.f, static_cast<float>(realTime - f.t0) / static_cast<float>(fly));
 		if (f.kind == SK_LASER)
 		{
@@ -2183,7 +2308,7 @@ void drawStrikeFx(const Layout &l, bool defcon)
 		{
 			// weisses Aufleuchten, schnell gross, langsam verglimmend
 			const float g = static_cast<float>(realTime - f.t0 - fly) / static_cast<float>(glow);
-			const float R = sw * (f.kind == SK_NUKE ? 0.75f : 0.32f) * (0.55f + 0.45f * std::min(1.f, g * 4.f));
+			const float R = sw * (f.kind == SK_NUKE ? 0.75f : (f.kind == SK_MISSILE ? 0.48f : 0.32f)) * (0.55f + 0.45f * std::min(1.f, g * 4.f));
 			const float a = (1.f - g) * (1.f - g);
 			for (int ring = 4; ring >= 1; --ring)
 			{
@@ -2435,6 +2560,7 @@ std::string sectorStatus(int idx)
 			case BK_NUKE: return astringf(_("Nuclear missile base: next strike on day %d"), std::max(static_cast<int>(s_c.day) + 1, s_c.lastNukeDay + NUKE_EVERY_DAYS));
 			case BK_SAT: return _("Laser satellite: weakens every enemy sector each day");
 			case BK_LAB: return astringf(_("Research base: +1 research slot (%d slots in total)"), modcqunits::slotCount());
+			case BK_NAVAL: return astringf(_("Naval base: launch a fleet below (%d of %d fleets)"), static_cast<int>(s_fleets.size()), MAX_FLEETS);
 			default: return _("Base: raise a company below");
 			}
 		}
@@ -2459,6 +2585,7 @@ std::string baseKindHint(int k)
 	case BK_NUKE: return astringf(_("%s: %d energy, %d days - every %d days a nuclear strike on the strongest enemy sector"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], NUKE_EVERY_DAYS);
 	case BK_SAT: return astringf(_("%s: %d energy, %d days - laser satellite weakens all enemy sectors"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	case BK_LAB: return astringf(_("%s: %d energy, %d days - one more research slot (at most %d)"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], modcqunits::MAX_SLOTS);
+	case BK_NAVAL: return astringf(_("%s: %d energy, %d days - only on the coast; launches battleships, carriers and submarines"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	default: return astringf(_("%s: %d energy, %d days - raise companies, +10 %% defence"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	}
 }
@@ -2482,6 +2609,31 @@ BtnRect armyTokenRect(const Layout &l, int army)
 	const float cx = x0 + sw * (slot % 2 == 0 ? 0.27f : 0.73f), cy = y0 + (y1 - y0) * (slot / 2 % 2 == 0 ? 0.30f : 0.72f);
 	return {cx - w / 2.f, cy - h / 2.f, cx + w / 2.f, cy + h / 2.f};
 }
+
+/// Flotten-Zeichen: im Sektor unten, nebeneinander
+BtnRect fleetTokenRect(const Layout &l, int fleet)
+{
+	const Fleet &f = s_fleets[static_cast<size_t>(fleet)];
+	int slot = 0, n = 0;
+	for (int i = 0; i < static_cast<int>(s_fleets.size()); ++i) { if (s_fleets[static_cast<size_t>(i)].sector == f.sector) { slot += i < fleet ? 1 : 0; ++n; } }
+	float x0, y0, x1, y1; sectorRect(l, f.sector, x0, y0, x1, y1);
+	const float sw = x1 - x0, w = sw * 0.42f, h = sw * 0.24f;
+	const float base = seaSector(f.sector) ? 0.56f : 0.24f;   // im Hafen oben, damit das Hafenzeichen frei bleibt
+	const float cx = x0 + sw * 0.5f + (static_cast<float>(slot) - static_cast<float>(n - 1) / 2.f) * sw * 0.3f, cy = y0 + (y1 - y0) * (base + 0.1f * static_cast<float>(slot % 2));
+	return {cx - w / 2.f, cy - h / 2.f, cx + w / 2.f, cy + h / 2.f};
+}
+
+int fleetTokenAt(const Layout &l, int x, int y)
+{
+	for (int i = static_cast<int>(s_fleets.size()) - 1; i >= 0; --i)
+	{
+		const BtnRect r = fleetTokenRect(l, i);
+		if (x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1) { return i; }
+	}
+	return -1;
+}
+
+std::string fleetName(const Fleet &f) { return gettext(FLEET_NAME[std::clamp(f.kind, 0, FK_COUNT - 1)]); }
 
 int armyTokenAt(const Layout &l, int x, int y)
 {
@@ -2807,6 +2959,11 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player, int owner = 1)
 		putStruct(structByName({"A0LasSatCommand"}), cx - 2, cy - 1, 0, player);
 		putStruct(structByName({"A0MaydaySatStation", "A0Sat-linkCentre"}), cx + 1, cy - 1, 0, player);
 		break;
+	case BK_NAVAL:  // Marinebasis: Werkhalle, Reparatur, Kuestenbunker
+		putStruct(structByName({"A0LightFactory"}), cx - 2, cy - 1, 0, player);
+		putStruct(structByName({"A0RepairCentre3"}), cx + 2, cy - 1, 0, player);
+		for (int k = 0; k < 2; ++k) { putStruct(structByName({tech >= 3 ? "Emplacement-HvyATrocket" : "PillBox1", "PillBox1"}), cx - 2 + k * 4, cy + 2, 0, player); }
+		break;
 	default: break;
 	}
 	bMultiMessages = oldMulti;
@@ -2930,7 +3087,7 @@ void drawBriefing(const Layout &l, int idx)
 	}
 	if (s.base && s.owner == s.baseOwner && (mine || enemyBaseVisible(idx)))
 	{
-		static const Glyph KG[BK_COUNT] = {G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT, G_LAB};
+		static const Glyph KG[BK_COUNT] = {G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT, G_LAB, G_PORT};
 		const Glyph kg = (s.kind == BK_TOWN && s.townLv > 0) ? G_CITY : KG[std::clamp(s.kind, 0, BK_COUNT - 1)];
 		Symbol &y = add(kg, s.baseOwner == 1 ? F_FRIEND : F_HOSTILE, ownerCol(s.baseOwner), true);
 		y.unconfirmed = s.baseReady > s_c.day;   // noch im Bau
@@ -3647,7 +3804,7 @@ TITLECODE WzConquestTitleUI::run()
 					}
 					else
 					{
-						const std::vector<int> kinds = buildableKinds(s_c.tech);
+						const std::vector<int> kinds = buildableKinds(s_c.tech, selected);
 						const auto pb = panelButtons(pr, static_cast<int>(kinds.size()));
 						for (size_t kb = 0; kb < kinds.size(); ++kb)
 						{
@@ -3685,6 +3842,29 @@ TITLECODE WzConquestTitleUI::run()
 							saveState();
 							textsFor = -2;
 							showMsg(astringf(_("High-rises in %s under construction - ready on day %d."), ts.name.c_str(), static_cast<int>(ts.townReady)));
+						}
+					}
+				}
+				else if (navalBase(selected))
+				{
+					std::vector<int> fk;
+					for (int k = 0; k < FK_COUNT; ++k) { if (s_c.tech >= FLEET_TECH[k]) { fk.push_back(k); } }
+					const auto pb = panelButtons(pr, static_cast<int>(fk.size()));
+					for (size_t b = 0; b < fk.size(); ++b)
+					{
+						if (!inBtn(pb[b], x, y)) { continue; }
+						const int k = fk[b];
+						if (static_cast<int>(s_fleets.size()) >= MAX_FLEETS) { showMsg(astringf(_("At most %d fleets."), MAX_FLEETS)); }
+						else if (s_c.power < FLEET_COST[k] || s_c.manpower < FLEET_CREW[k]) { showMsg(astringf(_("A %s needs %d energy and %d manpower."), gettext(FLEET_NAME[k]), FLEET_COST[k], FLEET_CREW[k])); }
+						else
+						{
+							Fleet nf; nf.sector = selected; nf.kind = k;
+							s_fleets.push_back(nf);
+							s_c.power -= FLEET_COST[k]; s_c.manpower -= FLEET_CREW[k];
+							s_selFleet = static_cast<int>(s_fleets.size()) - 1;
+							saveState();
+							textsFor = -2;
+							showMsg(astringf(_("Launched: %s in %s - click open sea to sail."), gettext(FLEET_NAME[k]), s_d.sectors[static_cast<size_t>(selected)].name.c_str()));
 						}
 					}
 				}
@@ -3749,8 +3929,46 @@ TITLECODE WzConquestTitleUI::run()
 		{
 			const int tok = armyTokenAt(l, x, y);
 			const int s = sectorAt(l, x, y);
-			if (tok >= 0)
+			const int ftok = tok < 0 ? fleetTokenAt(l, x, y) : -1;
+			if (ftok >= 0)
 			{
+				// Flotte waehlen
+				s_selFleet = ftok; s_selArmy = -1; s_airliftMode = false;
+				selected = -1; textsFor = -2;
+				const Fleet &f = s_fleets[static_cast<size_t>(ftok)];
+				static const char *const FLEET_DO[FK_COUNT] = {N_("shells enemy land up to %d sectors away"), N_("gives air cover up to %d sectors away"), N_("fires a missile every few days, range %d")};
+				const int rng = f.kind == FK_BATTLESHIP ? BS_RANGE : (f.kind == FK_CARRIER ? CARRIER_RANGE : SUB_RANGE);
+				showMsg(astringf("%s (%d %%): %s - %s", fleetName(f).c_str(), f.strength, astringf(gettext(FLEET_DO[std::clamp(f.kind, 0, FK_COUNT - 1)]), rng).c_str(), _("click open sea to sail")));
+			}
+			else if (s_selFleet >= 0 && s_selFleet < static_cast<int>(s_fleets.size()) && s >= 0)
+			{
+				Fleet &f = s_fleets[static_cast<size_t>(s_selFleet)];
+				if (s == f.sector)
+				{
+					if (f.target >= 0) { f.target = -1; saveState(); showMsg(astringf(_("%s stops."), fleetName(f).c_str())); }
+					else { s_selFleet = -1; }
+				}
+				else
+				{
+					const int d = seaDistance(f.sector, s, FLEET_MOVE);
+					if (d < 0)
+					{
+						showMsg(astringf(_("Fleets sail only on open sea and into your naval bases (at most %d sectors per order)."), FLEET_MOVE));
+						s_selFleet = -1;
+					}
+					else
+					{
+						f.target = s;
+						f.arrive = s_c.day + std::max(1, (d + 1) / 2);
+						sectorPing(s, modping::MOVE, _("Fleet target"));
+						saveState();
+						showMsg(astringf(_("%s sails to %s (arrives on day %d)."), fleetName(f).c_str(), s_d.sectors[static_cast<size_t>(s)].name.c_str(), static_cast<int>(f.arrive)));
+					}
+				}
+			}
+			else if (tok >= 0)
+			{
+				s_selFleet = -1;
 				s_selArmy = tok;   // Verband waehlen
 				s_airliftMode = false;
 				selected = s_armies[static_cast<size_t>(tok)].sector;
@@ -3827,13 +4045,13 @@ TITLECODE WzConquestTitleUI::run()
 				selectTime = realTime;
 				modping::addMap(modping::CLICK_MOVE, (static_cast<float>(x) - l.mx) / l.mw, (static_cast<float>(y) - l.my) / l.mh);   // (05.12.) Klick-Rueckmeldung
 			}
-			else if (s >= 0) { selected = -1; s_selArmy = -1; s_airliftMode = false; }
+			else if (s >= 0) { selected = -1; s_selArmy = -1; s_selFleet = -1; s_airliftMode = false; }
 		}
 	}
 	// selbst auf die Karte zeichnen: rechte Maustaste gedrueckt halten und ziehen
 	const bool inMap = x >= l.mx && y >= l.my && x < l.mx + l.mw && y < l.my + l.mh;
 	// (Wunsch 04.12. 16:41 "Rechtsklick soll im Feldzugmodus abwaehlen koennen"): kurzer Rechtsklick (ohne Ziehen) waehlt Sektor und Verband ab
-	auto deselect = [&]() { selected = -1; s_uiSelected = -1; s_selArmy = -1; s_airliftMode = false; textsFor = -2; };
+	auto deselect = [&]() { selected = -1; s_uiSelected = -1; s_selArmy = -1; s_selFleet = -1; s_airliftMode = false; textsFor = -2; };
 	if (mousePressed(MOUSE_RMB) && !inMap) { deselect(); }
 	if (mousePressed(MOUSE_RMB) && inMap)
 	{
@@ -4078,6 +4296,30 @@ void WzConquestTitleUI::render()
 			iV_Lines(ticks, c);
 		}
 	}
+	// --- (05.12.) Flotten: Schiffssymbole (in DEFCON als Neon-Umriss), Fahrt als gestrichelter Pfeil, gewaehlte Flotte mit Reichweitenring
+	if (built)
+	{
+		const bool dc = topoMode == TOPO_DEFCON;
+		for (int i = 0; i < static_cast<int>(s_fleets.size()); ++i)
+		{
+			const Fleet &f = s_fleets[static_cast<size_t>(i)];
+			const BtnRect r = fleetTokenRect(l, i);
+			const float cx = (r.x0 + r.x1) / 2.f, cy = (r.y0 + r.y1) / 2.f, w = r.x1 - r.x0;
+			const bool sel = i == s_selFleet;
+			if (f.target >= 0) { float tx0, ty0, tx1, ty1; sectorRect(l, f.target, tx0, ty0, tx1, ty1); dashedArrow(cx, cy, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f, dc ? rgba(90, 255, 140, 210) : rgba(140, 200, 255, 230)); }
+			if (sel)
+			{
+				float sx0, sy0, sx1, sy1; sectorRect(l, f.sector, sx0, sy0, sx1, sy1);
+				const int rng = f.kind == FK_BATTLESHIP ? BS_RANGE : (f.kind == FK_CARRIER ? CARRIER_RANGE : SUB_RANGE);
+				drawRings(l, {glm::vec3((sx0 + sx1) / 2.f, (sy0 + sy1) / 2.f, (static_cast<float>(rng) + 0.5f) * (sx1 - sx0))}, rgba(0, 0, 0, 0), f.kind == FK_CARRIER ? rgba(235, 242, 255, 200) : rgba(255, 64, 96, 210));
+			}
+			if (!dc) { pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, rgba(16, 34, 70, 225), 2.f, sel ? rgba(255, 255, 255, 255) : rgba(140, 200, 255, 230), sel ? 2.f : 1.f); }
+			const int icon = f.kind == FK_CARRIER ? DI_CARRIER : (f.kind == FK_SUB ? DI_SUB : DI_BATTLESHIP);
+			const int alpha = f.kind == FK_SUB ? (150 + static_cast<int>(60.f * std::sin(static_cast<float>(realTime % 2000) / 2000.f * 6.2831853f))) : 255;   // U-Boot: getaucht
+			defconIcon(icon, cx, r.y1 - (dc ? 0.f : 2.f), w * (dc ? 0.5f : 0.4f), sel ? rgba(255, 255, 255, 255) : (dc ? rgba(90, 255, 140, alpha) : rgba(190, 225, 255, alpha)));
+			if (f.strength < 100) { pie_UniTransBoxFill(r.x0, r.y1 + 2.f, r.x0 + w * static_cast<float>(f.strength) / 100.f, r.y1 + 4.f, rgba(90, 200, 255, 200)); }
+		}
+	}
 	// --- Verbaende (taktische Zeichen wie auf Lagekarten): Kaestchen mit Truppengattung, Groessenzeichen darueber, Staerkebalken darunter;
 	//     marschierende Verbaende mit Pfeil zum Ziel
 	if (built)
@@ -4183,7 +4425,7 @@ void WzConquestTitleUI::render()
 					if (bs.kind == BK_TOWN) { defconDiamond(cx, (y0 + y1) / 2.f, sw * (bs.townLv > 0 ? 0.10f : 0.075f), col); label = true; }
 					else
 					{
-						static const int KI[BK_COUNT] = {DI_FACTORY, DI_RADAR, DI_ARTY, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB};
+						static const int KI[BK_COUNT] = {DI_FACTORY, DI_RADAR, DI_ARTY, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_PORT};
 						defconIcon(KI[std::clamp(bs.kind, 0, BK_COUNT - 1)], cx, y1 - sw * 0.1f, sw * 0.3f, col);
 					}
 				}
@@ -4249,6 +4491,10 @@ void WzConquestTitleUI::render()
 				case BK_LAB:      // Kolben
 					sym = {glm::ivec4(mx - u / 2, my - 2 * u, mx - u / 2, my - u / 2), glm::ivec4(mx + u / 2, my - 2 * u, mx + u / 2, my - u / 2), glm::ivec4(mx - u / 2, my - u / 2, mx - 2 * u, my + 2 * u),
 					       glm::ivec4(mx + u / 2, my - u / 2, mx + 2 * u, my + 2 * u), glm::ivec4(mx - 2 * u, my + 2 * u, mx + 2 * u, my + 2 * u), glm::ivec4(mx - u, my + u, mx + u, my + u)};
+					break;
+				case BK_NAVAL:    // Anker
+					sym = {glm::ivec4(mx, my - 2 * u, mx, my + 2 * u), glm::ivec4(mx - u, my - u, mx + u, my - u), glm::ivec4(mx - 2 * u, my + u, mx - u, my + 2 * u),
+					       glm::ivec4(mx - u, my + 2 * u, mx + u, my + 2 * u), glm::ivec4(mx + u, my + 2 * u, mx + 2 * u, my + u)};
 					break;
 				case BK_SAT:      // Satellit mit Sonnenflaechen
 					sym = {glm::ivec4(mx - 2 * u, my - u, mx - u, my - u), glm::ivec4(mx - 2 * u, my + u, mx - u, my + u), glm::ivec4(mx - 2 * u, my - u, mx - 2 * u, my + u),
@@ -4514,7 +4760,8 @@ void WzConquestTitleUI::render()
 			}
 			else texts->infoLines[4].setText(WzString::fromUtf8(sectorStatus(info)), font_regular);
 		}
-		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || canUpTown || (special && info == selected));
+		const bool canFleet = ownBase && navalBase(info);
+		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || canUpTown || canFleet || (special && info == selected));
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 		const float px = pr.x0, py = pr.y0, ph = pr.y1 - pr.y0;
 		pie_DrawRoundedBox(px, py, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
@@ -4524,7 +4771,7 @@ void WzConquestTitleUI::render()
 		ty += 10.f;
 		if (canBuildBase && s.baseReady <= 0.0)
 		{
-			const std::vector<int> kinds = buildableKinds(s_c.tech);
+			const std::vector<int> kinds = buildableKinds(s_c.tech, selected);
 			const auto pbk = panelButtons(pr, static_cast<int>(kinds.size()));
 			for (size_t k = 0; k < kinds.size(); ++k) { if (inBtn(pbk[k], mxp, myp)) { hoverKind = kinds[k]; } }
 		}
@@ -4558,7 +4805,7 @@ void WzConquestTitleUI::render()
 			else
 			{
 				// (04.12.) Basenart waehlen: Basis, Sensor-, Feuer-, Flugbasis, Siedlung (Zeigen erklaert Kosten und Wirkung)
-				const std::vector<int> kinds = buildableKinds(s_c.tech);
+				const std::vector<int> kinds = buildableKinds(s_c.tech, selected);
 				const auto pb = panelButtons(pr, static_cast<int>(kinds.size()));
 				for (size_t k = 0; k < kinds.size(); ++k)
 				{
@@ -4579,6 +4826,19 @@ void WzConquestTitleUI::render()
 		if (ownBase)
 		{
 			drawBtn(inspectButton(pr), _("Inspect base"), true, rgba(30, 60, 80, 235), rgba(60, 110, 140, 245), texts->inspectBtn, font_regular_bold);
+		}
+		if (canFleet)
+		{
+			std::vector<int> fk;
+			for (int k = 0; k < FK_COUNT; ++k) { if (s_c.tech >= FLEET_TECH[k]) { fk.push_back(k); } }
+			const auto pb = panelButtons(pr, static_cast<int>(fk.size()));
+			static WzText s_fleetBtn[FK_COUNT];
+			for (size_t b = 0; b < fk.size(); ++b)
+			{
+				const int k = fk[b];
+				const bool can = s_c.power >= FLEET_COST[k] && s_c.manpower >= FLEET_CREW[k] && static_cast<int>(s_fleets.size()) < MAX_FLEETS;
+				drawBtn(pb[b], gettext(FLEET_SHORT[k]), can, rgba(30, 50, 80, 235), rgba(60, 90, 140, 245), s_fleetBtn[k], font_small);
+			}
 		}
 		if (isHQ)
 		{
