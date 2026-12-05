@@ -156,9 +156,9 @@ set(RC_StringFileInfo_Comments "Revision :${VCS_TAG}:${VCS_BRANCH}:${VCS_FULL_HA
 
 set(RC_StringFileInfo_LegalCopyright "Copyright (C) 2005-${VCS_MOST_RECENT_COMMIT_YEAR} Warzone 2100 Project, Copyright (C) 1999-2004 Eidos Interactive")
 
-set(RC_StringFileInfo_FileDescription "Warzone 2100")
-set(RC_StringFileInfo_OriginalFilename "warzone2100.exe")
-set(RC_StringFileInfo_ProductName "Warzone 2100")
+set(RC_StringFileInfo_FileDescription "Collapse Protocol")   # MOD (05.12.): Spielname (Task-Manager, Datei-Eigenschaften)
+set(RC_StringFileInfo_OriginalFilename "Collapse Protocol.exe")
+set(RC_StringFileInfo_ProductName "Collapse Protocol")
 set(RC_Icon_Filename "warzone2100.ico")
 
 ##################################
