@@ -768,17 +768,33 @@ void transferUV(const std::vector<glm::vec3> &P, const std::vector<std::array<ui
 } // namespace
 
 // ---------------------------------------------------------------- Modell (PIE 4, eine Ebene je Teil-Ebene, eigene Texturen)
-void texLines(std::ostringstream &o, const iIMDShape &lvl)
+/// (Wunsch 05.12. 20:14 "Das Faerben funktioniert nur bei den Tuermen ... bei den Bodies passiert nichts"): die WZ-Rumpfseiten haben
+/// kaum Farbmaske (die Spielerfarbe kommt dort aus eigenen Kacheln je Spieler), manche gar keine. Fuer Teile mit eigener Farbe nimmt die
+/// Hull Forge deshalb eine eigene Lackmaske "<Seite>_paint.png" (w/paintmask.py: der ganze Rumpf ausser dunklen Details), falls vorhanden.
+std::string paintMaskFile(const iIMDShape &lvl)
+{
+	const std::string &tex = lvl.tilesetTextureFiles[0].texfile;
+	if (tex.empty()) { return std::string(); }
+	const size_t dot = tex.rfind('.');
+	const std::string name = (dot == std::string::npos ? tex : tex.substr(0, dot)) + "_paint.png";
+	return PHYSFS_exists(("texpages/" + name).c_str()) ? name : std::string();
+}
+
+void texLines(std::ostringstream &o, const iIMDShape &lvl, const std::string &paintMask = std::string())
 {
 	for (size_t t = 0; t < lvl.tilesetTextureFiles.size(); ++t)
 	{
 		const TilesetTextureFiles &f = lvl.tilesetTextureFiles[t];
 		if (!f.texfile.empty()) { o << "TEXTURE " << t << " " << f.texfile << "\n"; }
 	}
-	for (size_t t = 0; t < lvl.tilesetTextureFiles.size(); ++t)
+	if (!paintMask.empty()) { o << "TCMASK 0 " << paintMask << "\n"; }   // (05.12.) Lackmaske statt der (duerftigen) Teamfarben-Maske
+	else
 	{
-		const TilesetTextureFiles &f = lvl.tilesetTextureFiles[t];
-		if (!f.tcmaskfile.empty()) { o << "TCMASK " << t << " " << f.tcmaskfile << "\n"; }
+		for (size_t t = 0; t < lvl.tilesetTextureFiles.size(); ++t)
+		{
+			const TilesetTextureFiles &f = lvl.tilesetTextureFiles[t];
+			if (!f.tcmaskfile.empty()) { o << "TCMASK " << t << " " << f.tcmaskfile << "\n"; }
+		}
 	}
 	for (size_t t = 0; t < lvl.tilesetTextureFiles.size(); ++t)
 	{
@@ -932,8 +948,14 @@ std::string buildPie(const Def &d, std::vector<Vector3i> &connectorsOut, std::ve
 		const iIMDShape &s = *levels[li].s;
 		const glm::mat4 &m = levels[li].m;
 		o << "LEVEL " << (li + 1) << "\n";
-		o << "TYPE " << std::hex << s.flags << std::dec << "\n";
-		texLines(o, levels[li].tex != nullptr ? *levels[li].tex : s);
+		// (05.12.) Teil mit eigener Farbe: Lackmaske der Textur (falls im Paket), dann ohne das alte TCMASK-Kennzeichen (sonst suchte die
+		// Engine zusaetzlich die Teamfarben-Maske ueber den Seitennamen)
+		const iIMDShape &texShape = levels[li].tex != nullptr ? *levels[li].tex : s;
+		const int lvPart = levels[li].part;
+		const bool painted = lvPart >= 0 && lvPart < static_cast<int>(d.parts.size()) && d.parts[static_cast<size_t>(lvPart)].paint >= 0;
+		const std::string paintMask = painted ? paintMaskFile(texShape) : std::string();
+		o << "TYPE " << std::hex << (paintMask.empty() ? s.flags : (s.flags & ~static_cast<unsigned>(iV_IMD_TCMASK))) << std::dec << "\n";
+		texLines(o, texShape, paintMask);
 		// (27.11.) Geometrie im Teil-Raum, ggf. geschnitten
 		std::vector<glm::vec3> P;
 		std::vector<std::array<uint32_t, 3>> I;
@@ -1921,13 +1943,18 @@ bool cutPlane(const Part &p, glm::vec3 &n, glm::vec3 &c)
 
 const iIMDShape *bakedShape(const Part &src)
 {
-	if (src.cut == 0) { return bakedShape(src.body, src.flip, src.texFrom); }
+	// (05.12.) Teil mit eigener Farbe: eigene Fassung mit Lackmaske (Vorschau in der Hull Forge), nur wenn es eine Lackmaske gibt
+	const BodyInfo *pb = src.paint >= 0 ? bodyInfo(src.body) : nullptr;
+	const bool paintMasked = pb != nullptr && pb->model != nullptr && pb->model->displayModel() != nullptr
+	                         && !paintMaskFile(src.texFrom.empty() || src.texFrom == src.body || bodyInfo(src.texFrom) == nullptr || bodyInfo(src.texFrom)->model == nullptr
+	                                           ? *pb->model->displayModel() : *bodyInfo(src.texFrom)->model->displayModel()).empty();
+	if (src.cut == 0 && !paintMasked) { return bakedShape(src.body, src.flip, src.texFrom); }
 	const bool tex = !src.texFrom.empty() && src.texFrom != src.body;
 	static std::map<std::string, iIMDBaseShape *> cache;
 	static unsigned gen = 0;
 	if (modelCacheStale(gen)) { cache.clear(); }
 	char cbuf[96];
-	snprintf(cbuf, sizeof(cbuf), "_c%d_%d_%d_%d", src.cut, static_cast<int>(std::lround(src.cutAngle * 10.f)), static_cast<int>(std::lround(src.cutPos * 10.f)), src.cutFlip ? 1 : 0);
+	snprintf(cbuf, sizeof(cbuf), "_c%d_%d_%d_%d%s", src.cut, static_cast<int>(std::lround(src.cutAngle * 10.f)), static_cast<int>(std::lround(src.cutPos * 10.f)), src.cutFlip ? 1 : 0, paintMasked ? "_p" : "");
 	const std::string name = "compcut_" + slug(src.body) + "_" + std::to_string(src.flip & 7) + (tex ? "_" + slug(src.texFrom) : std::string()) + cbuf + ".pie";
 	auto it = cache.find(name);
 	if (it != cache.end()) { return it->second != nullptr ? it->second->displayModel() : nullptr; }
@@ -1939,6 +1966,7 @@ const iIMDShape *bakedShape(const Part &src)
 	p.flip = src.flip & 7;
 	if (tex) { p.texFrom = src.texFrom; }
 	p.cut = src.cut; p.cutAngle = src.cutAngle; p.cutPos = src.cutPos; p.cutFlip = src.cutFlip;
+	p.paint = paintMasked ? 0 : -1;   // (05.12.) nur als Kennzeichen "mit Lackmaske" - die Farbe selbst kommt beim Zeichnen
 	d.parts.push_back(p);
 	Mount none;
 	d.mounts.push_back(none);

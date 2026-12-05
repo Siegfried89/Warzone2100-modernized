@@ -110,6 +110,7 @@
 #include "ssr.h"
 #include "range_rings.h"
 #include "modgrid.h"
+#include "modfencepower.h"
 #include "modpaint.h"
 #include "modtunnel.h"
 #include "modairlift.h"
@@ -3033,7 +3034,18 @@ void	renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::m
 		{
 			f = std::pow(lvl, 2.f - lvl) / std::max(std::pow(full, 2.f - full), 1e-3f);
 		}
+		// (05.12. "Sachen haengen im Hintergrund in der Luft"): ohne Nebel blendet der Boden am Rand des gezeichneten Bereichs auf Schwarz
+		// aus (terrain.cpp updateLightMap) - Merkmale dort genauso, sonst stehen sie hell vor dem schwarzen Rand
+		if (!pie_GetFogStatus())
+		{
+			const float px = map_coordf(playerPos.p.x), pz = map_coordf(playerPos.p.z);
+			const float tx = static_cast<float>(map_coord(psFeature->pos.x)), tz = static_cast<float>(map_coord(psFeature->pos.y));
+			const float edge = std::min(std::min(tx - (px - visibleTiles.x / 2), (px + visibleTiles.x / 2) - tx),
+			                            std::min(tz - (pz - visibleTiles.y / 2), (pz + visibleTiles.y / 2) - tz));
+			f *= std::clamp(edge / 2.f, 0.f, 1.f);
+		}
 		f = std::clamp(f, 0.f, 1.f);
+		if (f <= 0.f) { return; }   // jenseits des Randes (Boden schwarz) nicht zeichnen
 		brightness.byte.r = static_cast<uint8_t>(std::lround(brightness.byte.r * f));
 		brightness.byte.g = static_cast<uint8_t>(std::lround(brightness.byte.g * f));
 		brightness.byte.b = static_cast<uint8_t>(std::lround(brightness.byte.b * f));
@@ -6694,6 +6706,7 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 
 	modguard::run("modoil", [&] { modoil::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Faesser-Anzeige
 	modguard::run("modgrid", [&] { modgrid::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Stromkabel / Stromnetz-Anzeige
+	modguard::run("modfencepower", [&] { modfencepower::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (05.12.): Bodenkabel der Zaun-Stromkaesten
 	modguard::run("modoilui", [&] { modoilui::drawWorldIcons(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (20.11.): PowerDown- und Oel-Warnsymbole
 	modguard::run("modpaint", [&] { modpaint::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: Schlachtplan-Zeichnungen
 	modguard::run("modairlift", [&] { modairlift::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: SupCom-Faehrpfeile

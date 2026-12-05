@@ -75,6 +75,7 @@
 #include "modgrid.h"
 #include "modoil.h"
 #include "effects.h"
+#include "modfencepower.h"
 #include "modlayer.h"
 #include "modlayermap.h"
 #include <set>
@@ -2535,6 +2536,25 @@ static void effectStructureUpdates()
 				}
 				break;
 			case REF_WALL:
+				// MOD (Wunsch 05.12. 19:28): Maschendrahtzaun am Stromkasten (modfencepower) knistert - kleine blaue Funken an zufaelligen
+				// Stellen im Drahtgeflecht (Hoehe 10..58), Arme wie bei der Mauer aus den Modellgrenzen
+				if (rand() % 3 == 0 && modfencepower::isFence(psStructure->pStructureType) && modfencepower::isElectrified(psStructure))
+				{
+					const Vector3i mn = pDisplayModel->min, mx = pDisplayModel->max;
+					const bool armX = mx.x - mn.x > 100, armZ = mx.z - mn.z > 100;
+					if (armX || armZ)
+					{
+						const bool alongZ = armZ && (!armX || rand() % 2 == 0);
+						const int lo = (alongZ ? mn.z : mn.x) + 6, hi = (alongZ ? mx.z : mx.x) - 6;
+						const int along = lo + rand() % std::max(1, hi - lo + 1), h = 10 + rand() % 49, side = rand() % 5 - 2;
+						const Vector3i local = alongZ ? Vector3i(side, h, along) : Vector3i(along, h, side);
+						Vector3i eventPos = psStructure->pos.xzy() + Affine3F().RotY(psStructure->rot.direction) * local;
+						effectSetSize(12 + rand() % 8);
+						addEffect(&eventPos, EFFECT_EXPLOSION, EXPLOSION_TYPE_TESLA, true, getDisplayImdFromIndex(MI_TESLA), 0, graphicsTime);
+						if (rand() % 10 == 0) { audio_PlayObjStaticTrack(psStructure, ID_SOUND_POWER_SPARK); }
+					}
+					break;
+				}
 				// MOD (Wunsch 05.12. 01:11 M3 "Der Hardcrete-Elektrozaun soll blaue Blitze zucken"): die beiden niedrigen Zaeune der
 				// Betonmauer (A0MaydayWall, 32 vor und hinter der Mauerachse, Draehte 3..9 hoch) knistern - blaue Tesla-Funken an zufaelligen
 				// Stellen, manchmal zwei-drei kurz nacheinander, selten das Funken-Geraeusch. Gerade Stuecke laengs, Kreuzungen in alle Richtungen.

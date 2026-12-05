@@ -88,6 +88,7 @@
 #include "modpick.h"
 #include "modoilui.h"
 #include "modpipelink.h"
+#include "modfencepower.h"
 #include "modhelp.h"
 #include "modammo.h"
 #include "modauto.h"
@@ -794,6 +795,8 @@ void interfaceShutDown()
 	modoilui::shutdown();
 	modunitbar::shutdown();   // MOD (04.12.): Auswahl-Leiste     // MOD (20.11.): Oel-Fenster
 	modpipelink::shutdown();  // MOD (23.11. 19:57)
+	modfencepower::shutdown();   // MOD (05.12.): Knopf "Mit Stromnetz verbinden" am Maschendrahtzaun
+	modfencepower::reset();
 	modtutorial::shutdown();  // MOD (22.11.): Tutorial
 	modunittest::shutdown();  // MOD (28.11.): Testgelaende des Einheiten-Designers
 	modtestmap::shutdown();   // MOD (04.12.): leere Testkarte
@@ -1297,6 +1300,7 @@ INT_RETVAL intRunWidgets()
 	modguard::run("modunitstats", [&] { modunitstats::tick(); });  // MOD (17.11. 22:42): Werteleiste der gewaehlten Einheit
 	modguard::run("modoilui", [&] { modoilui::tick(); });
 	modguard::run("modunitbar", [&] { modunitbar::tick(); });   // MOD (04.12.): Auswahl-Leiste mit Drahtgitter-Einheiten (StarCraft 1)      // MOD (20.11.): Oel-Fenster (Oelkreislauf)
+	modguard::run("modfencepower", [&] { modfencepower::tick(); });   // MOD (05.12.): Knopf am gewaehlten Maschendrahtzaun
 	modguard::run("modpipelink", [&] { modpipelink::tick(); });   // MOD (23.11. 19:57): Knopf "Mit naechstem Kraftwerk verbinden" am gewaehlten Oelturm
 	modguard::run("modtutorial", [&] { modtutorial::tick(); });   // MOD (22.11.): Tutorial (nur Herausforderung auf Wuestenland)
 	modguard::run("modunittest", [&] { modunittest::tick(); });   // MOD (28.11.): Testgelaende (Test-Knopf im Einheiten-Designer)

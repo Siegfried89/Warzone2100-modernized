@@ -240,12 +240,15 @@ void placeUnderground(GameWorld &world)
 	}
 }
 
-// (16.11. 19:37) Landfill-Kulissen (Mauerring mit Schrotthaufen und Autowracks, Mod-Features Landfill4/6/9) auf jeder Karte:
-// gab es bisher nur auf der Stadtkarte. Beim Start (nicht in der Kampagne, nicht wenn die Karte schon welche hat) werden ein paar
-// auf freien, ebenen Flaechen abseits von Basen und Oelquellen verteilt. Deterministisch (gameRand), alle Rechner gleich.
+// (16.11. 19:37) Landfill-Kulissen auf jeder Karte: beim Start (nicht in der Kampagne, nicht wenn die Karte schon welche hat) ein paar
+// auf freien, ebenen Flaechen abseits von Basen und Oelquellen. Deterministisch (gameRand), alle Rechner gleich.
+// (Wunsch 05.12. 19:28 "... soll zumindest Infanterie darin Platz haben zu gehen. Sogar ein oder zwei Spuren frei fuer Jeeps ... typisches
+// Mad Max Landfill Feeling"): statt eines riesigen Klumpens ein Gelaende aus einzelnen Schrott-Teilen (w/landfill.py): ringsum eine
+// Schrottwand aus hochkant gestellten Wracks mit Wachtuermen an den Ecken und Durchschluepfen, quer hindurch ein oder zwei Fahrspuren
+// (2 Kacheln, mit Toren in der Wand), dazwischen Schrottberge, Autostapel, Rohre und ein Kran - getrennt durch Gassen (1 Kachel).
 bool s_landfill = false;
 
-bool flatFree(const WorldMapState &m, int tx, int ty, int sw, int sh)
+bool flatFree(const WorldMapState &m, int tx, int ty, int sw, int sh, int maxRise = 48)
 {
 	int lo = INT32_MAX, hi = INT32_MIN;
 	for (int y = ty - 1; y <= ty + sh; y++)
@@ -261,50 +264,145 @@ bool flatFree(const WorldMapState &m, int tx, int ty, int sw, int sh)
 			hi = std::max(hi, static_cast<int>(t->height));
 		}
 	}
-	return hi - lo <= 48;
+	return hi - lo <= maxRise;
+}
+
+FEATURE_STATS *featureStatsById(const char *id)
+{
+	for (FEATURE_STATS &fs : asFeatureStats)
+	{
+		if (fs.id == id) { return &fs; }
+	}
+	return nullptr;
 }
 
 void placeLandfills(GameWorld &world)
 {
-	std::vector<FEATURE_STATS *> kinds;
-	for (FEATURE_STATS &fs : asFeatureStats)
+	// Teile (Mod-Paket); fehlen sie (aelteres Paket), gibt es keine Landfills
+	FEATURE_STATS *heaps[3] = { featureStatsById("LandfillHeapA"), featureStatsById("LandfillHeapB"), featureStatsById("LandfillHeapC") };
+	FEATURE_STATS *stacks[3] = { featureStatsById("LandfillStackA"), featureStatsById("LandfillStackB"), featureStatsById("LandfillStackC") };
+	FEATURE_STATS *walls[3] = { featureStatsById("LandfillWallA"), featureStatsById("LandfillWallB"), featureStatsById("LandfillWallC") };
+	FEATURE_STATS *pipes = featureStatsById("LandfillPipes");
+	FEATURE_STATS *tower = featureStatsById("LandfillTower");
+	FEATURE_STATS *crane = featureStatsById("LandfillCrane");
+	for (FEATURE_STATS *f : { heaps[0], heaps[1], heaps[2], stacks[0], stacks[1], stacks[2], walls[0], walls[1], walls[2], pipes, tower, crane })
 	{
-		if (fs.id.startsWith("Landfill")) { kinds.push_back(&fs); }
+		if (f == nullptr) { return; }
 	}
-	if (kinds.empty()) { return; }
 	for (const FEATURE *f : world.objects.features[0])
 	{
 		if (f->psStats != nullptr && f->psStats->id.startsWith("Landfill")) { return; }   // Karte (oder Spielstand) hat schon welche
 	}
 	const int w = world.map.width, h = world.map.height;
-	if (w < 32 || h < 32) { return; }
-	const int wanted = std::clamp(w * h / 3000, 2, 10);
+	if (w < 40 || h < 40) { return; }
+	const int wanted = std::clamp(w * h / 6000, 1, 5);
 	std::vector<Vector2i> done;
 	int placed = 0;
-	for (int attempt = 0; attempt < wanted * 80 && placed < wanted; attempt++)
+	enum Cell : uint8_t { C_FREE, C_WALL, C_LANE, C_GAP, C_ALLEY, C_USED };
+	for (int attempt = 0; attempt < wanted * 120 && placed < wanted; attempt++)
 	{
-		FEATURE_STATS *fs = kinds[gameRand(static_cast<uint32_t>(kinds.size()))];
-		const int sw = std::max<int>(1, fs->baseWidth), sh = std::max<int>(1, fs->baseBreadth);
-		const int tx = 4 + static_cast<int>(gameRand(static_cast<uint32_t>(w - 8 - sw)));
-		const int ty = 4 + static_cast<int>(gameRand(static_cast<uint32_t>(h - 8 - sh)));
-		if (!flatFree(world.map, tx, ty, sw, sh)) { continue; }
-		const int wx = world_coord(tx) + world_coord(sw) / 2, wy = world_coord(ty) + world_coord(sh) / 2;
+		const int W = 9 + static_cast<int>(gameRand(5)), H = 8 + static_cast<int>(gameRand(4));
+		const int tx = 4 + static_cast<int>(gameRand(static_cast<uint32_t>(w - 8 - W)));
+		const int ty = 4 + static_cast<int>(gameRand(static_cast<uint32_t>(h - 8 - H)));
+		if (!flatFree(world.map, tx, ty, W, H, 64)) { continue; }
+		const int wx = world_coord(tx) + world_coord(W) / 2, wy = world_coord(ty) + world_coord(H) / 2;
 		if (nearAnyStructure(world, wx, wy)) { continue; }
 		bool clash = false;
 		for (const FEATURE *f : world.objects.features[0])
 		{
 			if (f->psStats == nullptr || f->psStats->subType != FEAT_OIL_RESOURCE) { continue; }
-			if (iHypot(f->pos.x - wx, f->pos.y - wy) < 6 * DIST_TILE) { clash = true; break; }
+			if (iHypot(f->pos.x - wx, f->pos.y - wy) < (std::max(W, H) / 2 + 5) * DIST_TILE) { clash = true; break; }
 		}
-		for (const Vector2i &o : done) { if (!clash && iHypot(o.x - wx, o.y - wy) < 14 * DIST_TILE) { clash = true; } }
+		for (const Vector2i &o : done) { if (!clash && iHypot(o.x - wx, o.y - wy) < 22 * DIST_TILE) { clash = true; } }
 		if (clash) { continue; }
-		if (buildFeature(world, fs, static_cast<UDWORD>(wx), static_cast<UDWORD>(wy), false) != nullptr)
+
+		// ---- Grundriss
+		std::vector<uint8_t> cell(static_cast<size_t>(W * H), C_FREE);
+		auto at = [&](int x, int y) -> uint8_t & { return cell[static_cast<size_t>(y * W + x)]; };
+		for (int y = 0; y < H; y++) { for (int x = 0; x < W; x++) { if (x == 0 || y == 0 || x == W - 1 || y == H - 1) { at(x, y) = C_WALL; } } }
+		const int ly = 2 + static_cast<int>(gameRand(static_cast<uint32_t>(H - 5)));   // Fahrspur quer (2 Kacheln) mit Toren an beiden Enden
+		for (int x = 0; x < W; x++) { at(x, ly) = C_LANE; at(x, ly + 1) = C_LANE; }
+		if (W >= 11 && gameRand(2) == 0)   // grosse Landfills: zweite Spur laengs
 		{
-			done.push_back(Vector2i(wx, wy));
-			placed++;
+			const int lx = 2 + static_cast<int>(gameRand(static_cast<uint32_t>(W - 5)));
+			for (int y = 0; y < H; y++) { at(lx, y) = C_LANE; at(lx + 1, y) = C_LANE; }
 		}
+		for (int k = 0, n = 1 + static_cast<int>(gameRand(2)); k < n; k++)   // Durchschluepfe fuer Infanterie
+		{
+			const bool horiz = gameRand(2) == 0;
+			const int x = horiz ? 1 + static_cast<int>(gameRand(static_cast<uint32_t>(W - 2))) : (gameRand(2) ? W - 1 : 0);
+			const int y = horiz ? (gameRand(2) ? H - 1 : 0) : 1 + static_cast<int>(gameRand(static_cast<uint32_t>(H - 2)));
+			if (at(x, y) == C_WALL) { at(x, y) = C_GAP; }
+		}
+		for (int y = 1; y < H - 1; y++)   // Gassen: jede dritte Reihe/Spalte im Inneren
+		{
+			for (int x = 1; x < W - 1; x++)
+			{
+				if (at(x, y) == C_FREE && ((x - 1) % 3 == 2 || (y - 1) % 3 == 2)) { at(x, y) = C_ALLEY; }
+			}
+		}
+
+		// ---- Teile setzen
+		auto put = [&](FEATURE_STATS *fs, int x, int y, int size, uint16_t dir) {
+			const int px = world_coord(tx + x) + world_coord(size) / 2, py = world_coord(ty + y) + world_coord(size) / 2;
+			FEATURE *pf = buildFeature(world, fs, static_cast<UDWORD>(px), static_cast<UDWORD>(py), false);
+			if (pf != nullptr) { pf->rot.direction = dir; }
+			return pf != nullptr;
+		};
+		auto rnd4 = []() { return static_cast<uint16_t>(DEG(90) * static_cast<int>(gameRand(4))); };
+		// Ecken: Wachtuerme (sonst Wand)
+		const int cx[4] = { 0, W - 1, 0, W - 1 }, cy[4] = { 0, 0, H - 1, H - 1 };
+		const int towerMask = 1 + static_cast<int>(gameRand(15));
+		for (int k = 0; k < 4; k++)
+		{
+			if (at(cx[k], cy[k]) != C_WALL) { continue; }
+			if (towerMask & (1 << k)) { put(tower, cx[k], cy[k], 1, rnd4()); at(cx[k], cy[k]) = C_USED; }
+		}
+		// Wand: laengs der Kante ausgerichtet, zufaellig um 180 Grad gedreht
+		for (int y = 0; y < H; y++)
+		{
+			for (int x = 0; x < W; x++)
+			{
+				if (at(x, y) != C_WALL) { continue; }
+				const bool alongX = (y == 0 || y == H - 1);
+				const uint16_t dir = static_cast<uint16_t>((alongX ? 0 : DEG(90)) + (gameRand(2) ? DEG(180) : 0));
+				put(walls[gameRand(3)], x, y, 1, dir);
+				at(x, y) = C_USED;
+			}
+		}
+		// Inneres: 2x2-Bloecke (Schrottberg, einmal der Kran) oder zwei bis drei 1x1-Teile; Reste einzeln
+		bool craneDone = false;
+		for (int y = 1; y < H - 1; y++)
+		{
+			for (int x = 1; x < W - 1; x++)
+			{
+				if (at(x, y) != C_FREE) { continue; }
+				const bool block = x + 1 < W - 1 && y + 1 < H - 1 && at(x + 1, y) == C_FREE && at(x, y + 1) == C_FREE && at(x + 1, y + 1) == C_FREE;
+				if (block)
+				{
+					const unsigned r = gameRand(100);
+					if (!craneDone && r < 18) { put(crane, x, y, 2, rnd4()); craneDone = true; }
+					else if (r < 70) { put(heaps[gameRand(3)], x, y, 2, rnd4()); }
+					else
+					{
+						const int skip = static_cast<int>(gameRand(4));   // eine Kachel bleibt frei (kleiner Hof)
+						for (int k = 0; k < 4; k++)
+						{
+							if (k == skip) { continue; }
+							put(gameRand(4) == 0 ? pipes : stacks[gameRand(3)], x + (k & 1), y + (k >> 1), 1, rnd4());
+						}
+					}
+					at(x, y) = at(x + 1, y) = at(x, y + 1) = at(x + 1, y + 1) = C_USED;
+					continue;
+				}
+				if (gameRand(4) != 0) { put(gameRand(3) == 0 ? pipes : stacks[gameRand(3)], x, y, 1, rnd4()); }
+				at(x, y) = C_USED;
+			}
+		}
+		done.push_back(Vector2i(wx, wy));
+		placed++;
 	}
-	debug(LOG_INFO, "MOD: %d Landfill-Kulissen verteilt", placed);
+	debug(LOG_INFO, "MOD: %d Landfills (Schrott-Gelaende mit Gassen und Fahrspuren) verteilt", placed);
 }
 
 /// (Wunsch 17.11. 21:53/22:42) Schlachtfeld-Deko wie im WZ-Intro: kleine Gruppen aus Strassenlaternen-Reihen bzw. schraegem Wrack mit
