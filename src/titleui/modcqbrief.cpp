@@ -352,6 +352,17 @@ MODCQ_PIX(P_TOWN,
 	".######.######..",
 	".#o##o#.#o##o#..",
 	".######.######..")
+MODCQ_PIX(P_CITY,
+	"......###.......",
+	"......#o#.......",
+	"..###.###.......",
+	"..#o#.#o#.###...",
+	"..###.###.#o#...",
+	"..#o#.#o#.###...",
+	"..###.###.#o#...",
+	"..#o#.#o#.###...",
+	".##############.",
+	".#o##o##o##o##o.")
 MODCQ_PIX(P_NUKE,
 	".......##.......",
 	"......####......",
@@ -427,6 +438,7 @@ const Pix &pixFor(Glyph g)
 	case G_SENSOR: return P_SENSOR;
 	case G_FIRE: return P_FIRE;
 	case G_TOWN: return P_TOWN;
+	case G_CITY: return P_CITY;
 	case G_NUKE: return P_NUKE;
 	case G_SAT: return P_SAT;
 	case G_LAB: return P_LAB;

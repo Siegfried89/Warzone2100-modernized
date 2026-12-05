@@ -97,6 +97,8 @@ struct Sector
 	int kind = 0;                                  // (04.12.) Basenart (BaseKind)
 	int baseOwner = 1;                             // wer die Basis gebaut hat (1 Spieler, 2 New Paradigm) - Besitzerwechsel zerstoert sie
 	int shelled = 0;                               // (04.12.) Beschuss: geschwaechte Verteidigung in Prozent (0..60), klingt ab
+	int townLv = 0;                                // (05.12. Nutzer 10:34 "erst Huettensiedlung, dann Hochhaussiedlung (bringt mehr)") 0 Huetten, 1 Hochhaeuser
+	double townReady = 0.0;                        // Hochhaeuser im Bau, fertig an diesem Tag
 };
 // (Wunsch 04.12. 14:28/14:31/14:37 "Feuerbasen ... vorgelagerte Sensorbase ... Flugbasen influencen das Gebiet drumherum ... Beschuss soll
 // Sektoren nur schwaechen, nie allein erobern ... New Paradigm baut ebenfalls Sensor- und Feuerbasen" und 16:02 "Neue Basenart:
@@ -113,6 +115,11 @@ const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600, 6000, 8000, 16
 const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2, 6, 8, 3};
 const int BASE_KIND_TECH[BK_COUNT] = {1, 1, 1, 1, 1, 3, 4, 1};   // ab dieser Technikstufe baubar
 const int NUKE_EVERY_DAYS = 8;
+// (05.12. Nutzer 10:34 "Anzahl der Basen pro Karte etwas begrenzen ... um ein Drittel?"): hoechstens zwei Drittel der eigenen Sektoren
+// einer Karte tragen eine Basis (im Bau mitgezaehlt, das Hauptquartier nicht) - rueckwaertige Unterstuetzungsbasen bleiben moeglich
+const int BASE_LIMIT_NUM = 2, BASE_LIMIT_DEN = 3;
+// Siedlung ausbauen: Huetten -> Hochhaeuser
+const int TOWN_UP_COST = 1500, TOWN_UP_DAYS = 3, TOWN_UP_TECH = 2;
 /// Basenarten, die bei dieser Technikstufe baubar sind (Reihenfolge der Knoepfe)
 std::vector<int> buildableKinds(int tech)
 {
@@ -348,7 +355,13 @@ void saveState()
 	for (size_t i = 0; i < s_d.sectors.size(); ++i)
 	{
 		const Sector &q = s_d.sectors[i];
-		if (q.base || q.baseReady > 0.0) { bs.push_back({{"s", static_cast<int>(i)}, {"ready", q.base ? 0.0 : q.baseReady}, {"k", q.kind}, {"o", q.baseOwner}}); }
+		if (q.base || q.baseReady > 0.0)
+		{
+			nlohmann::json e = {{"s", static_cast<int>(i)}, {"ready", q.base ? 0.0 : q.baseReady}, {"k", q.kind}, {"o", q.baseOwner}};
+			if (q.townLv > 0) { e["lv"] = q.townLv; }
+			if (q.townReady > 0.0) { e["up"] = q.townReady; }
+			bs.push_back(e);
+		}
 	}
 	j["bases"] = bs;
 	nlohmann::json sh = nlohmann::json::array();
@@ -457,6 +470,8 @@ void loadState()
 		if (r > 0.0) { q.baseReady = r; } else { q.base = true; }
 		q.kind = std::clamp(b.value("k", 0), 0, BK_COUNT - 1);
 		q.baseOwner = std::clamp(b.value("o", 1), 1, 5);
+		q.townLv = std::clamp(b.value("lv", 0), 0, 1);
+		q.townReady = b.value("up", 0.0);
 	}
 	for (const auto &e : j->value("shelled", nlohmann::json::array()))
 	{
@@ -712,8 +727,34 @@ bool airCover(int owner, int target)
 	return false;
 }
 
-/// Siedlung: Huetten +5 Mannstaerke je Tag, ab Technikstufe 3 Hochhaeuser +12
-int townManpower(int tech) { return tech >= 3 ? 12 : 5; }
+/// Siedlung: Huetten +5 Mannstaerke je Tag, ausgebaut (Hochhaeuser) +14
+int townManpower(int level) { return level > 0 ? 14 : 5; }   // Huetten / Hochhaeuser
+
+/// (05.12.) eigene Basen der Karte (fertig oder im Bau, ohne Hauptquartier) und die Obergrenze (2/3 der eigenen Sektoren)
+int ownBaseCount()
+{
+	int n = 0;
+	for (size_t i = 0; i < s_d.sectors.size(); ++i)
+	{
+		const Sector &q = s_d.sectors[i];
+		if (q.owner == 1 && q.baseOwner == 1 && (q.base || q.baseReady > 0.0) && static_cast<int>(i) != s_d.hq[1]) { ++n; }
+	}
+	return n;
+}
+int ownBaseLimit()
+{
+	int own = 0;
+	for (const Sector &q : s_d.sectors) { if (q.owner == 1) { ++own; } }
+	return std::max(1, own * BASE_LIMIT_NUM / BASE_LIMIT_DEN);
+}
+
+/// eigene Huettensiedlung, die zu Hochhaeusern ausgebaut werden kann (oder gerade wird)
+bool townUpgradable(int idx)
+{
+	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size())) { return false; }
+	const Sector &q = s_d.sectors[static_cast<size_t>(idx)];
+	return q.owner == 1 && q.base && q.baseOwner == 1 && q.kind == BK_TOWN && q.townLv == 0;
+}
 
 /// zeigt der Spieler eine Basis von New Paradigm? (von einer Sensorbasis gesehen oder direkt an der eigenen Front)
 bool enemyBaseVisible(int idx)
@@ -900,7 +941,13 @@ void basesDayTick()
 	}
 	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
 	{
-		if (hasKind(i, BK_TOWN, 1)) { s_c.manpower += townManpower(s_c.tech); }
+		Sector &tq = s_d.sectors[static_cast<size_t>(i)];
+		if (tq.townReady > 0.0 && s_c.day >= tq.townReady)
+		{
+			tq.townReady = 0.0;
+			if (hasKind(i, BK_TOWN, 1)) { tq.townLv = 1; showMsg(astringf(_("High-rises in %s are finished."), tq.name.c_str())); }
+		}
+		if (hasKind(i, BK_TOWN, 1)) { s_c.manpower += townManpower(tq.townLv); }
 	}
 	// Lasersatellit: jeden Tag jeder Feindsektor ein wenig (bis 24 = Verteidigung -7 %), egal wie weit
 	bool sat = false;
@@ -940,7 +987,7 @@ void basesDayTick()
 			Sector &q = s_d.sectors[static_cast<size_t>(target)];
 			q.shelled = 60;
 			const bool hadBase = q.base;
-			q.base = false; q.baseReady = 0.0;
+			q.base = false; q.baseReady = 0.0; q.townLv = 0; q.townReady = 0.0;
 			for (EnemyArmy &e : s_enemy) { if (e.from == target) { e.strength = std::max(40, e.strength / 2); } }
 			showMsg(hadBase ? astringf(_("Nuclear strike on %s - the enemy base there is destroyed."), q.name.c_str()) : astringf(_("Nuclear strike on %s - its defence is broken."), q.name.c_str()));
 			sectorPing(target, modping::NUKE);
@@ -1100,7 +1147,7 @@ void advanceClock()
 		s_c.manpower += ownedBy(1) + oOwned;
 		for (Sector &bs : s_d.sectors)
 		{
-			if ((bs.base || bs.baseReady > 0.0) && bs.owner != bs.baseOwner) { bs.base = false; bs.baseReady = 0.0; continue; }   // erobert/verloren: Basis weg
+			if ((bs.base || bs.baseReady > 0.0) && bs.owner != bs.baseOwner) { bs.base = false; bs.baseReady = 0.0; bs.townLv = 0; bs.townReady = 0.0; continue; }   // erobert/verloren: Basis weg
 			if (bs.baseReady > 0.0 && static_cast<double>(d) >= bs.baseReady)
 			{
 				bs.base = true; bs.baseReady = 0.0;
@@ -1848,8 +1895,10 @@ std::string sectorStatus(int idx)
 			case BK_SENSOR: return astringf(_("Sensor base: sees enemy sectors up to %d away"), sensorRange(1));
 			case BK_FIRE: return astringf(_("Fire base (range %d): %d targets in sight"), fireRange(1), static_cast<int>(fireTargets(idx).size()));
 			case BK_AIR: return astringf(_("Air base: air cover up to %d sectors away"), AIR_RANGE);
-			case BK_TOWN: return s_c.tech >= 3 ? astringf(_("City with high-rises: +%d manpower per day"), townManpower(3))
-			                                   : astringf(_("Settlement with huts: +%d manpower per day"), townManpower(1));
+			case BK_TOWN:
+				if (s.townLv > 0) { return astringf(_("High-rise settlement: +%d manpower per day"), townManpower(1)); }
+				if (s.townReady > 0.0) { return astringf(_("Hut settlement: +%d manpower per day - high-rises ready on day %d"), townManpower(0), static_cast<int>(s.townReady)); }
+				return astringf(_("Hut settlement: +%d manpower per day (high-rises: +%d)"), townManpower(0), townManpower(1));
 			case BK_NUKE: return astringf(_("Nuclear missile base: next strike on day %d"), std::max(static_cast<int>(s_c.day) + 1, s_c.lastNukeDay + NUKE_EVERY_DAYS));
 			case BK_SAT: return _("Laser satellite: weakens every enemy sector each day");
 			case BK_LAB: return astringf(_("Research base: +1 research slot (%d slots in total)"), modcqunits::slotCount());
@@ -1873,7 +1922,7 @@ std::string baseKindHint(int k)
 	case BK_SENSOR: return astringf(_("%s: %d energy, %d days - sees enemy sectors %d around"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], sensorRange(1));
 	case BK_FIRE: return astringf(_("%s: %d energy, %d days - shells seen sectors up to %d away"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], fireRange(1));
 	case BK_AIR: return astringf(_("%s: %d energy, %d days - air cover %d around, airlifts"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], AIR_RANGE);
-	case BK_TOWN: return astringf(_("%s: %d energy, %d days - +%d manpower per day"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], townManpower(s_c.tech));
+	case BK_TOWN: return astringf(_("%s: %d energy, %d days - huts, +%d manpower per day (later high-rises: +%d)"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], townManpower(0), townManpower(1));
 	case BK_NUKE: return astringf(_("%s: %d energy, %d days - every %d days a nuclear strike on the strongest enemy sector"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], NUKE_EVERY_DAYS);
 	case BK_SAT: return astringf(_("%s: %d energy, %d days - laser satellite weakens all enemy sectors"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	case BK_LAB: return astringf(_("%s: %d energy, %d days - one more research slot (at most %d)"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], modcqunits::MAX_SLOTS);
@@ -1971,7 +2020,7 @@ void spawnArmyUnits(const Army &a, unsigned player)
 // (Wunsch 04.12. 14:28 "im 3D dann als 4er Batterie dicht nebeneinander, mit Mayday-Mauern") die Basenart in der Schlacht und bei der
 // Besichtigung sichtbar machen: neben dem Hauptquartier aufbauen - Feuerbasis = Viererbatterie (T1 Moerser, T2 Ripple, ab T3 Archangel)
 // in einem Mayday-Mauerring mit Tor, Sensorbasis = Sensorturm (ab T2 mit Gegenbatterie-Turm, ab T3 Breitband), Flugbasis = VTOL-Fabrik mit
-// vier Landeplaetzen, Siedlung = Huetten (ab T3 Hochhaeuser)
+// vier Landeplaetzen, Siedlung = Huetten (ausgebaut Hochhaeuser)
 STRUCTURE_STATS *structByName(std::initializer_list<const char *> ids)
 {
 	for (const char *id : ids)
@@ -2349,7 +2398,8 @@ void drawBriefing(const Layout &l, int idx)
 	if (s.base && s.owner == s.baseOwner && (mine || enemyBaseVisible(idx)))
 	{
 		static const Glyph KG[BK_COUNT] = {G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT, G_LAB};
-		Symbol &y = add(KG[std::clamp(s.kind, 0, BK_COUNT - 1)], s.baseOwner == 1 ? F_FRIEND : F_HOSTILE, ownerCol(s.baseOwner), true);
+		const Glyph kg = (s.kind == BK_TOWN && s.townLv > 0) ? G_CITY : KG[std::clamp(s.kind, 0, BK_COUNT - 1)];
+		Symbol &y = add(kg, s.baseOwner == 1 ? F_FRIEND : F_HOSTILE, ownerCol(s.baseOwner), true);
 		y.unconfirmed = s.baseReady > s_c.day;   // noch im Bau
 	}
 	// Besatzung feindlicher Sektoren: Scavenger-Banden bzw. Garnison der Fraktion (nicht aufgeklaert: gestrichelt, unbekannt)
@@ -2514,7 +2564,7 @@ void tick()
 			const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
 			if (isBase(s_battle) && s_battle != s_d.hq[1] && q.kind != BK_BASE)
 			{
-				const Vector2i at = placeBaseKind(q.kind, s_c.tech, selectedPlayer);
+				const Vector2i at = placeBaseKind(q.kind, q.kind == BK_TOWN ? (q.townLv > 0 ? 3 : 1) : s_c.tech, selectedPlayer);
 				if (s_inspect && at.x >= 0) { setViewPos(static_cast<UDWORD>(at.x), static_cast<UDWORD>(at.y), true); }   // Besichtigung: Blick auf den Aufbau
 			}
 			// Sensor-/Feuerbasis von New Paradigm im angegriffenen Sektor: beim Gegner (Platz 2) aufbauen
@@ -3023,6 +3073,10 @@ TITLECODE WzConquestTitleUI::run()
 							const int k = kinds[kb];
 							if (!inBtn(pb[kb], x, y)) { continue; }
 							if (s_c.power < BASE_KIND_COST[k]) { showMsg(astringf(_("A %s needs %d energy."), gettext(BASE_NAME[k]), BASE_KIND_COST[k])); }
+							else if (ownBaseCount() >= ownBaseLimit())
+							{
+								showMsg(astringf(_("Base limit reached: %d of %d - at most two thirds of your sectors can carry a base."), ownBaseCount(), ownBaseLimit()));
+							}
 							else
 							{
 								s_c.power -= BASE_KIND_COST[k];
@@ -3033,6 +3087,23 @@ TITLECODE WzConquestTitleUI::run()
 								textsFor = -2;
 								showMsg(astringf(_("Construction of a %s in %s started - ready on day %d."), gettext(BASE_NAME[k]), bs.name.c_str(), static_cast<int>(bs.baseReady)));
 							}
+						}
+					}
+				}
+				else if (townUpgradable(selected))
+				{
+					Sector &ts = s_d.sectors[static_cast<size_t>(selected)];
+					if (inBtn(panelButtons(pr, 1)[0], x, y) && ts.townReady <= 0.0)
+					{
+						if (s_c.tech < TOWN_UP_TECH) { showMsg(astringf(_("High-rises need tech level %d."), TOWN_UP_TECH)); }
+						else if (s_c.power < TOWN_UP_COST) { showMsg(astringf(_("High-rises need %d energy."), TOWN_UP_COST)); }
+						else
+						{
+							s_c.power -= TOWN_UP_COST;
+							ts.townReady = s_c.day + TOWN_UP_DAYS;
+							saveState();
+							textsFor = -2;
+							showMsg(astringf(_("High-rises in %s under construction - ready on day %d."), ts.name.c_str(), static_cast<int>(ts.townReady)));
 						}
 					}
 				}
@@ -3518,9 +3589,22 @@ void WzConquestTitleUI::render()
 				case BK_AIR:      // Flugzeug von oben
 					sym = {glm::ivec4(mx, my - 2 * u, mx, my + 2 * u), glm::ivec4(mx - 2 * u, my, mx + 2 * u, my), glm::ivec4(mx - u, my + 2 * u, mx + u, my + 2 * u)};
 					break;
-				case BK_TOWN:     // zwei Haeuser (ab T3 hoeher)
+				case BK_TOWN:     // Huetten bzw. (ausgebaut) Hochhaeuser
 				{
-					const int hh = s_c.tech >= 3 ? 2 * u : u;
+					if (bs.townLv > 0)
+					{
+						// drei Hochhaeuser verschiedener Hoehe mit Fensterreihen
+						const int hs3[3] = {3 * u, 2 * u + u / 2, 2 * u};
+						for (int k = 0; k < 3; ++k)
+						{
+							const int ox = mx - 2 * u + k * (3 * u / 2), top = my + 2 * u - hs3[k] - u;
+							sym.push_back(glm::ivec4(ox, my + 2 * u, ox, top)); sym.push_back(glm::ivec4(ox, top, ox + u, top)); sym.push_back(glm::ivec4(ox + u, top, ox + u, my + 2 * u));
+							for (int wy = top + u / 2 + 1; wy < my + 2 * u - 1; wy += std::max(2, u / 2 + 1)) { sym.push_back(glm::ivec4(ox + 1, wy, ox + u - 1, wy)); }
+						}
+						sym.push_back(glm::ivec4(mx - 3 * u, my + 2 * u, mx + 3 * u, my + 2 * u));
+						break;
+					}
+					const int hh = u;
 					sym = {glm::ivec4(mx - 2 * u, my + u, mx - 2 * u, my + u - hh), glm::ivec4(mx - 2 * u, my + u - hh, mx - u / 2, my + u - hh - u), glm::ivec4(mx - u / 2, my + u - hh - u, mx - u / 2, my + u),
 					       glm::ivec4(mx + u / 2, my + u, mx + u / 2, my), glm::ivec4(mx + u / 2, my, mx + 2 * u, my - u), glm::ivec4(mx + 2 * u, my - u, mx + 2 * u, my + u), glm::ivec4(mx - 2 * u, my + u, mx + 2 * u, my + u)};
 					break;
@@ -3759,6 +3843,7 @@ void WzConquestTitleUI::render()
 		const bool ownBase = info == selected && isBase(info);
 		const bool isHQ = ownBase && canRaise(info);   // Verbaende aufstellen nur am Hauptquartier und an normalen Basen
 		const bool canBuildBase = info == selected && s.owner == 1 && !isBase(info);
+		const bool canUpTown = info == selected && townUpgradable(info);
 		int hoverKind = -1;   // Bau-Knopf unter der Maus: Erklaerung statt Zeile 5
 		const bool special = info == s_special.sector;
 		if (textsFor != info)
@@ -3775,7 +3860,7 @@ void WzConquestTitleUI::render()
 			}
 			else texts->infoLines[4].setText(WzString::fromUtf8(sectorStatus(info)), font_regular);
 		}
-		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || (special && info == selected));
+		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || canUpTown || (special && info == selected));
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 		const float px = pr.x0, py = pr.y0, ph = pr.y1 - pr.y0;
 		pie_DrawRoundedBox(px, py, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
@@ -3828,6 +3913,14 @@ void WzConquestTitleUI::render()
 					        (kk == BK_NUKE || kk == BK_SAT) ? rgba(120, 60, 40, 245) : (kk == BK_LAB ? rgba(70, 90, 140, 245) : rgba(80, 110, 60, 245)), texts->kindBtn[kk], font_small);
 				}
 			}
+		}
+		if (canUpTown)
+		{
+			const auto pb = panelButtons(pr, 1);
+			const bool can = s.townReady <= 0.0 && s_c.tech >= TOWN_UP_TECH && s_c.power >= TOWN_UP_COST;
+			const std::string lbl = s.townReady > 0.0 ? astringf(_("High-rises ready on day %d"), static_cast<int>(s.townReady))
+			                                         : astringf(_("Build high-rises: %d energy, %d days"), TOWN_UP_COST, TOWN_UP_DAYS);
+			drawBtn(pb[0], lbl, can, rgba(50, 70, 40, 235), rgba(80, 110, 60, 245), texts->armyBtn[0], font_regular_bold);
 		}
 		if (ownBase)
 		{
