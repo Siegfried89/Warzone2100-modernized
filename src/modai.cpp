@@ -95,9 +95,25 @@ DROID *idleTruck(GameWorld &w, unsigned p)
 	for (DROID *d : w.objects.droids[p])
 	{
 		if (d->died || !d->isConstructionDroid() || modlayer::layerOf(d) != modlayer::SURFACE) { continue; }
-		if (d->order.type == DORDER_NONE && d->action == DACTION_NONE && !modbuild::isInfantryBuilder(d)) { return d; }
+		if (d->order.type == DORDER_NONE && d->action == DACTION_NONE && !modbuild::isInfantryBuilder(d) && !modai::reservedForMod(d)) { return d; }   // (05.12.) abgestellte Raketen-Mannschaft nicht anderweitig verplanen
 	}
 	return nullptr;
+}
+
+/// (05.12. "KI-Orbit pruefen": die Skript-KI laesst ihre Laster nie ruhen - im Test 35 min lang nie ein freier Laster fuer das Raketensilo):
+/// freier Laster, sonst einer, der gerade nicht selbst baut (faehrt, hilft, kehrt zurueck), sonst irgendeiner an der Oberflaeche
+DROID *anyTruck(GameWorld &w, unsigned p)
+{
+	if (DROID *d = idleTruck(w, p)) { return d; }
+	DROID *fallback = nullptr;
+	for (DROID *d : w.objects.droids[p])
+	{
+		if (d->died || !d->isConstructionDroid() || modlayer::layerOf(d) != modlayer::SURFACE || modbuild::isInfantryBuilder(d)) { continue; }
+		if (modlayer::inTransition(d) || modrocket::aboard(d) || modai::reservedForMod(d)) { continue; }
+		if (d->action != DACTION_BUILD) { return d; }
+		if (fallback == nullptr) { fallback = d; }
+	}
+	return fallback;
 }
 
 /// freier Bauplatz (mit einem Feld Luft rundherum) in Spiralen um die Mitte
@@ -421,6 +437,7 @@ unsigned s_nextHydro[MAX_PLAYERS] = {};
 unsigned s_nextDown[MAX_PLAYERS] = {};
 unsigned s_nextUp[MAX_PLAYERS] = {};
 std::set<uint32_t> s_crewRes[MAX_PLAYERS];   // (04.12.) fest abgestellte Raketen-Mannschaft (vor der Skript-KI verborgen)
+uint32_t s_siloTruck[MAX_PLAYERS] = {};      // (05.12.) Laster mit dem Silo-Auftrag (nicht neu befehlen, solange er ihn hat)
 
 bool idIs(const STRUCTURE *s, const char *prefix)
 {
@@ -459,6 +476,13 @@ bool affordable(unsigned p, const STRUCTURE_STATS *st, int reserve = 100)
 	return getPower(p) >= static_cast<int>(st->powerToBuild) + reserve;
 }
 
+/// (05.12.) Ebenen-Ausbau: die Skript-KI gibt jede Energie sofort aus - ein Viertel der Kosten genuegt, der Rest kommt ueber die
+/// Energie-Warteschlange (wie bei jedem WZ-Bauauftrag)
+bool canQueue(unsigned p, const STRUCTURE_STATS *st)
+{
+	return getPower(p) >= static_cast<int>(st->powerToBuild) / 4;
+}
+
 /// Bauplatz in der Karte einer anderen Ebene suchen
 bool findSpotIn(GameWorld &w, modlayer::Layer l, unsigned p, STRUCTURE_STATS *st, const Vector2i &center, int minR, int maxR, Vector2i &out)
 {
@@ -491,8 +515,8 @@ bool tryUnderground(GameWorld &w, unsigned p, const Vector2i &base)
 	if (shaft == nullptr)
 	{
 		STRUCTURE_STATS *st = available(p, "A0LayerShaft");
-		if (st == nullptr || !affordable(p, st, 300)) { return false; }
-		DROID *t = idleTruck(w, p);
+		if (st == nullptr || !canQueue(p, st)) { return false; }
+		DROID *t = anyTruck(w, p);
 		Vector2i at;
 		if (t == nullptr || !findSpot(w, p, st, base, 5, 12, at)) { return false; }
 		orderDroidStatsLocDir(t, DORDER_BUILD, st, at.x, at.y, 0, ModeImmediate);
@@ -541,8 +565,8 @@ bool tryNuclear(GameWorld &w, unsigned p, const Vector2i &base)
 	if (plant == nullptr)
 	{
 		STRUCTURE_STATS *st = available(p, "A0NuclearPlant");
-		if (st == nullptr || !affordable(p, st, 200)) { return false; }
-		DROID *t = idleTruck(w, p);
+		if (st == nullptr || !canQueue(p, st)) { return false; }
+		DROID *t = anyTruck(w, p);
 		Vector2i at;
 		if (t == nullptr || !findSpot(w, p, st, base, 4, 14, at)) { return false; }
 		orderDroidStatsLocDir(t, DORDER_BUILD, st, at.x, at.y, 0, ModeImmediate);
@@ -575,8 +599,8 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 		STRUCTURE_STATS *solar = available(p, "A0SolarPanel");
 		STRUCTURE_STATS *sat = available(p, "A0LaserSatellite");
 		STRUCTURE_STATS *st = nullptr;
-		if (solar != nullptr && countOwn(w, p, "A0SolarPanel", false, modlayer::ORBIT) < 8 && affordable(p, solar)) { st = solar; }
-		else if (sat != nullptr && countOwn(w, p, "A0LaserSatellite") == 0 && affordable(p, sat, 400)) { st = sat; }
+		if (solar != nullptr && countOwn(w, p, "A0SolarPanel", false, modlayer::ORBIT) < 8 && canQueue(p, solar)) { st = solar; }
+		else if (sat != nullptr && countOwn(w, p, "A0LaserSatellite") == 0 && canQueue(p, sat)) { st = sat; }
 		Vector2i at;
 		if (st != nullptr && findSpotIn(w, modlayer::ORBIT, p, st, idleUp->pos.xy(), 1, 7, at))
 		{
@@ -602,8 +626,8 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 		STRUCTURE_STATS *yard = available(p, "A0SpaceYard");
 		STRUCTURE_STATS *solar = available(p, "A0SolarPanel");
 		STRUCTURE_STATS *st = nullptr;
-		if (yard != nullptr && countOwn(w, p, "A0SpaceYard", false, hl.index()) == 0 && affordable(p, yard, 200)) { st = yard; }
-		else if (solar != nullptr && countOwn(w, p, "A0SolarPanel", false, hl.index()) < 6 && affordable(p, solar)) { st = solar; }
+		if (yard != nullptr && countOwn(w, p, "A0SpaceYard", false, hl.index()) == 0 && canQueue(p, yard)) { st = yard; }
+		else if (solar != nullptr && countOwn(w, p, "A0SolarPanel", false, hl.index()) < 6 && canQueue(p, solar)) { st = solar; }
 		Vector2i at;
 		if (st != nullptr && findSpotIn(w, hl, p, st, idleHigh->pos.xy(), 1, 8, at))
 		{
@@ -625,15 +649,28 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 	if (silo == nullptr)
 	{
 		STRUCTURE_STATS *st = available(p, "A0RocketSilo");
-		if (st == nullptr || !affordable(p, st, 400)) { return false; }
-		DROID *t = idleTruck(w, p);
+		// (05.12. "KI-Orbit pruefen", Test kiorbit4: Skript-KI laesst nie einen Laster frei und gibt jede Energie aus - das Silo wurde nie
+		// beauftragt): ein Viertel der Kosten genuegt (Rest ueber die Energie-Warteschlange), notfalls ein beschaeftigter Laster; solange der
+		// gemerkte Laster den Silo-Auftrag noch hat, nicht neu befehlen (sonst rutscht er jedes Mal ans Ende der Schlange)
+		if (s_siloTruck[p] != 0)
+		{
+			const DROID *had = IdToDroid(w.objects, s_siloTruck[p], p);
+			if (had != nullptr && !had->died && had->order.type == DORDER_BUILD && had->order.psStats != nullptr && had->order.psStats->id.startsWith("A0RocketSilo"))
+			{
+				return false;
+			}
+		}
+		if (st == nullptr || !canQueue(p, st)) { return false; }
+		DROID *t = anyTruck(w, p);
 		Vector2i at;
 		if (t == nullptr || !findSpot(w, p, st, base, 5, 14, at)) { return false; }
 		debug(LOG_INFO, "MOD-KI Spieler %u: baut ein Raketensilo bei (%d, %d)", p, map_coord(at.x), map_coord(at.y));
 		orderDroidStatsLocDir(t, DORDER_BUILD, st, at.x, at.y, 0, ModeImmediate);
+		s_siloTruck[p] = t->id;
 		s_nextUp[p] = gameTime + 60000;
 		return true;
 	}
+	s_siloTruck[p] = 0;
 	if (silo->status != SS_BUILT || crewUp + crewHigh >= 5) { return false; }
 	// (04.12.) Raketen-Mannschaft: bis zu 3 Cyborg-Pioniere an der Basis werden fest abgestellt - die Skript-KI sieht sie dann nicht mehr
 	// (enumDroid, Gruppen) und zieht sie nicht fuer ihre Bauauftraege ab (vorher flog nie eine KI-Rakete)
@@ -669,7 +706,7 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 	for (const DROID *d : w.objects.droids[p]) { if (!d->died && d->droidType == DROID_CYBORG_CONSTRUCT && modlayer::layerOf(d) == modlayer::SURFACE) { engineers++; } }
 	if (engineers >= 4) { return false; }
 	DROID_TEMPLATE *t = findTemplate(p, "Cyb-ComEng");
-	if (t == nullptr || !researchedTemplate(t, static_cast<int>(p), true) || getPower(p) < static_cast<int>(calcTemplatePower(t)) + 200) { return false; }
+	if (t == nullptr || !researchedTemplate(t, static_cast<int>(p), true) || getPower(p) < static_cast<int>(calcTemplatePower(t)) / 4) { return false; }
 	// erst eine untaetige Fabrik, sonst (die Skript-KI laesst ihre Cyborg-Fabriken nie ruhen) eine beschaeftigte unterbrechen
 	for (int pass = 0; pass < 2; pass++)
 	{
@@ -687,8 +724,8 @@ bool tryOrbitBase(GameWorld &w, unsigned p, const Vector2i &base)
 		if (!s->died && s->pStructureType->type == REF_CYBORG_FACTORY) { return false; }
 	}
 	STRUCTURE_STATS *cf = availableOfType(p, REF_CYBORG_FACTORY);
-	if (cf == nullptr || !affordable(p, cf, 200)) { return false; }
-	DROID *tr = idleTruck(w, p);
+	if (cf == nullptr || !canQueue(p, cf)) { return false; }
+	DROID *tr = anyTruck(w, p);
 	Vector2i at;
 	if (tr == nullptr || !findSpot(w, p, cf, base, 4, 12, at)) { return false; }
 	orderDroidStatsLocDir(tr, DORDER_BUILD, cf, at.x, at.y, 0, ModeImmediate);
@@ -1314,6 +1351,7 @@ void reset()
 		s_airOn[p] = s_airOnly[p] = false;
 		s_airA[p] = s_airB[p] = Vector2i(0, 0);
 		s_crewRes[p].clear();
+		s_siloTruck[p] = 0;
 	}
 }
 
@@ -1331,6 +1369,7 @@ void saveFull(std::vector<int64_t> &out)
 			if (vals[k] != 0) { put(10 + static_cast<int>(k), p, vals[k]); }
 		}
 		for (uint32_t id : s_crewRes[p]) { put(40, p, id); }
+		if (s_siloTruck[p] != 0) { put(41, p, s_siloTruck[p]); }
 	}
 }
 
@@ -1374,6 +1413,7 @@ void loadFull(const std::vector<int64_t> &in)
 		case 36: s_airB[p].y = static_cast<int>(v); break;
 		case 37: s_dropSince[p] = u; break;
 		case 40: s_crewRes[p].insert(static_cast<uint32_t>(v)); break;
+		case 41: s_siloTruck[p] = static_cast<uint32_t>(v); break;
 		default: break;
 		}
 	}
