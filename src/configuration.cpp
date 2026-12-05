@@ -38,6 +38,7 @@
 #include "ai.h"
 #include "component.h"
 #include "configuration.h"
+#include "modgfxquality.h"
 #include "difficulty.h"
 #include "ingameop.h"
 #include "multiint.h"
@@ -448,7 +449,6 @@ bool loadConfig()
 	atmosSetWeatherEnabled(iniGetBool("weather", true).value());
 	war_setOptionsButtonVisibility(iniGetInteger("optionsButtonVisibility", war_getOptionsButtonVisibility()).value());
 	setCameraAccel(iniGetBool("cameraAccel", true).value());
-	setDrawShadows(iniGetBool("shadows", true).value());
 	war_setSoundEnabled(iniGetBool("sound", true).value());
 	setInvertMouseStatus(iniGetBool("mouseflip", true).value());
 	setRightClickOrders(iniGetBool("RightClickOrders", false).value());
@@ -477,10 +477,6 @@ bool loadConfig()
 	if (auto value = iniGetBoolOpt("radarJump"))
 	{
 		war_SetRadarJump(value.value());
-	}
-	if (auto value = iniGetIntegerOpt("lodDistanceBias"))
-	{
-		war_setLODDistanceBiasPercentage(value.value());
 	}
 	// MOD (Wunsch 18.11. 01:24 "Karte dreht sich nicht mehr mit"): die Minikarte bleibt immer nach Norden ausgerichtet (auch bei einer
 	// gespeicherten alten Einstellung - der Spieler muss nichts umstellen)
@@ -557,14 +553,6 @@ bool loadConfig()
 	bEnemyAllyRadarColor = iniGetBool("radarObjectMode", false).value();
 	radarDrawMode = (RADAR_DRAW_MODE)iniGetInteger("radarTerrainMode", RADAR_MODE_DEFAULT).value();
 	radarDrawMode = (RADAR_DRAW_MODE)MIN(NUM_RADAR_MODES - 1, radarDrawMode); // restrict to allowed values
-	if (auto value = iniGetIntegerOpt("textureSize"))
-	{
-		setTextureSize(value.value());
-	}
-	if (auto value = iniGetIntegerOpt("antialiasing"))
-	{
-		war_setAntialiasing(value.value());
-	}
 	if (auto value = iniGetIntegerOpt("fullscreen"))
 	{
 		int fullscreenmode_int = value.value();
@@ -732,34 +720,6 @@ bool loadConfig()
 	war_setMPopenSpectatorSlots(static_cast<uint16_t>(std::max<int>(0, std::min<int>(openSpecSlotsIntValue, MAX_SPECTATOR_SLOTS))));
 	war_setFogEnd(iniGetInteger("fogEnd", 8000).value());
 	war_setFogStart(iniGetInteger("fogStart", 4000).value());
-	if (auto value = iniGetIntegerOpt("terrainMode"))
-	{
-		auto intValue = value.value();
-		if (intValue >= 0 && intValue <= TerrainShaderQuality_MAX)
-		{
-			setTerrainShaderQuality(static_cast<TerrainShaderQuality>(intValue));
-		}
-		else
-		{
-			debug(LOG_WARNING, "Unsupported / invalid terrainMode value: %d; using default", intValue);
-		}
-	}
-	if (auto value = iniGetIntegerOpt("terrainShadingQuality"))
-	{
-		auto intValue = value.value();
-		if (!setTerrainMappingTexturesMaxSize(intValue))
-		{
-			debug(LOG_WARNING, "Unsupported / invalid terrainShadingQuality value: %d; using default", intValue);
-		}
-	}
-	if (auto value = iniGetIntegerOpt("terrainMeshDetail"))
-	{
-		auto intValue = value.value();
-		if (intValue < 1 || intValue > MAX_TERRAIN_MESH_SUBDIVISION || !setTerrainMeshSubdivision(intValue))
-		{
-			debug(LOG_WARNING, "Unsupported / invalid terrainMeshDetail value: %d; using default", intValue);
-		}
-	}
 	{
 		// mesh-strategy override (not in the options UI)
 		auto strValue = iniGetString("terrainTessellation", "auto").value();
@@ -780,159 +740,22 @@ bool loadConfig()
 			debug(LOG_WARNING, "Unsupported / invalid terrainTessellation value: \"%s\"; using \"auto\"", strValue.c_str());
 		}
 	}
-	setDrawTerrainShadows(iniGetBool("terrainShadows", true).value());
-	war_setShadowFilterSize(iniGetInteger("shadowFilterSize", (int)war_getShadowFilterSize()).value());
-	if (auto value = iniGetIntegerOpt("shadowMapResolution"))
-	{
-		war_setShadowMapResolution(value.value());
-	}
 	if (auto value = iniGetIntegerOpt("renderResolution"))
 	{
 		war_setRenderResolutionPercent(value.value());
 	}
 	{
-		std::string upscalingValue = iniGetString("upscaling", "bilinear").value();
-		if (upscalingValue == "fsr1")
+		// MOD (05.12. "Grafikoptionen wie C&C3"): Qualitaetsstufen statt der vielen einzelnen WZ-Werte (modgfxquality)
+		modgfxquality::Levels levels = modgfxquality::presetLevels(modgfxquality::PRESET_DEFAULT);
+		for (int i = 0; i < modgfxquality::CATEGORY_COUNT; ++i)
 		{
-			war_setSceneUpscalingMode(SCENE_UPSCALING_MODE::FSR1);
-		}
-		else
-		{
-			if (upscalingValue != "bilinear")
+			const auto c = static_cast<modgfxquality::Category>(i);
+			if (auto value = iniGetIntegerOpt(modgfxquality::configKey(c)))
 			{
-				debug(LOG_WARNING, "Unsupported / invalid upscaling value: \"%s\"; using \"bilinear\"", upscalingValue.c_str());
+				levels[c] = value.value();
 			}
-			war_setSceneUpscalingMode(SCENE_UPSCALING_MODE::BILINEAR);
 		}
-	}
-	war_setUpscalingSharpness(iniGetInteger("upscalingSharpness", war_getUpscalingSharpness()).value());
-	{
-		std::string smaaValue = iniGetString("smaa", "off").value();
-		if (smaaValue == "low")
-		{
-			war_setSmaaMode(SMAA_MODE::LOW);
-		}
-		else if (smaaValue == "medium")
-		{
-			war_setSmaaMode(SMAA_MODE::MEDIUM);
-		}
-		else if (smaaValue == "high")
-		{
-			war_setSmaaMode(SMAA_MODE::HIGH);
-		}
-		else if (smaaValue == "ultra")
-		{
-			war_setSmaaMode(SMAA_MODE::ULTRA);
-		}
-		else
-		{
-			if (smaaValue != "off")
-			{
-				debug(LOG_WARNING, "Unsupported / invalid smaa value: \"%s\"; using \"off\"", smaaValue.c_str());
-			}
-			war_setSmaaMode(SMAA_MODE::OFF);
-		}
-	}
-
-	{
-		auto value = iniGetBoolOpt("pointLightsPerpixel");
-		war_setPointLightPerPixelLighting(value.value_or(false));
-	}
-	{
-		auto value = iniGetBoolOpt("muzzleFlashLights");
-		war_setMuzzleFlashLighting(value.value_or(true));
-	}
-	{
-		std::string bloomValue = iniGetString("bloom", "low").value();
-		if (bloomValue == "off")
-		{
-			war_setBloomMode(BLOOM_MODE::OFF);
-		}
-		else if (bloomValue == "medium")
-		{
-			war_setBloomMode(BLOOM_MODE::MEDIUM);
-		}
-		else if (bloomValue == "high")
-		{
-			war_setBloomMode(BLOOM_MODE::HIGH);
-		}
-		else
-		{
-			war_setBloomMode(BLOOM_MODE::LOW);
-		}
-	}
-	{
-		std::string hdrLightingValue = iniGetString("hdrLighting", "auto").value();
-		if (hdrLightingValue == "on")
-		{
-			war_setHdrLightingMode(HDR_LIGHTING_MODE::ON);
-		}
-		else if (hdrLightingValue == "off")
-		{
-			war_setHdrLightingMode(HDR_LIGHTING_MODE::OFF);
-		}
-		else
-		{
-			war_setHdrLightingMode(HDR_LIGHTING_MODE::AUTO);
-		}
-	}
-	{
-		auto value = iniGetBoolOpt("projectileLights");
-		war_setProjectileLighting(value.value_or(true));
-	}
-	{
-		std::string ssaoValue = iniGetString("ssao", "off").value();
-		if (ssaoValue == "low")
-		{
-			war_setSsaoMode(SSAO_MODE::LOW);
-		}
-		else if (ssaoValue == "normal")
-		{
-			war_setSsaoMode(SSAO_MODE::NORMAL);
-		}
-		else if (ssaoValue == "high")
-		{
-			war_setSsaoMode(SSAO_MODE::HIGH);
-		}
-		else if (ssaoValue == "ultra")
-		{
-			war_setSsaoMode(SSAO_MODE::ULTRA);
-		}
-		else
-		{
-			if (ssaoValue != "off")
-			{
-				debug(LOG_WARNING, "Unsupported / invalid ssao value: \"%s\"; using \"off\"", ssaoValue.c_str());
-			}
-			war_setSsaoMode(SSAO_MODE::OFF);
-		}
-	}
-	{
-		std::string ssrValue = iniGetString("ssr", "off").value();
-		if (ssrValue == "low")
-		{
-			war_setSsrMode(SSR_MODE::LOW);
-		}
-		else if (ssrValue == "normal")
-		{
-			war_setSsrMode(SSR_MODE::NORMAL);
-		}
-		else if (ssrValue == "high")
-		{
-			war_setSsrMode(SSR_MODE::HIGH);
-		}
-		else if (ssrValue == "ultra")
-		{
-			war_setSsrMode(SSR_MODE::ULTRA);
-		}
-		else
-		{
-			if (ssrValue != "off")
-			{
-				debug(LOG_WARNING, "Unsupported / invalid ssr value: \"%s\"; using \"off\"", ssrValue.c_str());
-			}
-			war_setSsrMode(SSR_MODE::OFF);
-		}
+		modgfxquality::applyConfig(levels);
 	}
 
 	std::string defAI = iniGetString("defaultSkirmishAI", DEFAULT_SKIRMISH_AI_SCRIPT_NAME).value();
@@ -940,20 +763,6 @@ bool loadConfig()
 
 	war_setPlayAudioCue_GroupReporting(iniGetBool("audioCueGroupReporting", war_getPlayAudioCue_GroupReporting()).value());
 
-
-	// MOD (Wunsch 16.11. 22:58 "Starte das Spiel default mit sehr niedrigen Optionen... mein PC wird heiss"): einmalig (Schalter
-	// modPerfPreset in der Einstellungsdatei) die sparsamen Grafikwerte setzen - danach bleiben eigene Aenderungen im Menue erhalten.
-	if (iniGetInteger("modPerfPreset", 0).value() < 1)
-	{
-		setDrawShadows(false);
-		setDrawTerrainShadows(false);
-		war_setShadowFilterSize(1);
-		war_setShadowMapResolution(1024);
-		setTerrainMeshSubdivision(2);
-		setTextureSize(1024);
-		war_setBloomMode(BLOOM_MODE::OFF);
-		debug(LOG_INFO, "MOD: sparsame Grafikwerte gesetzt (Schatten aus, Gelaendedetail mittel, Texturen 1024, kein Bloom)");
-	}
 
 	ActivityManager::instance().endLoadingSettings();
 	return true;
@@ -1032,7 +841,6 @@ bool saveConfig()
 	iniSetInteger("modDefaultsRev", MOD_DEFAULTS_REV);	// MOD
 	iniSetInteger("modCameraRev", MOD_CAMERA_REV);	// MOD (29.11.)
 	iniSetBool("radarJump", war_GetRadarJump());		// radar jump
-	iniSetInteger("lodDistanceBias", war_getLODDistanceBiasPercentage());
 	iniSetBool("cameraAccel", getCameraAccel());		// camera acceleration
 	iniSetInteger("shake", (int)getShakeStatus());		// screenshake
 	iniSetBool("weather", atmosGetWeatherEnabled());
@@ -1051,7 +859,6 @@ bool saveConfig()
 	iniSetInteger("showFPS", (int)showFPS);
 	iniSetInteger("showUNITCOUNT", (int)showUNITCOUNT);
 	iniSetInteger("showUnitRangeRings", (int)rangeOnScreen);
-	iniSetInteger("shadows", (int)(getDrawShadows()));	// shadows
 	iniSetInteger("sound", (int)war_getSoundEnabled());
 	iniSetInteger("FMVmode", (int)(war_GetFMVmode()));		// sequences
 	iniSetInteger("scanlines", (int)war_getScanlineMode());
@@ -1077,8 +884,6 @@ bool saveConfig()
 	iniSetInteger("displayScale", war_GetDisplayScale());
 	iniSetBool("autoAdjustDisplayScale", war_getAutoAdjustDisplayScale());
 	iniSetBool("artRevolution", war_getArtRevolution());   // MOD (18.11.)
-	iniSetInteger("textureSize", getTextureSize());
-	iniSetInteger("antialiasing", war_getAntialiasing());
 	iniSetBool("rotateRadar", rotateRadar);
 	iniSetBool("radarRotationArrow", radarRotationArrow);
 	iniSetBool("hostQuitConfirmation", hostQuitConfirmation);
@@ -1138,65 +943,18 @@ bool saveConfig()
 	iniSetInteger("oldLogsLimit", war_getOldLogsLimit());
 	iniSetInteger("fogEnd", war_getFogEnd());
 	iniSetInteger("fogStart", war_getFogStart());
-	iniSetInteger("terrainMode", getTerrainShaderQuality());
-	iniSetInteger("terrainShadingQuality", getTerrainMappingTexturesMaxSize());
-	if (getTerrainMeshSubdivision() > 0) // 0 = default not yet picked, so don't persist it
-	{
-		iniSetInteger("terrainMeshDetail", getTerrainMeshSubdivision());
-	}
 	switch (getTerrainTessellationPreference())
 	{
 		case TerrainTessellationPreference::Auto: iniSetString("terrainTessellation", "auto"); break;
 		case TerrainTessellationPreference::ForceCPU: iniSetString("terrainTessellation", "cpu"); break;
 		case TerrainTessellationPreference::ForceHardware: iniSetString("terrainTessellation", "hw"); break;
 	}
-	iniSetInteger("terrainShadows", (int)(getDrawTerrainShadows()));
-	iniSetInteger("modPerfPreset", 1);   // MOD: sparsame Grafikwerte sind einmal gesetzt worden
-	iniSetInteger("shadowFilterSize", (int)war_getShadowFilterSize());
-	iniSetInteger("shadowMapResolution", (int)war_getShadowMapResolution());
+	for (int i = 0; i < modgfxquality::CATEGORY_COUNT; ++i)   // MOD (05.12.): Qualitaetsstufen wie C&C3
+	{
+		const auto c = static_cast<modgfxquality::Category>(i);
+		iniSetInteger(modgfxquality::configKey(c), modgfxquality::level(c));
+	}
 	iniSetInteger("renderResolution", (int)war_getRenderResolutionPercent());
-	iniSetString("upscaling", (war_getSceneUpscalingMode() == SCENE_UPSCALING_MODE::FSR1) ? "fsr1" : "bilinear");
-	iniSetInteger("upscalingSharpness", war_getUpscalingSharpness());
-	switch (war_getSmaaMode())
-	{
-		case SMAA_MODE::OFF: iniSetString("smaa", "off"); break;
-		case SMAA_MODE::LOW: iniSetString("smaa", "low"); break;
-		case SMAA_MODE::MEDIUM: iniSetString("smaa", "medium"); break;
-		case SMAA_MODE::HIGH: iniSetString("smaa", "high"); break;
-		case SMAA_MODE::ULTRA: iniSetString("smaa", "ultra"); break;
-	}
-	iniSetBool("pointLightsPerpixel", war_getPointLightPerPixelLighting());
-	iniSetBool("muzzleFlashLights", war_getMuzzleFlashLighting());
-	iniSetBool("projectileLights", war_getProjectileLighting());
-	switch (war_getHdrLightingMode())
-	{
-		case HDR_LIGHTING_MODE::OFF: iniSetString("hdrLighting", "off"); break;
-		case HDR_LIGHTING_MODE::ON: iniSetString("hdrLighting", "on"); break;
-		case HDR_LIGHTING_MODE::AUTO: iniSetString("hdrLighting", "auto"); break;
-	}
-	switch (war_getBloomMode())
-	{
-		case BLOOM_MODE::OFF: iniSetString("bloom", "off"); break;
-		case BLOOM_MODE::LOW: iniSetString("bloom", "low"); break;
-		case BLOOM_MODE::MEDIUM: iniSetString("bloom", "medium"); break;
-		case BLOOM_MODE::HIGH: iniSetString("bloom", "high"); break;
-	}
-	switch (war_getSsaoMode())
-	{
-		case SSAO_MODE::OFF: iniSetString("ssao", "off"); break;
-		case SSAO_MODE::LOW: iniSetString("ssao", "low"); break;
-		case SSAO_MODE::NORMAL: iniSetString("ssao", "normal"); break;
-		case SSAO_MODE::HIGH: iniSetString("ssao", "high"); break;
-		case SSAO_MODE::ULTRA: iniSetString("ssao", "ultra"); break;
-	}
-	switch (war_getSsrMode())
-	{
-		case SSR_MODE::OFF: iniSetString("ssr", "off"); break;
-		case SSR_MODE::LOW: iniSetString("ssr", "low"); break;
-		case SSR_MODE::NORMAL: iniSetString("ssr", "normal"); break;
-		case SSR_MODE::HIGH: iniSetString("ssr", "high"); break;
-		case SSR_MODE::ULTRA: iniSetString("ssr", "ultra"); break;
-	}
 	iniSetString("defaultSkirmishAI", getDefaultSkirmishAI());
 	iniSetBool("audioCueGroupReporting", war_getPlayAudioCue_GroupReporting());
 
@@ -1229,7 +987,6 @@ bool saveGfxConfig()
 
 	// only change specific gfx entries
 	iniSetString("gfxbackend", to_string(war_getGfxBackend()));
-	iniSectionSetInteger(iniGeneral, "antialiasing", war_getAntialiasing());
 
 	// write out ini file changes
 	bool result = saveIniFile(fileName, ini);
