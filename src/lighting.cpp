@@ -361,6 +361,13 @@ void setDefaultFogColour()
 			// Arizona, and default. = b08f5f (or, 0x78684f)
 			// MOD (01.12.): Gelaende "Gruen" - blaugrauer Dunst statt Wuestenbraun
 			pie_SetFogColour(modbiome::greenTiles() ? pal_RGBA(140, 160, 172, 255) : WZCOL_FOG_ARIZONA);
+			// MOD (05.12. 19:03): Farbvarianten des Wuestenhimmels (display3d setSkyBox) - Dunst im selben Farbton (skyvariants.py)
+			{
+				const std::string &sky = getCurrentSkyboxPage();
+				if (sky.find("-arizona-gift") != std::string::npos) { pie_SetFogColour(pal_RGBA(103, 208, 88, 255)); }
+				else if (sky.find("-arizona-lila") != std::string::npos) { pie_SetFogColour(pal_RGBA(153, 84, 162, 255)); }
+				else if (sky.find("-arizona-uv") != std::string::npos) { pie_SetFogColour(pal_RGBA(70, 51, 109, 255)); }
+			}
 			break;
 		case MAP_TILESET::URBAN:
 			// Urban = 0x101040 (or, 0xc9920f)

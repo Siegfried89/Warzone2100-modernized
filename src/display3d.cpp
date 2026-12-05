@@ -51,6 +51,7 @@
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
 #endif
+#include <random>
 #include <glm/gtx/transform.hpp>
 #include <glm/gtx/matrix_interpolation.hpp>
 
@@ -813,6 +814,18 @@ void setSkyBox(const char *page, float mywind, float myscale)
 	{
 		page = "texpages/page-25-sky-urban.png";
 	}
+	// MOD (Wunsch 05.12. 19:03 "Mehrere Himmelstypen: den Wuestenhimmel anders einfaerben - in ein leuchtendes Giftgruen. Und eine Lila
+	// Version. Eine dunkelblaue/ultraviolette Version"): im Gefecht bekommt der Wuestenhimmel zufaellig eine Farbe - etwa jede zweite Karte
+	// bleibt wie gewohnt, die anderen gleich verteilt giftgruen / lila / ultraviolett (rein optisch; der Spielstand merkt sich die Variante,
+	// lighting.cpp setDefaultFogColour faerbt den Dunst passend; Bilder im Mod-Paket, skyvariants.py). Kampagne unveraendert.
+	else if (page != nullptr && bMultiPlayer && strcmp(page, "texpages/page-25-sky-arizona.png") == 0)
+	{
+		static std::mt19937 rng(std::random_device{}());
+		const unsigned r = rng() % 100;
+		const char *variantPage = r < 50 ? nullptr : (r < 67 ? "texpages/page-25-sky-arizona-gift.png"
+		                          : (r < 84 ? "texpages/page-25-sky-arizona-lila.png" : "texpages/page-25-sky-arizona-uv.png"));
+		if (variantPage != nullptr && PHYSFS_exists(variantPage)) { page = variantPage; }   // die Bilder liefert das Mod-Paket
+	}
 	windSpeed = mywind;
 	skybox_baseWindSpeed = mywind;
 	wind = 0.0f;
@@ -820,6 +833,11 @@ void setSkyBox(const char *page, float mywind, float myscale)
 	skybox_page = page;
 	pie_Skybox_Texture(page);
 	modweather::onSkybox(page); // MOD: Grundhimmel merken, Nacht erkennen
+	// MOD: Dunst zur Himmelsfarbe - nur bei einer Farbvariante bzw. beim Wechsel zurueck (sonst bleibt ein vom Skript gesetzter Dunst)
+	static bool s_skyVariantFog = false;
+	const bool variant = page != nullptr && strstr(page, "page-25-sky-arizona-") != nullptr;
+	if (variant || s_skyVariantFog) { setDefaultFogColour(); }
+	s_skyVariantFog = variant;
 }
 
 // MOD: Wetter legt zeitweise einen anderen Himmel auf (Unwetter) bzw. beschleunigt die Wolken; Grundhimmel bleibt unveraendert
