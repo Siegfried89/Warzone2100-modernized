@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: strategische Karte / geteilter Bildschirm wie in Supreme Commander (siehe modbigmap.h)
 #include "modbigmap.h"
-#include "modping.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
@@ -947,12 +946,6 @@ bool processMouse(bool overUi)
 	if (!over && !s_lDown && !s_mDown) { return false; }
 	const glm::vec2 w = toWorld(mx, my);
 	const Vector2i wpos(std::clamp(static_cast<int>(w.x), 0, static_cast<int>(worldW()) - 1), std::clamp(static_cast<int>(w.y), 0, static_cast<int>(worldH()) - 1));
-	// (05.12.) Ping-Modus: Klick setzt den Ping, Rechtsklick bricht ab
-	if (modping::armed() && inRect(a, mx, my))
-	{
-		if (mousePressed(MOUSE_LMB)) { modping::placeArmed(wpos); return true; }
-		if (mousePressed(MOUSE_RMB)) { modping::disarm(); return true; }
-	}
 	// Schlachtplan-Zeichnen auf der grossen Karte
 	if (inRect(a, mx, my) && modpaint::processMouse(false, wpos)) { return true; }
 	// verschieben: mittlere Maustaste
@@ -1124,12 +1117,6 @@ void draw()
 		out = Vector2i(static_cast<int>(s.x), static_cast<int>(s.y));
 		return true;
 	});
-	// (05.12.) SupCom-Pings
-	modping::drawOnMap([](const Vector2i &wp, Vector2i &out) {
-		const glm::vec2 s = toScreen(static_cast<float>(wp.x), static_cast<float>(wp.y));
-		out = Vector2i(static_cast<int>(s.x), static_cast<int>(s.y));
-		return true;
-	}, sc);
 	// Einheiten als taktische Symbole
 	for (unsigned pl = 0; pl < MAX_PLAYERS; ++pl)
 	{

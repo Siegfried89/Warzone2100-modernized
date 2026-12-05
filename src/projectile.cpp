@@ -80,7 +80,6 @@
 #endif
 #include <glm/gtx/transform.hpp>
 #include "modbeam.h"   // MOD (03.12.)
-#include "modping.h"
 
 #define VTOL_HITBOX_MODIFICATOR 100
 
@@ -660,10 +659,6 @@ static PROJECTILE* proj_SendProjectileAngledInternal(WEAPON* psWeap, SIMPLE_OBJE
 	/* put the projectile object in the global list, obtain the stable address for it. */
 	PROJECTILE& stableProj = globalProjectileStorage.emplace(std::move(proj));
 	modbeam::onFired(&stableProj, psStats, psAttacker, psTarget);   // MOD (03.12.): Laser als durchgehender Strahl (nur Anzeige)
-	if (psStats->weaponSubClass == WSC_LAS_SAT)   // MOD (05.12.): SupCom-Ping am Ziel des Lasersatelliten (alle sehen den Countdown)
-	{
-		modping::add(modping::LASSAT, stableProj.dst.x, stableProj.dst.y);
-	}
 
 	/* play firing audio */
 	// only play if either object is visible, i know it's a bit of a hack, but it avoids the problem

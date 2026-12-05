@@ -34,7 +34,6 @@
 
 #include "objects.h"
 #include "order.h"
-#include "modping.h"
 #include "modruin.h"
 #include "modfuel.h"
 #include "modicbm.h"
@@ -2842,7 +2841,6 @@ void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, bool add)
 	}
 
 	ASSERT_PLAYER_OR_RETURN(, player);
-	if (player == selectedPlayer) { modping::add(modping::CLICK_MOVE, static_cast<int>(x), static_cast<int>(y)); }   // MOD (05.12.): Klick-Rueckmeldung (SupCom-Ring)
 
 	// note that an order list graphic needs to be displayed
 	bOrderEffectDisplayed = false;
@@ -3370,11 +3368,6 @@ static void orderPlayOrderObjAudio(UDWORD player, BASE_OBJECT *psObj)
 void orderSelectedObjAdd(UDWORD player, BASE_OBJECT *psObj, bool add)
 {
 	ASSERT_PLAYER_OR_RETURN(, player);
-	// MOD (05.12.): Klick-Rueckmeldung - rot auf Gegner, blau sonst
-	if (player == selectedPlayer && psObj != nullptr)
-	{
-		modping::add(aiCheckAlliances(psObj->player, player) ? modping::CLICK_MOVE : modping::CLICK_ATTACK, psObj->pos.x, psObj->pos.y);
-	}
 
 	// note that an order list graphic needs to be displayed
 	bOrderEffectDisplayed = false;

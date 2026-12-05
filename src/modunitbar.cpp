@@ -36,7 +36,6 @@
 #include "objmem.h"
 #include "order.h"
 #include "radar.h"
-#include "modping.h"
 #include "levels.h"
 #include "loop.h"
 #include "scores.h"
@@ -238,7 +237,6 @@ struct Layout
 	int panX0 = 0, panY0 = 0, panX1 = 0, panY1 = 0;
 	int ordX = 0, ordY = 0, ordW = 0, ordH = 0;
 	int gridX0 = 0, gridY0 = 0, gridX1 = 0, gridY1 = 0;
-	int pingX = 0, pingY = 0, pingW = 0, pingH = 0;   // (05.12.) vier SupCom-Ping-Knoepfe links im Einheitenfeld
 };
 
 Layout layout()
@@ -263,11 +261,7 @@ Layout layout()
 	L.panX1 = L.ordX - 6;
 	L.panY0 = L.y0 + 4;
 	L.panY1 = L.H - 2;
-	L.pingH = (ROWS * (CELL + GAP) - GAP - 3 * 2) / 4;
-	L.pingW = L.pingH * 76 / 48;
-	L.pingX = L.panX0 + 12;
-	L.pingY = L.panY0 + 9;
-	L.gridX0 = L.pingX + L.pingW + 10;
+	L.gridX0 = L.panX0 + 12;
 	L.gridX1 = L.panX1 - 12;
 	L.gridY0 = L.panY0 + 9;
 	L.gridY1 = L.gridY0 + ROWS * (CELL + GAP) - GAP;   // darunter bleibt der Energiebalken frei
@@ -522,47 +516,11 @@ private:
 	int m_slot;
 };
 
-// ---------------------------------------------------------------- Ping-Knoepfe (SupCom-Multifunktionsfeld: Achtung, Bewegen, Angriff, Markierung)
-const char *const PING_TIPS[4] = {
-	"Ping \"Achtung\" (gelb) - dann auf Boden, Minikarte oder strategische Karte klicken",
-	"Ping \"Hierher\" (blau) - dann auf Boden, Minikarte oder strategische Karte klicken",
-	"Ping \"Angriff\" (rot) - dann auf Boden, Minikarte oder strategische Karte klicken",
-	"Markierung (gelb, bleibt eine Minute) - dann auf Boden, Minikarte oder strategische Karte klicken",
-};
-
-class PingBtn : public WIDGET
-{
-public:
-	explicit PingBtn(int k) : m_k(k) {}
-
-	void display(int xOffset, int yOffset) override
-	{
-		const int x0 = xOffset + x(), y0 = yOffset + y(), w = width(), h = height();
-		const bool over = mouseX() >= x0 && mouseX() < x0 + w && mouseY() >= y0 && mouseY() < y0 + h;
-		modping::drawButton(m_k, x0, y0, w, h, over && mouseDown(MOUSE_LMB) ? 2 : (over ? 1 : 0));
-	}
-
-	void clicked(W_CONTEXT *, WIDGET_KEY key) override
-	{
-		if (key != WKEY_PRIMARY) { return; }
-		const modping::Type t = static_cast<modping::Type>(m_k);
-		if (modping::armed() && modping::armedType() == t) { modping::disarm(); }
-		else { modping::arm(t); }
-		audio_PlayTrack(ID_SOUND_SELECT);
-	}
-
-	std::string getTip() override { return PING_TIPS[m_k]; }
-
-private:
-	int m_k;
-};
-
 // ---------------------------------------------------------------- Anlegen im Bildschirm der Spieloberflaeche
 std::weak_ptr<W_SCREEN> s_owner;
 std::shared_ptr<Strip> s_strip;
 std::shared_ptr<Bar> s_bar;
 std::vector<std::shared_ptr<OrderBtn>> s_btns;
-std::vector<std::shared_ptr<PingBtn>> s_pings;
 
 void detach()
 {
@@ -571,8 +529,6 @@ void detach()
 		if (w && w->parent()) { w->parent()->detach(w.get()); }
 	}
 	for (const auto &b : s_btns) { if (b && b->parent()) { b->parent()->detach(b.get()); } }
-	for (const auto &b : s_pings) { if (b && b->parent()) { b->parent()->detach(b.get()); } }
-	s_pings.clear();
 	s_strip.reset();
 	s_bar.reset();
 	s_btns.clear();
@@ -597,13 +553,6 @@ void ensureWidgets()
 		psWScreen->psForm->attach(b);
 		s_btns.push_back(b);
 	}
-	for (int i = 0; i < 4; ++i)
-	{
-		auto b = std::make_shared<PingBtn>(i);
-		b->id = static_cast<UDWORD>(0x5C0B0020 + i);
-		psWScreen->psForm->attach(b);
-		s_pings.push_back(b);
-	}
 	s_owner = psWScreen;
 }
 } // namespace
@@ -612,7 +561,7 @@ void tick()
 {
 	if (!stripWanted())
 	{
-		if (s_strip) { s_strip->hide(); s_bar->hide(); for (auto &b : s_btns) { b->hide(); } for (auto &b : s_pings) { b->hide(); } }
+		if (s_strip) { s_strip->hide(); s_bar->hide(); for (auto &b : s_btns) { b->hide(); } }
 		return;
 	}
 	ensureWidgets();
@@ -627,11 +576,6 @@ void tick()
 		s_btns[static_cast<size_t>(i)]->setGeometry(L.ordX + static_cast<int>(std::lround(SLOTS[i].lx * k)), L.ordY + static_cast<int>(std::lround(SLOTS[i].ly * k)), bs, bs);
 		s_btns[static_cast<size_t>(i)]->show();
 	}
-	for (int i = 0; i < 4; ++i)
-	{
-		s_pings[static_cast<size_t>(i)]->setGeometry(L.pingX, L.pingY + i * (L.pingH + 2), L.pingW, L.pingH);
-		s_pings[static_cast<size_t>(i)]->show();
-	}
 	std::vector<uint32_t> ids;
 	for (const DROID *d : gameWorld.objects.droids[selectedPlayer]) { if (d != nullptr && d->selected && !d->died) { ids.push_back(d->id); } }
 	Bar &b = *s_bar;
@@ -641,11 +585,6 @@ void tick()
 	b.setGeometry(L.gridX0, L.gridY0, L.gridX1 - L.gridX0, L.gridY1 - L.gridY0);
 	b.ids.swap(ids);
 	b.show();
-}
-
-int reservedBottom()
-{
-	return s_strip != nullptr && s_strip->visible() ? HS : 0;
 }
 
 bool ownsClock()
