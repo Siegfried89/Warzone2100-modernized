@@ -34,6 +34,7 @@
 #include "lib/gamelib/gtime.h"
 #include "objects.h"
 #include "stats.h"
+#include "modsub.h"
 #include "modcompbody.h" // MOD (23.11.): Verbundrumpfe
 #include "map.h"
 #include "main.h"
@@ -1013,6 +1014,7 @@ bool loadPropulsionStats(WzConfig &ini)
 	ASSERT(ini.isAtDocumentRoot(), "WzConfig instance is in the middle of traversal");
 	std::vector<WzString> list = ini.childGroups();
 	statsAllocPropulsion(list.size());
+	modsub::resetProps(list.size());   // MOD (05.12.): U-Boot-Antriebe
 	// Hack to make sure ZNULLPROP is always first in list
 	auto nullprop = std::find(list.begin(), list.end(), WzString::fromUtf8("ZNULLPROP"));
 	ASSERT_OR_RETURN(false, nullprop != list.end(), "ZNULLPROP is mandatory");
@@ -1033,7 +1035,8 @@ bool loadPropulsionStats(WzConfig &ini)
 		psStats->alwaysFlying = ini.value("alwaysFlying", false).toBool();   // MOD: Schwebe-Antrieb (MF-Hoverjet)
 		psStats->spaceDrive = ini.value("spaceDrive", false).toBool();   // MOD (02.12.): Raumschiff-Antrieb
 		psStats->hoverHeight = std::clamp(ini.value("hoverHeight", 0).toInt(), 0, 300);   // MOD: Schwebe-Antrieb (MF-Hoverjet)
-		psStats->ownLegs = ini.value("ownLegs", false).toBool();   // MOD (28.11.): Antrieb "Own Legs" (Rumpf laeuft auf den eigenen Beinen)
+		psStats->ownLegs = ini.value("ownLegs", false).toBool();
+		modsub::setSubmarine(i, ini.value("submarine", false).toBool());   // MOD (05.12.): U-Boot-Antrieb (getaucht, nur per Sonar zu sehen)   // MOD (28.11.): Antrieb "Own Legs" (Rumpf laeuft auf den eigenen Beinen)
 		if (ini.contains("walkerModel"))   // MOD (23.11. 01:35): Lauf-Beine als Laufwerk (Verbundrumpfe auf Mech-Beinen)
 		{
 			psStats->walkerIMD = modelGet(ini.value("walkerModel").toWzString());

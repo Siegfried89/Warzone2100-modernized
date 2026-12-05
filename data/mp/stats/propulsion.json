@@ -75,6 +75,19 @@
 		"type": "Propellor",
 		"weight": 300
 	},
+	"Submarine": {
+		"buildPoints": 200,
+		"buildPower": 200,
+		"designable": 1,
+		"hitpointPctOfBody": 220,
+		"id": "Submarine",
+		"model": "prhnaval1.pie",
+		"name": "Submarine",
+		"speed": 260,
+		"submarine": 1,
+		"type": "Propellor",
+		"weight": 260
+	},
 	"V-Tol": {
 		"acceleration": 200,
 		"buildPoints": 125,

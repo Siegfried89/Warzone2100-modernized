@@ -109,23 +109,25 @@ struct Sector
 // (ab T4) - der Lasersatellit schwaecht jeden Tag alle Feindsektoren ein wenig. Beides erobert nie.
 // (Konzept-Liste "Eroberung: Forschungsplaetze je Basis, Energie beschleunigt Forschung"): Forschungsbasis - jede fertige eigene
 // Forschungsbasis (in allen Regionen) gibt einen weiteren Forschungsplatz (hoechstens modcqunits::MAX_SLOTS)
-enum BaseKind { BK_BASE = 0, BK_SENSOR, BK_FIRE, BK_AIR, BK_TOWN, BK_NUKE, BK_SAT, BK_LAB, BK_COUNT };
-const char *const BASE_NAME[BK_COUNT] = {N_("Base"), N_("Sensor base"), N_("Fire base"), N_("Air base"), N_("Settlement"), N_("Nuclear missile base"), N_("Satellite centre (NASDA)"), N_("Research base")};
-const char *const BASE_SHORT[BK_COUNT] = {N_("Base"), N_("Sensor"), N_("Fire"), N_("Air"), N_("Town"), N_("Nuke"), N_("Sat"), N_("Lab")};
-const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600, 6000, 8000, 1600};
-const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2, 6, 8, 3};
-const int BASE_KIND_TECH[BK_COUNT] = {1, 1, 1, 1, 1, 3, 4, 1};   // ab dieser Technikstufe baubar
+// (Nutzer 05.12. 11:07 "Neue Basenart: Marinebasis fuer Schiffe") BK_NAVAL: nur an der Kueste, stellt Flotten auf (siehe Fleet)
+enum BaseKind { BK_BASE = 0, BK_SENSOR, BK_FIRE, BK_AIR, BK_TOWN, BK_NUKE, BK_SAT, BK_LAB, BK_NAVAL, BK_COUNT };
+const char *const BASE_NAME[BK_COUNT] = {N_("Base"), N_("Sensor base"), N_("Fire base"), N_("Air base"), N_("Settlement"), N_("Nuclear missile base"), N_("Satellite centre (NASDA)"), N_("Research base"), N_("Naval base")};
+const char *const BASE_SHORT[BK_COUNT] = {N_("Base"), N_("Sensor"), N_("Fire"), N_("Air"), N_("Town"), N_("Nuke"), N_("Sat"), N_("Lab"), N_("Naval")};
+const int BASE_KIND_COST[BK_COUNT] = {1500, 800, 1200, 1800, 600, 6000, 8000, 1600, 1400};
+const int BASE_KIND_DAYS[BK_COUNT] = {3, 2, 3, 4, 2, 6, 8, 3, 3};
+const int BASE_KIND_TECH[BK_COUNT] = {1, 1, 1, 1, 1, 3, 4, 1, 1};   // ab dieser Technikstufe baubar
 const int NUKE_EVERY_DAYS = 8;
 // (05.12. Nutzer 10:34 "Anzahl der Basen pro Karte etwas begrenzen ... um ein Drittel?"): hoechstens zwei Drittel der eigenen Sektoren
 // einer Karte tragen eine Basis (im Bau mitgezaehlt, das Hauptquartier nicht) - rueckwaertige Unterstuetzungsbasen bleiben moeglich
 const int BASE_LIMIT_NUM = 2, BASE_LIMIT_DEN = 3;
 // Siedlung ausbauen: Huetten -> Hochhaeuser
 const int TOWN_UP_COST = 1500, TOWN_UP_DAYS = 3, TOWN_UP_TECH = 2;
-/// Basenarten, die bei dieser Technikstufe baubar sind (Reihenfolge der Knoepfe)
-std::vector<int> buildableKinds(int tech)
+bool coastal(int idx);
+/// Basenarten, die bei dieser Technikstufe in diesem Sektor baubar sind (Reihenfolge der Knoepfe); Marinebasis nur an der Kueste
+std::vector<int> buildableKinds(int tech, int idx)
 {
 	std::vector<int> v;
-	for (int k = 0; k < BK_COUNT; ++k) { if (tech >= BASE_KIND_TECH[k]) { v.push_back(k); } }
+	for (int k = 0; k < BK_COUNT; ++k) { if (tech >= BASE_KIND_TECH[k] && (k != BK_NAVAL || coastal(idx))) { v.push_back(k); } }
 	return v;
 }
 const int AIR_RANGE = 2;
@@ -237,6 +239,18 @@ struct Army
 	bool air = false;          // per Luftbruecke unterwegs
 };
 std::vector<Army> s_armies;
+// (05.12.) Flotten: an einer Marinebasis aufgestellt, fahren nur auf See (Sektoren mit wenig Land) und in eigene Marinebasen.
+// Schlachtschiffe beschiessen Feindsektoren an der Kueste, Traeger geben Luftdeckung, U-Boote feuern alle paar Tage eine Rakete.
+enum FleetKind { FK_BATTLESHIP = 0, FK_CARRIER, FK_SUB, FK_COUNT };
+const char *const FLEET_NAME[FK_COUNT] = {N_("Battleship group"), N_("Carrier group"), N_("Submarine")};
+const char *const FLEET_SHORT[FK_COUNT] = {N_("Battleship"), N_("Carrier"), N_("Submarine")};
+const int FLEET_COST[FK_COUNT] = {1400, 1800, 1000};
+const int FLEET_CREW[FK_COUNT] = {40, 60, 20};
+const int FLEET_TECH[FK_COUNT] = {1, 2, 2};
+const int MAX_FLEETS = 6, FLEET_MOVE = 4, BS_RANGE = 2, CARRIER_RANGE = 3, SUB_RANGE = 5, SUB_EVERY_DAYS = 5;
+struct Fleet { int sector = -1, kind = FK_BATTLESHIP, strength = 100, target = -1, lastShot = -100; double arrive = 0.0; };
+std::vector<Fleet> s_fleets;
+int s_selFleet = -1;
 // (04.12.) Verbaende von New Paradigm: marschieren sichtbar 2 Tage auf ihr Ziel zu, bevor sie angreifen - Zeit, eigene Verbaende
 // zur Verteidigung heranzufuehren
 struct EnemyArmy { int from = -1, target = -1, size = 1, strength = 100, owner = 2; double arrive = 0.0; };   // strength: (04.12.) Beschuss/Luftangriffe
@@ -296,6 +310,7 @@ bool s_research = false;
 bool s_researchOpened = false;
 bool s_researchQuit = false;
 bool s_gameApplied = false;    // Forschung/Entwuerfe in der laufenden Schlacht eingetragen
+UDWORD s_stripAt = 0;          // (05.12. M6) naechstes Nachziehen der Fraktions-Ausruestung des Gegners
 int s_result = -1;            // -1 nichts, 0 verloren, 1 gewonnen
 bool s_autostart = false;
 bool s_green = false;         // Wald-Sektor: Gefecht mit dem gruenen Biom
@@ -372,7 +387,10 @@ void saveState()
 	             {"alert", s_c.alert}, {"fight", s_fight}, {"enemies", s_c.enemies}, {"lastNukeDay", s_c.lastNukeDay}};
 	nlohmann::json ar = nlohmann::json::array();
 	for (const Army &a : s_armies) { ar.push_back({{"sector", a.sector}, {"type", a.type}, {"size", a.size}, {"strength", a.strength}, {"target", a.target}, {"arrive", a.arrive}, {"air", a.air}}); }
+	nlohmann::json fl = nlohmann::json::array();
+	for (const Fleet &f : s_fleets) { fl.push_back({{"s", f.sector}, {"k", f.kind}, {"st", f.strength}, {"t", f.target}, {"a", f.arrive}, {"ls", f.lastShot}}); }
 	j["armies"] = ar;
+	j["fleets"] = fl;
 	nlohmann::json en = nlohmann::json::array();
 	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}, {"strength", e.strength}, {"owner", e.owner}}); }
 	j["enemy"] = en;
@@ -400,7 +418,7 @@ void loadState()
 	modcqunits::bindPower(&s_c.power);   // (05.12. B5) Forschung sofort fertig kaufen zahlt aus der Kasse des Feldzugs
 	s_d.strokes.clear();
 	s_fresh = !PHYSFS_exists(FILE_STATE);
-	if (s_fresh) { s_armies.clear(); s_enemy.clear(); s_special = Special(); modcqunits::reset(); s_c.tech = modcqunits::techLevel(); return; }
+	if (s_fresh) { s_armies.clear(); s_fleets.clear(); s_selFleet = -1; s_enemy.clear(); s_special = Special(); modcqunits::reset(); s_c.tech = modcqunits::techLevel(); return; }
 	auto j = parseJsonFile(FILE_STATE);
 	if (!j.has_value() || !j->is_object()) { return; }
 	for (const auto &a : j->value("strokes", nlohmann::json::array()))
@@ -437,9 +455,13 @@ void loadState()
 			if (a.sector >= 0 && a.sector < static_cast<int>(s_d.sectors.size())) { s_armies.push_back(a); }
 		}
 	}
-	else if (!j->contains("camp"))
+	s_fleets.clear(); s_selFleet = -1;
+	for (const auto &e : j->value("fleets", nlohmann::json::array()))
 	{
-		s_armies.clear();
+		Fleet f;
+		f.sector = e.value("s", -1); f.kind = std::clamp(e.value("k", 0), 0, FK_COUNT - 1); f.strength = std::clamp(e.value("st", 100), 1, 100);
+		f.target = e.value("t", -1); f.arrive = e.value("a", 0.0); f.lastShot = e.value("ls", -100);
+		if (f.sector >= 0 && f.sector < static_cast<int>(s_d.sectors.size())) { s_fleets.push_back(f); }
 	}
 	s_enemy.clear();
 	for (const auto &e : j->value("enemy", nlohmann::json::array()))
@@ -671,6 +693,62 @@ bool airliftFrom(int idx)
 	return isBase(idx) && (idx == s_d.hq[1] || s_d.sectors[static_cast<size_t>(idx)].kind == BK_BASE || s_d.sectors[static_cast<size_t>(idx)].kind == BK_AIR);
 }
 
+/// See: Sektor mit wenig Land (dort fahren Flotten)
+bool seaSector(int idx) { return idx >= 0 && idx < static_cast<int>(s_d.sectors.size()) && s_d.sectors[static_cast<size_t>(idx)].land < 0.15f; }
+
+/// Kuestensektor: Land mit mindestens einem Nachbarn auf See
+bool coastal(int idx)
+{
+	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size()) || seaSector(idx)) { return false; }
+	const Sector &q = s_d.sectors[static_cast<size_t>(idx)];
+	for (int dr = -1; dr <= 1; ++dr)
+	{
+		for (int dc = -1; dc <= 1; ++dc)
+		{
+			const int c = q.c + dc, r = q.r + dr;
+			if ((dc != 0 || dr != 0) && c >= 0 && r >= 0 && c < s_d.cols && r < s_d.rows && seaSector(r * s_d.cols + c)) { return true; }
+		}
+	}
+	return false;
+}
+
+/// fertige eigene Marinebasis
+bool navalBase(int idx)
+{
+	return isBase(idx) && idx != s_d.hq[1] && s_d.sectors[static_cast<size_t>(idx)].kind == BK_NAVAL && s_d.sectors[static_cast<size_t>(idx)].base;
+}
+
+/// Seeweg (Breitensuche ueber See und eigene Marinebasen, 8 Nachbarn): Anzahl Schritte, -1 wenn nicht erreichbar oder weiter als maxSteps
+int seaDistance(int from, int to, int maxSteps)
+{
+	if (from == to) { return 0; }
+	auto passable = [](int i) { return seaSector(i) || navalBase(i); };
+	if (!passable(to)) { return -1; }
+	std::vector<int> dist(s_d.sectors.size(), -1);
+	std::vector<int> q{from};
+	dist[static_cast<size_t>(from)] = 0;
+	for (size_t h = 0; h < q.size(); ++h)
+	{
+		const int cur = q[h], d = dist[static_cast<size_t>(cur)];
+		if (d >= maxSteps) { continue; }
+		const Sector &cs = s_d.sectors[static_cast<size_t>(cur)];
+		for (int dr = -1; dr <= 1; ++dr)
+		{
+			for (int dc = -1; dc <= 1; ++dc)
+			{
+				const int c = cs.c + dc, r = cs.r + dr;
+				if ((dc == 0 && dr == 0) || c < 0 || r < 0 || c >= s_d.cols || r >= s_d.rows) { continue; }
+				const int n = r * s_d.cols + c;
+				if (dist[static_cast<size_t>(n)] >= 0 || !passable(n)) { continue; }
+				dist[static_cast<size_t>(n)] = d + 1;
+				if (n == to) { return d + 1; }
+				q.push_back(n);
+			}
+		}
+	}
+	return -1;
+}
+
 int chebDist(int a, int b)
 {
 	const Sector &x = s_d.sectors[static_cast<size_t>(a)], &y = s_d.sectors[static_cast<size_t>(b)];
@@ -724,6 +802,10 @@ bool airCover(int owner, int target)
 	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
 	{
 		if (hasKind(i, BK_AIR, owner) && chebDist(i, target) <= AIR_RANGE) { return true; }
+	}
+	if (owner == 1)
+	{
+		for (const Fleet &f : s_fleets) { if (f.kind == FK_CARRIER && f.target < 0 && chebDist(f.sector, target) <= CARRIER_RANGE) { return true; } }
 	}
 	return false;
 }
@@ -914,6 +996,10 @@ void specialTick(int day)
 	showMsg(astringf(_("Special mission in %s: %s (until day %d)."), s_d.sectors[static_cast<size_t>(s_special.sector)].name.c_str(), gettext(SPECIAL_NAME[s_special.type]), static_cast<int>(s_special.until)));
 }
 
+// (DEFCON) Einschlaege fuer die Karte vormerken (Anzeige, siehe drawStrikeFx)
+enum StrikeKind { SK_SHELL = 0, SK_NUKE, SK_LASER, SK_MISSILE };
+void addStrikeFx(int from, int to, int kind, int owner);
+
 // (04.12.) Wirkung der Basen je Tag: Feuerbasen beschiessen gesehene Feindsektoren in Reichweite (Verteidigung geschwaecht, Verbaende
 // verlieren Staerke - nie unter 40 %, erobert wird nur mit Truppen); Flugbasen schwaechen anrueckende Verbaende von New Paradigm;
 // Siedlungen bringen Mannstaerke
@@ -922,7 +1008,41 @@ void basesDayTick()
 	std::vector<int> hit(s_d.sectors.size(), 0);
 	for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
 	{
-		for (int t : fireTargets(i)) { hit[static_cast<size_t>(t)]++; }
+		for (int t : fireTargets(i)) { hit[static_cast<size_t>(t)]++; addStrikeFx(i, t, SK_SHELL, s_d.sectors[static_cast<size_t>(i)].baseOwner); }
+	}
+	// (05.12.) Schlachtschiffe beschiessen Feindsektoren an Land in Reichweite (wie eine Feuerbasis)
+	for (const Fleet &f : s_fleets)
+	{
+		if (f.kind != FK_BATTLESHIP || f.target >= 0) { continue; }
+		for (int t = 0; t < static_cast<int>(s_d.sectors.size()); ++t)
+		{
+			const Sector &q = s_d.sectors[static_cast<size_t>(t)];
+			if (isFaction(q.owner) && q.land >= 0.15f && chebDist(f.sector, t) <= BS_RANGE && (seenBy(1, t) || nextTo(t, 1) || chebDist(f.sector, t) <= 1))
+			{
+				hit[static_cast<size_t>(t)]++;
+				addStrikeFx(f.sector, t, SK_SHELL, 1);
+			}
+		}
+	}
+	// U-Boote: alle paar Tage eine Rakete auf den staerksten Feindsektor in Reichweite
+	for (Fleet &f : s_fleets)
+	{
+		if (f.kind != FK_SUB || f.target >= 0 || static_cast<int>(s_c.day) - f.lastShot < SUB_EVERY_DAYS) { continue; }
+		int best = -1, bestScore = -1;
+		for (int t = 0; t < static_cast<int>(s_d.sectors.size()); ++t)
+		{
+			const Sector &q = s_d.sectors[static_cast<size_t>(t)];
+			if (!isFaction(q.owner) || q.land < 0.15f || chebDist(f.sector, t) > SUB_RANGE) { continue; }
+			const int score = (t == s_d.hq[q.owner] ? 100 : 0) + (q.base ? 20 : 0) + enemyNeighbours(t);
+			if (score > bestScore) { bestScore = score; best = t; }
+		}
+		if (best < 0) { continue; }
+		f.lastShot = static_cast<int>(s_c.day);
+		Sector &q = s_d.sectors[static_cast<size_t>(best)];
+		q.shelled = std::min(60, q.shelled + 30);
+		for (EnemyArmy &e : s_enemy) { if (e.from == best && e.strength > 40) { e.strength = std::max(40, e.strength * 3 / 4); } }
+		addStrikeFx(f.sector, best, SK_MISSILE, 1);
+		showMsg(astringf(_("Submarine missile strike on %s."), q.name.c_str()));
 	}
 	for (size_t i = 0; i < s_d.sectors.size(); ++i)
 	{
@@ -962,7 +1082,7 @@ void basesDayTick()
 			if (isFaction(q.owner) && q.land >= 0.15f && q.shelled < 24)
 			{
 				q.shelled = std::min(24, q.shelled + 6);
-				if (pinged < 3 && (i == s_d.hq[q.owner] || q.base)) { sectorPing(i, modping::LASSAT); ++pinged; }   // (05.12.) SupCom-Pings
+				if (pinged < 3 && (i == s_d.hq[q.owner] || q.base)) { sectorPing(i, modping::LASSAT); addStrikeFx(-1, i, SK_LASER, 1); ++pinged; }   // (05.12.) SupCom-Pings
 			}
 		}
 		for (EnemyArmy &e : s_enemy) { if (e.strength > 40) { e.strength = std::max(40, e.strength - 3); } }
@@ -992,6 +1112,9 @@ void basesDayTick()
 			for (EnemyArmy &e : s_enemy) { if (e.from == target) { e.strength = std::max(40, e.strength / 2); } }
 			showMsg(hadBase ? astringf(_("Nuclear strike on %s - the enemy base there is destroyed."), q.name.c_str()) : astringf(_("Nuclear strike on %s - its defence is broken."), q.name.c_str()));
 			sectorPing(target, modping::NUKE);
+			int silo = -1;
+			for (int i = 0; i < static_cast<int>(s_d.sectors.size()) && silo < 0; ++i) { if (hasKind(i, BK_NUKE, 1)) { silo = i; } }
+			addStrikeFx(silo, target, SK_NUKE, 1);
 		}
 	}
 	s_textsDirty = true;
@@ -1141,6 +1264,10 @@ void advanceClock()
 			return;
 		}
 	}
+	for (Fleet &f : s_fleets)
+	{
+		if (f.target >= 0 && s_c.day >= f.arrive) { f.sector = f.target; f.target = -1; s_textsDirty = true; }
+	}
 	if (enemyArrivals()) { saveState(); return; }
 	for (int d = before + 1; d <= after; ++d)
 	{
@@ -1243,7 +1370,7 @@ bool switchRegion(int k)
 	if (!saveJSONToFile(*j, FILE_STATE)) { return false; }
 	freeTextures();
 	s_d = Data();
-	s_armies.clear(); s_enemy.clear(); s_special = Special();
+	s_armies.clear(); s_fleets.clear(); s_selFleet = -1; s_enemy.clear(); s_special = Special();
 	s_selArmy = -1; s_airliftMode = false;
 	s_view = MapView();
 	if (!loadData()) { return false; }
@@ -1585,6 +1712,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	s_kindPlaced = s_research;
 	s_basePlaced = s_research;
 	s_gameApplied = false;
+	s_stripAt = 0;
 	s_researchOpened = false;
 	s_researchQuit = false;
 	modcqunits::setBattle(!s_research);
@@ -1727,7 +1855,11 @@ Vector2f avoidFocus(const Layout &l, float x0, float y0, float x1, float y1, con
 // Auch mit Ressourcenanzeigen usw."): Kartendarstellungen (Knopf / Taste T schaltet weiter)
 // (Nutzer 05.12. 10:26 "eine Topographievariante in diesem Stil mit diesen Farben" - Bild: gruene Vektor-Weltkarte auf Schwarz wie im Film
 // WarGames): TOPO_RADAR - schwarz, gruene Kuestenlinie mit Nachleuchten, Hoehenlinien, Laengen-/Breitengitter, rote Linien durch den Sektor
-enum TopoMode { TOPO_MOSAIC = 0, TOPO_RELIEF, TOPO_HEIGHT, TOPO_COMBINED, TOPO_OWNERS, TOPO_RESOURCES, TOPO_UNDER, TOPO_RADAR, TOPO_COUNT };
+// (Nutzer 05.12. 10:53/10:56 "diese Icons auch dazu nehmen und generieren. Den Mapstil als Topographievariante auch" - Bilder im Stil von
+// DEFCON): TOPO_DEFCON - dunkles Marineblau, Land als blaues Leuchten, weiss-blaue Kuestenlinien; Basen als Neon-Umrisssymbole
+// (Radarschuessel, Werfer, Flugfeld, Fabrik, Silo, Satellit, Forschung), Siedlungen/Hauptquartier als Raute mit Namen in Grossbuchstaben,
+// Verbaende als Panzer bzw. Flugzeug - eigene gruen, Feinde rot
+enum TopoMode { TOPO_MOSAIC = 0, TOPO_RELIEF, TOPO_HEIGHT, TOPO_COMBINED, TOPO_OWNERS, TOPO_RESOURCES, TOPO_UNDER, TOPO_RADAR, TOPO_DEFCON, TOPO_COUNT };
 
 /// Linien der Radar-Karte aus dem Hoehenbild der Region (Meer = 0): Kueste und drei Hoehenlinien, Koordinaten 0..1 ueber die ganze Karte
 struct RadarLines { std::string path; std::vector<glm::vec4> coast; std::array<std::vector<glm::vec4>, 3> iso; };
@@ -1781,6 +1913,410 @@ void radarPrepare()
 	for (size_t i = 0; i < px.size(); ++i) { px[i] = static_cast<float>(im.bmp()[i * ch]) / 255.f; top = std::max(top, px[i]); }
 	radarIso(px, w, h, 0.5f / 255.f, s_radar.coast);
 	for (int k = 0; k < 3; ++k) { radarIso(px, w, h, top * (0.25f + 0.22f * static_cast<float>(k)), s_radar.iso[static_cast<size_t>(k)]); }
+}
+
+/// (DEFCON) Linien mit Nachleuchten: erst breit und blass, dann scharf
+void neonLines(const std::vector<glm::ivec4> &v, PIELIGHT c)
+{
+	if (v.empty()) { return; }
+	std::vector<glm::ivec4> g;
+	g.reserve(v.size() * 4);
+	for (const glm::ivec4 &l : v)
+	{
+		g.emplace_back(l.x + 1, l.y, l.z + 1, l.w); g.emplace_back(l.x - 1, l.y, l.z - 1, l.w);
+		g.emplace_back(l.x, l.y + 1, l.z, l.w + 1); g.emplace_back(l.x, l.y - 1, l.z, l.w - 1);
+	}
+	iV_Lines(g, rgba(c.byte.r, c.byte.g, c.byte.b, c.byte.a / 3));
+	iV_Lines(v, c);
+}
+
+enum DefconIcon { DI_RADAR = 0, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_TANK, DI_PLANE, DI_ARTY, DI_BATTLESHIP, DI_CARRIER, DI_SUB, DI_PORT };
+
+/// Neon-Umrisssymbol im Stil von DEFCON, unten mittig auf (cx, by), Groesse s (halbe Breite)
+void defconIcon(int kind, float cx, float by, float s, PIELIGHT c)
+{
+	std::vector<glm::ivec4> o;
+	auto P = [&](float x, float y) { return glm::vec2(cx + x * s, by + (y - 1.f) * s); };   // y 1 = Boden, -1 = oben
+	auto L = [&](float ax, float ay, float bx, float byy) { const glm::vec2 a = P(ax, ay), b = P(bx, byy); o.emplace_back(static_cast<int>(a.x), static_cast<int>(a.y), static_cast<int>(b.x), static_cast<int>(b.y)); };
+	auto poly = [&](std::initializer_list<float> pts, bool closed) {
+		std::vector<float> v(pts);
+		const size_t n = v.size() / 2;
+		for (size_t k = 0; k + 1 < n + (closed ? 1 : 0); ++k) { const size_t j = (k + 1) % n; L(v[k * 2], v[k * 2 + 1], v[j * 2], v[j * 2 + 1]); }
+	};
+	auto comb = [&](float x0, float x1, float y) { L(x0, y, x1, y); for (float x = x0; x <= x1 + 0.01f; x += (x1 - x0) / 6.f) { L(x, y, x, y + 0.18f); } };
+	switch (kind)
+	{
+	case DI_RADAR:      // Schuessel auf Mast
+		poly({-0.95f, -0.85f, -0.85f, -0.35f, -0.55f, -0.02f, -0.1f, 0.12f, 0.3f, 0.05f}, false);
+		L(-0.95f, -0.85f, 0.3f, 0.05f);
+		L(-0.32f, -0.4f, 0.15f, -0.9f); L(0.15f, -0.9f, 0.3f, -0.85f);   // Empfaenger
+		L(-0.15f, 0.08f, 0.f, 0.75f); L(0.f, 0.75f, 0.2f, 0.75f);
+		comb(-0.55f, 0.55f, 0.8f);
+		break;
+	case DI_AIRBASE:    // schraeges Rollfeld auf Pfosten, Kamm-Sockel (Flugbasis)
+		poly({-0.75f, -0.25f, 0.45f, -0.95f, 0.75f, -0.45f, -0.45f, 0.25f}, true);
+		L(0.f, -0.1f, 0.f, 0.75f);
+		comb(-0.7f, 0.7f, 0.78f);
+		break;
+	case DI_FACTORY:    // Halle mit Saegezahn-Dach und Schlot
+		poly({-0.9f, 0.8f, -0.9f, -0.2f, -0.45f, -0.55f, -0.45f, -0.2f, 0.f, -0.55f, 0.f, -0.2f, 0.45f, -0.55f, 0.45f, 0.8f}, true);
+		poly({0.55f, 0.8f, 0.55f, -0.95f, 0.8f, -0.95f, 0.8f, 0.8f}, false);
+		L(-0.3f, 0.8f, -0.3f, 0.35f); L(-0.3f, 0.35f, 0.05f, 0.35f); L(0.05f, 0.35f, 0.05f, 0.8f);
+		break;
+	case DI_SILO:       // Dreieck (Atomraketen-Silo wie in DEFCON)
+		poly({0.f, -0.95f, 0.95f, 0.8f, -0.95f, 0.8f}, true);
+		poly({0.f, -0.55f, 0.6f, 0.55f, -0.6f, 0.55f}, true);
+		break;
+	case DI_SAT:        // Satellit mit Sonnenflaechen
+		poly({-0.2f, -0.4f, 0.2f, -0.4f, 0.2f, 0.2f, -0.2f, 0.2f}, true);
+		poly({-0.95f, -0.3f, -0.35f, -0.3f, -0.35f, 0.1f, -0.95f, 0.1f}, true);
+		poly({0.35f, -0.3f, 0.95f, -0.3f, 0.95f, 0.1f, 0.35f, 0.1f}, true);
+		L(0.f, 0.2f, 0.f, 0.75f); comb(-0.4f, 0.4f, 0.78f);
+		break;
+	case DI_LAB:        // Kolben
+		poly({-0.18f, -0.95f, -0.18f, -0.35f, -0.75f, 0.75f, 0.75f, 0.75f, 0.18f, -0.35f, 0.18f, -0.95f}, false);
+		L(-0.45f, 0.2f, 0.45f, 0.2f);
+		break;
+	case DI_TANK:       // Panzer von der Seite
+		poly({-0.95f, 0.75f, -0.75f, 0.2f, 0.85f, 0.2f, 0.95f, 0.75f}, true);
+		poly({-0.45f, 0.2f, -0.35f, -0.25f, 0.35f, -0.25f, 0.45f, 0.2f}, false);
+		L(0.35f, -0.08f, 1.05f, -0.2f);
+		for (float x = -0.6f; x <= 0.65f; x += 0.3f) { L(x, 0.5f, x + 0.05f, 0.5f); }
+		break;
+	case DI_PLANE:      // Jaeger von oben
+		poly({0.f, -0.95f, 0.12f, -0.3f, 0.9f, 0.25f, 0.12f, 0.15f, 0.08f, 0.6f, 0.35f, 0.85f, -0.35f, 0.85f, -0.08f, 0.6f, -0.12f, 0.15f, -0.9f, 0.25f, -0.12f, -0.3f}, true);
+		break;
+	case DI_BATTLESHIP: // Schlachtschiff von der Seite: Rumpf, Aufbau, Turm mit Rohr
+		poly({-1.f, 0.35f, 1.f, 0.35f, 0.8f, 0.8f, -0.85f, 0.8f}, true);
+		poly({-0.55f, 0.35f, -0.55f, -0.1f, 0.05f, -0.1f, 0.05f, 0.35f}, false);
+		poly({-0.35f, -0.1f, -0.35f, -0.5f, -0.15f, -0.5f, -0.15f, -0.1f}, false);
+		L(0.25f, 0.35f, 0.25f, 0.12f); L(0.25f, 0.12f, 0.55f, 0.12f); L(0.55f, 0.12f, 0.55f, 0.35f); L(0.5f, 0.15f, 0.95f, -0.05f);
+		break;
+	case DI_CARRIER:    // Flugzeugtraeger: flaches Deck, Insel rechts
+		poly({-1.f, 0.2f, 1.f, 0.2f, 0.85f, 0.8f, -0.8f, 0.8f}, true);
+		L(-0.95f, 0.45f, 0.8f, 0.45f);
+		poly({0.35f, 0.2f, 0.35f, -0.3f, 0.65f, -0.3f, 0.65f, 0.2f}, false);
+		L(0.5f, -0.3f, 0.5f, -0.6f);
+		break;
+	case DI_SUB:        // U-Boot: langer flacher Rumpf, Turm
+		poly({-1.f, 0.55f, -0.75f, 0.3f, 0.75f, 0.3f, 1.f, 0.55f, 0.75f, 0.8f, -0.75f, 0.8f}, true);
+		poly({-0.25f, 0.3f, -0.2f, -0.05f, 0.2f, -0.05f, 0.25f, 0.3f}, false);
+		L(0.f, -0.05f, 0.f, -0.35f);
+		break;
+	case DI_PORT:       // Anker (Marinebasis)
+		poly({-0.15f, -0.95f, 0.15f, -0.95f, 0.15f, -0.65f, -0.15f, -0.65f}, true);
+		L(0.f, -0.65f, 0.f, 0.8f); L(-0.45f, -0.4f, 0.45f, -0.4f);
+		poly({-0.8f, 0.15f, -0.6f, 0.6f, -0.2f, 0.82f, 0.2f, 0.82f, 0.6f, 0.6f, 0.8f, 0.15f}, false);
+		L(-0.8f, 0.15f, -0.95f, 0.35f); L(0.8f, 0.15f, 0.95f, 0.35f);
+		break;
+	case DI_ARTY:       // Geschuetz mit langem Rohr
+		poly({-0.8f, 0.75f, -0.6f, 0.25f, 0.4f, 0.25f, 0.6f, 0.75f}, true);
+		L(-0.2f, 0.25f, 0.85f, -0.85f); L(-0.05f, 0.25f, 0.95f, -0.75f);
+		break;
+	default: break;
+	}
+	neonLines(o, c);
+}
+
+/// gefuellte Raute (Stadt) mit Rand
+void defconDiamond(float cx, float cy, float r, PIELIGHT c)
+{
+	std::vector<glm::ivec4> f;
+	for (float y = -r; y <= r; y += 1.f) { const float w = r - std::abs(y); f.emplace_back(static_cast<int>(cx - w), static_cast<int>(cy + y), static_cast<int>(cx + w), static_cast<int>(cy + y)); }
+	iV_Lines(f, rgba(c.byte.r, c.byte.g, c.byte.b, 150));
+	neonLines({glm::ivec4(cx, cy - r, cx + r, cy), glm::ivec4(cx + r, cy, cx, cy + r), glm::ivec4(cx, cy + r, cx - r, cy), glm::ivec4(cx - r, cy, cx, cy - r)}, c);
+}
+
+/// (DEFCON) weiches Land-Leuchten: Landmaske aus dem Hoehenbild, mehrfach weichgezeichnet, mit grossen hellen und dunklen Flecken
+struct DefconLand { std::string path; gfx_api::texture *tex = nullptr; };
+DefconLand s_dcLand;
+
+void boxBlur(std::vector<float> &v, int w, int h, int r)
+{
+	std::vector<float> t(v.size());
+	for (int pass = 0; pass < 3; ++pass)
+	{
+		for (int y = 0; y < h; ++y)
+		{
+			float acc = 0.f; int n = 0;
+			for (int x = -r; x < w + r; ++x)
+			{
+				if (x + r < w) { acc += v[static_cast<size_t>(y * w + std::max(0, x + r))]; ++n; }
+				if (x - r - 1 >= 0) { acc -= v[static_cast<size_t>(y * w + x - r - 1)]; --n; }
+				if (x >= 0 && x < w) { t[static_cast<size_t>(y * w + x)] = n > 0 ? acc / static_cast<float>(n) : 0.f; }
+			}
+		}
+		for (int x = 0; x < w; ++x)
+		{
+			float acc = 0.f; int n = 0;
+			for (int y = -r; y < h + r; ++y)
+			{
+				if (y + r < h) { acc += t[static_cast<size_t>(std::max(0, y + r) * w + x)]; ++n; }
+				if (y - r - 1 >= 0) { acc -= t[static_cast<size_t>((y - r - 1) * w + x)]; --n; }
+				if (y >= 0 && y < h) { v[static_cast<size_t>(y * w + x)] = n > 0 ? acc / static_cast<float>(n) : 0.f; }
+			}
+		}
+	}
+}
+
+void defconPrepare()
+{
+	if (s_dcLand.path == s_d.imgHeight && s_dcLand.tex != nullptr) { return; }
+	delete s_dcLand.tex; s_dcLand.tex = nullptr;
+	s_dcLand.path = s_d.imgHeight;
+	if (s_d.imgHeight.empty() || !PHYSFS_exists(s_d.imgHeight.c_str())) { return; }
+	iV_Image im;
+	if (!iV_loadImage_PNG2(s_d.imgHeight.c_str(), im, false, true) || im.bmp() == nullptr) { return; }
+	const int W = static_cast<int>(im.width()), H = static_cast<int>(im.height()), F = 4;
+	const int w = std::max(8, W / F), h = std::max(8, H / F);
+	const unsigned ch = std::max(1u, im.channels());
+	std::vector<float> mask(static_cast<size_t>(w) * static_cast<size_t>(h), 0.f);
+	for (int y = 0; y < h; ++y)
+	{
+		for (int x = 0; x < w; ++x)
+		{
+			int land = 0;
+			for (int dy = 0; dy < F; ++dy) { for (int dx = 0; dx < F; ++dx) { const int sx = std::min(W - 1, x * F + dx), sy = std::min(H - 1, y * F + dy); land += im.bmp()[(static_cast<size_t>(sy) * static_cast<size_t>(W) + static_cast<size_t>(sx)) * ch] > 0 ? 1 : 0; } }
+			mask[static_cast<size_t>(y * w + x)] = static_cast<float>(land) / static_cast<float>(F * F);
+		}
+	}
+	std::vector<float> soft = mask, wide = mask;
+	boxBlur(soft, w, h, 3);
+	boxBlur(wide, w, h, 12);
+	std::vector<float> edge = mask;
+	boxBlur(edge, w, h, 1);
+	// helle und dunkle Flecken: Wertrauschen in drei Groessen, weich verbunden (keine Kaestchen)
+	auto noise = [&](float u, float v, int gw, uint32_t seed) {
+		const float gx = u * static_cast<float>(gw), gy = v * static_cast<float>(gw) * static_cast<float>(h) / static_cast<float>(w);
+		const int ix = static_cast<int>(gx), iy = static_cast<int>(gy);
+		float fx = gx - static_cast<float>(ix), fy = gy - static_cast<float>(iy);
+		fx = fx * fx * fx * (fx * (fx * 6.f - 15.f) + 10.f); fy = fy * fy * fy * (fy * (fy * 6.f - 15.f) + 10.f);
+		auto G = [&](int a, int b) { uint32_t hh = (static_cast<uint32_t>(a) * 73856093u) ^ (static_cast<uint32_t>(b) * 19349663u) ^ seed; hh ^= hh >> 15; hh *= 0x2c1b3c6du; hh ^= hh >> 12; hh *= 0x297a2d39u; hh ^= hh >> 15; return static_cast<float>(hh & 1023u) / 1023.f; };
+		return (G(ix, iy) * (1 - fx) + G(ix + 1, iy) * fx) * (1 - fy) + (G(ix, iy + 1) * (1 - fx) + G(ix + 1, iy + 1) * fx) * fy;
+	};
+	iV_Image out;
+	out.allocate(static_cast<unsigned>(w), static_cast<unsigned>(h), 4, true);
+	unsigned char *o = out.bmp_w();
+	for (int y = 0; y < h; ++y)
+	{
+		for (int x = 0; x < w; ++x)
+		{
+			const float u = static_cast<float>(x) / static_cast<float>(w), v = static_cast<float>(y) / static_cast<float>(h);
+			const float nz = 0.5f * noise(u, v, 5, 0x51u) + 0.32f * noise(u, v, 11, 0x9au) + 0.18f * noise(u, v, 23, 0x3cu);
+			const size_t i = static_cast<size_t>(y * w + x);
+			const float band = std::max(0.f, 1.f - std::abs(edge[i] - 0.5f) * 2.f);                     // Kuestenstreifen
+			const float in = soft[i] * (0.28f + 0.62f * nz * nz * 1.6f) + band * 0.45f + wide[i] * (1.f - soft[i]) * 0.38f;
+			const float a = std::clamp(in, 0.f, 1.f), b = std::clamp(in - 0.85f, 0.f, 0.5f) * 2.f;
+			o[i * 4 + 0] = static_cast<unsigned char>(std::clamp(3.f + a * 30.f + b * 60.f, 0.f, 255.f));
+			o[i * 4 + 1] = static_cast<unsigned char>(std::clamp(5.f + a * 40.f + b * 70.f, 0.f, 255.f));
+			o[i * 4 + 2] = static_cast<unsigned char>(std::clamp(30.f + a * 185.f + b * 30.f, 0.f, 255.f));
+			o[i * 4 + 3] = 255;
+		}
+	}
+	s_dcLand.tex = gfx_api::context::get().loadTextureFromUncompressedImage(std::move(out), gfx_api::texture_type::user_interface, "mem::conquest_defcon_land");
+}
+
+/// DEFCON-Karte: Grund, Land-Leuchten, Kuesten
+void drawDefconMap(const Layout &l)
+{
+	radarPrepare();
+	defconPrepare();
+	const float ax = std::max(l.mx, l.vx0), ay = std::max(l.my, l.vy0), bx = std::min(l.mx + l.mw, l.vx1), by = std::min(l.my + l.mh, l.vy1);
+	pie_UniTransBoxFill(ax, ay, bx, by, rgba(3, 6, 34, 255));
+	if (s_dcLand.tex != nullptr)
+	{
+		iV_DrawImageAnisotropic(*s_dcLand.tex, Vector2i(static_cast<int>(l.mx), static_cast<int>(l.my)), Vector2f(0.f, 0.f), Vector2f(l.mw, l.mh), 0.f, rgba(255, 255, 255, 255));
+	}
+	auto inView = [&](float x, float y) { return x >= ax && x <= bx && y >= ay && y <= by; };
+	std::vector<glm::ivec4> lines;
+	lines.reserve(s_radar.coast.size());
+	for (const glm::vec4 &v : s_radar.coast)
+	{
+		const float x0 = l.mx + v.x * l.mw, y0 = l.my + v.y * l.mh, x1 = l.mx + v.z * l.mw, y1 = l.my + v.w * l.mh;
+		if (inView(x0, y0) && inView(x1, y1)) { lines.emplace_back(static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1)); }
+	}
+	neonLines(lines, rgba(190, 220, 255, 220));
+}
+
+/// (DEFCON) Reichweitenringe: Kreise werden zu einer Flaeche verschmolzen (innen gruener Schimmer), Rand nur dort, wo er nicht in
+/// einem anderen Kreis liegt - wie die Radarabdeckung in DEFCON
+void drawRings(const Layout &l, const std::vector<glm::vec3> &cs, PIELIGHT fill, PIELIGHT edge)
+{
+	if (cs.empty()) { return; }
+	const float ax = std::max(l.mx, l.vx0), ay = std::max(l.my, l.vy0), bx = std::min(l.mx + l.mw, l.vx1), by = std::min(l.my + l.mh, l.vy1);
+	if (fill.byte.a > 0)
+	{
+		float top = by, bot = ay;
+		for (const glm::vec3 &c : cs) { top = std::min(top, c.y - c.z); bot = std::max(bot, c.y + c.z); }
+		std::vector<glm::ivec4> fl;
+		std::vector<std::pair<float, float>> iv;
+		for (int y = static_cast<int>(std::max(ay, top)); y <= static_cast<int>(std::min(by, bot)); ++y)
+		{
+			iv.clear();
+			for (const glm::vec3 &c : cs)
+			{
+				const float dy = static_cast<float>(y) - c.y;
+				if (std::abs(dy) >= c.z) { continue; }
+				const float hw = std::sqrt(c.z * c.z - dy * dy);
+				iv.emplace_back(std::max(ax, c.x - hw), std::min(bx, c.x + hw));
+			}
+			std::sort(iv.begin(), iv.end());
+			for (size_t k = 0; k < iv.size();)
+			{
+				float a0 = iv[k].first, a1 = iv[k].second;
+				size_t j = k + 1;
+				while (j < iv.size() && iv[j].first <= a1) { a1 = std::max(a1, iv[j].second); ++j; }
+				if (a1 > a0) { fl.emplace_back(static_cast<int>(a0), y, static_cast<int>(a1), y); }
+				k = j;
+			}
+		}
+		iV_Lines(fl, fill);
+	}
+	std::vector<glm::ivec4> ln;
+	for (size_t i = 0; i < cs.size(); ++i)
+	{
+		const glm::vec3 &c = cs[i];
+		const int N = std::clamp(static_cast<int>(c.z * 0.5f), 48, 220);
+		for (int k = 0; k < N; ++k)
+		{
+			const float a0 = 6.2831853f * static_cast<float>(k) / static_cast<float>(N), a1 = 6.2831853f * static_cast<float>(k + 1) / static_cast<float>(N);
+			const float x0 = c.x + c.z * std::cos(a0), y0 = c.y + c.z * std::sin(a0), x1 = c.x + c.z * std::cos(a1), y1 = c.y + c.z * std::sin(a1);
+			const float mx = (x0 + x1) / 2.f, my = (y0 + y1) / 2.f;
+			if (mx < ax || mx > bx || my < ay || my > by) { continue; }
+			bool inside = false;
+			for (size_t j = 0; j < cs.size() && !inside; ++j) { if (j != i) { const float dx = mx - cs[j].x, dy = my - cs[j].y; inside = dx * dx + dy * dy < (cs[j].z - 0.5f) * (cs[j].z - 0.5f); } }
+			if (!inside) { ln.emplace_back(static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1)); }
+		}
+	}
+	neonLines(ln, edge);
+}
+
+/// (DEFCON) gestrichelte Bahn mit Pfeilspitze (marschierende Verbaende)
+void dashedArrow(float x0, float y0, float x1, float y1, PIELIGHT c)
+{
+	const float dx = x1 - x0, dy = y1 - y0, len = std::sqrt(dx * dx + dy * dy);
+	if (len < 4.f) { return; }
+	const float ux = dx / len, uy = dy / len, ph = static_cast<float>(realTime % 600) / 600.f * 12.f;
+	std::vector<glm::ivec4> v;
+	for (float t = ph; t < len - 8.f; t += 12.f) { const float t1 = std::min(len - 8.f, t + 6.f); v.emplace_back(static_cast<int>(x0 + ux * t), static_cast<int>(y0 + uy * t), static_cast<int>(x0 + ux * t1), static_cast<int>(y0 + uy * t1)); }
+	const float ang = std::atan2(dy, dx), al = 11.f;
+	for (float sd : {-0.45f, 0.45f}) { v.emplace_back(static_cast<int>(x1), static_cast<int>(y1), static_cast<int>(x1 - al * std::cos(ang + sd)), static_cast<int>(y1 - al * std::sin(ang + sd))); }
+	neonLines(v, c);
+}
+
+// (DEFCON-Bilder 05.12.) Einschlaege auf der Feldzug-Karte: Artillerie und Atomraketen fliegen als gestrichelte Boegen, am Ziel ein
+// weisses Aufleuchten; der Lasersatellit schlaegt senkrecht von oben ein. Nur Anzeige, wird nicht gespeichert.
+struct StrikeFx { int from = -1, to = -1, kind = SK_SHELL, owner = 1; UDWORD t0 = 0; };
+std::vector<StrikeFx> s_fx;
+
+void addStrikeFx(int from, int to, int kind, int owner)
+{
+	if (s_fx.size() >= 48) { s_fx.erase(s_fx.begin()); }
+	UDWORD t0 = realTime;
+	for (const StrikeFx &f : s_fx) { if (f.t0 + 140 > t0) { t0 = f.t0 + 140; } }   // nacheinander abfeuern, nicht alle auf einmal
+	StrikeFx f; f.from = from; f.to = to; f.kind = kind; f.owner = owner; f.t0 = t0;
+	s_fx.push_back(f);
+}
+
+/// Strahlenwarnzeichen: drei Keile um einen Punkt (in DEFCON: Atomrakete im Anflug / Start)
+void trefoil(float cx, float cy, float r, PIELIGHT c)
+{
+	std::vector<glm::ivec4> f;
+	for (int k = 0; k < 3; ++k)
+	{
+		const float a0 = -1.5708f + 2.0944f * static_cast<float>(k) - 0.5236f, a1 = a0 + 1.0472f;
+		for (float a = a0; a <= a1; a += 0.03f)
+		{
+			f.emplace_back(static_cast<int>(cx + r * 0.38f * std::cos(a)), static_cast<int>(cy + r * 0.38f * std::sin(a)), static_cast<int>(cx + r * std::cos(a)), static_cast<int>(cy + r * std::sin(a)));
+		}
+	}
+	iV_Lines(f, c);
+}
+
+void drawStrikeFx(const Layout &l, bool defcon)
+{
+	const int ns = static_cast<int>(s_d.sectors.size());
+	// Atomraketen in der Luft: Warnzeichen an Ziel und Silo, Zaehler am Ziel, grosse Meldung
+	{
+		std::map<int, int> inFlight;
+		std::set<int> silos;
+		for (const StrikeFx &f : s_fx)
+		{
+			if (f.kind == SK_NUKE && realTime >= f.t0 && realTime < f.t0 + 2200 && f.to >= 0 && f.to < ns) { inFlight[f.to]++; if (f.from >= 0 && f.from < ns) { silos.insert(f.from); } }
+		}
+		static WzText s_flightTxt, s_launchTxt;
+		const bool blink = (realTime / 250) % 2 == 0;
+		for (const auto &it : inFlight)
+		{
+			float x0, y0, x1, y1; sectorRect(l, it.first, x0, y0, x1, y1);
+			const float cx = (x0 + x1) / 2.f, cy = (y0 + y1) / 2.f, r = (x1 - x0) * 0.22f;
+			trefoil(cx, cy, r, rgba(255, 30, 60, blink ? 240 : 170));
+			s_flightTxt.setText(WzString::fromUtf8(astringf(_("%d IN FLIGHT"), it.second)), font_small);
+			s_flightTxt.render(cx - static_cast<float>(s_flightTxt.width()) / 2.f, cy - r - 4.f, rgba(255, 40, 60, 255));
+		}
+		for (int si : silos)
+		{
+			float x0, y0, x1, y1; sectorRect(l, si, x0, y0, x1, y1);
+			trefoil((x0 + x1) / 2.f, (y0 + y1) / 2.f, (x1 - x0) * 0.26f, rgba(255, 220, 20, 235));
+		}
+		if (!inFlight.empty() && defcon)
+		{
+			s_launchTxt.setText(_("LAUNCH DETECTED"), font_large);
+			s_launchTxt.render(l.mx + l.mw / 2.f - static_cast<float>(s_launchTxt.width()) / 2.f, std::max(l.my, l.vy0) + 60.f, rgba(255, 255, 255, blink ? 255 : 200));
+		}
+	}
+	for (size_t k = 0; k < s_fx.size();)
+	{
+		const StrikeFx &f = s_fx[k];
+		const UDWORD fly = f.kind == SK_NUKE ? 2200 : (f.kind == SK_LASER ? 350 : (f.kind == SK_MISSILE ? 1500 : 900)), glow = f.kind == SK_NUKE ? 2600 : (f.kind == SK_LASER ? 900 : (f.kind == SK_MISSILE ? 1600 : 1100));
+		if (f.to < 0 || f.to >= ns || realTime > f.t0 + fly + glow) { s_fx.erase(s_fx.begin() + static_cast<std::ptrdiff_t>(k)); continue; }
+		++k;
+		if (realTime < f.t0) { continue; }
+		const bool seen = s_d.sectors[static_cast<size_t>(f.to)].owner == 1 || seenBy(1, f.to) || (f.from >= 0 && f.from < ns && (s_d.sectors[static_cast<size_t>(f.from)].owner == 1 || seenBy(1, f.from)));
+		if (!seen) { continue; }
+		float tx0, ty0, tx1, ty1; sectorRect(l, f.to, tx0, ty0, tx1, ty1);
+		const float ex = (tx0 + tx1) / 2.f, ey = (ty0 + ty1) / 2.f, sw = tx1 - tx0;
+		float sx = ex, sy = ey - sw * 4.f;
+		if (f.kind != SK_LASER && f.from >= 0 && f.from < ns) { float fx0, fy0, fx1, fy1; sectorRect(l, f.from, fx0, fy0, fx1, fy1); sx = (fx0 + fx1) / 2.f; sy = (fy0 + fy1) / 2.f; }
+		const PIELIGHT col = (f.kind == SK_NUKE || f.kind == SK_MISSILE) ? rgba(230, 240, 255, 240) : (f.owner == 1 ? rgba(90, 255, 140, 230) : rgba(255, 64, 96, 230));
+		const float t = std::min(1.f, static_cast<float>(realTime - f.t0) / static_cast<float>(fly));
+		if (f.kind == SK_LASER)
+		{
+			if (t < 1.f || realTime < f.t0 + fly + 250) { neonLines({glm::ivec4(static_cast<int>(sx), static_cast<int>(sy), static_cast<int>(ex), static_cast<int>(sy + (ey - sy) * t))}, rgba(255, 120, 230, 240)); }
+		}
+		else
+		{
+			// Bogen (quadratische Kurve, nach oben gewoelbt), gestrichelt bis zur Spitze
+			const float dx = ex - sx, dy = ey - sy, dist = std::sqrt(dx * dx + dy * dy);
+			const float cx = (sx + ex) / 2.f + (dist > 1.f ? dy / dist : 0.f) * dist * 0.18f, cy = (sy + ey) / 2.f - dist * (f.kind == SK_NUKE ? 0.38f : 0.25f);
+			auto B = [&](float u) { const float a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, c = u * u; return glm::vec2(a * sx + b * cx + c * ex, a * sy + b * cy + c * ey); };
+			std::vector<glm::ivec4> v;
+			const int steps = std::max(8, static_cast<int>(dist / 5.f));
+			for (int s2 = 0; s2 < steps; ++s2)
+			{
+				const float u0 = static_cast<float>(s2) / static_cast<float>(steps), u1 = static_cast<float>(s2 + 1) / static_cast<float>(steps);
+				if (u0 >= t) { break; }
+				if (s2 % 2 == 1) { continue; }
+				const glm::vec2 p0 = B(u0), p1 = B(std::min(u1, t));
+				v.emplace_back(static_cast<int>(p0.x), static_cast<int>(p0.y), static_cast<int>(p1.x), static_cast<int>(p1.y));
+			}
+			const float fade = realTime > f.t0 + fly ? 1.f - static_cast<float>(realTime - f.t0 - fly) / static_cast<float>(glow) : 1.f;
+			neonLines(v, rgba(col.byte.r, col.byte.g, col.byte.b, static_cast<int>(static_cast<float>(col.byte.a) * fade)));
+			if (t < 1.f) { const glm::vec2 hp = B(t); pie_DrawRoundedBox(hp.x - 2.5f, hp.y - 2.5f, hp.x + 2.5f, hp.y + 2.5f, rgba(255, 255, 255, 255), 2.5f); }
+		}
+		if (realTime >= f.t0 + fly)
+		{
+			// weisses Aufleuchten, schnell gross, langsam verglimmend
+			const float g = static_cast<float>(realTime - f.t0 - fly) / static_cast<float>(glow);
+			const float R = sw * (f.kind == SK_NUKE ? 0.75f : (f.kind == SK_MISSILE ? 0.48f : 0.32f)) * (0.55f + 0.45f * std::min(1.f, g * 4.f));
+			const float a = (1.f - g) * (1.f - g);
+			for (int ring = 4; ring >= 1; --ring)
+			{
+				const float rr = R * static_cast<float>(ring) / 4.f;
+				pie_DrawRoundedBox(ex - rr, ey - rr, ex + rr, ey + rr, rgba(ring == 1 ? 255 : 210, ring == 1 ? 255 : 235, 255, static_cast<int>(a * (ring == 1 ? 250.f : 70.f))), rr);
+			}
+		}
+	}
 }
 
 /// Radar-Karte zeichnen (nur Linien im Sichtfenster der Karte)
@@ -2024,6 +2560,7 @@ std::string sectorStatus(int idx)
 			case BK_NUKE: return astringf(_("Nuclear missile base: next strike on day %d"), std::max(static_cast<int>(s_c.day) + 1, s_c.lastNukeDay + NUKE_EVERY_DAYS));
 			case BK_SAT: return _("Laser satellite: weakens every enemy sector each day");
 			case BK_LAB: return astringf(_("Research base: +1 research slot (%d slots in total)"), modcqunits::slotCount());
+			case BK_NAVAL: return astringf(_("Naval base: launch a fleet below (%d of %d fleets)"), static_cast<int>(s_fleets.size()), MAX_FLEETS);
 			default: return _("Base: raise a company below");
 			}
 		}
@@ -2048,6 +2585,7 @@ std::string baseKindHint(int k)
 	case BK_NUKE: return astringf(_("%s: %d energy, %d days - every %d days a nuclear strike on the strongest enemy sector"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], NUKE_EVERY_DAYS);
 	case BK_SAT: return astringf(_("%s: %d energy, %d days - laser satellite weakens all enemy sectors"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	case BK_LAB: return astringf(_("%s: %d energy, %d days - one more research slot (at most %d)"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k], modcqunits::MAX_SLOTS);
+	case BK_NAVAL: return astringf(_("%s: %d energy, %d days - only on the coast; launches battleships, carriers and submarines"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	default: return astringf(_("%s: %d energy, %d days - raise companies, +10 %% defence"), bn, BASE_KIND_COST[k], BASE_KIND_DAYS[k]);
 	}
 }
@@ -2071,6 +2609,31 @@ BtnRect armyTokenRect(const Layout &l, int army)
 	const float cx = x0 + sw * (slot % 2 == 0 ? 0.27f : 0.73f), cy = y0 + (y1 - y0) * (slot / 2 % 2 == 0 ? 0.30f : 0.72f);
 	return {cx - w / 2.f, cy - h / 2.f, cx + w / 2.f, cy + h / 2.f};
 }
+
+/// Flotten-Zeichen: im Sektor unten, nebeneinander
+BtnRect fleetTokenRect(const Layout &l, int fleet)
+{
+	const Fleet &f = s_fleets[static_cast<size_t>(fleet)];
+	int slot = 0, n = 0;
+	for (int i = 0; i < static_cast<int>(s_fleets.size()); ++i) { if (s_fleets[static_cast<size_t>(i)].sector == f.sector) { slot += i < fleet ? 1 : 0; ++n; } }
+	float x0, y0, x1, y1; sectorRect(l, f.sector, x0, y0, x1, y1);
+	const float sw = x1 - x0, w = sw * 0.42f, h = sw * 0.24f;
+	const float base = seaSector(f.sector) ? 0.56f : 0.24f;   // im Hafen oben, damit das Hafenzeichen frei bleibt
+	const float cx = x0 + sw * 0.5f + (static_cast<float>(slot) - static_cast<float>(n - 1) / 2.f) * sw * 0.3f, cy = y0 + (y1 - y0) * (base + 0.1f * static_cast<float>(slot % 2));
+	return {cx - w / 2.f, cy - h / 2.f, cx + w / 2.f, cy + h / 2.f};
+}
+
+int fleetTokenAt(const Layout &l, int x, int y)
+{
+	for (int i = static_cast<int>(s_fleets.size()) - 1; i >= 0; --i)
+	{
+		const BtnRect r = fleetTokenRect(l, i);
+		if (x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1) { return i; }
+	}
+	return -1;
+}
+
+std::string fleetName(const Fleet &f) { return gettext(FLEET_NAME[std::clamp(f.kind, 0, FK_COUNT - 1)]); }
 
 int armyTokenAt(const Layout &l, int x, int y)
 {
@@ -2396,6 +2959,11 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player, int owner = 1)
 		putStruct(structByName({"A0LasSatCommand"}), cx - 2, cy - 1, 0, player);
 		putStruct(structByName({"A0MaydaySatStation", "A0Sat-linkCentre"}), cx + 1, cy - 1, 0, player);
 		break;
+	case BK_NAVAL:  // Marinebasis: Werkhalle, Reparatur, Kuestenbunker
+		putStruct(structByName({"A0LightFactory"}), cx - 2, cy - 1, 0, player);
+		putStruct(structByName({"A0RepairCentre3"}), cx + 2, cy - 1, 0, player);
+		for (int k = 0; k < 2; ++k) { putStruct(structByName({tech >= 3 ? "Emplacement-HvyATrocket" : "PillBox1", "PillBox1"}), cx - 2 + k * 4, cy + 2, 0, player); }
+		break;
 	default: break;
 	}
 	bMultiMessages = oldMulti;
@@ -2519,7 +3087,7 @@ void drawBriefing(const Layout &l, int idx)
 	}
 	if (s.base && s.owner == s.baseOwner && (mine || enemyBaseVisible(idx)))
 	{
-		static const Glyph KG[BK_COUNT] = {G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT, G_LAB};
+		static const Glyph KG[BK_COUNT] = {G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT, G_LAB, G_PORT};
 		const Glyph kg = (s.kind == BK_TOWN && s.townLv > 0) ? G_CITY : KG[std::clamp(s.kind, 0, BK_COUNT - 1)];
 		Symbol &y = add(kg, s.baseOwner == 1 ? F_FRIEND : F_HOSTILE, ownerCol(s.baseOwner), true);
 		y.unconfirmed = s.baseReady > s_c.day;   // noch im Bau
@@ -2593,6 +3161,47 @@ void shutdown()
 
 namespace modconquest
 {
+// (Konzept M6, Nutzer 05.12. 10:26 bestaetigt): Fraktionen in der Eroberung nur mit ihrer eigenen Ausruestung (Lore: New Paradigm = GDI -
+// Raketen/Lenkwaffen plus normales Militaer; Kollektiv = Borg/Cybran - Laser, EMP; Nexus = Nod - Flammen, Brandwaffen, EMP, Nexus-Link).
+// Maschinengewehre hat jede Fraktion (Infanterie, fruehe Technikstufen). Was die Forschung freischaltet, wird regelmaessig wieder gesperrt.
+bool factionWeapon(int owner, const WEAPON_STATS &w)
+{
+	const std::string id = w.id.toUtf8();
+	const auto has = [&](const char *t) { return id.find(t) != std::string::npos; };
+	const WEAPON_SUBCLASS c = w.weaponSubClass;
+	if (c == WSC_MGUN || c == WSC_COMMAND) { return true; }
+	switch (owner)
+	{
+	case 2:   // New Paradigm
+		return c == WSC_ROCKET || c == WSC_MISSILE || c == WSC_SLOWROCKET || c == WSC_SLOWMISSILE || c == WSC_CANNON || c == WSC_MORTARS ||
+		       c == WSC_AAGUN || c == WSC_LAS_SAT || (c == WSC_BOMB && !has("Phosphor") && !has("Thermite") && !has("Plasmite"));
+	case 4:   // Kollektiv
+		return c == WSC_ENERGY || c == WSC_EMP;
+	case 5:   // Nexus
+		return c == WSC_FLAME || c == WSC_EMP || c == WSC_ELECTRONIC || c == WSC_AAGUN ||
+		       has("Incend") || has("Inferno") || has("Plasmite") || has("Thermite") || has("Phosphor") || has("Napalm");
+	default: return true;
+	}
+}
+
+void stripFaction(unsigned player, int owner)
+{
+	if (player >= MAX_PLAYERS || !isFaction(owner)) { return; }
+	int nw = 0, ns = 0;
+	for (size_t i = 0; i < asWeaponStats.size(); ++i)
+	{
+		UBYTE &a = apCompLists[player][COMP_WEAPON][i];
+		if (a == AVAILABLE && !factionWeapon(owner, asWeaponStats[i])) { a = UNAVAILABLE; ++nw; }
+	}
+	for (UDWORD i = 0; i < numStructureStats; ++i)
+	{
+		const STRUCTURE_STATS &st = asStructureStats[i];
+		if (st.numWeaps == 0 || st.psWeapStat[0] == nullptr || apStructTypeLists[player][i] != AVAILABLE) { continue; }
+		if (!factionWeapon(owner, *st.psWeapStat[0])) { apStructTypeLists[player][i] = UNAVAILABLE; ++ns; }
+	}
+	if (nw + ns > 0) { debug(LOG_INFO, "Feldzug: Fraktion %d (Spieler %u) - %d Waffen und %d Verteidigungen gesperrt", owner, player, nw, ns); }
+}
+
 bool consumeAutostart()
 {
 	const bool r = s_autostart && s_battle >= 0 && challengeActive;
@@ -2628,6 +3237,13 @@ void tick()
 				modcqunits::applyTier(selectedPlayer == 0 ? 1u : 0u, isFaction(opp) ? techOf(opp) : 1);
 			}
 		}
+	}
+	// (M6) Fraktions-Ausruestung des Gegners: alle paar Sekunden nachziehen (seine Forschung schaltet weiter frei)
+	if (s_gameApplied && !s_inspect && !s_research && s_battle < static_cast<int>(s_d.sectors.size()) && gameTime >= s_stripAt)
+	{
+		s_stripAt = gameTime + 5000;
+		const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
+		stripFaction(selectedPlayer == 0 ? 1u : 0u, s_c.defend ? s_alertOwner : q.owner);
 	}
 	// Forschungs-Sitzung: Menue oeffnen; ist es wieder zu, zurueck auf die Karte
 	if (s_research)
@@ -3188,7 +3804,7 @@ TITLECODE WzConquestTitleUI::run()
 					}
 					else
 					{
-						const std::vector<int> kinds = buildableKinds(s_c.tech);
+						const std::vector<int> kinds = buildableKinds(s_c.tech, selected);
 						const auto pb = panelButtons(pr, static_cast<int>(kinds.size()));
 						for (size_t kb = 0; kb < kinds.size(); ++kb)
 						{
@@ -3226,6 +3842,29 @@ TITLECODE WzConquestTitleUI::run()
 							saveState();
 							textsFor = -2;
 							showMsg(astringf(_("High-rises in %s under construction - ready on day %d."), ts.name.c_str(), static_cast<int>(ts.townReady)));
+						}
+					}
+				}
+				else if (navalBase(selected))
+				{
+					std::vector<int> fk;
+					for (int k = 0; k < FK_COUNT; ++k) { if (s_c.tech >= FLEET_TECH[k]) { fk.push_back(k); } }
+					const auto pb = panelButtons(pr, static_cast<int>(fk.size()));
+					for (size_t b = 0; b < fk.size(); ++b)
+					{
+						if (!inBtn(pb[b], x, y)) { continue; }
+						const int k = fk[b];
+						if (static_cast<int>(s_fleets.size()) >= MAX_FLEETS) { showMsg(astringf(_("At most %d fleets."), MAX_FLEETS)); }
+						else if (s_c.power < FLEET_COST[k] || s_c.manpower < FLEET_CREW[k]) { showMsg(astringf(_("A %s needs %d energy and %d manpower."), gettext(FLEET_NAME[k]), FLEET_COST[k], FLEET_CREW[k])); }
+						else
+						{
+							Fleet nf; nf.sector = selected; nf.kind = k;
+							s_fleets.push_back(nf);
+							s_c.power -= FLEET_COST[k]; s_c.manpower -= FLEET_CREW[k];
+							s_selFleet = static_cast<int>(s_fleets.size()) - 1;
+							saveState();
+							textsFor = -2;
+							showMsg(astringf(_("Launched: %s in %s - click open sea to sail."), gettext(FLEET_NAME[k]), s_d.sectors[static_cast<size_t>(selected)].name.c_str()));
 						}
 					}
 				}
@@ -3290,8 +3929,46 @@ TITLECODE WzConquestTitleUI::run()
 		{
 			const int tok = armyTokenAt(l, x, y);
 			const int s = sectorAt(l, x, y);
-			if (tok >= 0)
+			const int ftok = tok < 0 ? fleetTokenAt(l, x, y) : -1;
+			if (ftok >= 0)
 			{
+				// Flotte waehlen
+				s_selFleet = ftok; s_selArmy = -1; s_airliftMode = false;
+				selected = -1; textsFor = -2;
+				const Fleet &f = s_fleets[static_cast<size_t>(ftok)];
+				static const char *const FLEET_DO[FK_COUNT] = {N_("shells enemy land up to %d sectors away"), N_("gives air cover up to %d sectors away"), N_("fires a missile every few days, range %d")};
+				const int rng = f.kind == FK_BATTLESHIP ? BS_RANGE : (f.kind == FK_CARRIER ? CARRIER_RANGE : SUB_RANGE);
+				showMsg(astringf("%s (%d %%): %s - %s", fleetName(f).c_str(), f.strength, astringf(gettext(FLEET_DO[std::clamp(f.kind, 0, FK_COUNT - 1)]), rng).c_str(), _("click open sea to sail")));
+			}
+			else if (s_selFleet >= 0 && s_selFleet < static_cast<int>(s_fleets.size()) && s >= 0)
+			{
+				Fleet &f = s_fleets[static_cast<size_t>(s_selFleet)];
+				if (s == f.sector)
+				{
+					if (f.target >= 0) { f.target = -1; saveState(); showMsg(astringf(_("%s stops."), fleetName(f).c_str())); }
+					else { s_selFleet = -1; }
+				}
+				else
+				{
+					const int d = seaDistance(f.sector, s, FLEET_MOVE);
+					if (d < 0)
+					{
+						showMsg(astringf(_("Fleets sail only on open sea and into your naval bases (at most %d sectors per order)."), FLEET_MOVE));
+						s_selFleet = -1;
+					}
+					else
+					{
+						f.target = s;
+						f.arrive = s_c.day + std::max(1, (d + 1) / 2);
+						sectorPing(s, modping::MOVE, _("Fleet target"));
+						saveState();
+						showMsg(astringf(_("%s sails to %s (arrives on day %d)."), fleetName(f).c_str(), s_d.sectors[static_cast<size_t>(s)].name.c_str(), static_cast<int>(f.arrive)));
+					}
+				}
+			}
+			else if (tok >= 0)
+			{
+				s_selFleet = -1;
 				s_selArmy = tok;   // Verband waehlen
 				s_airliftMode = false;
 				selected = s_armies[static_cast<size_t>(tok)].sector;
@@ -3368,13 +4045,13 @@ TITLECODE WzConquestTitleUI::run()
 				selectTime = realTime;
 				modping::addMap(modping::CLICK_MOVE, (static_cast<float>(x) - l.mx) / l.mw, (static_cast<float>(y) - l.my) / l.mh);   // (05.12.) Klick-Rueckmeldung
 			}
-			else if (s >= 0) { selected = -1; s_selArmy = -1; s_airliftMode = false; }
+			else if (s >= 0) { selected = -1; s_selArmy = -1; s_selFleet = -1; s_airliftMode = false; }
 		}
 	}
 	// selbst auf die Karte zeichnen: rechte Maustaste gedrueckt halten und ziehen
 	const bool inMap = x >= l.mx && y >= l.my && x < l.mx + l.mw && y < l.my + l.mh;
 	// (Wunsch 04.12. 16:41 "Rechtsklick soll im Feldzugmodus abwaehlen koennen"): kurzer Rechtsklick (ohne Ziehen) waehlt Sektor und Verband ab
-	auto deselect = [&]() { selected = -1; s_uiSelected = -1; s_selArmy = -1; s_airliftMode = false; textsFor = -2; };
+	auto deselect = [&]() { selected = -1; s_uiSelected = -1; s_selArmy = -1; s_selFleet = -1; s_airliftMode = false; textsFor = -2; };
 	if (mousePressed(MOUSE_RMB) && !inMap) { deselect(); }
 	if (mousePressed(MOUSE_RMB) && inMap)
 	{
@@ -3484,6 +4161,7 @@ void WzConquestTitleUI::render()
 		case TOPO_RESOURCES: drawTex(s_d.tex[LEVELS - 1], 1.f); pie_UniTransBoxFill(l.mx, l.my, l.mx + l.mw, l.my + l.mh, rgba(6, 12, 14, 150)); break;
 		case TOPO_UNDER: drawTex(s_d.under != nullptr ? s_d.under : s_d.tex[LEVELS - 1], 1.f); break;
 		case TOPO_RADAR: drawRadarMap(l, selected >= 0 ? selected : sectorAt(l, mouseX(), mouseY())); break;
+		case TOPO_DEFCON: drawDefconMap(l); break;
 		default: drawTex(s_d.tex[LEVELS - 1], 1.f); break;
 		}
 	}
@@ -3510,7 +4188,7 @@ void WzConquestTitleUI::render()
 			const PIELIGHT c = s_d.owners[static_cast<size_t>(s.owner)].colour;
 			if (topoMode == TOPO_OWNERS && s.owner == 3) { pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>(70.f * a))); }
 			if (s.owner == 3 || s.owner > 5) { continue; }
-			pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>((topoMode == TOPO_OWNERS ? 150.f : (topoMode == TOPO_RADAR ? 22.f : (s.owner <= 2 ? 42.f : 60.f))) * a)));
+			pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>((topoMode == TOPO_OWNERS ? 150.f : ((topoMode == TOPO_RADAR || topoMode == TOPO_DEFCON) ? 22.f : (s.owner <= 2 ? 42.f : 60.f))) * a)));
 			auto other = [&](int c2, int r2) { return c2 < 0 || r2 < 0 || c2 >= s_d.cols || r2 >= s_d.rows || s_d.sectors[static_cast<size_t>(r2 * s_d.cols + c2)].owner != s.owner; };
 			const int ix0 = static_cast<int>(x0) + 1, iy0 = static_cast<int>(y0) + 1, ix1 = static_cast<int>(x1) - 1, iy1 = static_cast<int>(y1) - 1;
 			if (other(s.c - 1, s.r)) { border[s.owner].push_back(glm::ivec4(ix0, iy0, ix0, iy1)); }
@@ -3582,8 +4260,20 @@ void WzConquestTitleUI::render()
 		}
 		if (!lines.empty()) { iV_Lines(lines, rgba(255, 196, 60, 230)); }
 	}
+	// --- (DEFCON) Radarabdeckung der eigenen Sensorbasen als verschmolzene Ringe
+	if (built && topoMode == TOPO_DEFCON)
+	{
+		std::vector<glm::vec3> rings;
+		for (int i = 0; i < static_cast<int>(s_d.sectors.size()); ++i)
+		{
+			if (!hasKind(i, BK_SENSOR, 1)) { continue; }
+			float x0, y0, x1, y1; sectorRect(l, i, x0, y0, x1, y1);
+			rings.emplace_back((x0 + x1) / 2.f, (y0 + y1) / 2.f, (static_cast<float>(sensorRange(1)) + 0.5f) * (x1 - x0));
+		}
+		drawRings(l, rings, rgba(70, 255, 130, 46), rgba(235, 242, 255, 220));
+	}
 	// --- Hauptquartiere: gruene (eigene) bzw. rote Markierung mit pulsierendem Ring und Fadenkreuz-Strichen
-	if (built)
+	if (built && topoMode != TOPO_DEFCON)
 	{
 		for (int o = 1; o <= 2; ++o)
 		{
@@ -3606,6 +4296,30 @@ void WzConquestTitleUI::render()
 			iV_Lines(ticks, c);
 		}
 	}
+	// --- (05.12.) Flotten: Schiffssymbole (in DEFCON als Neon-Umriss), Fahrt als gestrichelter Pfeil, gewaehlte Flotte mit Reichweitenring
+	if (built)
+	{
+		const bool dc = topoMode == TOPO_DEFCON;
+		for (int i = 0; i < static_cast<int>(s_fleets.size()); ++i)
+		{
+			const Fleet &f = s_fleets[static_cast<size_t>(i)];
+			const BtnRect r = fleetTokenRect(l, i);
+			const float cx = (r.x0 + r.x1) / 2.f, cy = (r.y0 + r.y1) / 2.f, w = r.x1 - r.x0;
+			const bool sel = i == s_selFleet;
+			if (f.target >= 0) { float tx0, ty0, tx1, ty1; sectorRect(l, f.target, tx0, ty0, tx1, ty1); dashedArrow(cx, cy, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f, dc ? rgba(90, 255, 140, 210) : rgba(140, 200, 255, 230)); }
+			if (sel)
+			{
+				float sx0, sy0, sx1, sy1; sectorRect(l, f.sector, sx0, sy0, sx1, sy1);
+				const int rng = f.kind == FK_BATTLESHIP ? BS_RANGE : (f.kind == FK_CARRIER ? CARRIER_RANGE : SUB_RANGE);
+				drawRings(l, {glm::vec3((sx0 + sx1) / 2.f, (sy0 + sy1) / 2.f, (static_cast<float>(rng) + 0.5f) * (sx1 - sx0))}, rgba(0, 0, 0, 0), f.kind == FK_CARRIER ? rgba(235, 242, 255, 200) : rgba(255, 64, 96, 210));
+			}
+			if (!dc) { pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, rgba(16, 34, 70, 225), 2.f, sel ? rgba(255, 255, 255, 255) : rgba(140, 200, 255, 230), sel ? 2.f : 1.f); }
+			const int icon = f.kind == FK_CARRIER ? DI_CARRIER : (f.kind == FK_SUB ? DI_SUB : DI_BATTLESHIP);
+			const int alpha = f.kind == FK_SUB ? (150 + static_cast<int>(60.f * std::sin(static_cast<float>(realTime % 2000) / 2000.f * 6.2831853f))) : 255;   // U-Boot: getaucht
+			defconIcon(icon, cx, r.y1 - (dc ? 0.f : 2.f), w * (dc ? 0.5f : 0.4f), sel ? rgba(255, 255, 255, 255) : (dc ? rgba(90, 255, 140, alpha) : rgba(190, 225, 255, alpha)));
+			if (f.strength < 100) { pie_UniTransBoxFill(r.x0, r.y1 + 2.f, r.x0 + w * static_cast<float>(f.strength) / 100.f, r.y1 + 4.f, rgba(90, 200, 255, 200)); }
+		}
+	}
 	// --- Verbaende (taktische Zeichen wie auf Lagekarten): Kaestchen mit Truppengattung, Groessenzeichen darueber, Staerkebalken darunter;
 	//     marschierende Verbaende mit Pfeil zum Ziel
 	if (built)
@@ -3616,7 +4330,7 @@ void WzConquestTitleUI::render()
 			const BtnRect r = armyTokenRect(l, i);
 			const float cx = (r.x0 + r.x1) / 2.f, cy = (r.y0 + r.y1) / 2.f, w = r.x1 - r.x0, h = r.y1 - r.y0;
 			const bool sel = i == s_selArmy;
-			if (a.target >= 0)
+			if (a.target >= 0 && topoMode != TOPO_DEFCON)
 			{
 				float tx0, ty0, tx1, ty1; sectorRect(l, a.target, tx0, ty0, tx1, ty1);
 				const float ex = (tx0 + tx1) / 2.f, ey = (ty0 + ty1) / 2.f, ang = std::atan2(ey - cy, ex - cx), len = 14.f;
@@ -3628,6 +4342,14 @@ void WzConquestTitleUI::render()
 					ln.push_back(glm::ivec4(static_cast<int>(ex) + 1, static_cast<int>(ey), static_cast<int>(ex - len * std::cos(ang + sd)) + 1, static_cast<int>(ey - len * std::sin(ang + sd))));
 				}
 				iV_Lines(ln, a.air ? rgba(120, 200, 255, 240) : rgba(120, 255, 150, 230));
+			}
+			if (topoMode == TOPO_DEFCON)
+			{
+				if (a.target >= 0) { float tx0, ty0, tx1, ty1; sectorRect(l, a.target, tx0, ty0, tx1, ty1); dashedArrow(cx, cy, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f, rgba(90, 255, 140, 210)); }
+				defconIcon(a.air ? DI_PLANE : (a.type == AT_ARTY ? DI_ARTY : DI_TANK), cx, r.y1, w * 0.55f, sel ? rgba(255, 255, 255, 255) : rgba(90, 255, 140, 255));
+				const float bw2 = w * static_cast<float>(a.strength) / 100.f;
+				pie_UniTransBoxFill(r.x0, r.y1 + 2.f, r.x0 + bw2, r.y1 + 4.f, rgba(90, 255, 140, 200));
+				continue;
 			}
 			pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, rgba(26, 90, 50, 235), 2.f, sel ? rgba(255, 220, 100, 255) : rgba(170, 255, 190, 240), sel ? 2.5f : 1.5f);
 			std::vector<glm::ivec4> sym;
@@ -3690,6 +4412,36 @@ void WzConquestTitleUI::render()
 			}
 			const bool mine = bs.owner == 1 && bs.baseOwner == 1 && (bs.base || bs.baseReady > 0.0) && i != s_d.hq[1];
 			const bool theirs = enemyBaseVisible(i);
+			if (topoMode == TOPO_DEFCON)
+			{
+				// Hauptquartiere als grosse Raute mit Namen; Basen als Neon-Symbol, Siedlungen als Raute mit Namen
+				const float sw = x1 - x0, cx = (x0 + x1) / 2.f;
+				const PIELIGHT col = (mine || (i == s_d.hq[1] && bs.owner == 1)) ? rgba(90, 255, 140, 255) : rgba(255, 64, 96, 255);
+				const bool hqHere = (bs.owner >= 1 && bs.owner < 6 && s_d.hq[bs.owner] == i) && (bs.owner == 1 || seenBy(1, i) || nextTo(i, 1));
+				bool label = false;
+				if (hqHere) { defconDiamond(cx, (y0 + y1) / 2.f, sw * 0.13f, bs.owner == 1 ? rgba(90, 255, 140, 255) : rgba(255, 64, 96, 255)); label = true; }
+				else if ((mine || theirs) && bs.base)
+				{
+					if (bs.kind == BK_TOWN) { defconDiamond(cx, (y0 + y1) / 2.f, sw * (bs.townLv > 0 ? 0.10f : 0.075f), col); label = true; }
+					else
+					{
+						static const int KI[BK_COUNT] = {DI_FACTORY, DI_RADAR, DI_ARTY, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_PORT};
+						defconIcon(KI[std::clamp(bs.kind, 0, BK_COUNT - 1)], cx, y1 - sw * 0.1f, sw * 0.3f, col);
+					}
+				}
+				else if (mine && bs.baseReady > 0.0) { defconIcon(DI_FACTORY, cx, y1 - sw * 0.1f, sw * 0.3f, rgba(90, 255, 140, 110)); }
+				if (label || i == selected)
+				{
+					// Stadtname in Grossbuchstaben (zwischengespeichert)
+					static std::map<std::string, std::unique_ptr<WzText>> s_lbl;
+					std::string up = bs.name;
+					for (char &ch : up) { ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch))); }
+					auto &tx = s_lbl[up];
+					if (!tx) { tx = std::make_unique<WzText>(WzString::fromUtf8(up), font_small); }
+					tx->render(cx - static_cast<float>(tx->width()) / 2.f, (y0 + y1) / 2.f + sw * 0.13f + static_cast<float>(iV_GetTextLineSize(font_small)) * 0.8f, rgba(170, 200, 255, 230));
+				}
+				continue;
+			}
 			if (!mine && !theirs) { continue; }
 			const float sw = x1 - x0, bx1 = x1 - sw * 0.06f, by1 = y1 - sw * 0.06f, bx0 = bx1 - sw * 0.30f, by0 = by1 - sw * 0.24f;   // (04.12.) groesser: Basenart erkennbar
 			const PIELIGHT fg = theirs ? rgba(255, 210, 140, 255) : rgba(200, 255, 210, 255);
@@ -3740,6 +4492,10 @@ void WzConquestTitleUI::render()
 					sym = {glm::ivec4(mx - u / 2, my - 2 * u, mx - u / 2, my - u / 2), glm::ivec4(mx + u / 2, my - 2 * u, mx + u / 2, my - u / 2), glm::ivec4(mx - u / 2, my - u / 2, mx - 2 * u, my + 2 * u),
 					       glm::ivec4(mx + u / 2, my - u / 2, mx + 2 * u, my + 2 * u), glm::ivec4(mx - 2 * u, my + 2 * u, mx + 2 * u, my + 2 * u), glm::ivec4(mx - u, my + u, mx + u, my + u)};
 					break;
+				case BK_NAVAL:    // Anker
+					sym = {glm::ivec4(mx, my - 2 * u, mx, my + 2 * u), glm::ivec4(mx - u, my - u, mx + u, my - u), glm::ivec4(mx - 2 * u, my + u, mx - u, my + 2 * u),
+					       glm::ivec4(mx - u, my + 2 * u, mx + u, my + 2 * u), glm::ivec4(mx + u, my + 2 * u, mx + 2 * u, my + u)};
+					break;
 				case BK_SAT:      // Satellit mit Sonnenflaechen
 					sym = {glm::ivec4(mx - 2 * u, my - u, mx - u, my - u), glm::ivec4(mx - 2 * u, my + u, mx - u, my + u), glm::ivec4(mx - 2 * u, my - u, mx - 2 * u, my + u),
 					       glm::ivec4(mx + u, my - u, mx + 2 * u, my - u), glm::ivec4(mx + u, my + u, mx + 2 * u, my + u), glm::ivec4(mx + 2 * u, my - u, mx + 2 * u, my + u),
@@ -3776,7 +4532,12 @@ void WzConquestTitleUI::render()
 			sectorRect(l, r0 * s_d.cols + c0, ax0, ay0, ax1, ay1);
 			sectorRect(l, r1 * s_d.cols + c1, bx0, by0, bx1, by1);
 			const PIELIGHT rc = q.kind == BK_FIRE ? rgba(255, 120, 80, 230) : (q.kind == BK_SENSOR ? rgba(120, 220, 255, 230) : rgba(200, 200, 255, 230));
-			pie_DrawRoundedBox(ax0, ay0, bx1, by1, rgba(0, 0, 0, 0), 2.f, rc, 2.f);
+			if (topoMode == TOPO_DEFCON)
+			{
+				float sx0, sy0, sx1, sy1; sectorRect(l, selected, sx0, sy0, sx1, sy1);
+				drawRings(l, {glm::vec3((sx0 + sx1) / 2.f, (sy0 + sy1) / 2.f, (static_cast<float>(r) + 0.5f) * (sx1 - sx0))}, rgba(0, 0, 0, 0), q.kind == BK_FIRE ? rgba(255, 64, 96, 220) : rgba(235, 242, 255, 200));
+			}
+			else { pie_DrawRoundedBox(ax0, ay0, bx1, by1, rgba(0, 0, 0, 0), 2.f, rc, 2.f); }
 			if (q.kind == BK_FIRE)
 			{
 				for (int t : fireTargets(selected))
@@ -3799,6 +4560,12 @@ void WzConquestTitleUI::render()
 			const float sw = x1 - x0, cx = (x0 + x1) / 2.f, cy = y0 + (y1 - y0) * 0.5f, w = sw * 0.44f, h = sw * 0.30f;
 			const float ex = (tx0 + tx1) / 2.f, ey = (ty0 + ty1) / 2.f, ang = std::atan2(ey - cy, ex - cx), len = 14.f;
 			const bool blink = (realTime / 400) % 2 == 0;
+			if (topoMode == TOPO_DEFCON)
+			{
+				dashedArrow(cx, cy, ex, ey, rgba(255, 64, 96, blink ? 230 : 160));
+				defconIcon(DI_TANK, cx, cy + h / 2.f, w * 0.5f, rgba(255, 64, 96, 255));
+				continue;
+			}
 			std::vector<glm::ivec4> ln;
 			for (int o = -1; o <= 1; ++o) { ln.push_back(glm::ivec4(static_cast<int>(cx), static_cast<int>(cy) + o, static_cast<int>(ex), static_cast<int>(ey) + o)); }
 			for (float sd : {-0.5f, 0.5f}) { ln.push_back(glm::ivec4(static_cast<int>(ex), static_cast<int>(ey), static_cast<int>(ex - len * std::cos(ang + sd)), static_cast<int>(ey - len * std::sin(ang + sd)))); }
@@ -3834,6 +4601,8 @@ void WzConquestTitleUI::render()
 		iV_Lines(d, yc);
 		pie_DrawRoundedBox(cx - 3.f, cy - 3.f, cx + 3.f, cy + 3.f, yc, 3.f);
 	}
+	// --- Einschlaege (Boegen und Aufleuchten)
+	if (built) { drawStrikeFx(l, topoMode == TOPO_DEFCON); }
 	// --- (05.12.) SupCom-Pings auf der Feldzug-Karte
 	modping::drawMapPings([&l](float u, float v, Vector2i &out) {
 		out = Vector2i(static_cast<int>(l.mx + u * l.mw), static_cast<int>(l.my + v * l.mh));
@@ -3845,8 +4614,16 @@ void WzConquestTitleUI::render()
 		float x0, y0, x1, y1; sectorRect(l, selected, x0, y0, x1, y1);
 		const float t = std::min(1.f, static_cast<float>(realTime - selectTime) / 450.f);
 		const bool blink = realTime - selectTime < 300 && ((realTime - selectTime) / 75) % 2 == 1;
-		pie_UniTransBoxFill(x0, y0, x1, y1, rgba(206, 206, 200, blink ? 120 : static_cast<int>(235.f - 70.f * t)));
-		iV_Box(static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1), rgba(240, 240, 220, 255));
+		if (topoMode == TOPO_DEFCON)
+		{
+			pie_UniTransBoxFill(x0, y0, x1, y1, rgba(140, 170, 255, blink ? 90 : static_cast<int>(70.f - 40.f * t)));
+			neonLines({glm::ivec4(x0, y0, x1, y0), glm::ivec4(x1, y0, x1, y1), glm::ivec4(x1, y1, x0, y1), glm::ivec4(x0, y1, x0, y0)}, rgba(200, 220, 255, 220));
+		}
+		else
+		{
+			pie_UniTransBoxFill(x0, y0, x1, y1, rgba(206, 206, 200, blink ? 120 : static_cast<int>(235.f - 70.f * t)));
+			iV_Box(static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1), rgba(240, 240, 220, 255));
+		}
 	}
 	// --- waagerechte Bildzeilen wie auf einem Monitor
 	{
@@ -3900,7 +4677,7 @@ void WzConquestTitleUI::render()
 	int busy = 0;
 	for (const auto &sl : modcqunits::slots()) { busy += sl.id.empty() ? 0 : 1; }
 	const std::string resLabel = astringf(_("Research (%d/%d)"), busy, modcqunits::slotCount());
-	static const char *const TOPO_NAME[TOPO_COUNT] = {N_("Map: mosaic"), N_("Map: relief"), N_("Map: height"), N_("Map: combined"), N_("Map: owners"), N_("Map: resources"), N_("Map: underground"), N_("Map: radar")};
+	static const char *const TOPO_NAME[TOPO_COUNT] = {N_("Map: mosaic"), N_("Map: relief"), N_("Map: height"), N_("Map: combined"), N_("Map: owners"), N_("Map: resources"), N_("Map: underground"), N_("Map: radar"), N_("Map: DEFCON")};
 	const char *labels[BTN_COUNT] = {_("Back"), gettext(TOPO_NAME[std::clamp(topoMode, 0, TOPO_COUNT - 1)]), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str(), _("Fleets & designer"), _("Saved campaigns")};
 	for (int i = 0; i < BTN_COUNT; ++i)
 	{
@@ -3983,7 +4760,8 @@ void WzConquestTitleUI::render()
 			}
 			else texts->infoLines[4].setText(WzString::fromUtf8(sectorStatus(info)), font_regular);
 		}
-		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || canUpTown || (special && info == selected));
+		const bool canFleet = ownBase && navalBase(info);
+		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || canUpTown || canFleet || (special && info == selected));
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 		const float px = pr.x0, py = pr.y0, ph = pr.y1 - pr.y0;
 		pie_DrawRoundedBox(px, py, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
@@ -3993,7 +4771,7 @@ void WzConquestTitleUI::render()
 		ty += 10.f;
 		if (canBuildBase && s.baseReady <= 0.0)
 		{
-			const std::vector<int> kinds = buildableKinds(s_c.tech);
+			const std::vector<int> kinds = buildableKinds(s_c.tech, selected);
 			const auto pbk = panelButtons(pr, static_cast<int>(kinds.size()));
 			for (size_t k = 0; k < kinds.size(); ++k) { if (inBtn(pbk[k], mxp, myp)) { hoverKind = kinds[k]; } }
 		}
@@ -4027,7 +4805,7 @@ void WzConquestTitleUI::render()
 			else
 			{
 				// (04.12.) Basenart waehlen: Basis, Sensor-, Feuer-, Flugbasis, Siedlung (Zeigen erklaert Kosten und Wirkung)
-				const std::vector<int> kinds = buildableKinds(s_c.tech);
+				const std::vector<int> kinds = buildableKinds(s_c.tech, selected);
 				const auto pb = panelButtons(pr, static_cast<int>(kinds.size()));
 				for (size_t k = 0; k < kinds.size(); ++k)
 				{
@@ -4048,6 +4826,19 @@ void WzConquestTitleUI::render()
 		if (ownBase)
 		{
 			drawBtn(inspectButton(pr), _("Inspect base"), true, rgba(30, 60, 80, 235), rgba(60, 110, 140, 245), texts->inspectBtn, font_regular_bold);
+		}
+		if (canFleet)
+		{
+			std::vector<int> fk;
+			for (int k = 0; k < FK_COUNT; ++k) { if (s_c.tech >= FLEET_TECH[k]) { fk.push_back(k); } }
+			const auto pb = panelButtons(pr, static_cast<int>(fk.size()));
+			static WzText s_fleetBtn[FK_COUNT];
+			for (size_t b = 0; b < fk.size(); ++b)
+			{
+				const int k = fk[b];
+				const bool can = s_c.power >= FLEET_COST[k] && s_c.manpower >= FLEET_CREW[k] && static_cast<int>(s_fleets.size()) < MAX_FLEETS;
+				drawBtn(pb[b], gettext(FLEET_SHORT[k]), can, rgba(30, 50, 80, 235), rgba(60, 90, 140, 245), s_fleetBtn[k], font_small);
+			}
 		}
 		if (isHQ)
 		{

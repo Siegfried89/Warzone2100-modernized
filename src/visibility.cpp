@@ -35,6 +35,7 @@
 #include <limits>
 
 #include "visibility.h"
+#include "modsub.h"
 
 #include "objects.h"
 #include "map.h"
@@ -673,6 +674,12 @@ int visibleObject(const BASE_OBJECT *psViewer, const BASE_OBJECT *psTarget, bool
 	if (dist == 0)
 	{
 		return UBYTE_MAX;	// Should never be on top of each other, but ...
+	}
+
+	// MOD (05.12.): getauchte U-Boote sieht ein Gegner nur aus der Naehe (Sonar)
+	if (psTarget->type == OBJ_DROID && dist > modsub::DETECT_RANGE && !aiCheckAlliances(psViewer->player, psTarget->player) && modsub::submerged(static_cast<const DROID *>(psTarget)))
+	{
+		return 0;
 	}
 
 	const MAPTILE *psTile = mapTile(gameWorld.map, map_coord(psTarget->pos.x), map_coord(psTarget->pos.y));

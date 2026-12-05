@@ -55,6 +55,7 @@ int infantryFaction(const BODY_STATS *b)
 	const std::string id = b->id.toUtf8();
 	if (id.rfind("B1BaBa", 0) == 0) { return FACTION_NORMAL; }                 // Scavengers: alle Scav-Infanteristen
 	if (id.rfind("B1NPSoldier", 0) == 0) { return FACTION_NEW_PARADIGM; }
+	if (id.rfind("B1NPRifleman", 0) == 0) { return FACTION_NEW_PARADIGM; }   // (05.12.) lockerer NP-Schuetze (Tanktop, Wuestentarnhose)
 	if (id.rfind("B1NexusTrooper", 0) == 0) { return FACTION_NEXUS; }
 	if (id.rfind("B1CollectiveWarrior", 0) == 0) { return FACTION_COLLECTIVE; }
 	if (id.rfind("B1ProjectTrooper", 0) == 0) { return FACTION_PROJECT; }

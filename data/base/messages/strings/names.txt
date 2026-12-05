@@ -154,6 +154,7 @@ Demolish				_("Demolish")
 //CyborgJets02				_("Cyborg Jump Pack II")
 //CyborgJets03				_("Cyborg Jump Pack III")
 Naval					_("Naval")
+Submarine				_("Submarine")
 
 /*BABARIAN PROPULSIONS*/
 
