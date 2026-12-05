@@ -24,6 +24,7 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
 #include "lib/framework/physfs_ext.h"
+#include "lib/ivis_opengl/png_util.h"
 #include "lib/framework/wzapp.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/ivis_opengl/piepalette.h"
@@ -1724,7 +1725,128 @@ Vector2f avoidFocus(const Layout &l, float x0, float y0, float x1, float y1, con
 // Knoepfe in der unteren Leiste (selbst gezeichnet, Stil wie die Balken im Video)
 // (Wunsch 05.12. 01:11 M5 "Untergrund-Variante ... die ein oder andere Topographiedarstellung, die es schon in der Ingame-Minimap gibt.
 // Auch mit Ressourcenanzeigen usw."): Kartendarstellungen (Knopf / Taste T schaltet weiter)
-enum TopoMode { TOPO_MOSAIC = 0, TOPO_RELIEF, TOPO_HEIGHT, TOPO_COMBINED, TOPO_OWNERS, TOPO_RESOURCES, TOPO_UNDER, TOPO_COUNT };
+// (Nutzer 05.12. 10:26 "eine Topographievariante in diesem Stil mit diesen Farben" - Bild: gruene Vektor-Weltkarte auf Schwarz wie im Film
+// WarGames): TOPO_RADAR - schwarz, gruene Kuestenlinie mit Nachleuchten, Hoehenlinien, Laengen-/Breitengitter, rote Linien durch den Sektor
+enum TopoMode { TOPO_MOSAIC = 0, TOPO_RELIEF, TOPO_HEIGHT, TOPO_COMBINED, TOPO_OWNERS, TOPO_RESOURCES, TOPO_UNDER, TOPO_RADAR, TOPO_COUNT };
+
+/// Linien der Radar-Karte aus dem Hoehenbild der Region (Meer = 0): Kueste und drei Hoehenlinien, Koordinaten 0..1 ueber die ganze Karte
+struct RadarLines { std::string path; std::vector<glm::vec4> coast; std::array<std::vector<glm::vec4>, 3> iso; };
+RadarLines s_radar;
+
+/// Marching Squares: Schwellwert-Linie durch das Graustufenbild
+void radarIso(const std::vector<float> &px, int w, int h, float thr, std::vector<glm::vec4> &out)
+{
+	const float sx = 1.f / static_cast<float>(std::max(1, w - 1)), sy = 1.f / static_cast<float>(std::max(1, h - 1));
+	auto lerp = [thr](float a, float b) { const float d = b - a; return std::abs(d) < 1e-6f ? 0.5f : std::clamp((thr - a) / d, 0.f, 1.f); };
+	for (int y = 0; y + 1 < h; ++y)
+	{
+		for (int x = 0; x + 1 < w; ++x)
+		{
+			const float a = px[static_cast<size_t>(y * w + x)], b = px[static_cast<size_t>(y * w + x + 1)];
+			const float c = px[static_cast<size_t>((y + 1) * w + x + 1)], d = px[static_cast<size_t>((y + 1) * w + x)];
+			const int idx = (a > thr ? 8 : 0) | (b > thr ? 4 : 0) | (c > thr ? 2 : 0) | (d > thr ? 1 : 0);
+			if (idx == 0 || idx == 15) { continue; }
+			const float fx = static_cast<float>(x), fy = static_cast<float>(y);
+			const glm::vec2 T((fx + lerp(a, b)) * sx, fy * sy), R((fx + 1.f) * sx, (fy + lerp(b, c)) * sy);
+			const glm::vec2 B((fx + lerp(d, c)) * sx, (fy + 1.f) * sy), L(fx * sx, (fy + lerp(a, d)) * sy);
+			auto seg = [&](const glm::vec2 &p, const glm::vec2 &q) { out.emplace_back(p.x, p.y, q.x, q.y); };
+			switch (idx)
+			{
+			case 1: case 14: seg(L, B); break;
+			case 2: case 13: seg(B, R); break;
+			case 3: case 12: seg(L, R); break;
+			case 4: case 11: seg(T, R); break;
+			case 6: case 9: seg(T, B); break;
+			case 7: case 8: seg(L, T); break;
+			case 5: seg(L, T); seg(B, R); break;
+			case 10: seg(T, R); seg(L, B); break;
+			default: break;
+			}
+		}
+	}
+}
+
+void radarPrepare()
+{
+	if (s_radar.path == s_d.imgHeight) { return; }
+	s_radar = RadarLines();
+	s_radar.path = s_d.imgHeight;
+	if (s_d.imgHeight.empty() || !PHYSFS_exists(s_d.imgHeight.c_str())) { return; }
+	iV_Image im;
+	if (!iV_loadImage_PNG2(s_d.imgHeight.c_str(), im, false, true) || im.bmp() == nullptr) { return; }
+	const int w = static_cast<int>(im.width()), h = static_cast<int>(im.height());
+	const unsigned ch = std::max(1u, im.channels());
+	std::vector<float> px(static_cast<size_t>(w) * static_cast<size_t>(h));
+	float top = 0.f;
+	for (size_t i = 0; i < px.size(); ++i) { px[i] = static_cast<float>(im.bmp()[i * ch]) / 255.f; top = std::max(top, px[i]); }
+	radarIso(px, w, h, 0.5f / 255.f, s_radar.coast);
+	for (int k = 0; k < 3; ++k) { radarIso(px, w, h, top * (0.25f + 0.22f * static_cast<float>(k)), s_radar.iso[static_cast<size_t>(k)]); }
+}
+
+/// Radar-Karte zeichnen (nur Linien im Sichtfenster der Karte)
+void drawRadarMap(const Layout &l, int selectedSector)
+{
+	radarPrepare();
+	const float ax = std::max(l.mx, l.vx0), ay = std::max(l.my, l.vy0), bx = std::min(l.mx + l.mw, l.vx1), by = std::min(l.my + l.mh, l.vy1);
+	pie_UniTransBoxFill(ax, ay, bx, by, rgba(0, 6, 4, 255));
+	auto inView = [&](float x, float y) { return x >= ax && x <= bx && y >= ay && y <= by; };
+	auto toScreen = [&](const std::vector<glm::vec4> &src, float dx, float dy, std::vector<glm::ivec4> &dst) {
+		dst.clear();
+		dst.reserve(src.size());
+		for (const glm::vec4 &v : src)
+		{
+			const float x0 = l.mx + v.x * l.mw + dx, y0 = l.my + v.y * l.mh + dy, x1 = l.mx + v.z * l.mw + dx, y1 = l.my + v.w * l.mh + dy;
+			if (inView(x0, y0) && inView(x1, y1)) { dst.emplace_back(static_cast<int>(x0), static_cast<int>(y0), static_cast<int>(x1), static_cast<int>(y1)); }
+		}
+	};
+	// Laengen- und Breitengitter (alle 10 Grad durchgezogen, dazwischen gestrichelt)
+	if (s_region >= 0 && s_region < static_cast<int>(s_regions.size()))
+	{
+		const RegionInfo &ri = s_regions[static_cast<size_t>(s_region)];
+		const float lonSpan = ri.lon1 - ri.lon0, latSpan = ri.lat1 - ri.lat0;
+		if (lonSpan > 0.f && latSpan > 0.f)
+		{
+			std::vector<glm::ivec4> solid, dash;
+			for (int lon = static_cast<int>(std::ceil(ri.lon0 / 5.f)) * 5; static_cast<float>(lon) <= ri.lon1; lon += 5)
+			{
+				const float x = l.mx + (static_cast<float>(lon) - ri.lon0) / lonSpan * l.mw;
+				if (x < ax || x > bx) { continue; }
+				if (lon % 10 == 0) { solid.emplace_back(static_cast<int>(x), static_cast<int>(ay), static_cast<int>(x), static_cast<int>(by)); }
+				else { for (float y = ay; y < by; y += 12.f) { dash.emplace_back(static_cast<int>(x), static_cast<int>(y), static_cast<int>(x), static_cast<int>(std::min(by, y + 6.f))); } }
+			}
+			for (int lat = static_cast<int>(std::ceil(ri.lat0 / 5.f)) * 5; static_cast<float>(lat) <= ri.lat1; lat += 5)
+			{
+				const float y = l.my + (ri.lat1 - static_cast<float>(lat)) / latSpan * l.mh;
+				if (y < ay || y > by) { continue; }
+				if (lat % 10 == 0) { solid.emplace_back(static_cast<int>(ax), static_cast<int>(y), static_cast<int>(bx), static_cast<int>(y)); }
+				else { for (float x = ax; x < bx; x += 12.f) { dash.emplace_back(static_cast<int>(x), static_cast<int>(y), static_cast<int>(std::min(bx, x + 6.f)), static_cast<int>(y)); } }
+			}
+			iV_Lines(solid, rgba(40, 170, 90, 120));
+			iV_Lines(dash, rgba(40, 170, 90, 80));
+		}
+	}
+	std::vector<glm::ivec4> lines;
+	for (size_t k = 0; k < s_radar.iso.size(); ++k)
+	{
+		toScreen(s_radar.iso[k], 0.f, 0.f, lines);
+		iV_Lines(lines, rgba(50, 190, 100, static_cast<int>(70 + 25 * k)));
+	}
+	// Kueste mit Nachleuchten (Phosphor)
+	toScreen(s_radar.coast, 1.f, 0.f, lines); iV_Lines(lines, rgba(60, 255, 150, 70));
+	toScreen(s_radar.coast, 0.f, 1.f, lines); iV_Lines(lines, rgba(60, 255, 150, 70));
+	toScreen(s_radar.coast, 0.f, 0.f, lines); iV_Lines(lines, rgba(130, 255, 170, 255));
+	// rote Linien durch den gewaehlten Sektor
+	if (selectedSector >= 0 && selectedSector < static_cast<int>(s_d.sectors.size()))
+	{
+		float x0, y0, x1, y1; sectorRect(l, selectedSector, x0, y0, x1, y1);
+		const float cx = (x0 + x1) / 2.f, cy = (y0 + y1) / 2.f;
+		std::vector<glm::ivec4> red;
+		if (cy >= ay && cy <= by) { red.emplace_back(static_cast<int>(ax), static_cast<int>(cy), static_cast<int>(bx), static_cast<int>(cy)); red.emplace_back(static_cast<int>(ax), static_cast<int>(cy) + 1, static_cast<int>(bx), static_cast<int>(cy) + 1); }
+		if (cx >= ax && cx <= bx) { red.emplace_back(static_cast<int>(cx), static_cast<int>(ay), static_cast<int>(cx), static_cast<int>(by)); }
+		iV_Lines(red, rgba(235, 50, 40, 200));
+		pie_UniTransBoxFill(cx - 3.f, cy - 3.f, cx + 3.f, cy + 3.f, rgba(235, 60, 40, 255));
+	}
+}
 enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_FLEETS, BTN_SAVES, BTN_COUNT };
 struct BtnRect { float x0, y0, x1, y1; };
 std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
@@ -3361,6 +3483,7 @@ void WzConquestTitleUI::render()
 		case TOPO_OWNERS: pie_UniTransBoxFill(l.mx, l.my, l.mx + l.mw, l.my + l.mh, rgba(14, 24, 26, 255)); drawTex(s_d.tex[LEVELS - 1], 0.18f); break;
 		case TOPO_RESOURCES: drawTex(s_d.tex[LEVELS - 1], 1.f); pie_UniTransBoxFill(l.mx, l.my, l.mx + l.mw, l.my + l.mh, rgba(6, 12, 14, 150)); break;
 		case TOPO_UNDER: drawTex(s_d.under != nullptr ? s_d.under : s_d.tex[LEVELS - 1], 1.f); break;
+		case TOPO_RADAR: drawRadarMap(l, selected >= 0 ? selected : sectorAt(l, mouseX(), mouseY())); break;
 		default: drawTex(s_d.tex[LEVELS - 1], 1.f); break;
 		}
 	}
@@ -3387,7 +3510,7 @@ void WzConquestTitleUI::render()
 			const PIELIGHT c = s_d.owners[static_cast<size_t>(s.owner)].colour;
 			if (topoMode == TOPO_OWNERS && s.owner == 3) { pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>(70.f * a))); }
 			if (s.owner == 3 || s.owner > 5) { continue; }
-			pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>((topoMode == TOPO_OWNERS ? 150.f : (s.owner <= 2 ? 42.f : 60.f)) * a)));
+			pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>((topoMode == TOPO_OWNERS ? 150.f : (topoMode == TOPO_RADAR ? 22.f : (s.owner <= 2 ? 42.f : 60.f))) * a)));
 			auto other = [&](int c2, int r2) { return c2 < 0 || r2 < 0 || c2 >= s_d.cols || r2 >= s_d.rows || s_d.sectors[static_cast<size_t>(r2 * s_d.cols + c2)].owner != s.owner; };
 			const int ix0 = static_cast<int>(x0) + 1, iy0 = static_cast<int>(y0) + 1, ix1 = static_cast<int>(x1) - 1, iy1 = static_cast<int>(y1) - 1;
 			if (other(s.c - 1, s.r)) { border[s.owner].push_back(glm::ivec4(ix0, iy0, ix0, iy1)); }
@@ -3777,7 +3900,7 @@ void WzConquestTitleUI::render()
 	int busy = 0;
 	for (const auto &sl : modcqunits::slots()) { busy += sl.id.empty() ? 0 : 1; }
 	const std::string resLabel = astringf(_("Research (%d/%d)"), busy, modcqunits::slotCount());
-	static const char *const TOPO_NAME[TOPO_COUNT] = {N_("Map: mosaic"), N_("Map: relief"), N_("Map: height"), N_("Map: combined"), N_("Map: owners"), N_("Map: resources"), N_("Map: underground")};
+	static const char *const TOPO_NAME[TOPO_COUNT] = {N_("Map: mosaic"), N_("Map: relief"), N_("Map: height"), N_("Map: combined"), N_("Map: owners"), N_("Map: resources"), N_("Map: underground"), N_("Map: radar")};
 	const char *labels[BTN_COUNT] = {_("Back"), gettext(TOPO_NAME[std::clamp(topoMode, 0, TOPO_COUNT - 1)]), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str(), _("Fleets & designer"), _("Saved campaigns")};
 	for (int i = 0; i < BTN_COUNT; ++i)
 	{
