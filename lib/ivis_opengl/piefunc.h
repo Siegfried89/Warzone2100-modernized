@@ -60,6 +60,8 @@ void pie_DrawSkySphere(const char *texFile, float radius, const glm::mat4& proje
 /// MOD (03.12.): Himmelskoerper des Hochorbits. body: 0 Saturn, 1 Jupiter, 2 Neptun, 3 Uranus, 4 Mars, 5 Mond (gross unten);
 /// smallMask: Bit k = Koerper k klein und fern am Himmel (die anderen Planeten des Systems)
 void pie_DrawSpaceBodies(int body, unsigned smallMask, float radius, float timeSec, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix);
+/// MOD (N3): die anderen Planeten des Systems klein und blass am Taghimmel (Oberflaeche, Orbit); smallMask wie bei pie_DrawSpaceBodies
+void pie_DrawSkyPlanets(unsigned smallMask, float radius, float timeSec, float alpha, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix);
 // MOD (16.11.): Orbit-Ansicht - Himmel mit Dunst statt schwarzer Raender und tief unten der Planetenboden ueber die Karte hinaus
 void pie_DrawSkyboxHaze(float scale, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix, const glm::vec4 &hazeColour);
 /// texFile: Bodenbild (wie Orbit-Leere), hazeMix wie im Gelaende-Shader eingebacken; Mittelpunkt/Radien in Modellkoordinaten (x, z)

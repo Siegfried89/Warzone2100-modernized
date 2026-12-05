@@ -5550,6 +5550,23 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 	{
 		return;
 	}
+	// MOD (N3): Himmelskoerper je Planet (wie im Hochorbit) - fuer die kleinen Planeten am Taghimmel von Oberflaeche und Orbit
+	auto otherPlanetsMask = [&]() -> unsigned {
+		uint32_t mh = 2166136261u;
+		for (const char *c = game.map; *c != '\0'; ++c) { mh = (mh ^ static_cast<uint8_t>(*c)) * 16777619u; }
+		auto bodyOfP = [mh](int planet) {
+			switch (modlayer::planetKind(planet))
+			{
+			case modlayer::PK_MARS: return 4;
+			case modlayer::PK_MOON: return 5;
+			default: return static_cast<int>((mh + static_cast<uint32_t>(planet)) % 4);
+			}
+		};
+		const int cur = modlayermap::viewLayer().planet();
+		unsigned m = 0;
+		for (int p = 0; p < modlayer::config().planets && p < modlayer::MAX_PLANETS; ++p) { if (p != cur) { m |= 1u << bodyOfP(p); } }
+		return m;
+	};
 	// MOD (Wunsch 01.12. 18:53/18:57, 03.12.): Hochorbit - Himmelskugel mit Sternen und farbigen Nebelfeldern rundum (auch unter der
 	// Karte), dreht sich kaum merklich
 	if (modspacemap::active())
@@ -5672,11 +5689,20 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 				                    static_cast<float>(DIST_TILE) * 4.f, projectionMatrix, worldView, glm::vec4(lightC, 1.f), hazeColour);
 			}
 		}
+		if (modlayer::config().planets > 1)   // MOD (N3): die anderen Planeten auch aus dem Orbit
+		{
+			if (const unsigned mask = otherPlanetsMask()) { pie_DrawSkyPlanets(mask, skybox_scale * 0.98f, static_cast<float>(graphicsTime) / 1000.f, 0.75f, projectionMatrix, skyboxViewMatrix); }
+		}
 		return;
 	}
 
 	// TODO: skybox needs to be just below lowest point on map (because we have a bottom cap now). Hardcoding for now.
 	pie_DrawSkybox(skybox_scale, projectionMatrix, skyboxViewMatrix * glm::translate(glm::vec3(0.f, -500, 0.f)) * glm::rotate(RADIANS(wind), glm::vec3(0.f, 1.f, 0.f)));
+	// MOD (N3): mehrere Planeten im System -> die anderen klein und blass am Himmel
+	if (modlayer::config().planets > 1)
+	{
+		if (const unsigned mask = otherPlanetsMask()) { pie_DrawSkyPlanets(mask, skybox_scale * 0.98f, static_cast<float>(graphicsTime) / 1000.f, 0.55f, projectionMatrix, skyboxViewMatrix); }
+	}
 }
 
 /// MOD (16.11.): In der Orbit-Ansicht wird der Hintergrund (Himmel + Planetenboden) VOR dem Gelaende gezeichnet (Maler-Reihenfolge),

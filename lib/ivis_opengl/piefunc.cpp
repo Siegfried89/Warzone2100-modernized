@@ -534,6 +534,29 @@ const glm::vec4 kAtmo[6] = { glm::vec4(1.0f, 0.86f, 0.58f, 0.85f), glm::vec4(1.0
                              glm::vec4(0.52f, 0.95f, 1.0f, 0.95f), glm::vec4(1.0f, 0.55f, 0.36f, 0.55f), glm::vec4(0.75f, 0.78f, 0.85f, 0.18f) };
 }
 
+// MOD (Wunsch 04.12. N3 "andere Planeten klein am Himmel"): auch von der Oberflaeche und aus dem Orbit sieht man die anderen Planeten
+// des Systems - klein, hoch am Himmel und blass wie der Mond am Tag (ohne Sonne und Gasriesen)
+void pie_DrawSkyPlanets(unsigned smallMask, float radius, float timeSec, float alpha, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix)
+{
+	static const char *const files[6] = { "texpages/page-1476-planet-saturn.png", "texpages/page-1477-planet-jupiter.png",
+	                                      "texpages/page-1478-planet-neptun.png", "texpages/page-1479-planet-uranus.png",
+	                                      "texpages/page-1486-planet-mars.png", "texpages/page-1487-planet-mond.png" };
+	// knapp ueber dem Horizont (die Kamera sieht den Himmel nur am oberen Bildrand)
+	static const glm::vec3 dirs[6] = { glm::vec3(-0.70f, 0.16f, -0.65f), glm::vec3(0.80f, 0.12f, -0.55f), glm::vec3(-0.30f, 0.20f, 0.85f),
+	                                   glm::vec3(0.55f, 0.18f, 0.65f), glm::vec3(-0.85f, 0.10f, 0.40f), glm::vec3(0.35f, 0.14f, -0.90f) };
+	static const float sizes[6] = { 0.040f, 0.048f, 0.026f, 0.024f, 0.030f, 0.034f };
+	const glm::mat4 vp = projectionMatrix * viewMatrix;
+	for (int k = 0; k < 6; ++k)
+	{
+		if (!(smallMask & (1u << k))) { continue; }
+		const glm::vec3 c = glm::normalize(dirs[k]) * (radius * 0.80f);
+		if (spaceTex(spaceSmall[k], files[k], spaceSphere))
+		{
+			spaceDraw(spaceSmall[k], vp * glm::translate(c) * glm::rotate(timeSec * 0.01f, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(radius * 0.80f * sizes[k])), glm::vec4(1.f, 1.f, 1.f, alpha), true);
+		}
+	}
+}
+
 void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float timeSec, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix)
 {
 	static const char *const files[6] = { "texpages/page-1476-planet-saturn.png", "texpages/page-1477-planet-jupiter.png",

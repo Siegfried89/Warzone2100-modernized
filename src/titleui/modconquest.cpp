@@ -140,6 +140,8 @@ struct Data
 	std::vector<Sector> sectors;
 	std::vector<Owner> owners;
 	std::string imgMap, imgRelief, imgHeight;    // imgHeight: (05.12. M1) Hoehenbild fuer das Lagebild (modcqbrief)
+	std::string imgHeightCol, imgUnder;          // (05.12. M5) Hoehenkarte (Stufen) und Untergrund-Lageplan
+	gfx_api::texture *heightCol = nullptr, *under = nullptr;
 	std::array<gfx_api::texture *, LEVELS> tex = {};
 	gfx_api::texture *relief = nullptr;
 	gfx_api::texture *art[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};   // (04.12.) die alten Menue-Hintergruende als Bilder
@@ -304,6 +306,7 @@ void freeTextures()
 {
 	for (auto &t : s_d.tex) { delete t; t = nullptr; }
 	delete s_d.relief; s_d.relief = nullptr;
+	delete s_d.heightCol; s_d.heightCol = nullptr; delete s_d.under; s_d.under = nullptr;
 	for (int k = 0; k < 7; ++k) { delete s_d.art[k]; s_d.art[k] = nullptr; s_d.artTried[k] = false; }
 	delete s_mini.tex; s_mini.tex = nullptr; s_mini.tried = false;
 }
@@ -524,6 +527,7 @@ bool loadData()
 	s_d.imgMap = j->value("image", std::string());
 	s_d.imgRelief = j->value("relief", std::string());
 	s_d.imgHeight = j->value("height", std::string());
+	s_d.imgHeightCol = j->value("heightcol", std::string()); s_d.imgUnder = j->value("under", std::string());
 	s_d.owners.clear(); s_d.sectors.clear();
 	for (const auto &o : j->value("owners", nlohmann::json::array()))
 	{
@@ -569,6 +573,8 @@ void ensureTextures()
 		s_d.tex[i] = gfx_api::context::get().loadTextureFromFile(f.c_str(), gfx_api::texture_type::user_interface, -1, -1, true);
 	}
 	if (!s_d.imgRelief.empty()) { s_d.relief = gfx_api::context::get().loadTextureFromFile(s_d.imgRelief.c_str(), gfx_api::texture_type::user_interface, -1, -1, true); }
+	if (!s_d.imgHeightCol.empty() && PHYSFS_exists(s_d.imgHeightCol.c_str())) { s_d.heightCol = gfx_api::context::get().loadTextureFromFile(s_d.imgHeightCol.c_str(), gfx_api::texture_type::user_interface, -1, -1, true); }
+	if (!s_d.imgUnder.empty() && PHYSFS_exists(s_d.imgUnder.c_str())) { s_d.under = gfx_api::context::get().loadTextureFromFile(s_d.imgUnder.c_str(), gfx_api::texture_type::user_interface, -1, -1, true); }
 }
 
 // Hauptquartiere: der Sektor jedes Besitzers, der am weitesten innen liegt (die meisten gleichen Nachbarn), bei Gleichstand der erste
@@ -1643,6 +1649,9 @@ Vector2f avoidFocus(const Layout &l, float x0, float y0, float x1, float y1, con
 }
 
 // Knoepfe in der unteren Leiste (selbst gezeichnet, Stil wie die Balken im Video)
+// (Wunsch 05.12. 01:11 M5 "Untergrund-Variante ... die ein oder andere Topographiedarstellung, die es schon in der Ingame-Minimap gibt.
+// Auch mit Ressourcenanzeigen usw."): Kartendarstellungen (Knopf / Taste T schaltet weiter)
+enum TopoMode { TOPO_MOSAIC = 0, TOPO_RELIEF, TOPO_HEIGHT, TOPO_COMBINED, TOPO_OWNERS, TOPO_RESOURCES, TOPO_UNDER, TOPO_COUNT };
 enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_FLEETS, BTN_SAVES, BTN_COUNT };
 struct BtnRect { float x0, y0, x1, y1; };
 std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
@@ -2274,7 +2283,7 @@ namespace
 void drawBriefing(const Layout &l, int idx)
 {
 	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size())) { return; }
-	const float x0 = 10.f, x1 = std::min(l.mx - 10.f, 10.f + 340.f);
+	const float x0 = 10.f, x1 = std::min(l.fx - 10.f, 10.f + 340.f);   // (05.12. M4) feste Breite der linken Leiste (die Karte kann darunter liegen)
 	if (x1 - x0 < 150.f) { return; }
 	const float y0 = static_cast<float>(l.barH) + 10.f;
 	const float y1 = std::min(y0 + (x1 - x0) * 0.92f, static_cast<float>(l.H - l.barH) - 10.f);
@@ -2798,7 +2807,7 @@ TITLECODE WzConquestTitleUI::run()
 		return TITLECODE_CONTINUE;
 	}
 	else if (s_fight >= 0) { s_fight = -1; }
-	if (keyPressed(KEY_T)) { showRelief = !showRelief; }
+	if (keyPressed(KEY_T)) { topoMode = (topoMode + 1) % TOPO_COUNT; }
 	// (05.12. M4) Karte zoomen (Mausrad, um den Mauszeiger) und schieben (mittlere Maustaste ziehen, Pfeiltasten)
 	{
 		static int lastX = 0, lastY = 0;
@@ -3013,7 +3022,7 @@ TITLECODE WzConquestTitleUI::run()
 			}
 		}
 		if (hit == BTN_BACK) { changeTitleMode(SINGLE); return TITLECODE_CONTINUE; }
-		if (hit == BTN_TOPO) { showRelief = !showRelief; }
+		if (hit == BTN_TOPO) { topoMode = (topoMode + 1) % TOPO_COUNT; }
 		else if (hit == BTN_OWNERS) { showOwners = !showOwners; }
 		else if (hit == BTN_CLEAR) { s_d.strokes.clear(); saveState(); }
 		else if (hit == BTN_RESEARCH)
@@ -3185,7 +3194,7 @@ void WzConquestTitleUI::render()
 		const float cx0 = (x0 + x1) / 2.f, cy0 = (y0 + y1) / 2.f;
 		const float cx = cx0 + (W / 2.f - cx0) * e, cy = cy0 + (H / 2.f - cy0) * e;
 		const float nmx = cx - (cx0 - l.mx) * k, nmy = cy - (cy0 - l.my) * k;
-		gfx_api::texture *tx = (showRelief && s_d.relief != nullptr) ? s_d.relief : s_d.tex[LEVELS - 1];
+		gfx_api::texture *tx = (topoMode == TOPO_RELIEF && s_d.relief != nullptr) ? s_d.relief : s_d.tex[LEVELS - 1];
 		iV_DrawImageAnisotropic(*tx, Vector2i(static_cast<int>(nmx), static_cast<int>(nmy)), Vector2f(0.f, 0.f), Vector2f(l.mw * k, l.mh * k), 0.f, rgba(255, 255, 255, 255));
 		const float hs = (x1 - x0) * k / 2.f;
 		const float sx0 = cx - hs, sy0 = cy - hs, sx1 = cx + hs, sy1 = cy + hs;
@@ -3230,9 +3239,19 @@ void WzConquestTitleUI::render()
 		const int gr = static_cast<int>(255.f - 70.f * green), rb = static_cast<int>(255.f - 110.f * green);
 		iV_DrawImageAnisotropic(*t, Vector2i(static_cast<int>(l.mx), static_cast<int>(l.my)), Vector2f(0.f, 0.f), Vector2f(l.mw, l.mh), 0.f, rgba(rb, gr, rb, static_cast<int>(255.f * alpha)));
 	};
-	if (showRelief && s_d.relief != nullptr && age >= BUILD_END_MS)
+	// (05.12. M5) Darstellungen wie die Ingame-Minikarte (+ Rohstoffe, Untergrund)
+	if (topoMode != TOPO_MOSAIC && age >= BUILD_END_MS)
 	{
-		drawTex(s_d.relief, 1.f);
+		switch (topoMode)
+		{
+		case TOPO_RELIEF: drawTex(s_d.relief != nullptr ? s_d.relief : s_d.tex[LEVELS - 1], 1.f); break;
+		case TOPO_HEIGHT: drawTex(s_d.heightCol != nullptr ? s_d.heightCol : s_d.relief, 1.f); break;
+		case TOPO_COMBINED: drawTex(s_d.relief != nullptr ? s_d.relief : s_d.tex[LEVELS - 1], 1.f); drawTex(s_d.heightCol, 0.45f); break;
+		case TOPO_OWNERS: pie_UniTransBoxFill(l.mx, l.my, l.mx + l.mw, l.my + l.mh, rgba(14, 24, 26, 255)); drawTex(s_d.tex[LEVELS - 1], 0.18f); break;
+		case TOPO_RESOURCES: drawTex(s_d.tex[LEVELS - 1], 1.f); pie_UniTransBoxFill(l.mx, l.my, l.mx + l.mw, l.my + l.mh, rgba(6, 12, 14, 150)); break;
+		case TOPO_UNDER: drawTex(s_d.under != nullptr ? s_d.under : s_d.tex[LEVELS - 1], 1.f); break;
+		default: drawTex(s_d.tex[LEVELS - 1], 1.f); break;
+		}
 	}
 	else
 	{
@@ -3255,8 +3274,9 @@ void WzConquestTitleUI::render()
 			if (s.owner < 1 || s.owner >= static_cast<int>(s_d.owners.size())) { continue; }
 			float x0, y0, x1, y1; sectorRect(l, static_cast<int>(i), x0, y0, x1, y1);
 			const PIELIGHT c = s_d.owners[static_cast<size_t>(s.owner)].colour;
+			if (topoMode == TOPO_OWNERS && s.owner == 3) { pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>(70.f * a))); }
 			if (s.owner == 3 || s.owner > 5) { continue; }
-			pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>((s.owner <= 2 ? 42.f : 60.f) * a)));
+			pie_UniTransBoxFill(x0, y0, x1, y1, rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>((topoMode == TOPO_OWNERS ? 150.f : (s.owner <= 2 ? 42.f : 60.f)) * a)));
 			auto other = [&](int c2, int r2) { return c2 < 0 || r2 < 0 || c2 >= s_d.cols || r2 >= s_d.rows || s_d.sectors[static_cast<size_t>(r2 * s_d.cols + c2)].owner != s.owner; };
 			const int ix0 = static_cast<int>(x0) + 1, iy0 = static_cast<int>(y0) + 1, ix1 = static_cast<int>(x1) - 1, iy1 = static_cast<int>(y1) - 1;
 			if (other(s.c - 1, s.r)) { border[s.owner].push_back(glm::ivec4(ix0, iy0, ix0, iy1)); }
@@ -3278,6 +3298,29 @@ void WzConquestTitleUI::render()
 		for (int c = 1; c < s_d.cols; ++c) { const int gx = static_cast<int>(l.mx + l.mw * static_cast<float>(c) / static_cast<float>(s_d.cols)); grid.push_back(glm::ivec4(gx, static_cast<int>(l.my), gx, static_cast<int>(l.my + l.mh))); }
 		for (int r = 1; r < s_d.rows; ++r) { const int gy = static_cast<int>(l.my + l.mh * static_cast<float>(r) / static_cast<float>(s_d.rows)); grid.push_back(glm::ivec4(static_cast<int>(l.mx), gy, static_cast<int>(l.mx + l.mw), gy)); }
 		iV_Lines(grid, rgba(232, 232, 176, 34));
+	}
+	// --- (05.12. M5) Rohstoffe: Oelfelder je Sektor (Bohrtuerme), Einkommen der gehaltenen, Basen
+	if (built && topoMode == TOPO_RESOURCES)
+	{
+		std::vector<glm::ivec4> mine, other;
+		const float sw = l.mw / static_cast<float>(s_d.cols);
+		for (size_t i = 0; i < s_d.sectors.size(); ++i)
+		{
+			const Sector &s = s_d.sectors[i];
+			if (s.land < 0.15f || s.oil <= 0) { continue; }
+			float x0, y0, x1, y1; sectorRect(l, static_cast<int>(i), x0, y0, x1, y1);
+			auto &dst = s.owner == 1 ? mine : other;
+			const float hgt = std::clamp(sw * 0.34f, 5.f, 22.f), wd = hgt * 0.32f;
+			for (int k = 0; k < s.oil; ++k)
+			{
+				const float cx = (x0 + x1) / 2.f + (static_cast<float>(k) - static_cast<float>(s.oil - 1) / 2.f) * wd * 2.6f, by = (y0 + y1) / 2.f + hgt / 2.f;
+				auto L = [&](float ax, float ay, float bx, float byy) { dst.push_back(glm::ivec4(static_cast<int>(ax), static_cast<int>(ay), static_cast<int>(bx), static_cast<int>(byy))); };
+				L(cx - wd, by, cx, by - hgt); L(cx + wd, by, cx, by - hgt); L(cx - wd * 0.6f, by - hgt * 0.35f, cx + wd * 0.6f, by - hgt * 0.35f);
+				L(cx - wd * 0.3f, by - hgt * 0.7f, cx + wd * 0.3f, by - hgt * 0.7f); L(cx - wd * 1.3f, by, cx + wd * 1.3f, by);
+			}
+		}
+		if (!other.empty()) { iV_Lines(other, rgba(220, 200, 150, 200)); }
+		if (!mine.empty()) { iV_Lines(mine, rgba(255, 210, 80, 255)); }
 	}
 	// --- eigene Zeichnungen (Angriffsvektoren/Verteidigungslinien) mit Pfeilspitze am Ende
 	{
@@ -3606,7 +3649,8 @@ void WzConquestTitleUI::render()
 	int busy = 0;
 	for (const auto &sl : modcqunits::slots()) { busy += sl.id.empty() ? 0 : 1; }
 	const std::string resLabel = astringf(_("Research (%d/%d)"), busy, modcqunits::SLOTS);
-	const char *labels[BTN_COUNT] = {_("Back"), showRelief ? _("Mosaic") : _("Topography"), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str(), _("Fleets & designer"), _("Saved campaigns")};
+	static const char *const TOPO_NAME[TOPO_COUNT] = {N_("Map: mosaic"), N_("Map: relief"), N_("Map: height"), N_("Map: combined"), N_("Map: owners"), N_("Map: resources"), N_("Map: underground")};
+	const char *labels[BTN_COUNT] = {_("Back"), gettext(TOPO_NAME[std::clamp(topoMode, 0, TOPO_COUNT - 1)]), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str(), _("Fleets & designer"), _("Saved campaigns")};
 	for (int i = 0; i < BTN_COUNT; ++i)
 	{
 		const bool over = mxp >= b[i].x0 && mxp < b[i].x1 && myp >= b[i].y0 && myp < b[i].y1;
