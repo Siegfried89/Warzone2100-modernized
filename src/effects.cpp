@@ -2424,6 +2424,8 @@ void	effectGiveAuxVarSec(UDWORD var)
 }
 
 /** Runs all the structure effect stuff - steam puffing out etc */
+static const bool s_fenceTest = getenv("WZ_MOD_FENCETEST") != nullptr;   // Sichttest (Xvfb, wenige Bilder je Sekunde): Mauern bei jedem Durchlauf
+
 static void effectStructureUpdates()
 {
 	auto frameNumber = frameGetFrameNumber();
@@ -2445,7 +2447,7 @@ static void effectStructureUpdates()
 			unsigned int partition = psStructure->id % EFFECT_STRUCTURE_DIVISION;
 
 			/* Is it the right frame? */
-			if (partition != curPartition)
+			if (partition != curPartition && !(s_fenceTest && psStructure->pStructureType->type == REF_WALL))
 			{
 				continue;
 			}
@@ -2529,6 +2531,31 @@ static void effectStructureUpdates()
 						addEffect(&eventPos, EFFECT_EXPLOSION, EXPLOSION_TYPE_TESLA, false, nullptr, 0, graphicsTime + static_cast<UDWORD>(120 * k));
 					}
 					audio_PlayObjStaticTrack(psStructure, ID_SOUND_POWER_SPARK);
+				}
+				break;
+			case REF_WALL:
+				// MOD (Wunsch 05.12. 01:11 M3 "Der Hardcrete-Elektrozaun soll blaue Blitze zucken"): die beiden niedrigen Zaeune der
+				// Betonmauer (A0MaydayWall, 32 vor und hinter der Mauerachse, Draehte 3..9 hoch) knistern - blaue Tesla-Funken an zufaelligen
+				// Stellen, manchmal zwei-drei kurz nacheinander, selten das Funken-Geraeusch. Gerade Stuecke laengs, Kreuzungen in alle Richtungen.
+				if (rand() % 2 == 0 && psStructure->pStructureType->id == "A0MaydayWall")
+				{
+					// Arme des Stuecks aus den Modellgrenzen (gerade: laengs x; Kreuz: beide; T/Ecke: die Arme reichen nur bis zur Mitte)
+					const Vector3i mn = pDisplayModel->min, mx = pDisplayModel->max;
+					const bool armX = mx.x - mn.x > 100, armZ = mx.z - mn.z > 100;
+					if (armX || armZ)
+					{
+						const int n = 1 + (rand() % 4 == 0 ? 1 + rand() % 2 : 0);
+						for (int k = 0; k < n; ++k)
+						{
+							const bool alongZ = armZ && (!armX || rand() % 2 == 0);
+							const int lo = (alongZ ? mn.z : mn.x) + 4, hi = (alongZ ? mx.z : mx.x) - 4;
+							const int along = lo + rand() % std::max(1, hi - lo + 1), side = (rand() % 2) ? 32 : -32, h = 3 + rand() % 7;
+							const Vector3i local = alongZ ? Vector3i(side, h, along) : Vector3i(along, h, side);
+							Vector3i eventPos = psStructure->pos.xzy() + Affine3F().RotY(psStructure->rot.direction) * local;
+							addEffect(&eventPos, EFFECT_EXPLOSION, EXPLOSION_TYPE_TESLA, false, nullptr, 0, graphicsTime + static_cast<UDWORD>(90 * k));
+						}
+						if (rand() % 8 == 0) { audio_PlayObjStaticTrack(psStructure, ID_SOUND_POWER_SPARK); }
+					}
 				}
 				break;
 			case REF_RESOURCE_EXTRACTOR:

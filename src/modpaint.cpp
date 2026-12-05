@@ -1279,8 +1279,17 @@ std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, i
 	if (hard == nullptr) { hard = wall; }   // sonst Loecher in den Mauerecken
 	STRUCTURE_STATS *bunker = firstAvailable({ "A0BaBaBunkerConcrete", "PillBox1", "A0BaBaBunker" });
 	STRUCTURE_STATS *pitBunker = firstAvailable({ "A0BaBaBunkerPitHex", "A0BaBaBunkerConcrete", "PillBox1" });
-	STRUCTURE_STATS *sand = firstAvailable({ "A0MaydaySandbags", "A0BaBaSandbagWall", "A0BaBaTrench" });
-	STRUCTURE_STATS *traps = firstAvailable({ "A0TankTrapHeavy", "A0BaBaHedgehog", "A0TankTrap" });
+	// (Wunsch 05.12. 01:11 M3 Verteidigungsguertel jeder Betonbasis, von der Mauer nach aussen): Stacheldraht direkt vor der Mauer,
+	// Betonbunker, ein Feld frei, Igel, tiefer Graben mit vorspringenden Stellungen, zwei Felder frei, Betonpanzersperren; bei zwei
+	// Mauerringen Betonmoerser-Gruben direkt hinter der aeusseren Mauer; Sensortuerme fuer die Moerser
+	STRUCTURE_STATS *wire = firstAvailable({ "A0BarbedWire" });
+	STRUCTURE_STATS *hedge = firstAvailable({ "A0BaBaHedgehog", "A0TankTrap" });
+	STRUCTURE_STATS *trench = firstAvailable({ "A0BaBaTrenchDeep", "A0BaBaTrenchEarthDeep", "A0BaBaTrench" });
+	STRUCTURE_STATS *nest = firstAvailable({ "A0BaBaMGNestHex", "A0BaBaPitHexDeep", "A0BaBaPitHex" });
+	STRUCTURE_STATS *atPit = firstAvailable({ "A0BaBaPitHexAT", "A0BaBaPitHexRkt", "A0BaBaPitHexDeep" });
+	STRUCTURE_STATS *traps = firstAvailable({ "A0TankTrapHeavy", "A0TankTrap" });
+	STRUCTURE_STATS *mortar = firstAvailable({ "Emplacement-MortarPit01", "A0BaBaMortarPit" });
+	STRUCTURE_STATS *sensTower = firstAvailable({ "Sys-SensoTower02", "Sys-SensoTower01", "A0MaydayLookout" });
 	const Vector2i ct(std::max(0, centerWorld.x) / DIST_TILE, std::max(0, centerWorld.y) / DIST_TILE);
 	auto dirOf = [](int dx, int dy) -> unsigned { return dy < 0 ? 0x8000u : (dy > 0 ? 0u : (dx > 0 ? 0x4000u : 0xC000u)); };
 	auto one = [&](STRUCTURE_STATS *st, int tx, int ty, unsigned dir) {
@@ -1322,6 +1331,34 @@ std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, i
 			line(st, at(sd, k, gap + 1), at(sd, k, k - 1));
 		}
 	};
+	// Verteidigungsguertel vor der aeusseren Mauer (Halbmesser R), Gasse vor jedem Tor (Mitte, drei Felder breit) bleibt frei:
+	//   R+1 Stacheldraht | R+2 Betonbunker (alle drei Felder, Ecken in der Sechseck-Grube) | R+3 frei | R+4 Igel |
+	//   R+5 tiefer Graben, davor (R+6) alle vier Felder eine vorspringende Stellung (MG-Nest / Panzerabwehr im Wechsel) | R+6, R+7 frei |
+	//   R+8 Betonpanzersperren
+	auto belt = [&](int R) {
+		openRing(wire, R + 1, 1);
+		const int rb = R + 2;
+		for (int sd = 0; sd < 4; ++sd)
+		{
+			const unsigned d = dirOf(outward[sd].x, outward[sd].y);
+			for (int t = 3; t <= rb - 2; t += 3) { const Vector2i a = at(sd, rb, t), b = at(sd, rb, -t); one(bunker, a.x, a.y, d); one(bunker, b.x, b.y, d); }
+			const Vector2i c = at(sd, rb, -rb); one(pitBunker, c.x, c.y, d);
+		}
+		openRing(hedge, R + 4, 1);
+		const int rt = R + 5;
+		openRing(trench, rt, 1);
+		for (int sd = 0; sd < 4; ++sd)
+		{
+			const unsigned d = dirOf(outward[sd].x, outward[sd].y);
+			int k = 0;
+			for (int t = 4; t <= rt - 2; t += 4, ++k)
+			{
+				STRUCTURE_STATS *pos = (k % 2 == 0) ? nest : atPit;
+				const Vector2i a = at(sd, rt + 1, t), b = at(sd, rt + 1, -t); one(pos, a.x, a.y, d); one(pos, b.x, b.y, d);
+			}
+		}
+		openRing(traps, R + 8, 1);
+	};
 	// --- Kern (wie die Basis mittel/gross)
 	one(hq, 0, 0, 0);
 	one(fac, 0, -4, 0); one(pow, 0, 4, 0); one(res, 4, 0, 0); one(cyb, -4, 0, 0);
@@ -1329,19 +1366,12 @@ std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, i
 	one(pole, -2, -2, 0); one(pole, 2, -2, 0); one(pole, -2, 3, 0);
 	if (variant == 0)
 	{
-		for (int sd = 0; sd < 4; ++sd) { const Vector2i c = at(sd, 5, -5); one(look, c.x, c.y, 0); }   // Aussichtstuerme in den Innenecken
+		one(look, -5, -5, 0); one(look, 5, 5, 0);   // Aussichtstuerme in zwei Innenecken (die anderen zwei: Sensortuerme)
 		const int r = 7;
 		for (int sd = 0; sd < 4; ++sd) { std::vector<std::pair<int, STRUCTURE_STATS *>> sp; gateSet(sp); side(wall, sd, r, sp); }
 		corners(hard, r);
-		const int rb = r + 2;
-		for (int sd = 0; sd < 4; ++sd)
-		{
-			const unsigned d = dirOf(outward[sd].x, outward[sd].y);
-			for (int t = 3; t <= rb - 3; t += 3) { const Vector2i a = at(sd, rb, t), b = at(sd, rb, -t); one(bunker, a.x, a.y, d); one(bunker, b.x, b.y, d); }
-			const Vector2i c = at(sd, rb, -rb); one(pitBunker, c.x, c.y, d);
-		}
-		openRing(sand, rb + 2, 1);
-		openRing(traps, rb + 4, 1);
+		one(sensTower, 5, -5, 0); one(sensTower, -5, 5, 0);   // statt zweier Aussichtstuerme: Sensortuerme in zwei Innenecken
+		belt(r);
 	}
 	else
 	{
@@ -1372,17 +1402,15 @@ std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, i
 			side(wall, sd, R, sp);
 		}
 		corners(hard, R);
-		// vor jedem Aussentor zwei Bunker hinter einer kurzen Sandsack-Linie
+		// zweireihig: Betonmoerser-Gruben direkt hinter der aeusseren Mauer (nicht in der Torgasse, nicht hinter den Hardpoints),
+		// Sensortuerme in den vier Ecken zwischen den Ringen
 		for (int sd = 0; sd < 4; ++sd)
 		{
 			const unsigned d = dirOf(outward[sd].x, outward[sd].y);
-			for (int s2 = -1; s2 <= 1; s2 += 2)
-			{
-				const Vector2i b = at(sd, R + 2, 3 * s2); one(bunker, b.x, b.y, d);
-				line(sand, at(sd, R + 3, 2 * s2), at(sd, R + 3, 5 * s2));
-			}
+			for (int t : { 3, 5, 9, 11 }) { const Vector2i a = at(sd, R - 1, t), b = at(sd, R - 1, -t); one(mortar, a.x, a.y, d); one(mortar, b.x, b.y, d); }
+			const Vector2i c = at(sd, R - 2, -(R - 2)); one(sensTower, c.x, c.y, 0);
 		}
-		openRing(traps, R + 5, 2);
+		belt(R);
 	}
 	return out;
 }
@@ -4090,8 +4118,43 @@ void load(const std::vector<int64_t> &in)
 
 } // namespace
 
+/// Sichttest (WZ_MOD_TPLDUMP=1): Grundriss der Betonbasen (Feldzug-Vorlagen 8/9, Technik 3) einmal als Zeichenraster ins Protokoll
+static void dumpTemplatesOnce()
+{
+	static bool done = false;
+	if (done || getenv("WZ_MOD_TPLDUMP") == nullptr) { return; }
+	done = true;
+	const std::map<std::string, char> sym = {
+		{"A0HardcreteMk1Wall", '#'}, {"A0MaydayWall", '#'}, {"A0HardcreteMk1Gate", 'G'}, {"A0MaydayGate", 'G'}, {"A0MaydayGatePost", 'p'},
+		{"A0BarbedWire", 'w'}, {"A0BaBaBunkerConcrete", 'B'}, {"A0BaBaBunkerPitHex", 'O'}, {"A0BaBaHedgehog", 'x'}, {"A0BaBaTrenchDeep", '='},
+		{"A0BaBaMGNestHex", 'n'}, {"A0BaBaPitHexAT", 'a'}, {"A0TankTrapHeavy", '^'}, {"Emplacement-MortarPit01", 'm'}, {"Sys-SensoTower02", 'S'},
+		{"A0MaydayLookout", 'L'}, {"A0BaBaLookout", 'L'}};
+	for (int tpl : {8, 9})
+	{
+		const int N = 50, C = 25;
+		std::vector<std::string> g(N, std::string(N, '.'));
+		const Vector2i c(64 * DIST_TILE, 64 * DIST_TILE);
+		for (const modbuild::Placement &p : conquestTemplate(tpl, c, 3))
+		{
+			const std::string id = p.stats->id.toUtf8();
+			const auto it = sym.find(id);
+			char ch = it != sym.end() ? it->second : (p.stats->type == REF_DEFENSE ? 'H' : '*');
+			const Vector2i a = p.tile - Vector2i(64 - C, 64 - C), b = (p.line ? p.tile2 : p.tile) - Vector2i(64 - C, 64 - C);
+			const int n = std::max(std::abs(b.x - a.x), std::abs(b.y - a.y));
+			for (int k = 0; k <= n; ++k)
+			{
+				const int x = a.x + (n ? (b.x - a.x) * k / n : 0), y = a.y + (n ? (b.y - a.y) * k / n : 0);
+				if (x >= 0 && y >= 0 && x < N && y < N) { g[static_cast<size_t>(y)][static_cast<size_t>(x)] = ch; }
+			}
+		}
+		debug(LOG_INFO, "Vorlage %d:", tpl);
+		for (const std::string &row : g) { debug(LOG_INFO, "  %s", row.c_str()); }
+	}
+}
+
 void tick()
 {
+	dumpTemplatesOnce();
 	// (17.11. 14:14) Mod-Rosette: der Schlachtplan-Knopf blendet die Leiste ein/aus; "Infantry: build" liegt jetzt in der Rosette
 	const bool want = !moddesigner::isOpen() && selectedPlayer < MAX_PLAYERS && modrosette::planOpen() && intMode != INT_DESIGN;
 	infButtonTick(false);
