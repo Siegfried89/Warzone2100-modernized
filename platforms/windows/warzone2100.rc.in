@@ -37,7 +37,7 @@ BEGIN
 			VALUE "CompanyName", "Warzone 2100 Project"
 			VALUE "FileDescription", "@RC_StringFileInfo_FileDescription@"
 			VALUE "FileVersion", "@RC_StringFileInfo_FileVersion@"
-			VALUE "InternalName", "Warzone 2100"
+			VALUE "InternalName", "Collapse Protocol"
 			VALUE "LegalCopyright", "@RC_StringFileInfo_LegalCopyright@"
 			VALUE "OriginalFilename", "@RC_StringFileInfo_OriginalFilename@"
 			VALUE "ProductName", "@RC_StringFileInfo_ProductName@"

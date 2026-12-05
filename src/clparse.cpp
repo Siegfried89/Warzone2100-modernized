@@ -178,7 +178,7 @@ void SetStdOutToConsole_Win()
 		}
 
 		// give the new console window a nicer title
-		SetConsoleTitleW(L"Warzone 2100");
+		SetConsoleTitleW(L"Collapse Protocol");   // MOD (05.12.): Spielname
 	}
 
 	SetConsoleOutputCP(CP_UTF8);
