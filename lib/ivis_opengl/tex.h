@@ -48,6 +48,10 @@ size_t pie_NumberOfPages();
 size_t pie_ReserveTexture(const char *name, const size_t& width, const size_t& height);
 /// MOD (26.11.): Glanzkarte nur fuer Reflexe (Dateiname enthaelt "_glint") - Shader-Modus 2
 bool pie_TexPageIsGlint(size_t page);
+/// MOD (05.12.): mittlere Helligkeit (0..1, Anzeige-Werte) der Texturseite aus texpages/modmean.txt; < 0 = unbekannt
+float pie_TexPageMean(size_t page);
+/// MOD (05.12.): mittlere Helligkeit eines Modells (Dateiname klein, z. B. "blpilbox.pie") aus texpages/modmean.txt; < 0 = unbekannt
+float pie_ModelMean(const std::string &modelFile);
 void pie_AssignTexture(size_t page, gfx_api::texture* texture);
 
 //*************************************************************************
