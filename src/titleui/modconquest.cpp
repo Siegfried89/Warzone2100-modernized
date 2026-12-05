@@ -20,6 +20,7 @@
 #include <nlohmann/json.hpp> // Must come before WZ includes
 
 #include "titleui.h"
+#include "modcqbrief.h"
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
 #include "lib/framework/physfs_ext.h"
@@ -138,7 +139,7 @@ struct Data
 	float lon0 = 0, lon1 = 0, lat0 = 0, lat1 = 0;
 	std::vector<Sector> sectors;
 	std::vector<Owner> owners;
-	std::string imgMap, imgRelief;
+	std::string imgMap, imgRelief, imgHeight;    // imgHeight: (05.12. M1) Hoehenbild fuer das Lagebild (modcqbrief)
 	std::array<gfx_api::texture *, LEVELS> tex = {};
 	gfx_api::texture *relief = nullptr;
 	gfx_api::texture *art[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};   // (04.12.) die alten Menue-Hintergruende als Bilder
@@ -266,6 +267,7 @@ bool s_gameApplied = false;    // Forschung/Entwuerfe in der laufenden Schlacht 
 int s_result = -1;            // -1 nichts, 0 verloren, 1 gewonnen
 bool s_autostart = false;
 bool s_green = false;         // Wald-Sektor: Gefecht mit dem gruenen Biom
+bool s_desert = false;        // (05.12. M2) Wuesten-Sektor: Gefecht mit den Mayday-Wuestentexturen
 std::string s_msg;            // Meldung nach der Rueckkehr auf die Karte
 UDWORD s_msgTime = 0;
 
@@ -446,6 +448,7 @@ bool loadData()
 	s_d.lon0 = lon[0].get<float>(); s_d.lon1 = lon[1].get<float>(); s_d.lat0 = lat[0].get<float>(); s_d.lat1 = lat[1].get<float>();
 	s_d.imgMap = j->value("image", std::string());
 	s_d.imgRelief = j->value("relief", std::string());
+	s_d.imgHeight = j->value("height", std::string());
 	for (const auto &o : j->value("owners", nlohmann::json::array()))
 	{
 		Owner ow; ow.name = o.value("name", std::string()); ow.colour = hexColour(o.value("colour", std::string("808080")), 255);
@@ -474,6 +477,7 @@ bool loadData()
 		s_d.failed = true;
 		return false;
 	}
+	modcqbrief::setHeightImage(s_d.imgHeight, s_d.cols, s_d.rows);
 	loadState();
 	s_d.loaded = true;
 	return true;
@@ -1297,6 +1301,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	s_powerSet = false;
 	saveState();
 	s_green = s.terrain == "Forest";
+	s_desert = s.terrain == "Desert";
 	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
 	changeTitleUI(std::make_shared<WzMultiplayerOptionsTitleUI>(wzTitleUICurrent));
 	return true;
@@ -1940,11 +1945,106 @@ Vector2i placeBaseKind(int kind, int tech, unsigned player, int owner = 1)
 
 } // namespace
 
+// (Wunsch 05.12. 01:11 M1 "Mayday-Missionsbesprechung ... gruenes Gelaendegitternetz ... im Conquest-Modus am linken Rand oben ...
+// Einheitensymbole je nach Besetzung des Feldes"): Lagebild des Sektors - Besatzung, Anlagen, Verbaende, Anmarsch, Oel, Beschuss
+namespace
+{
+void drawBriefing(const Layout &l, int idx)
+{
+	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size())) { return; }
+	const float x0 = 10.f, x1 = std::min(l.mx - 10.f, 10.f + 340.f);
+	if (x1 - x0 < 150.f) { return; }
+	const float y0 = static_cast<float>(l.barH) + 10.f;
+	const float y1 = std::min(y0 + (x1 - x0) * 0.92f, static_cast<float>(l.H - l.barH) - 10.f);
+	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
+	using namespace modcqbrief;
+	View v;
+	v.sector = idx; v.col = s.c; v.row = s.r; v.terrain = s.terrain; v.land = s.land;
+	v.title = s.name;
+	v.subtitle = s.land < 0.15f ? std::string(_("Open sea")) : astringf("%s  -  %s", gettext(s.terrain.c_str()), ownerName(s.owner).c_str());
+	auto ownerCol = [](int o) { return (o >= 0 && o < static_cast<int>(s_d.owners.size())) ? s_d.owners[static_cast<size_t>(o)].colour : WZCOL_WHITE; };
+	const bool mine = s.owner == 1;
+	const bool known = mine || seenBy(1, idx) || nextTo(idx, 1);
+	auto add = [&](Glyph g, Frame f, PIELIGHT c, bool inst) -> Symbol & {
+		Symbol y; y.glyph = g; y.frame = f; y.colour = c; y.installation = inst;
+		v.symbols.push_back(y);
+		return v.symbols.back();
+	};
+	// Anlagen: Hauptquartier, Basis (je Art)
+	for (int o = 1; o < 6; ++o)
+	{
+		if (s_d.hq[o] == idx && s.owner == o) { Symbol &y = add(G_HQ, o == 1 ? F_FRIEND : F_HOSTILE, ownerCol(o), true); y.unconfirmed = o != 1 && !known; }
+	}
+	if (s.base && s.owner == s.baseOwner && (mine || enemyBaseVisible(idx)))
+	{
+		static const Glyph KG[BK_COUNT] = {G_BASE, G_SENSOR, G_FIRE, G_AIRBASE, G_TOWN, G_NUKE, G_SAT};
+		Symbol &y = add(KG[std::clamp(s.kind, 0, BK_COUNT - 1)], s.baseOwner == 1 ? F_FRIEND : F_HOSTILE, ownerCol(s.baseOwner), true);
+		y.unconfirmed = s.baseReady > s_c.day;   // noch im Bau
+	}
+	// Besatzung feindlicher Sektoren: Scavenger-Banden bzw. Garnison der Fraktion (nicht aufgeklaert: gestrichelt, unbekannt)
+	if (s.land >= 0.15f && !mine && s.owner > 0)
+	{
+		const PIELIGHT c = ownerCol(s.owner);
+		if (!known) { Symbol &y = add(G_UNKNOWN, F_HOSTILE, c, false); y.unconfirmed = true; }
+		else if (s.owner == 3) { add(G_INF, F_HOSTILE, c, false).echelon = 1; add(G_ARMOUR, F_HOSTILE, c, false).echelon = 1; }
+		else
+		{
+			const int sh = std::clamp(100 - s.shelled, 20, 100);
+			Symbol &a = add(G_INF, F_HOSTILE, c, false); a.echelon = 2; a.strength = sh;
+			Symbol &b = add(G_ARMOUR, F_HOSTILE, c, false); b.echelon = 2; b.strength = sh;
+			if (s.base) { Symbol &d = add(G_ARTY, F_HOSTILE, c, false); d.echelon = 1; d.strength = sh; }
+		}
+	}
+	// eigene Verbaende: im Sektor, auf dem Weg hierher (am Rand mit Pfeil nach innen), abmarschierend (Pfeil nach aussen)
+	static const Glyph AG[AT_COUNT] = {G_INF, G_ARMOUR, G_ARTY, G_AA, G_MIXED, G_AIR};
+	const PIELIGHT pc = ownerCol(1);
+	for (const Army &a : s_armies)
+	{
+		const bool here = a.sector == idx, coming = a.target == idx && a.sector != idx;
+		if (!here && !coming) { continue; }
+		Symbol &y = add(AG[std::clamp(a.type, 0, AT_COUNT - 1)], F_FRIEND, pc, false);
+		y.echelon = std::clamp(a.size, 1, 4); y.strength = a.strength;
+		const int other = coming ? a.sector : a.target;
+		if (other >= 0 && other < static_cast<int>(s_d.sectors.size()) && (coming || a.target >= 0))
+		{
+			const Sector &q = s_d.sectors[static_cast<size_t>(other)];
+			y.edgeDx = static_cast<float>(q.c - s.c); y.edgeDy = static_cast<float>(q.r - s.r);
+			y.outward = here;
+			if (y.edgeDx == 0.f && y.edgeDy == 0.f) { y.edgeDy = 1.f; }
+		}
+	}
+	// feindliche Verbaende im Anmarsch
+	for (const EnemyArmy &e : s_enemy)
+	{
+		if (e.target != idx) { continue; }
+		Symbol &y = add(G_ARMOUR, F_HOSTILE, ownerCol(e.owner), false);
+		y.echelon = std::clamp(e.size, 1, 4); y.strength = e.strength;
+		if (e.from >= 0 && e.from < static_cast<int>(s_d.sectors.size()))
+		{
+			const Sector &q = s_d.sectors[static_cast<size_t>(e.from)];
+			y.edgeDx = static_cast<float>(q.c - s.c); y.edgeDy = static_cast<float>(q.r - s.r);
+		}
+		if (y.edgeDx == 0.f && y.edgeDy == 0.f) { y.edgeDy = -1.f; }
+	}
+	// Sondermission
+	if (s_special.sector == idx && s_special.until > s_c.day)
+	{
+		static const Glyph SG[SP_COUNT] = {G_RESCUE, G_CONVOY, G_PILOT};
+		add(SG[std::clamp(s_special.type, 0, SP_COUNT - 1)], F_FRIEND, rgba(250, 230, 90, 255), false);
+	}
+	// Oelfelder und Beschuss-Krater am Boden
+	if (s.oil > 0 && s.land >= 0.15f) { add(G_OIL, F_NONE, rgba(250, 200, 80, 255), false).count = s.oil; }
+	if (s.shelled > 0) { add(G_CRATER, F_NONE, rgba(255, 140, 60, 255), false).count = std::clamp(1 + s.shelled / 20, 1, 4); }
+	draw(x0, y0, x1, y1, v);
+}
+}
+
 namespace modconquestui
 {
 void shutdown()
 {
 	freeTextures();
+	modcqbrief::shutdown();
 }
 }
 
@@ -1960,6 +2060,11 @@ bool consumeAutostart()
 bool battleGreen()
 {
 	return s_battle >= 0 && s_green && challengeActive;
+}
+
+bool battleDesert()
+{
+	return s_battle >= 0 && s_desert && challengeActive;
 }
 
 void tick()
@@ -3144,6 +3249,8 @@ void WzConquestTitleUI::render()
 		texts->btn[i].setText(labels[i], font_regular);
 		texts->btn[i].render((b[i].x0 + b[i].x1 - static_cast<float>(texts->btn[i].width())) / 2.f, (b[i].y0 + b[i].y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular)) / 3.f, rgba(225, 245, 230, 255));
 	}
+	// --- (05.12. M1) Lagebild links oben: Sektor unter der Maus, sonst der gewaehlte, sonst das Hauptquartier
+	if (built && zoomSector < 0) { drawBriefing(l, hover >= 0 ? hover : (selected >= 0 ? selected : s_d.hq[1])); }
 	// --- Meldung nach einer Schlacht (Sieg/Niederlage/abgebrochen), unten in der Mitte des Kartenbilds
 	if (!s_msg.empty() && realTime - s_msgTime < 9000)
 	{

@@ -59,6 +59,7 @@
 #include "levels.h"
 #include "modlayer.h"
 #include "modterrain.h"
+#include "modbiome.h"
 #include "lib/framework/wzapp.h"
 #include "lib/framework/load_result.h"
 #include "lib/ivis_opengl/pielighting.h"
@@ -528,7 +529,7 @@ static bool mapLoadGroundTypes(bool preview)
 	if (currentMapTileset == MAP_TILESET::ARIZONA)
 	{
 fallback:
-		if (!mapLoadTertiles(preview, MAP_TILESET::ARIZONA, "tileset/tertilesc1hwGtype.txt")
+		if (!mapLoadTertiles(preview, MAP_TILESET::ARIZONA, preview ? "tileset/tertilesc1hwGtype.txt" : modbiome::arizonaGroundTypes())   // MOD (05.12. M2): Mayday-Wueste
 			|| !SetGroundForTile("tileset/arizonaground.txt", "arizona_ground"))
 		{
 			return false;

@@ -4,7 +4,8 @@
 namespace modconquest
 {
 bool consumeAutostart();     // multiint: die Schlacht startet ohne Halt in den Spieleinstellungen
-bool battleGreen();          // multiint: Wald-Sektor -> gruenes Biom auf dem Wuesten-Kartensatz
+bool battleGreen();
+bool battleDesert();         // (05.12. M2) multiint: Wuesten-Sektor -> Mayday-Wueste          // multiint: Wald-Sektor -> gruenes Biom auf dem Wuesten-Kartensatz
 void tick();                 // hci: in der Schlacht Startkasse setzen (zugeteilte Energie) und Kassenstand merken
 void onGameOver(bool won);   // wrappers displayGameOver: Sieg/Niederlage der laufenden Schlacht merken
 bool titleReturn();          // frontend runTitleMenu: nach der Schlacht zurueck auf die Eroberungskarte (Ergebnis eingetragen)

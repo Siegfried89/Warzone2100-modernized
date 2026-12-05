@@ -311,6 +311,7 @@ vec3 modGradeDisplay(vec3 c)
 	c *= 1.12;
 	float l = dot(c, vec3(0.299, 0.587, 0.114));
 	c = mix(vec3(l), c, 1.25);
+	c = clamp(c, 0.0, 1.0);   // MOD (05.12.): erst begrenzen - die Kontrastkurve faltet Werte ueber 1,5 zurueck (ueberstrahltes Rot wurde tuerkis)
 	c = mix(c, c * c * (3.0 - 2.0 * c), 0.18);
 	return clamp(c, 0.0, 1.0);
 }

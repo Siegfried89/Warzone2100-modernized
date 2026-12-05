@@ -165,7 +165,7 @@ bool texLoad(const char *fileName)
 	// MOD (01.12.): Gelaende-Variante "Gruen" (nur Gefecht auf Wuestenkarten): eigene Radarfarben und Bodenkacheln
 	const int modVariant = modbiome::tileVariant();
 	const bool modGreen = modVariant != 0;
-	const char *modVarDir = "gruen";
+	const char *modVarDir = modbiome::tileVariantDir(modVariant);   // (05.12. M2) "gruen" oder "mdwueste"
 	modbiome::noteLoaded(modVariant);
 	const std::string modVarRadar = astringf("texpages/%s.radar", modVarDir);
 	if (modGreen && PHYSFS_exists(modVarRadar.c_str()) && loadFile(modVarRadar.c_str(), &buffer, &size))
