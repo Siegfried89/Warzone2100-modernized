@@ -2152,7 +2152,8 @@ void neonLines(const std::vector<glm::ivec4> &v, PIELIGHT c)
 	iV_Lines(v, c);
 }
 
-enum DefconIcon { DI_RADAR = 0, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_TANK, DI_PLANE, DI_ARTY, DI_BATTLESHIP, DI_CARRIER, DI_SUB, DI_PORT, DI_BOMBER };
+enum DefconIcon { DI_RADAR = 0, DI_AIRBASE, DI_FACTORY, DI_SILO, DI_SAT, DI_LAB, DI_TANK, DI_PLANE, DI_ARTY, DI_BATTLESHIP, DI_CARRIER, DI_SUB, DI_PORT, DI_BOMBER,
+                  DI_MISSILE, DI_CROSSHAIR };
 
 /// Neon-Umrisssymbol im Stil von DEFCON, unten mittig auf (cx, by), Groesse s (halbe Breite)
 void defconIcon(int kind, float cx, float by, float s, PIELIGHT c, float rot = 0.f)
@@ -2232,6 +2233,20 @@ void defconIcon(int kind, float cx, float by, float s, PIELIGHT c, float rot = 0
 	case DI_BOMBER:     // Bomber von oben: Pfeilfluegel, Leitwerk
 		poly({0.f, -0.95f, 0.18f, -0.35f, 0.95f, 0.35f, 0.95f, 0.5f, 0.15f, 0.25f, 0.12f, 0.6f, 0.45f, 0.85f, -0.45f, 0.85f, -0.12f, 0.6f, -0.15f, 0.25f, -0.95f, 0.5f, -0.95f, 0.35f, -0.18f, -0.35f}, true);
 		break;
+	case DI_MISSILE:    // Rakete im Flug (Spitze oben): schmaler Koerper, Leitwerk
+		poly({0.f, -0.95f, 0.13f, -0.6f, 0.13f, 0.5f, 0.32f, 0.85f, -0.32f, 0.85f, -0.13f, 0.5f, -0.13f, -0.6f}, true);
+		break;
+	case DI_CROSSHAIR:  // Zielkreuz: Kreis mit vier Strichen nach innen (Marschziel)
+	{
+		const int N = 24;
+		for (int k = 0; k < N; ++k)
+		{
+			const float a0 = 6.2831853f * static_cast<float>(k) / N, a1 = 6.2831853f * static_cast<float>(k + 1) / N;
+			L(0.8f * std::cos(a0), 0.8f * std::sin(a0), 0.8f * std::cos(a1), 0.8f * std::sin(a1));
+		}
+		L(0.f, -0.8f, 0.f, -0.35f); L(0.f, 0.8f, 0.f, 0.35f); L(-0.8f, 0.f, -0.35f, 0.f); L(0.8f, 0.f, 0.35f, 0.f);
+		break;
+	}
 	case DI_PORT:       // Anker (Marinebasis)
 		poly({-0.15f, -0.95f, 0.15f, -0.95f, 0.15f, -0.65f, -0.15f, -0.65f}, true);
 		L(0.f, -0.65f, 0.f, 0.8f); L(-0.45f, -0.4f, 0.45f, -0.4f);
@@ -2586,7 +2601,17 @@ void drawStrikeFx(const Layout &l, bool defcon)
 			}
 			const float fade = realTime > f.t0 + fly ? 1.f - static_cast<float>(realTime - f.t0 - fly) / static_cast<float>(glow) : 1.f;
 			neonLines(v, rgba(col.byte.r, col.byte.g, col.byte.b, static_cast<int>(static_cast<float>(col.byte.a) * fade)));
-			if (t < 1.f) { const glm::vec2 hp = B(t); pie_DrawRoundedBox(hp.x - 2.5f, hp.y - 2.5f, hp.x + 2.5f, hp.y + 2.5f, rgba(255, 255, 255, 255), 2.5f); }
+			if (t < 1.f)
+			{
+				const glm::vec2 hp = B(t);
+				if (f.kind == SK_NUKE || f.kind == SK_MISSILE)
+				{
+					const glm::vec2 hp2 = B(std::min(1.f, t + 0.02f));   // Raketen-Symbol in Flugrichtung
+					const float rs = sw * (f.kind == SK_NUKE ? 0.16f : 0.12f);
+					defconIcon(DI_MISSILE, hp.x, hp.y + rs, rs, col, std::atan2(hp2.y - hp.y, hp2.x - hp.x) + 1.5707963f);
+				}
+				else { pie_DrawRoundedBox(hp.x - 2.5f, hp.y - 2.5f, hp.x + 2.5f, hp.y + 2.5f, rgba(255, 255, 255, 255), 2.5f); }
+			}
 		}
 		if (realTime >= f.t0 + fly)
 		{
@@ -4628,7 +4653,12 @@ void WzConquestTitleUI::render()
 			const BtnRect r = fleetTokenRect(l, i);
 			const float cx = (r.x0 + r.x1) / 2.f, cy = (r.y0 + r.y1) / 2.f, w = r.x1 - r.x0;
 			const bool sel = i == s_selFleet;
-			if (f.target >= 0) { float tx0, ty0, tx1, ty1; sectorRect(l, f.target, tx0, ty0, tx1, ty1); dashedArrow(cx, cy, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f, dc ? rgba(90, 255, 140, 210) : rgba(140, 200, 255, 230)); }
+			if (f.target >= 0)
+			{
+				float tx0, ty0, tx1, ty1; sectorRect(l, f.target, tx0, ty0, tx1, ty1);
+				dashedArrow(cx, cy, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f, dc ? rgba(90, 255, 140, 210) : rgba(140, 200, 255, 230));
+				if (dc) { defconIcon(DI_CROSSHAIR, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f + (tx1 - tx0) * 0.22f, (tx1 - tx0) * 0.22f, rgba(70, 110, 255, 240)); }   // Fahrziel
+			}
 			if (sel)
 			{
 				float sx0, sy0, sx1, sy1; sectorRect(l, f.sector, sx0, sy0, sx1, sy1);
@@ -4667,7 +4697,12 @@ void WzConquestTitleUI::render()
 			}
 			if (topoMode == TOPO_DEFCON)
 			{
-				if (a.target >= 0) { float tx0, ty0, tx1, ty1; sectorRect(l, a.target, tx0, ty0, tx1, ty1); dashedArrow(cx, cy, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f, rgba(90, 255, 140, 210)); }
+				if (a.target >= 0)
+				{
+					float tx0, ty0, tx1, ty1; sectorRect(l, a.target, tx0, ty0, tx1, ty1);
+					dashedArrow(cx, cy, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f, rgba(90, 255, 140, 210));
+					defconIcon(DI_CROSSHAIR, (tx0 + tx1) / 2.f, (ty0 + ty1) / 2.f + (tx1 - tx0) * 0.22f, (tx1 - tx0) * 0.22f, rgba(70, 110, 255, 240));   // Marschziel
+				}
 				defconIcon(a.air ? DI_PLANE : (a.type == AT_ARTY ? DI_ARTY : DI_TANK), cx, r.y1, w * 0.55f, sel ? rgba(255, 255, 255, 255) : rgba(90, 255, 140, 255));
 				const float bw2 = w * static_cast<float>(a.strength) / 100.f;
 				pie_UniTransBoxFill(r.x0, r.y1 + 2.f, r.x0 + bw2, r.y1 + 4.f, rgba(90, 255, 140, 200));
