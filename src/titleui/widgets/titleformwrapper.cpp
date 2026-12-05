@@ -103,7 +103,6 @@ private:
 	int32_t horizontalPadding = 0;
 	int32_t verticalPadding = 0;
 	int32_t lastWidgetWidth = 0;
-	bool isTruncated = false;
 };
 
 std::shared_ptr<TitleFormSideText> TitleFormSideText::make(iV_fonts font, const WzString& text)
@@ -120,59 +119,23 @@ void TitleFormSideText::initialize(iV_fonts font, const WzString& str)
 	setString(str);
 }
 
+// MOD (Plan D "UI-Stil Rest: Optionen-/Kampagnen-Titel noch senkrecht"): Titel waagerecht UEBER dem Fenster, mit Leuchtlinien
+// wie das Hauptmenue (statt senkrecht links daneben)
 void TitleFormSideText::display(int xOffset, int yOffset)
 {
-	int x0 = x() + xOffset;
-	int y0 = y() + yOffset;
-	int w = width();
-	int h = height();
-
-	iV_fonts currFontID = wzText.getFontID();
-	if (fontID == font_count || lastWidgetWidth != width() || wzText.getText() != text)
-	{
-		currFontID = fontID;
-	}
+	const int x0 = x() + xOffset;
+	const int y0 = y() + yOffset;
+	iV_fonts currFontID = fontID;
 	wzText.setText(text, currFontID);
-
-	const int availableButtonTextHeight = h - (verticalPadding * 2);
-	if (wzText.width() > availableButtonTextHeight)
+	while (wzText.width() > width() - 60 && currFontID != font_small && currFontID != font_bar)
 	{
-		// text would exceed the bounds of the button area
-		// try to shrink font so it fits
-		do {
-			if (currFontID == font_small || currFontID == font_bar)
-			{
-				break;
-			}
-			auto result = iV_ShrinkFont(currFontID);
-			if (!result.has_value())
-			{
-				break;
-			}
-			currFontID = result.value();
-			wzText.setText(text, currFontID);
-		} while (wzText.width() > availableButtonTextHeight);
+		auto result = iV_ShrinkFont(currFontID);
+		if (!result.has_value()) { break; }
+		currFontID = result.value();
+		wzText.setText(text, currFontID);
 	}
 	lastWidgetWidth = width();
-
-	int maxTextDisplayableHeight = availableButtonTextHeight;
-	isTruncated = maxTextDisplayableHeight < wzText.width();
-	if (isTruncated)
-	{
-		maxTextDisplayableHeight -= (iV_GetEllipsisWidth(wzText.getFontID()) + 2);
-	}
-
-	int textX0 = static_cast<int>(x0 + (w - wzText.lineSize()) / 2 - float(wzText.aboveBase()));
-	int textY0 = y0 + std::min(wzText.width(), availableButtonTextHeight);
-
-	wzText.render(textX0 + 2, textY0 + 2, WZCOL_GREY, 270.f, maxTextDisplayableHeight);
-	wzText.render(textX0, textY0, WZCOL_TEXT_BRIGHT, 270.f, maxTextDisplayableHeight);
-
-	if (isTruncated)
-	{
-		// Render ellipsis
-		iV_DrawEllipsis(wzText.getFontID(), Vector2f(textX0, textY0 + maxTextDisplayableHeight + 2), WZCOL_TEXT_BRIGHT, 270.f);
-	}
+	drawMenuRule(x0, y0, width(), height(), wzText, pal_RGBA(205, 240, 255, 255));
 }
 
 WzString TitleFormSideText::getString() const
@@ -188,14 +151,12 @@ void TitleFormSideText::setString(WzString string)
 
 int32_t TitleFormSideText::idealWidth()
 {
-	// is the height of the text
-	return (horizontalPadding * 2) + wzText.lineSize();
+	return (horizontalPadding * 2) + wzText.width() + 60;
 }
 
 int32_t TitleFormSideText::idealHeight()
 {
-	// is the width of the text
-	return (verticalPadding * 2) + wzText.width();
+	return (verticalPadding * 2) + wzText.lineSize() + 6;
 }
 
 // MARK: - TitleFormWrapper
@@ -242,13 +203,12 @@ std::shared_ptr<TitleFormWrapper> TitleFormWrapper::make(const GetTitleStringFun
 
 int32_t TitleFormWrapper::idealWidth()
 {
-	int32_t outerTitleWidth = outerPaddingX + sideText->idealWidth() + titleFormSpacing;
-	return (outerTitleWidth * 2) + formWrapper->idealWidth();
+	return (outerPaddingX * 2) + std::max(sideText->idealWidth(), formWrapper->idealWidth());
 }
 
 int32_t TitleFormWrapper::idealHeight()
 {
-	return (outerPaddingY * 2) + std::max(sideText->idealHeight(), formWrapper->idealHeight());
+	return (outerPaddingY * 2) + sideText->idealHeight() + titleFormSpacing / 2 + formWrapper->idealHeight();
 }
 
 void TitleFormWrapper::geometryChanged()
@@ -261,23 +221,17 @@ void TitleFormWrapper::geometryChanged()
 		return;
 	}
 
-	int32_t sideTextWidth = sideText->idealWidth();
-	int32_t sideTextHeight = sideText->idealHeight();
-
-	int32_t formUnavailableWidth = (outerPaddingX + sideTextWidth + titleFormSpacing) * 2;
-
-	int32_t maxAvailableFormWidth = w - formUnavailableWidth;
+	// MOD (Plan D): Titel waagerecht ueber dem Fenster
+	const int32_t titleH = sideText->idealHeight();
+	const int32_t gap = titleFormSpacing / 2;
+	int32_t maxAvailableFormWidth = w - (outerPaddingX * 2);
 	int32_t formWidth = std::min(maxAvailableFormWidth, formWrapper->idealWidth());
-
-	int32_t maxAvailableHeight = h - (outerPaddingY * 2);
+	int32_t maxAvailableHeight = h - (outerPaddingY * 2) - titleH - gap;
 	int32_t formHeight = std::min(maxAvailableHeight, formWrapper->idealHeight());
-
-	int childY0 = (h - formHeight) / 2;
+	int blockY0 = (h - (titleH + gap + formHeight)) / 2;
 	int32_t formX0 = (w - formWidth) / 2;
-	formWrapper->setGeometry(formX0, childY0, formWidth, formHeight);
-
-	int32_t sideTextX0 = formX0 - (sideTextWidth + titleFormSpacing);
-	sideText->setGeometry(sideTextX0, childY0, sideTextWidth, sideTextHeight);
+	formWrapper->setGeometry(formX0, blockY0 + titleH + gap, formWidth, formHeight);
+	sideText->setGeometry(formX0, blockY0, formWidth, titleH);
 }
 
 void TitleFormWrapper::screenSizeDidChange(int oldWidth, int oldHeight, int newWidth, int newHeight)

@@ -289,28 +289,7 @@ struct MenuRule : public WIDGET
 
 	void display(int xOffset, int yOffset) override
 	{
-		const int x0 = xOffset + x(), y0 = yOffset + y();
-		const int w = width(), h = height();
-		const int tw = text.width();
-		const int tx = x0 + (w - tw) / 2;
-		const int ty = y0 + (h - text.lineSize()) / 2 - text.aboveBase();
-		const int my = y0 + h / 2;
-		const int pad = 12;
-		const PIELIGHT line = pal_RGBA(64, 200, 240, 160);
-		const PIELIGHT tick = pal_RGBA(120, 240, 255, 255);
-		if (tx - pad > x0 + 6)
-		{
-			pie_UniTransBoxFill(x0 + 6, my, tx - pad, my + 1, line);
-			pie_BoxFill(x0, my - 2, x0 + 4, my + 3, tick);
-			pie_BoxFill(tx - pad + 2, my - 1, tx - pad + 5, my + 2, tick);
-		}
-		if (tx + tw + pad < x0 + w - 6)
-		{
-			pie_UniTransBoxFill(tx + tw + pad, my, x0 + w - 6, my + 1, line);
-			pie_BoxFill(x0 + w - 4, my - 2, x0 + w, my + 3, tick);
-			pie_BoxFill(tx + tw + pad - 5, my - 1, tx + tw + pad - 2, my + 2, tick);
-		}
-		text.render(tx, ty, colour);
+		drawMenuRule(xOffset + x(), yOffset + y(), width(), height(), text, colour);
 	}
 };
 
@@ -325,6 +304,45 @@ std::shared_ptr<MenuRule> addMenuRule(WIDGET *parent, int x, int y, int w, int h
 	r->setTransparentToMouse(true);
 	return r;
 }
+}
+
+void addMenuTitle(WIDGET *form, int marginX, int y, int h, const char *txt)
+{
+	ASSERT_OR_RETURN(, form != nullptr, "Invalid form");
+	auto r = addMenuRule(form, marginX, y, std::max(10, form->width() - 2 * marginX), h, txt, font_large, pal_RGBA(205, 240, 255, 255));
+	r->setCalcLayout([marginX, y, h](WIDGET *psWidget) {
+		if (auto p = psWidget->parent()) { psWidget->setGeometry(marginX, y, std::max(10, p->width() - 2 * marginX), h); }
+	});
+}
+
+void addMenuTitleRect(WIDGET *parent, int x, int y, int w, int h, const char *txt)
+{
+	ASSERT_OR_RETURN(, parent != nullptr, "Invalid parent");
+	addMenuRule(parent, x, y, w, h, txt, font_large, pal_RGBA(205, 240, 255, 255));
+}
+
+void drawMenuRule(int x0, int y0, int w, int h, WzText &text, PIELIGHT colour)
+{
+	const int tw = text.width();
+	const int tx = x0 + (w - tw) / 2;
+	const int ty = y0 + (h - text.lineSize()) / 2 - text.aboveBase();
+	const int my = y0 + h / 2;
+	const int pad = 12;
+	const PIELIGHT line = pal_RGBA(64, 200, 240, 160);
+	const PIELIGHT tick = pal_RGBA(120, 240, 255, 255);
+	if (tx - pad > x0 + 6)
+	{
+		pie_UniTransBoxFill(x0 + 6, my, tx - pad, my + 1, line);
+		pie_BoxFill(x0, my - 2, x0 + 4, my + 3, tick);
+		pie_BoxFill(tx - pad + 2, my - 1, tx - pad + 5, my + 2, tick);
+	}
+	if (tx + tw + pad < x0 + w - 6)
+	{
+		pie_UniTransBoxFill(tx + tw + pad, my, x0 + w - 6, my + 1, line);
+		pie_BoxFill(x0 + w - 4, my - 2, x0 + w, my + 3, tick);
+		pie_BoxFill(tx + tw + pad - 5, my - 1, tx + tw + pad - 2, my + 2, tick);
+	}
+	text.render(tx, ty, colour);
 }
 
 // (4.12.) Menuefenster ohne Logo: mittig stellen und den Titel waagerecht oben hineinsetzen (statt senkrecht links daneben);

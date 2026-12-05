@@ -2767,7 +2767,7 @@ void addCampaignBaseForm()
 	botForm->id = FRONTEND_BOTFORM;
 
 	botForm->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		psWidget->setGeometry(FRONTEND_BOTFORM_WIDEX, FRONTEND_TOPFORM_WIDEY, 590, 460);
+		psWidget->setGeometry(FRONTEND_BOTFORM_WIDEX, FRONTEND_TOPFORM_WIDEY + 30, 590, 430);   // MOD (Plan D): oben Platz fuer den Titel
 	}));
 }
 
@@ -2779,7 +2779,7 @@ void WzCampaignSelectorTitleUI::start()
 	WIDGET *psBotForm = widgGetFromID(psWScreen, FRONTEND_BOTFORM);
 	ASSERT(psBotForm != nullptr, "Unable to find FRONTEND_BOTFORM?");
 
-	addSideText(FRONTEND_SIDETEXT, FRONTEND_SIDEX, FRONTEND_TOPFORM_WIDEY, _("CAMPAIGNS"));
+	addMenuTitleRect(widgGetFromID(psWScreen, FRONTEND_BACKDROP), FRONTEND_BOTFORM_WIDEX, FRONTEND_TOPFORM_WIDEY, 590, 26, _("CAMPAIGNS"));   // MOD (Plan D): waagerecht ueber dem Fenster statt senkrecht daneben
 
 	auto weakSelf = std::weak_ptr<WzCampaignSelectorTitleUI>(std::dynamic_pointer_cast<WzCampaignSelectorTitleUI>(shared_from_this()));
 

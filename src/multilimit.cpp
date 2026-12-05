@@ -134,7 +134,8 @@ void WzMultiLimitTitleUI::start()
 	}
 
 	// TRANSLATORS: Sidetext of structure limits screen
-	addSideText(FRONTEND_SIDETEXT1, LIMITSX - 2, LIMITSY, _("LIMITS"));
+	// MOD (Plan D "UI-Stil Rest"): waagerecht ueber dem Fenster statt senkrecht daneben
+	addMenuTitleRect(widgGetFromID(psWScreen, FRONTEND_BACKDROP), LIMITSX, 2, LIMITSW, 26, _("LIMITS"));
 
 	auto limitsForm = std::make_shared<IntFormAnimated>(false);
 	widgGetFromID(psWScreen, FRONTEND_BACKDROP)->attach(limitsForm);
