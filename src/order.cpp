@@ -3677,6 +3677,9 @@ bool secondarySupported(const DROID *psDroid, SECONDARY_ORDER sec)
 
 	switch (sec)
 	{
+	case DSO_GROUP_RETREAT:   // MOD (06.12.): nur Commander
+		supported = psDroid->droidType == DROID_COMMAND;
+		break;
 	case DSO_ASSIGN_PRODUCTION:
 	case DSO_ASSIGN_CYBORG_PRODUCTION:
 	case DSO_ASSIGN_VTOL_PRODUCTION:
@@ -3796,6 +3799,11 @@ SECONDARY_STATE secondaryGetState(const DROID *psDroid, SECONDARY_ORDER sec, QUE
 {
 	// MOD (03.12., Punkt 24): die im WASD-Modus gesteuerte Einheit schiesst nur auf Tastendruck (Waffen 1..N) - nie von selbst
 	if (sec == DSO_ATTACK_LEVEL && mode == ModeImmediate && modwasdfire::suppressAuto(psDroid)) { return DSS_ALEV_NEVER; }
+	if (sec == DSO_GROUP_RETREAT)   // MOD (06.12.): eigenes Feld (secondaryOrder hat keine freien Bits mehr)
+	{
+		static const SECONDARY_STATE map[4] = { DSS_GRET_DIE, DSS_GRET_75, DSS_GRET_50, DSS_GRET_25 };
+		return map[std::min<unsigned>(psDroid->modGroupRetreat, 3u)];
+	}
 	uint32_t state = psDroid->secondaryOrder;
 
 	if (mode == ModeQueue)
@@ -3840,6 +3848,8 @@ SECONDARY_STATE secondaryGetState(const DROID *psDroid, SECONDARY_ORDER sec, QUE
 	case DSO_MINECLEAR:   // MOD
 		return (modmines::isFlail(psDroid) || modapc::isApc(psDroid) || modrail::isTrain(psDroid)) ? (SECONDARY_STATE)(state & DSS_MINECLEAR_MASK) : DSS_NONE;
 		break;
+	case DSO_GROUP_RETREAT:   // MOD (06.12.): oben behandelt
+		return DSS_NONE;
 	case DSO_HALTTYPE:
 		if (psDroid->order.type == DORDER_HOLD)
 		{
@@ -4162,6 +4172,12 @@ bool secondarySetState(DROID *psDroid, WorldObjectState& objState, SECONDARY_ORD
 	DROID		*psTransport;
 	DROID_ORDER     order;
 
+	if (sec == DSO_GROUP_RETREAT)   // MOD (06.12.): Commander-Gruppenrueckzug - eigenes Feld, sofort (Einzelspieler-Version)
+	{
+		psDroid->modGroupRetreat = State == DSS_GRET_75 ? 1 : (State == DSS_GRET_50 ? 2 : (State == DSS_GRET_25 ? 3 : 0));
+		psDroid->modGroupPeak = 0;   // ab jetzt neu zaehlen
+		return true;
+	}
 	CurrState = psDroid->secondaryOrder;
 	if (bMultiMessages && mode == ModeQueue)
 	{
@@ -4280,6 +4296,8 @@ bool secondarySetState(DROID *psDroid, WorldObjectState& objState, SECONDARY_ORD
 	case DSO_MINECLEAR:   // MOD
 		secondaryMask = DSS_MINECLEAR_MASK;
 		secondarySet = State & DSS_MINECLEAR_MASK;
+		break;
+	case DSO_GROUP_RETREAT:   // MOD (06.12.): oben behandelt
 		break;
 	case DSO_UNUSED:
 	case DSO_FIRE_DESIGNATOR:
@@ -4515,6 +4533,8 @@ bool secondarySetState(DROID *psDroid, WorldObjectState& objState, SECONDARY_ORD
 		}
 		break;
 	}
+	case DSO_GROUP_RETREAT:   // MOD (06.12.): oben behandelt
+		break;
 	case DSO_MINECLEAR:   // MOD: Minenraeumer-Walze an/aus (nur Minenraeumer - bei Kommandeuren ist das Bit eine Fabrik-Zuordnung)
 		if (modmines::isFlail(psDroid) || modapc::isApc(psDroid) || modrail::isTrain(psDroid))   // Schuetzenpanzer/Zug: Absitzen (modapc setzt das Bit danach zurueck)
 		{

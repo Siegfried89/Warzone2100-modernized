@@ -2525,6 +2525,8 @@ static nlohmann::ordered_json writeDroid(const DROID *d, bool onMission)
 	j["lastFrustratedTime"] = d->lastFrustratedTime;
 	j["resistance"] = d->resistance;
 	j["secondaryOrder"] = d->secondaryOrder;
+	if (d->modGroupRetreat != 0) { j["modGroupRetreat"] = d->modGroupRetreat; }   // MOD (06.12.): Commander-Gruppenrueckzug
+	if (d->modGroupPeak != 0) { j["modGroupPeak"] = d->modGroupPeak; }
 	j["action"] = static_cast<int>(d->action);
 	j["actionPos"] = writeVector2i(d->actionPos);
 	j["actionStarted"] = d->actionStarted;
@@ -2768,6 +2770,8 @@ static void readDroidPass1(GameWorld &world, const nlohmann::ordered_json &j, st
 	d->resistance = j.at("resistance").get<int>();
 	d->secondaryOrder = j.at("secondaryOrder").get<uint32_t>();
 	d->secondaryOrderPending = d->secondaryOrder;
+	d->modGroupRetreat = static_cast<uint8_t>(std::min<unsigned>(j.value("modGroupRetreat", 0u), 3u));   // MOD (06.12.)
+	d->modGroupPeak = static_cast<uint16_t>(j.value("modGroupPeak", 0u));
 	const int action = j.at("action").get<int>();
 	if (!validDroidAction(action))
 	{

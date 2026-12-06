@@ -108,7 +108,8 @@ enum SECONDARY_ORDER
 	DSO_ACCEPT_RETREP,				/**< Whether droids should retreat to this repair droid. */
 	DSO_ARTILLERY,					/**< MOD: Artillerie-Modus fuer Kanonen-Panzer (modarty). Used with DSS_ARTY_SET. */
 	DSO_FULLAUTO,					/**< MOD (17.11.): "Fully autonomous" (modauto). Used with DSS_FULLAUTO_SET. */
-	DSO_MINECLEAR					/**< MOD (17.11. 20:06): Minenraeumer-Walze dreht (modmines). Used with DSS_MINECLEAR_SET. */
+	DSO_MINECLEAR,					/**< MOD (17.11. 20:06): Minenraeumer-Walze dreht (modmines). Used with DSS_MINECLEAR_SET. */
+	DSO_GROUP_RETREAT				/**< MOD (Nutzer 06.12. 14:04): Commander - die ganze Gruppe zieht sich nach x % Verlusten zurueck (DROID::modGroupRetreat). Used with DSS_GRET_*. */
 };
 
 /** All associated secondary states of the secondary orders. */
@@ -140,6 +141,10 @@ enum SECONDARY_STATE
 	DSS_FIREDES_SET     = 0x800000,	/**< state referred to secondary order DSO_FIRE_DESIGNATOR. If set, the droid is set as a fire designator. */
 	DSS_ARTY_SET        = 0x20000000,	/**< MOD: state referred to secondary order DSO_ARTILLERY. If set, the cannons fire as artillery (modarty). */
 	DSS_FULLAUTO_SET    = 0x40000000,	/**< MOD: state referred to secondary order DSO_FULLAUTO. If set, the unit acts fully on its own (modauto). */
+	DSS_GRET_DIE        = 0x000004,	/**< MOD: DSO_GROUP_RETREAT - die Gruppe kaempft bis zuletzt ("Sieg oder Tod"); nicht in secondaryOrder, sondern DROID::modGroupRetreat */
+	DSS_GRET_75         = 0x000001,	/**< MOD: Rueckzug nach 75 % Verlusten */
+	DSS_GRET_50         = 0x000002,	/**< MOD: Rueckzug nach 50 % Verlusten */
+	DSS_GRET_25         = 0x000003,	/**< MOD: Rueckzug nach 25 % Verlusten */
 	DSS_MINECLEAR_SET   = 0x10000000,	/**< MOD: state referred to secondary order DSO_MINECLEAR (mine flail spinning). Shares bit 28 with the VTOL-factory assignment, which only command droids use - a mine flail is never a command droid. */
 };
 
@@ -159,6 +164,7 @@ enum SECONDARY_STATE
 #define DSS_RTL_MASK                0x380000
 #define DSS_PATROL_MASK             0x400000
 #define DSS_FIREDES_MASK            0x800000
+#define DSS_GRET_MASK               0x000007   // MOD (06.12.): nur fuer DSO_GROUP_RETREAT (eigenes Feld, nicht secondaryOrder)
 #define DSS_CIRCLE_MASK             0x400100
 #define DSS_ACCREP_MASK             0x000400
 #define DSS_ARTY_MASK               0x20000000   // MOD: Artillerie-Modus (modarty)

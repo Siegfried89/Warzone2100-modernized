@@ -186,6 +186,8 @@ struct DROID : public BASE_OBJECT
 	UDWORD          secondaryOrder;
 	uint32_t        secondaryOrderPending;          ///< What the secondary order will be, after synchronisation.
 	int             secondaryOrderPendingCount;     ///< Number of pending secondary order changes.
+	uint8_t         modGroupRetreat = 0;            ///< MOD (06.12.): Commander - Gruppenrueckzug (0 Sieg oder Tod, 1 = 75 %, 2 = 50 %, 3 = 25 % Verluste)
+	uint16_t        modGroupPeak = 0;               ///< MOD (06.12.): groesste Gruppenstaerke seit dem letzten Rueckzug (fuer die Verluste)
 
 	/* Action data */
 	DROID_ACTION    action;

@@ -9,7 +9,8 @@
  *  - "Update": die gewaehlte Flotte uebernimmt die aktuell gespeicherten Entwuerfe.
  *  - "Use in all games": die Entwuerfe der Flotte werden zu den gespeicherten Entwuerfen ALLER Spielarten (Kampagne, Gefecht,
  *    Mehrspieler) - sie stehen in jeder Fabrik bereit.
- *  - Umbenennen, Loeschen, Flotte als Favorit (Favoriten oben); Klick auf einen Entwurf = Favorit an/aus (Favoriten oben in ihrer Art).
+ *  - Umbenennen, Loeschen, Flotte als Favorit (Favoriten oben); Klick auf einen Entwurf waehlt ihn, der Knopf "Favourite" setzt den Stern
+ *    (06.12.; Favoriten oben in ihrer Art), Doppelklick bearbeitet.
  *  - Entwuerfe nach Art: Infanterie, Cyborgs/Combots, Panzer, Artillerie, Luft, Systeme.
  * Gespeichert in userdata/fleets.json. Rein lokal (Hauptmenue), beruehrt keinen Spielzustand.
  */
@@ -71,6 +72,7 @@ const char *const TAGS[] = {"mp", "campaign"};
 nlohmann::json s_doc;          // {"version":1, "active":"Name", "fleets":[{"name":..., "fav":bool, "designs":[...]}]}
 std::string s_info;
 std::vector<int> s_lineToDesign;   // Zeile -> Index in designs der gewaehlten Flotte
+int s_selDesign = -1;              // (Nutzer 06.12. 20:09) gewaehlter Entwurf (Klick waehlt nur, der Stern kommt vom Knopf "Favourite")
 
 // (04.12.) Rueckfrage, Papierkorb, Sicherungen
 enum AskKind { ASK_NONE = 0, ASK_DEL_FLEET, ASK_RESTORE };
@@ -323,7 +325,12 @@ void displayFleetLine(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 {
 	const int x0 = static_cast<int>(xOffset) + psWidget->x() - 6, y0 = static_cast<int>(yOffset) + psWidget->y();
 	const int x1 = x0 + psWidget->width() + 6, y1 = y0 + psWidget->height();
-	const bool sel = psWidget->id == s_selectedButton;
+	bool sel = psWidget->id == s_selectedButton;
+	if (psWidget->id >= ID_DESIGN && psWidget->id < ID_DESIGN + 200)   // (06.12.) gewaehlter Entwurf
+	{
+		const size_t line = psWidget->id - ID_DESIGN;
+		sel = line < s_lineToDesign.size() && s_lineToDesign[line] == s_selDesign;
+	}
 	const bool hover = static_cast<W_BUTTON *>(psWidget)->isMouseOverWidget();
 	if (sel || hover)
 	{
@@ -788,7 +795,7 @@ void WzFleetTitleUI::buildBody()
 		{ID_NEW, IC_NEW, _("New"), _("New fleet from starred designs")},
 		{ID_RENAME, IC_RENAME, _("Rename"), _("Rename fleet")},
 		{ID_UPDATE, IC_UPDATE, _("Update"), _("Take over starred designs")},
-		{ID_FAV, IC_STAR, _("Favourite"), _("Favourites come first")},
+		{ID_FAV, IC_STAR, _("Favourite"), _("Star the selected design (without a selected design: the fleet) - favourites come first")},
 		{ID_DEL, IC_DELETE, _("Delete"), _("Delete fleet")},
 		{ID_USE, IC_USE, _("Everywhere"), _("Use this fleet in every game mode")},
 		{ID_DESIGNER, IC_DESIGNER, _("Designer"), _("Unit designer")},
@@ -886,7 +893,7 @@ void WzFleetTitleUI::buildBody()
 		headLabel(form, ID_HEAD + 4, X + 52, fy, 60, astringf("%d / %d", page + 1, pages), WZCOL_TEXT_MEDIUM, font_regular, 22);
 		wzNamedButton(form, ID_NEXT, X + 112, fy - 2, 36, 24, "wz_right", _("Next page"), IC_RIGHT);
 	}
-	headLabel(form, ID_HEAD + 22, X + 170, fy, RW - 170, _("Click: favourite on/off - double-click: edit"), WZCOL_TEXT_MEDIUM, font_small, 22);
+	headLabel(form, ID_HEAD + 22, X + 170, fy, RW - 170, _("Click: select - double-click: edit - Favourite button: star"), WZCOL_TEXT_MEDIUM, font_small, 22);
 }
 
 // (Wunsch 24.11. 14:20 "Bei Doppelklick auf ein gespeichertes Design sollte es wieder in den Unit Designer gehen, falls man es noch
@@ -947,6 +954,7 @@ TITLECODE WzFleetTitleUI::run()
 	{
 		selected = static_cast<int>(id - ID_FLEET);
 		page = 0;
+		s_selDesign = -1;
 	}
 	else if (id >= ID_DESIGN && id < ID_DESIGN + 200)
 	{
@@ -959,8 +967,9 @@ TITLECODE WzFleetTitleUI::run()
 			const bool dbl = id == s_lastClickId && realTime - s_lastClickTime < 500;
 			s_lastClickId = id;
 			s_lastClickTime = realTime;
-			e["modFav"] = !e.value("modFav", false);   // beim Doppelklick schaltet der zweite Klick die Marke wieder zurueck
-			save();
+			// (Nutzer 06.12. 20:09 "der Favoritenstern setzte sich schon beim einmaligen Klicken zurueck, obwohl man klicken MUSS, um ein
+			// Modell zu bearbeiten - und es gibt schon einen extra Knopf dafuer"): Klick waehlt nur, der Stern kommt vom Knopf "Favourite"
+			s_selDesign = s_lineToDesign[line];
 			if (dbl)
 			{
 				s_lastClickId = 0;
@@ -999,7 +1008,16 @@ TITLECODE WzFleetTitleUI::run()
 	}
 	else if (!fleets().empty() && id == ID_FAV)
 	{
-		fleets()[selected]["fav"] = !fleets()[selected].value("fav", false);
+		nlohmann::json &designs = fleets()[selected]["designs"];
+		if (s_selDesign >= 0 && designs.is_array() && s_selDesign < static_cast<int>(designs.size()))
+		{
+			nlohmann::json &e = designs[static_cast<size_t>(s_selDesign)];   // (06.12.) gewaehlter Entwurf: Stern an/aus
+			e["modFav"] = !e.value("modFav", false);
+		}
+		else
+		{
+			fleets()[selected]["fav"] = !fleets()[selected].value("fav", false);
+		}
 		save();
 	}
 	else if (!fleets().empty() && id == ID_DEL)
