@@ -75,6 +75,7 @@
 #include "modterrain.h"
 #include "modcraterdecal.h"
 #include "modgrass.h"
+#include "moddebugmenu.h"
 #include "modspacemap.h"
 #include "keybind.h"
 #include "main.h"
@@ -3630,7 +3631,7 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 	const Vector3i dv = Vector3i(psStructure->pos.x, psStructure->pos.z, -(psStructure->pos.y));
 	bool bHitByElectronic = false;
 	bool defensive = false;
-	const FACTION *faction = getPlayerFaction(psStructure->player);
+	const FACTION *faction = moddebugmenu::displayFaction(psStructure);   // MOD (06.12.): Fraktions-Knopf der Test-Leiste
 	iIMDBaseShape *modBaseImd = psStructure->sDisplay.imd;
 	// (Wunsch 30.11. 21:37 "der Schacht im Untergrund hat nicht mehr den langen Aufzug", "nur der Schacht auf der Oberflaeche ist nur die
 	// Box"): wie in MF steht unten der Aufzug mit dem langen Foerderturm - das zweite Modell der Schacht-Werte (structureModel[1])
@@ -4146,7 +4147,7 @@ static bool renderWallSection(STRUCTURE *psStructure, const glm::mat4 &viewMatri
 	Vector3i			dv;
 	int				pieFlag, pieFlagData;
 	MAPTILE			*psTile = worldTile(gameWorld.map, psStructure->pos.x, psStructure->pos.y);
-	const FACTION *faction = getPlayerFaction(psStructure->player);
+	const FACTION *faction = moddebugmenu::displayFaction(psStructure);   // MOD (06.12.): Fraktions-Knopf der Test-Leiste
 
 	if (!psStructure->visibleForLocalDisplay())
 	{

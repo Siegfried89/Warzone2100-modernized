@@ -23,6 +23,9 @@ namespace modmines
 void tick();
 /// (Wunsch 17.11. 18:48) "Mit Shift sieht man alle Minen besser, weil sie ein gelbes Icon bekommen" - nur Anzeige
 void drawOverlay(const glm::mat4 &perspectiveViewMatrix);
+/// (Wunsch 06.12. 03:13 "Minen-Icons sollen ab jetzt so aussehen - kleiner und diese Farben", Bild MechCommander): kleiner orange
+/// leuchtender Punkt mit hellem Kern und dunkelbraunem Rand; r = Radius in Bildpunkten, alpha 0..1 (Shift-Anzeige und Minenfeld-Planung)
+void drawMineDot(float x, float y, float r, float alpha);
 void reset();
 /// (Wunsch 17.11. 19:36) Faehigkeit "Minen raeumen": gewaehlte Infanterie (sonst alle) geht zu den bekannten feindlichen Minen und
 /// entschaerft sie (Befehle laufen ueber ModeQueue = Mehrspieler-synchron); Rueckgabe: Anzahl losgeschickter Infanteristen

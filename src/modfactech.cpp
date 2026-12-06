@@ -14,6 +14,7 @@
 #include "lib/framework/wzstring.h"
 #include "lib/netplay/sync_debug.h"
 #include "stats.h"
+#include "template.h"
 #include "gamestate_harness.h"
 
 #include <cstring>
@@ -62,6 +63,33 @@ int infantryFaction(const BODY_STATS *b)
 	if (id.rfind("B1ProjectTrooper", 0) == 0) { return FACTION_PROJECT; }
 	return -1;
 }
+}
+
+int templateFaction(const DROID_TEMPLATE *psTempl)
+{
+	if (psTempl == nullptr) { return -1; }
+	const std::string id = psTempl->id.toUtf8();
+	const BODY_STATS *b = psTempl->getBodyStats();
+	const std::string bid = b != nullptr ? b->id.toUtf8() : std::string();
+	if (id.rfind("MF", 0) == 0 || bid.find("MF") != std::string::npos) { return FACTION_GROUP_MF; }
+	if (b != nullptr)
+	{
+		const int inf = infantryFaction(b);
+		if (inf >= 0) { return inf; }
+		const int bf = bodyFaction(b);
+		if (bf >= 0) { return bf; }
+		if (b->bodyClass.compare("Babas") == 0) { return FACTION_NORMAL; }   // Scav-Fahrzeuge (Jeep, Buggy, Bus ...)
+	}
+	struct Pre { const char *p; int f; };
+	static const Pre kPre[] = {
+		{"BaBa", FACTION_NORMAL}, {"Baba", FACTION_NORMAL}, {"Barba", FACTION_NORMAL}, {"Scav", FACTION_NORMAL},
+		{"CO-", FACTION_COLLECTIVE}, {"NX-", FACTION_NEXUS}, {"NP-", FACTION_NEW_PARADIGM}, {"Cyb", FACTION_PROJECT},
+	};
+	for (const Pre &e : kPre)
+	{
+		if (id.rfind(e.p, 0) == 0) { return e.f; }
+	}
+	return -1;
 }
 
 bool bodyAllowed(unsigned player, const BODY_STATS *psBody)

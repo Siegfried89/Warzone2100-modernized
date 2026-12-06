@@ -320,13 +320,26 @@ int clearMines(unsigned player)
 	return sent;
 }
 
+void drawMineDot(float x, float y, float r, float alpha)
+{
+	auto A = [alpha](int a) { return static_cast<uint8_t>(std::clamp(static_cast<float>(a) * alpha, 0.f, 255.f)); };
+	const float h = r * 2.6f;
+	pie_DrawSoftRoundedBox(x - h, y - h, x + h, y + h, pal_RGBA(255, 140, 40, A(62)), h, r * 2.f);                        // Lichthof
+	pie_DrawSoftRoundedBox(x - r - 1.2f, y - r - 1.2f, x + r + 1.2f, y + r + 1.2f, pal_RGBA(106, 50, 4, A(235)), r + 1.2f, 1.f);   // dunkler Rand
+	pie_DrawSoftRoundedBox(x - r, y - r, x + r, y + r, pal_RGBA(228, 150, 84, A(255)), r, 1.f);                         // Koerper
+	const float k = r * 0.62f;
+	pie_DrawSoftRoundedBox(x - k, y - k, x + k, y + k, pal_RGBA(255, 196, 122, A(255)), k, 1.f);                         // heller Kern
+	const float c = std::max(0.8f, r * 0.3f);
+	pie_DrawSoftRoundedBox(x - c, y - c - r * 0.1f, x + c, y + c - r * 0.1f, pal_RGBA(255, 236, 170, A(255)), c, 1.f);   // Glanz
+}
+
 void drawOverlay(const glm::mat4 &m)
 {
 	if (selectedPlayer >= MAX_PLAYERS || !(keyDown(KEY_LSHIFT) || keyDown(KEY_RSHIFT))) { return; }
 	const STRUCTURE_STATS *ms = mineStats();
 	if (ms == nullptr) { return; }
 	const float sc = modui::uiScale();
-	const float r = 8.f * sc;
+	const float r = 3.4f * sc;   // (06.12.) klein wie in MechCommander (vorher 8)
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 	{
 		for (const STRUCTURE *s : gameWorld.objects.structures[p])
@@ -337,18 +350,7 @@ void drawOverlay(const glm::mat4 &m)
 			Vector2i sp(0, 0);
 			if (pie_RotateProjectWithPerspective(&pos, m, &sp) <= 0) { continue; }
 			const float x = static_cast<float>(sp.x), y = static_cast<float>(sp.y);
-			// gelbes Warnzeichen: weicher Lichthof, gelbe Scheibe mit dunklem Rand, schwarze Mine (Kreis mit vier Zuendstiften)
-			pie_DrawSoftRoundedBox(x - r * 2.2f, y - r * 2.2f, x + r * 2.2f, y + r * 2.2f, pal_RGBA(255, 220, 40, 60), r * 2.2f, r * 1.4f);
-			pie_DrawSoftRoundedBox(x - r - 1.5f, y - r - 1.5f, x + r + 1.5f, y + r + 1.5f, pal_RGBA(40, 30, 0, 230), r + 1.5f, 1.2f);
-			pie_DrawSoftRoundedBox(x - r, y - r, x + r, y + r, pal_RGBA(255, 214, 30, 255), r, 1.2f);
-			const float k = r * 0.42f;
-			pie_DrawSoftRoundedBox(x - k, y - k, x + k, y + k, pal_RGBA(25, 22, 10, 255), k, 1.f);
-			for (int i = 0; i < 4; ++i)
-			{
-				const float a = static_cast<float>(i) * 1.5707963f + 0.785398f;
-				const float cx = x + std::cos(a) * k * 1.45f, cy = y + std::sin(a) * k * 1.45f;
-				pie_DrawSoftRoundedBoxRotated(cx, cy, k * 0.9f, std::max(1.5f, k * 0.38f), a, pal_RGBA(25, 22, 10, 255), 1.f, 1.f);
-			}
+			drawMineDot(x, y, r, 1.f);
 		}
 	}
 }
