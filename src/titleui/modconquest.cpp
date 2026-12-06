@@ -3015,7 +3015,14 @@ void spawnArmyUnits(const Army &a, unsigned player)
 	if (c.x < 0) { return; }
 	const std::vector<const modcqunits::Design *> list = modcqunits::armyDesigns(a.type);
 	if (list.empty()) { debug(LOG_INFO, "Eroberungskarte: %s - noch kein Entwurf frei", armyName(a).c_str()); return; }
-	const int n = armyUnits(a);
+	// (Wunsch 06.12. "man startet mit vielen davon"): dazu Mannschafts-Lkw (ScavAPCNexus, 8 Infanteristen - modapc besetzt sie beim Bau)
+	DROID_TEMPLATE *crewTruck = nullptr;
+	enumerateTemplates(static_cast<int>(player), [&](DROID_TEMPLATE *t) {
+		if (t != nullptr && t->asParts[COMP_BODY] < asBodyStats.size() && asBodyStats[t->asParts[COMP_BODY]].id.startsWith("ScavAPCNexus")) { crewTruck = t; return false; }
+		return true;
+	});
+	const int trucks = crewTruck != nullptr ? std::clamp(2 + a.size, 3, 6) : 0;
+	const int n = armyUnits(a) + trucks;
 	int placed = 0, ring = 3;
 	const bool oldMulti = bMultiMessages;
 	bMultiMessages = false;
@@ -3029,9 +3036,13 @@ void spawnArmyUnits(const Army &a, unsigned player)
 		if (tx < 2 || ty < 2 || tx >= gameWorld.map.width - 2 || ty >= gameWorld.map.height - 2) { continue; }
 		if (fpathBlockingTile(gameWorld.map, tx, ty, PROPULSION_TYPE_WHEELED) || TileHasStructure(mapTile(gameWorld.map, tx, ty)) || TileHasFeature(mapTile(gameWorld.map, tx, ty))) { continue; }
 		if ((k & 1) != 0) { continue; }
-		const modcqunits::Design &dsg = *list[static_cast<size_t>(placed) % list.size()];
 		DROID_TEMPLATE tmpl;
-		if (!modcqunits::buildTemplate(dsg, tmpl) || !intValidTemplate(&tmpl, tmpl.name.toUtf8().c_str(), false, static_cast<int>(player))) { ++placed; continue; }
+		if (placed < trucks) { tmpl = *crewTruck; }   // zuerst die Mannschafts-Lkw, am naechsten am Hauptquartier
+		else
+		{
+			const modcqunits::Design &dsg = *list[static_cast<size_t>(placed - trucks) % list.size()];
+			if (!modcqunits::buildTemplate(dsg, tmpl) || !intValidTemplate(&tmpl, tmpl.name.toUtf8().c_str(), false, static_cast<int>(player))) { ++placed; continue; }
+		}
 		DROID *d = buildDroid(gameWorld, &tmpl, static_cast<UDWORD>(world_coord(tx) + TILE_UNITS / 2), static_cast<UDWORD>(world_coord(ty) + TILE_UNITS / 2), player, false, nullptr, Rotation(static_cast<uint16_t>(iAtan2(tx - c.x, ty - c.y)), 0, 0));
 		if (d != nullptr) { addDroid(d, gameWorld.objects.droids); }
 		++placed;

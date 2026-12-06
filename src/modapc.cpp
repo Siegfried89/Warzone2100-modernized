@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "lib/framework/frame.h"
@@ -19,6 +20,12 @@
 #include "modlayer.h"
 #include "modoil.h"
 #include "modrail.h"
+#include "modfactech.h"
+#include "multiplay.h"
+#include "objmem.h"
+#include "template.h"
+#include "lib/netplay/netplay.h"
+#include "lib/netplay/sync_debug.h"
 #include "order.h"
 #include "orderdef.h"
 #include "stats.h"
@@ -81,6 +88,31 @@ Vector3i seatPos(const DROID *apc, int k)
 	return Vector3i(apc->pos.x + (rx * right - fx * back) / 1024, apc->pos.y + (ry * right - fy * back) / 1024, apc->pos.z + 9);
 }
 
+// (Wunsch 06.12. "Mannschaftstransporter (gelbe Trucks mit Box, 8 Infanterie) starten voll beladen"): ein neuer Mannschafts-Lkw
+// (Rumpf ScavAPCNexus - aus der Fabrik, vom Skript oder aus der Test-Leiste) kommt gleich mit voller Besatzung: Infanterie der Fraktion
+// seines Spielers (sonst irgendeine), sitzt sofort im Laderaum. Nur in den ersten Sekunden nach dem Bau (nach dem Laden eines Spielstands
+// sind alle Lkw aelter - keine doppelte Besatzung).
+bool isCrewTruck(const DROID *d)
+{
+	const BODY_STATS *b = d != nullptr ? d->getBodyStats() : nullptr;
+	return b != nullptr && b->id.startsWith("ScavAPCNexus");
+}
+
+std::unordered_set<uint32_t> s_crewed;   // schon besetzte neue Lkw (nur fuer die ersten Sekunden)
+
+const DROID_TEMPLATE *crewTemplate(unsigned player)
+{
+	const int fac = static_cast<int>(NetPlay.players[player].faction);
+	DROID_TEMPLATE *any = nullptr, *own = nullptr;
+	enumerateTemplates(static_cast<int>(player), [&](DROID_TEMPLATE *t) {
+		if (t == nullptr || t->droidType != DROID_PERSON) { return true; }
+		if (any == nullptr) { any = t; }
+		if (modfactech::templateFaction(t) == fac) { own = t; return false; }
+		return true;
+	});
+	return own != nullptr ? own : any;
+}
+
 void dismount(DROID *d, const DROID *apc, int k)
 {
 	s_seat.erase(d->id);
@@ -139,6 +171,40 @@ int load(const DROID *apc)
 
 void tick()
 {
+	// (06.12.) neue Mannschafts-Lkw besetzen (erst sammeln, dann bauen: nicht in die Liste schreiben, waehrend sie durchlaufen wird)
+	std::vector<DROID *> newTrucks;
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		for (DROID *apc : gameWorld.objects.droids[p])
+		{
+			if (apc->died || !isCrewTruck(apc) || gameTime - apc->born > 1500 || s_crewed.count(apc->id) != 0) { continue; }
+			newTrucks.push_back(apc);
+		}
+	}
+	for (DROID *apc : newTrucks)
+	{
+		s_crewed.insert(apc->id);
+		const DROID_TEMPLATE *t = crewTemplate(apc->player);
+		if (t == nullptr) { continue; }
+		std::vector<uint32_t> &crew = s_load[apc->id];
+		const bool oldMulti = bMultiMessages;
+		bMultiMessages = false;
+		for (int k = static_cast<int>(crew.size()); k < capacity(apc); ++k)
+		{
+			const Vector3i sp = seatPos(apc, k);
+			DROID *d = buildDroid(gameWorld, const_cast<DROID_TEMPLATE *>(t), static_cast<UDWORD>(sp.x), static_cast<UDWORD>(sp.y), apc->player, false, nullptr, apc->rot);
+			if (d == nullptr) { break; }
+			addDroid(d, gameWorld.objects.droids);
+			d->selected = false;
+			d->flags.set(OBJECT_FLAG_UNSELECTABLE, true);
+			modlayer::assignLayer(d, modlayer::layerOf(apc));
+			s_seat[d->id] = apc->id;
+			crew.push_back(d->id);
+		}
+		bMultiMessages = oldMulti;
+		syncDebug("modapc: crew truck %u filled (%zu)", apc->id, crew.size());
+	}
+	if (s_crewed.size() > 256) { s_crewed.clear(); }
 	// Transporter suchen: Absitz-Wunsch (Zweitbefehl-Bit), Einsteigen, Insassen mitfuehren
 	std::vector<uint32_t> liveApcs;
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
@@ -231,6 +297,7 @@ void reset()
 {
 	s_load.clear();
 	s_seat.clear();
+	s_crewed.clear();
 }
 
 void saveFull(std::vector<int64_t> &out)
