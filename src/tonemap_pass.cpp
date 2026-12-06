@@ -32,6 +32,7 @@
 
 #include "lib/framework/frame.h"
 #include "modheathaze.h"
+#include "modcolorgrade.h"
 #include "lib/ivis_opengl/gfx_pipelines.h"
 
 namespace tonemap_pass
@@ -52,6 +53,7 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 	constants.tonemapKnee = 0.75f;
 	constants.encodeOutput = gfx_api::context::get().linearLightingEnabled() ? 1.f : 0.f;
 	modheathaze::uniforms(constants.hazeParams, constants.hazeSources);   // MOD (06.12.): Hitzeflimmern
+	modcolorgrade::uniform(constants.gradeParams);                         // MOD (06.12.): Farbabstimmung je Gelaende
 	gfx_api::abstract_texture* bloom = nullptr;
 	if (passCtx.readCount() == 2)
 	{
