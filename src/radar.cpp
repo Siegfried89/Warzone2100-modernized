@@ -895,7 +895,10 @@ static void setViewingWindow(const WorldMapState& mapState)
 static void DrawRadarExtras(const glm::mat4 &modelViewProjectionMatrix)
 {
 	pie_DrawViewingWindow(modelViewProjectionMatrix);
-	RenderWindowFrame(FRAME_RADAR, -1, -1, radarWidth + 2, radarHeight + 2, modelViewProjectionMatrix);
+	if (rotateRadar)   // MOD (06.12.): sonst traegt die eigene Einfassung (modDrawRadarFrame) - die alten WZ-Eckbilder stoerten dort
+	{
+		RenderWindowFrame(FRAME_RADAR, -1, -1, radarWidth + 2, radarHeight + 2, modelViewProjectionMatrix);
+	}
 }
 
 /** Does a screen coordinate lie within the radar area? */

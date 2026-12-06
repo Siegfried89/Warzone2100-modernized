@@ -146,12 +146,13 @@ inline void panel(int x0, int y0, int x1, int y1)
 	fillBox(x0 + c + 1, y0 + 1, x1 - 1, y0 + 2, pal_RGBA(150, 205, 255, 44));   // Glaslicht innen oben
 	fillBox(x0 + 1, y0 + c + 1, x0 + 2, y1 - 1, pal_RGBA(150, 205, 255, 18));   // ... und links
 	chamferEdge(x0, y0, x1, y1, c, COL_EDGE);
-	// Akzent: leuchtende Linie oben links (mit Lichthof) und kurzer Gegenstrich unten rechts
-	const int al = std::clamp(w / 3, 10, 120);
+	// Akzent: leuchtende Linie oben links (mit Lichthof) und kurzer Gegenstrich unten rechts - nicht an kleinen Teilen (Schieber usw.)
+	if (w < 40 || h < 16) { return; }
+	const int al = std::clamp(w / 3, 10, std::min(120, w - 2 * c - 12));
 	fillBox(x0 + c + 3, y0 - 1, x0 + c + 3 + al, y0 + 1, COL_GLOW);
 	fillBox(x0 + c + 3, y0 + 1, x0 + c + 3 + al, y0 + 2, withAlpha(COL_GLOW, 70));
 	fillBox(x0 + c + 3 + al, y0 - 1, x0 + c + 3 + al + std::max(4, al / 6), y0, withAlpha(COL_GLOW, 110));
-	const int bl = std::clamp(w / 8, 6, 40);
+	const int bl = std::clamp(w / 8, 6, std::min(40, w / 3));
 	fillBox(x1 - c - 3 - bl, y1 - 1, x1 - c - 3, y1 + 1, withAlpha(COL_GLOW, 190));
 }
 
