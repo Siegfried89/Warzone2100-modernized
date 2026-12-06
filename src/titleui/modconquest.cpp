@@ -2944,16 +2944,17 @@ void applySetupTerritory()
 
 // Info-Fenster oben rechts im Kartenbild; mit Knopf "Angreifen" darunter, wenn ein fremder Sektor gewaehlt ist
 struct PanelRect { float x0, y0, x1, y1, bx0, by0, bx1, by1, ax0 = 0, ax1 = 0; };
-PanelRect infoPanel(const Layout &l, bool withButton)
+PanelRect infoPanel(const Layout &l, bool withButton, bool demolishRow = false)
 {
 	PanelRect r;
 	const float pw = std::max(300.f, static_cast<float>(l.W) * 0.24f), lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 	const float bh = withButton ? lh + 22.f : 0.f;
-	const float ph = static_cast<float>(iV_GetTextLineSize(font_large)) + 5.f * lh + 30.f + bh;
+	const float dh = demolishRow ? lh + 18.f : 0.f;   // (06.12.) eigene Zeile fuer "Basis abreissen" ganz unten
+	const float ph = static_cast<float>(iV_GetTextLineSize(font_large)) + 5.f * lh + 30.f + bh + dh;
 	r.x0 = l.mx + l.mw - pw - 14.f; r.y0 = l.my + 14.f; r.x1 = r.x0 + pw; r.y1 = r.y0 + ph;
-	r.bx0 = r.x0 + 22.f; r.bx1 = r.x1 - 14.f; r.by1 = r.y1 - 10.f; r.by0 = r.by1 - (lh + 8.f);
+	r.bx0 = r.x0 + 22.f; r.bx1 = r.x1 - 14.f; r.by1 = r.y1 - dh - 10.f; r.by0 = r.by1 - (lh + 8.f);
 	r.ax1 = r.bx1; r.ax0 = r.bx0 + (r.bx1 - r.bx0) * 0.56f; r.bx1 = r.ax0 - 8.f;   // links selbst spielen, rechts abstrakt rechnen
-	const float phMax = static_cast<float>(iV_GetTextLineSize(font_large)) + 5.f * lh + 30.f + lh + 22.f;
+	const float phMax = static_cast<float>(iV_GetTextLineSize(font_large)) + 5.f * lh + 30.f + lh + 22.f + dh;
 	const Vector2f d = avoidFocus(l, r.x0, r.y0, r.x1, r.y0 + phMax, focusSectors(true));
 	r.x0 += d.x; r.x1 += d.x; r.bx0 += d.x; r.bx1 += d.x; r.ax0 += d.x; r.ax1 += d.x;
 	r.y0 += d.y; r.y1 += d.y; r.by0 += d.y; r.by1 += d.y;
@@ -3020,6 +3021,31 @@ BtnRect inspectButton(const PanelRect &pr)
 	const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 	const float w = std::max(150.f, static_cast<float>(iV_GetTextWidth(_("Inspect base"), font_regular_bold)) + 28.f);
 	return {pr.x1 - 12.f - w, pr.y0 + 10.f, pr.x1 - 12.f, pr.y0 + 10.f + lh + 8.f};
+}
+
+// (Nutzer 06.12. 21:45 "die Moeglichkeit, eigene Basen im Conquest-Modus abreissen zu koennen"): unter "Basis ansehen"; zweiter Klick
+// innerhalb von 4 s bestaetigt (das Hauptquartier laesst sich nicht abreissen)
+BtnRect demolishButton(const PanelRect &pr)
+{
+	const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
+	const float w = std::max(150.f, static_cast<float>(iV_GetTextWidth(_("Really demolish?"), font_regular_bold)) + 28.f);
+	return {pr.x1 - 14.f - w, pr.y1 - 10.f - (lh + 8.f), pr.x1 - 14.f, pr.y1 - 10.f};
+}
+int s_demolishAsk = -1;        // Sektor, dessen Abriss gerade nachgefragt wird
+UDWORD s_demolishAskAt = 0;
+bool canDemolish(int idx)
+{
+	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size()) || idx == s_d.hq[1]) { return false; }
+	const Sector &q = s_d.sectors[static_cast<size_t>(idx)];
+	return q.owner == 1 && q.baseOwner == 1 && (q.base || q.baseReady > 0.0);
+}
+/// hat das Info-Fenster des gewaehlten Sektors die Knopfzeile (wie im Zeichnen: Hauptquartier, Basis bauen, Hochhaeuser, Flotte, Sondermission)
+bool infoHasButtons(int idx)
+{
+	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size())) { return false; }
+	const Sector &q = s_d.sectors[static_cast<size_t>(idx)];
+	const bool ownBase = isBase(idx);
+	return (ownBase && canRaise(idx)) || (q.owner == 1 && !ownBase) || townUpgradable(idx) || (ownBase && navalBase(idx)) || idx == s_special.sector;
 }
 
 // Verbands-Zeichen im Sektor: bis zu 4 je Sektor (2 x 2)
@@ -4302,7 +4328,7 @@ bool titleReturn()
 
 struct WzConquestTitleUI::Texts
 {
-	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark, inspectBtn, hintLine, kindBtn[BK_COUNT], setupTitle, setupText, setupTog[4], setupBtn[2], forceHead[2], forceL[5], forceR[5], forceBar, reportHead, reportLine[5], reportOk, cardToggle, cardHead, cardText[12], saveTitle, saveRow[SAVE_SLOTS + 1], saveS[SAVE_SLOTS + 1], saveL[SAVE_SLOTS + 1], saveClose, lockHead, lockName[6], lockNeed[6];
+	WzText title, hint, btn[BTN_COUNT], infoName, infoLines[5], noData, attack, msg, res, timeBtn[4], alertTitle, alertText, alertText2, alertBtn[3], banner, autoBtn, armyBtn[3], raiseBtn[AT_COUNT], tokenMark, inspectBtn, demolishBtn, hintLine, kindBtn[BK_COUNT], setupTitle, setupText, setupTog[4], setupBtn[2], forceHead[2], forceL[5], forceR[5], forceBar, reportHead, reportLine[5], reportOk, cardToggle, cardHead, cardText[12], saveTitle, saveRow[SAVE_SLOTS + 1], saveS[SAVE_SLOTS + 1], saveL[SAVE_SLOTS + 1], saveClose, lockHead, lockName[6], lockNeed[6];
 };
 
 WzConquestTitleUI::WzConquestTitleUI() : texts(std::make_unique<Texts>())
@@ -4614,9 +4640,27 @@ TITLECODE WzConquestTitleUI::run()
 		const bool ownSel = selected >= 0 && selected < static_cast<int>(s_d.sectors.size()) && s_d.sectors[static_cast<size_t>(selected)].owner == 1;
 		if (hit < 0 && (s_selArmy >= 0 || ownSel))
 		{
-			const PanelRect pr = infoPanel(l, true);
+			const PanelRect pr = infoPanel(l, true, s_selArmy < 0 && ownSel && canDemolish(selected));   // (06.12.) mit Abriss-Zeile wie gezeichnet
 			if (x >= pr.x0 && x < pr.x1 && y >= pr.y0 && y < pr.y1)
 			{
+				if (s_selArmy < 0 && ownSel && canDemolish(selected) && inBtn(demolishButton(infoPanel(l, infoHasButtons(selected), true)), x, y))
+				{
+					if (s_demolishAsk != selected || realTime - s_demolishAskAt > 4000u)
+					{
+						s_demolishAsk = selected;
+						s_demolishAskAt = realTime;
+						return TITLECODE_CONTINUE;
+					}
+					Sector &q = s_d.sectors[static_cast<size_t>(selected)];
+					const std::string nm = gettext(BASE_NAME[std::clamp(q.kind, 0, BK_COUNT - 1)]);
+					q.base = false; q.baseReady = 0.0; q.townLv = 0; q.townReady = 0.0;
+					s_demolishAsk = -1;
+					syncResearchSlots();
+					saveState();
+					textsFor = -2;
+					showMsg(astringf(_("%s at %s demolished."), nm.c_str(), q.name.c_str()));
+					return TITLECODE_CONTINUE;
+				}
 				if (s_selArmy < 0 && ownSel && isBase(selected) && inBtn(inspectButton(pr), x, y))
 				{
 					// Basis in 3D ansehen (mit derselben Zoom-Einblendung wie vor einer Schlacht)
@@ -5789,7 +5833,7 @@ void WzConquestTitleUI::render()
 			else texts->infoLines[4].setText(WzString::fromUtf8(sectorStatus(info)), font_regular);
 		}
 		const bool canFleet = ownBase && navalBase(info);
-		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || canUpTown || canFleet || (special && info == selected));
+		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || canUpTown || canFleet || (special && info == selected), info == selected && canDemolish(info));
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 		const float px = pr.x0, py = pr.y0, ph = pr.y1 - pr.y0;
 		pie_DrawRoundedBox(px, py, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
@@ -5854,6 +5898,11 @@ void WzConquestTitleUI::render()
 		if (ownBase)
 		{
 			drawBtn(inspectButton(pr), _("Inspect base"), true, rgba(30, 60, 80, 235), rgba(60, 110, 140, 245), texts->inspectBtn, font_regular_bold);
+		}
+		if (info == selected && canDemolish(info))
+		{
+			const bool ask = s_demolishAsk == info && realTime - s_demolishAskAt <= 4000u;
+			drawBtn(demolishButton(pr), ask ? _("Really demolish?") : _("Demolish base"), true, ask ? rgba(110, 30, 24, 240) : rgba(70, 36, 30, 235), rgba(150, 50, 40, 245), texts->demolishBtn, font_regular_bold);
 		}
 		if (canFleet)
 		{
