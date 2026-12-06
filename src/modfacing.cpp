@@ -9,6 +9,7 @@
 #include "lib/framework/trig.h"
 #include "lib/gamelib/gtime.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
+#include "lib/ivis_opengl/piematrix.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/sound/audio.h"
 #include "lib/sound/audio_id.h"
@@ -17,12 +18,16 @@
 #include "console.h"
 #include "display.h"
 #include "display3d.h"
+#include "display3d_render_graph.h"
 #include "droid.h"
 #include "fpath.h"
 #include "geometry.h"
 #include "game_world.h"
+#include "map.h"
 #include "modcontrol.h"
+#include "modformation.h"
 #include "modrail.h"
+#include "modtactical.h"
 #include "move.h"
 #include "objmem.h"
 #include "order.h"
@@ -47,8 +52,6 @@ struct Pending
 	int vx = 0, vy = 0;
 	DROID_ORDER orderType = DORDER_NONE;    // Befehl beim Ausrichten (faehrt die Einheit, dreht sie erst nach der Ankunft)
 	Vector2i orderPos = Vector2i(0, 0);
-	bool awaitMove = false;                 // (26.11.) Rechtsklick-Ziehen: der Fahrbefehl kommt erst mit dem naechsten Spieltakt an
-	UDWORD since = 0;
 };
 std::unordered_map<uint32_t, Pending> s_pending;
 
@@ -155,6 +158,35 @@ void arrow(int x0, int y0, int x1, int y1, PIELIGHT c)
 		const double hy = y1 - uy * head + ux * head * 0.55 * s;
 		thickLine(x1, y1, static_cast<int>(std::lround(hx)), static_cast<int>(std::lround(hy)), c);
 	}
+}
+
+/// (06.12.) Verband, der beim Rechtsklick-Ziehen in Formation faehrt (wie orderSelectedLoc: keine Flieger, Transporter, Bohrfahrzeuge)
+std::vector<DROID *> dragMovers()
+{
+	std::vector<DROID *> v;
+	forSelected([&](DROID *d) { if (canTurn(d) && modformation::formationMover(d)) { v.push_back(d); } });
+	return v;
+}
+
+/// (Wunsch 06.12. "In Supreme Commander war der Drehpunkt ungeschickt - eine kleine Bewegung drehte viel zu stark"): Die Front zeigt vom
+/// Druckpunkt (= Mitte der Formation) zur Maus, aber erst ab gut einer Kachel Abstand - darunter bleibt die Fahrtrichtung. So schwenkt der
+/// Verband ruhig wie an einem langen Hebel statt um einen Punkt direkt unter dem Mauszeiger.
+constexpr int DRAG_LEVER = 160;   // Welteinheiten (Kachel = 128)
+
+int dragFacing()
+{
+	const Vector2i v = s_rCur - s_rWorld;
+	if (iHypot(v.x, v.y) >= DRAG_LEVER)
+	{
+		return calcDirection(s_rWorld.x, s_rWorld.y, s_rCur.x, s_rCur.y);
+	}
+	return modformation::autoDirection(dragMovers(), s_rWorld);
+}
+
+bool projectGround(int wx, int wy, Vector2i &out)
+{
+	const Vector3i pos(wx, map_Height(gameWorld.map, wx, wy), -wy);
+	return pie_RotateProjectWithPerspective(&pos, pie_GetInGame3DFrameContext().perspectiveViewMatrix, &out) > 0;
 }
 
 void stopDriving()
@@ -314,20 +346,10 @@ bool processRightDrag(bool overUi, bool rightClickOrders, const Vector2i &world)
 		{
 			return false;   // nur ein Klick: WZ gibt den Befehl wie gewohnt
 		}
-		// Fahrbefehl zum Druckpunkt, danach in Ziehrichtung drehen
-		orderSelectedLoc(selectedPlayer, static_cast<UDWORD>(std::max(0, s_rWorld.x)), static_cast<UDWORD>(std::max(0, s_rWorld.y)), false);
-		const int vx = s_rCur.x - s_rWorld.x, vy = s_rCur.y - s_rWorld.y;
-		const double len = std::sqrt(static_cast<double>(vx) * vx + static_cast<double>(vy) * vy);
-		if (len >= 24.0)
-		{
-			const int nx = static_cast<int>(std::lround(vx * 512.0 / len)), ny = static_cast<int>(std::lround(vy * 512.0 / len));
-			forSelected([&](DROID *d) {
-				if (!canTurn(d)) { return; }
-				request(d, false, nx, ny);
-				auto it = s_pending.find(d->id);
-				if (it != s_pending.end()) { it->second.awaitMove = true; it->second.since = gameTime; }
-			});
-		}
+		// (Wunsch 06.12., Supreme-Commander-Vorbild): Verband faehrt in Formation zum Druckpunkt, Front in Ziehrichtung - die Richtung
+		// reist mit dem Befehl (auf allen Rechnern gleich), die Einheiten drehen sich am Ziel selbst
+		orderSelectedLocFacing(selectedPlayer, static_cast<UDWORD>(std::max(0, s_rWorld.x)), static_cast<UDWORD>(std::max(0, s_rWorld.y)), false,
+		                       dragFacing());
 		assignDestTarget();
 		audio_PlayTrack(ID_SOUND_SELECT);
 		return true;
@@ -339,11 +361,35 @@ void draw()
 {
 	if (s_rArmed && s_rActive)
 	{
-		// (26.11.) Rechtsklick-Ziehen: Pfeil vom Zielpunkt in die Blickrichtung
+		// (06.12., Supreme-Commander-Vorbild) Vorschau am Zielort: an jedem Platz das taktische Symbol der Einheit, die dort ankommt, dazu ein
+		// Strich in Blickrichtung; der Pfeil in der Mitte zeigt die Front des Verbands
 		const PIELIGHT c = pal_RGBA(120, 255, 150, 235);
 		const PIELIGHT shadow = pal_RGBA(0, 0, 0, 160);
-		arrow(s_rPressX + 1, s_rPressY + 2, mouseX() + 1, mouseY() + 2, shadow);
-		arrow(s_rPressX, s_rPressY, mouseX(), mouseY(), c);
+		const std::vector<DROID *> movers = dragMovers();
+		const uint16_t dir = static_cast<uint16_t>(dragFacing());
+		const int form = movers.size() > 1 ? (modformation::moveForm() == modformation::FORM_COMPACT ? modformation::FORM_BLOCK : modformation::moveForm())
+		                                   : modformation::FORM_COMPACT;
+		const std::vector<Vector2i> slots = movers.size() > 1 ? modformation::layout(movers, s_rWorld, dir, form)
+		                                                      : std::vector<Vector2i>(movers.size(), s_rWorld);
+		const Vector2i fwd(iSinR(dir, 40), iCosR(dir, 40));
+		for (size_t i = 0; i < movers.size(); ++i)
+		{
+			Vector2i p0, p1;
+			if (!projectGround(slots[i].x, slots[i].y, p0)) { continue; }
+			if (projectGround(slots[i].x + fwd.x, slots[i].y + fwd.y, p1))
+			{
+				thickLine(p0.x, p0.y, p1.x, p1.y, shadow);
+				iV_Line(p0.x, p0.y, p1.x, p1.y, c);
+			}
+			modtactical::drawDroidSymbol(movers[i], static_cast<float>(p0.x), static_cast<float>(p0.y), 0.8f);
+		}
+		Vector2i a0, a1;
+		const Vector2i tip = s_rWorld + Vector2i(iSinR(dir, DRAG_LEVER), iCosR(dir, DRAG_LEVER));
+		if (projectGround(s_rWorld.x, s_rWorld.y, a0) && projectGround(tip.x, tip.y, a1))
+		{
+			arrow(a0.x + 1, a0.y + 2, a1.x + 1, a1.y + 2, shadow);
+			arrow(a0.x, a0.y, a1.x, a1.y, c);
+		}
 		return;
 	}
 	if (!s_armed || !s_active)
@@ -447,25 +493,6 @@ void tick()
 		{
 			it = s_pending.erase(it);
 			continue;
-		}
-		// (26.11.) Rechtsklick-Ziehen: auf den eigenen Fahrbefehl warten (hoechstens 3 s), dann gilt er als "der" Befehl
-		if (p.awaitMove)
-		{
-			if (d->order.type == DORDER_MOVE || d->order.type == DORDER_SCOUT)
-			{
-				it->second.awaitMove = false;
-				it->second.orderType = d->order.type;
-				it->second.orderPos = d->order.pos;
-			}
-			else if (gameTime - p.since < 3000)
-			{
-				++it;
-				continue;
-			}
-			else
-			{
-				it->second.awaitMove = false;
-			}
 		}
 		// neuer Befehl seit dem Ausrichten (nicht nur "angekommen") -> Ausrichten verworfen
 		if (!idleOrder(d->order.type) && (d->order.type != p.orderType || d->order.pos != p.orderPos))

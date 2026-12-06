@@ -16,8 +16,8 @@ namespace modfacing
 {
 /// display.cpp processMouseClickInput: true = die Maus gehoert gerade dem Ausrichten (kein Auswahlrahmen, kein Klick)
 bool processMouse(bool overUi, const Vector2i &world);
-/// (Wunsch 26.11.) Rechtsklick-Befehle: rechte Taste auf freiem Boden druecken und ziehen = Fahrbefehl zum Druckpunkt, danach drehen sich
-/// die Einheiten in die Ziehrichtung; true = die Maus gehoert gerade diesem Ziehen
+/// (Wunsch 26.11. / 06.12. Supreme-Commander-Vorbild) Rechtsklick-Ziehen: rechte Taste auf freiem Boden druecken und ziehen = Verband faehrt
+/// in Formation zum Druckpunkt, Front in Ziehrichtung, mit Vorschau der Plaetze; true = die Maus gehoert gerade diesem Ziehen
 bool processRightDrag(bool overUi, bool rightClickOrders, const Vector2i &world);
 /// display3d.cpp: Richtungspfeile waehrend des Ziehens
 void draw();

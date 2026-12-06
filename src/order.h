@@ -90,6 +90,9 @@ void orderDroidStatsTwoLocDirAdd(DROID *psDroid, DROID_ORDER order, STRUCTURE_ST
 
 /** \brief Sends an order with a location target to all selected droids. add = true queues the order. */
 void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, bool add);
+/// MOD (Wunsch 06.12., Supreme-Commander-Vorbild): wie orderSelectedLoc, aber der Verband kommt in der gewaehlten Formation mit der Front
+/// in Richtung facing an (Rechtsklick-Ziehen); facing < 0 = Fahrtrichtung
+void orderSelectedLocFacing(uint32_t player, uint32_t x, uint32_t y, bool add, int facing);
 
 /** \brief Sends an order with an object target to all selected droids. add = true queues the order. */
 void orderSelectedObj(UDWORD player, BASE_OBJECT *psObj);

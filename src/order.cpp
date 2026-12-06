@@ -34,6 +34,7 @@
 
 #include "objects.h"
 #include "order.h"
+#include "modformation.h"
 #include "modruin.h"
 #include "modfuel.h"
 #include "modicbm.h"
@@ -2833,6 +2834,11 @@ DROID_ORDER chooseOrderLoc(DROID *psDroid, UDWORD x, UDWORD y, bool altOrder)
  */
 void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, bool add)
 {
+	orderSelectedLocFacing(player, x, y, add, -1);
+}
+
+void orderSelectedLocFacing(uint32_t player, uint32_t x, uint32_t y, bool add, int facing)
+{
 	DROID_ORDER		order;
 
 	//if were in build select mode ignore all other clicking
@@ -2917,18 +2923,37 @@ void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, bool add)
 		}
 	}
 	std::vector<Vector2i> dest(todo.size(), Vector2i(x, y));
+	// MOD (Wunsch 06.12. "Formationen viel besser", Supreme-Commander-Vorbild): Fahrende Einheiten bilden einen Verband - gemeinsamer Anker
+	// (der Zielpunkt) und Front-Richtung reisen mit jedem Befehl; move.cpp fasst sie zu einer Formation zusammen (Tempo des Langsamsten,
+	// Vorauseilende warten, am Ziel drehen alle in die Front-Richtung).
+	std::vector<bool> grouped(todo.size(), false);
+	uint16_t groupDir = 0;
 	{
 		std::vector<size_t> movers;
 		for (size_t i = 0; i < todo.size(); ++i)
 		{
 			const DROID *d = todo[i].first;
-			if ((todo[i].second == DORDER_MOVE || todo[i].second == DORDER_SCOUT) && !d->isVtol() && !d->isTransporter()
-			    && !modlayerdig::isDrill(d))   // MOD (22.11.): Bohrfahrzeuge behalten das angeklickte Feld (Bohrziel, auch in einer Klippe)
+			// MOD (22.11.): Bohrfahrzeuge behalten das angeklickte Feld (Bohrziel, auch in einer Klippe)
+			if ((todo[i].second == DORDER_MOVE || todo[i].second == DORDER_SCOUT) && modformation::formationMover(d))
 			{
 				movers.push_back(i);
 			}
 		}
-		if (movers.size() > 1)
+		std::vector<DROID *> moverDroids;
+		for (size_t i : movers) { moverDroids.push_back(todo[i].first); }
+		if (!movers.empty() && (movers.size() > 1 || facing >= 0))
+		{
+			groupDir = facing >= 0 ? static_cast<uint16_t>(facing) : modformation::autoDirection(moverDroids, Vector2i(x, y));
+			for (size_t i : movers) { grouped[i] = true; }
+		}
+		const int form = modformation::moveForm();
+		if (movers.size() > 1 && (form != modformation::FORM_COMPACT || facing >= 0))
+		{
+			const std::vector<Vector2i> slots = modformation::layout(moverDroids, Vector2i(x, y), groupDir,
+			                                                         form == modformation::FORM_COMPACT ? modformation::FORM_BLOCK : form);
+			for (size_t k = 0; k < movers.size(); ++k) { dest[movers[k]] = slots[k]; }
+		}
+		else if (movers.size() > 1)
 		{
 			const Vector2i target(x, y);
 			std::stable_sort(movers.begin(), movers.end(), [&](size_t a, size_t b) {
@@ -2991,6 +3016,14 @@ void orderSelectedLoc(uint32_t player, uint32_t x, uint32_t y, bool add)
 		DROID *psCurr = todo[i].first;
 		order = todo[i].second;
 		const uint32_t ox = static_cast<uint32_t>(dest[i].x), oy = static_cast<uint32_t>(dest[i].y);
+		if (grouped[i])
+		{
+			DroidOrder go(order, dest[i]);
+			go.pos2 = Vector2i(std::max<int>(1, static_cast<int>(x)), std::max<int>(1, static_cast<int>(y)));   // Verbands-Anker (nie 0,0)
+			go.direction = groupDir;
+			sendDroidInfo(psCurr, go, add, currentOrderSource());
+			continue;
+		}
 		// see if the order can be added to the list
 		if (!(add && orderDroidLocAdd(psCurr, order, ox, oy)))
 		{
