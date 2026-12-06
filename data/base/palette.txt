@@ -12,15 +12,15 @@ e,16,24,ff	// menu background  (MOD 05.12. Plan D2: vorher 0,1,61)
 30,a0,c0,ff	// menu border  (MOD 05.12. Plan D2: vorher 0,15,f0)
 85,1,1,ff	// menu load border
 ff,ff,ff,ff	// cursor
-1,1,21,ff	// menu scores interior
-64,64,a0,ff	// menu separator
+8,c,14,ff	// menu scores interior  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 1,1,21,ff)
+2c,46,5e,ff	// menu separator  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 64,64,a0,ff)
 ff,ff,ff,ff	// text bright
 a0,cd,dc,ff	// text medium  (MOD 05.12. Plan D2 Standard-Design: hell petrol statt lila - vorher a0,a0,ff)
 50,96,af,ff	// text dark  (MOD 05.12. Plan D2: vorher 60,60,ff)
 1,1,1,ff	// score box border
-0,0,58,80	// score box
+a,12,1e,a0	// score box  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 0,0,58,80)
 cf,cf,cf,ff	// tooltip text
-0,0,80,ff	// unit select border
+30,a0,c0,ff	// unit select border  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 0,0,80,ff)
 ff,ff,ff,10	// unit select box
 0,1,61,0	// radar backgroudn
 ff,ff,ff,ff	// map outline ok
@@ -31,7 +31,7 @@ ff,23,0,ff	// menu score loss
 37,ef,6f,ff	// menu score destroyed
 16,5a,78,ff	// menu score built  (MOD 05.12. Plan D2 Standard-Design: Hervorhebung petrol statt knallblau - vorher 27,31,b9)
 eb,eb,13,ff	// menu score rank
-91,0,c3,ff	// frame border normal
+42,66,8a,ff	// frame border normal  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 91,0,c3,ff)
 c8,c8,c8,ff	// console text system
 ff,ff,ff,ff	// console text user
 ff,ff,0,ff	// console text ally
@@ -40,8 +40,8 @@ ff,0,0,ff	// console text enemy
 55,55,55,ff	// grey
 0,7f,0,ff	// map preview ai player
 1,1,1,ff	// menu shadow
-f,8,56,ff	// dark blue
-1c,9f,fb,ff	// light blue
+c,16,26,ff	// dark blue  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher f,8,56,ff)
+3c,b4,e6,ff	// light blue  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 1c,9f,fb,ff)
 50,ff,78,ff	// light green
 ff,50,50,ff	// light red
 32,a0,4b,ff	// blueprint planned
@@ -57,20 +57,20 @@ ff,b0,35,ff	// team2 - orange
 27,31,b9,ff	// team6 - blue
 d0,10,b0,ff	// team7 - pink
 20,d0,d0,ff	// team8 - cyan
-7f,7f,7f,ff	// default form background
-bf,bf,bf,ff	// default form text
-ff,ff,ff,ff	// default form light
-00,00,00,ff	// default form dark
-40,40,40,ff	// default form hilite
+12,1a,28,ff	// default form background  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 7f,7f,7f,ff)
+c8,d4,e0,ff	// default form text  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher bf,bf,bf,ff)
+42,66,8a,ff	// default form light  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher ff,ff,ff,ff)
+4,6,a,ff	// default form dark  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 00,00,00,ff)
+2a,40,58,ff	// default form hilite  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 40,40,40,ff)
 ff,0,0,ff	// default form cursor
-30,30,30,ff	// default form tip background
-bf,bf,bf,ff	// default form disabled
+c,12,1c,ff	// default form tip background  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 30,30,30,ff)
+6a,7a,8a,ff	// default form disabled  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher bf,bf,bf,ff)
 0,a4,0,ff	// design power form background
 cc,0,0,ff	// power bar
 cc,eb,13,ff	// action progress bar major
 55,0,0,ff	// action progress bar minor
 ff,ff,0,ff	// production run text
-0,20,40,ff	// production run background
+a,14,20,ff	// production run background  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 0,20,40,ff)
 0,0,0,18	// game loading bar background
 ff,0,ff,ff	// WZCOL_MAP_PREVIEW_HQ
 ff,ff,00,ff	// WZCOL_MAP_PREVIEW_OIL
@@ -95,7 +95,7 @@ ff,ff,f0,ff	// Seen this player before.
 b0,b0,ff,ff	// Server knows this player.
 0e,16,24,de	// Default filled GUI box colour  (MOD 05.12. Plan D2 Standard-Design: dunkles Marineblau wie die Menuefenster - 18.11. war 0c,16,86,d8, davor 10,10,80,96)
 1b,ff,5f,ff // Info messages text color
-10,10,80,bb	// Default notification box colour
+e,16,24,e6	// Default notification box colour  (MOD 06.12. ingame-UI ohne WZ-Blau: vorher 10,10,80,bb)
 b0,8f,5f,ff	// Arizona fog
 10,10,40,ff	// Urban fog
 b6,e1,ec,ff	// Rockie fog

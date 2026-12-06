@@ -43,6 +43,7 @@
 #include "lib/ivis_opengl/pieblitfunc.h"		// for boxfill
 #include "hci.h"
 #include "loadsave.h"
+#include "modfleetstyle.h"
 #include "multiplay.h"
 #include "game.h"
 #include "gamestate_capture.h"
@@ -1020,8 +1021,9 @@ static void displayLoadBanner(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 		col = WZCOL_MENU_LOAD_BORDER;
 	}
 
-	pie_BoxFill(x, y, x + psWidget->width(), y + psWidget->height(), col);
-	pie_BoxFill(x + 2, y + 2, x + psWidget->width() - 2, y + psWidget->height() - 2, WZCOL_MENU_BACKGROUND);
+	// MOD (06.12.): Kopfzeile als Mulde im Standard-Stil mit farbigem Akzent (gruen = Laden, rot = Speichern) statt des WZ-Rahmens
+	modfleet::well(x, y, x + psWidget->width(), y + psWidget->height());
+	pie_BoxFill(x + 6, y, x + 6 + std::max(20, psWidget->width() / 4), y + 2, col);
 }
 
 // ////////////////////////////////////////////////////////////////////////////

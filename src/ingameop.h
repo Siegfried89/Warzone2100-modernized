@@ -46,7 +46,7 @@ extern bool	InGameOpUp;
 // game options
 
 // initial options
-#define INTINGAMEOP_W			150
+#define INTINGAMEOP_W			190   // MOD (06.12.): breiter fuer die Mod-Knoepfe (vorher 150)
 #define INTINGAMEOP_H			148
 #define INTINGAMEOP_HS			112
 
@@ -58,15 +58,15 @@ extern bool	InGameOpUp;
 #define INTINGAMEOP2_X			((320-(INTINGAMEOP2_W/2))+D_W)
 #define INTINGAMEOP2_Y			((240-(INTINGAMEOP2_H/2))+D_H)
 
-#define INTINGAMEOPLINE_H		17
-#define INTINGAMEOPMARGIN_H		10
+#define INTINGAMEOPLINE_H		24    // MOD (06.12.): vorher 17
+#define INTINGAMEOPMARGIN_H		12    // MOD (06.12.): vorher 10
 #define INTINGAMEOPAUTO_H(nlines)	((nlines)*INTINGAMEOPLINE_H+INTINGAMEOPMARGIN_H*2)
 #define INTINGAMEOPAUTO_Y(nlines)	((240-(INTINGAMEOPAUTO_H(nlines)/2))+D_H)
 #define INTINGAMEOPAUTO_Y_LINE(line)	(((line)-1)*INTINGAMEOPLINE_H+INTINGAMEOPMARGIN_H)
 
 // Host quit confirmation.
-#define INTINGAMEOP3_W			150
-#define INTINGAMEOP3_H			65
+#define INTINGAMEOP3_W			INTINGAMEOP_W   // MOD (06.12.): wie das Spielmenue (vorher 150)
+#define INTINGAMEOP3_H			76   // MOD (06.12.): vorher 65
 #define INTINGAMEOP3_X			((320-(INTINGAMEOP3_W/2))+D_W)
 #define INTINGAMEOP3_Y			((240-(INTINGAMEOP3_H/2))+D_H)
 
@@ -80,7 +80,7 @@ extern bool	InGameOpUp;
 #define	INTINGAMEOP_OP_W		(INTINGAMEOP_W-10)
 #define	INTINGAMEOP4_OP_W		(INTINGAMEOP4_W-15)
 #define	INTINGAMEOP_SW_W		(INTINGAMEOP2_W - 15)
-#define	INTINGAMEOP_OP_H		15
+#define	INTINGAMEOP_OP_H		21    // MOD (06.12.): vorher 15
 
 enum
 {
@@ -110,7 +110,7 @@ enum
 #define INTINGAMEOP_2_X		10
 #define INTINGAMEOP_MID		160
 #define	INTINGAMEOP_1_Y		20
-#define	INTINGAMEOP_2_Y		40
+#define	INTINGAMEOP_2_Y		45   // MOD (06.12.): vorher 40 (hoehere Knoepfe)
 
 #define OPALIGN		(WBUT_PLAIN | WBUT_TXTCENTRE)
 

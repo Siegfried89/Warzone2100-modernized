@@ -216,7 +216,18 @@ static void handleTipActive()
 	}
 
 	/* Draw the tool tip */
-	iV_ShadowBox(tipRect.x(), tipRect.y(), tipRect.right(), tipRect.bottom(), 1, WZCOL_FORM_LIGHT, WZCOL_FORM_DARK, WZCOL_FORM_TIP_BACKGROUND);
+	// MOD (05.12. 23:40 "Durchkaemme das ganze Spiel nach diesen blauen WZ uis"): Hinweis im Standard-Fensterstil statt des
+	// WZ-Kastens mit hellem Rand - dunkle Graphit-Flaeche, stahlblaue Kante, leuchtender Strich links, weicher Schatten
+	{
+		const float x0 = static_cast<float>(tipRect.x()), y0 = static_cast<float>(tipRect.y());
+		const float x1 = static_cast<float>(tipRect.right()), y1 = static_cast<float>(tipRect.bottom());
+		pie_UniTransBoxFill(x0 + 3, y1, x1 + 2, y1 + 2, pal_RGBA(0, 0, 0, 90));
+		pie_UniTransBoxFill(x1, y0 + 3, x1 + 2, y1, pal_RGBA(0, 0, 0, 90));
+		pie_UniTransBoxFill(x0, y0, x1, y1, pal_RGBA(10, 15, 25, 242));
+		pie_UniTransBoxFill(x0 + 1, y0 + 1, x1 - 1, y0 + 2, pal_RGBA(150, 205, 255, 40));
+		iV_Box(tipRect.x(), tipRect.y(), tipRect.right() - 1, tipRect.bottom() - 1, pal_RGBA(64, 102, 138, 235));
+		pie_UniTransBoxFill(x0, y0 + 2, x0 + 2, y1 - 2, pal_RGBA(84, 206, 255, 255));
+	}
 
 	size_t n = 0;
 	for (auto &line: displayCache.wzTip)
