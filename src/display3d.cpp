@@ -3651,6 +3651,12 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 	MAPTILE *psTile = worldTile(gameWorld.map, psStructure->pos.x, psStructure->pos.y);
 
 	glm::mat4 modelMatrix = glm::translate(glm::vec3(dv)) * glm::rotate(UNDEG(-psStructure->rot.direction), glm::vec3(0.f, 1.f, 0.f));
+	// MOD (Nutzer 06.12. 18:54 "die Projektgebaeude ... etwa 75 % der Original-WZ-Groesse, damit sie auf das Niveau der Scav herabkommen"):
+	// Hauptgebaeude der WZ-Fraktionen kleiner (Module, Bauplatte und Tuerme mit); die Scav-Optik (Fraktion "Scavengers") bleibt wie sie war
+	if (psStructure->pStructureType->modDisplayScale != 1.f && faction != getFactionByID(FACTION_NORMAL))
+	{
+		modelMatrix = modelMatrix * glm::scale(glm::vec3(psStructure->pStructureType->modDisplayScale));
+	}
 
 	if (psStructure->pStructureType->type == REF_WALL || psStructure->pStructureType->type == REF_WALLCORNER
 	    || psStructure->pStructureType->type == REF_GATE)

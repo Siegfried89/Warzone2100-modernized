@@ -110,6 +110,7 @@ struct STRUCTURE_STATS : public BASE_STATS
 	STRUCTURE_TYPE type;            /* the type of structure */
 	STRUCT_STRENGTH strength;       /* strength against the weapon effects */
 	UDWORD baseWidth;               /*The width of the base in tiles*/
+	float modDisplayScale = 1.f;    ///< MOD (Nutzer 06.12. 18:54/19:00): Modellgroesse der WZ-Fraktionen (Projekt, NP, Kollektiv, Nexus) - die Scav-Optik bleibt 1
 	UDWORD baseBreadth;             /*The breadth of the base in tiles*/
 	UDWORD buildPoints;             /*The number of build points required to build the structure*/
 	UDWORD height;                  /*The height above/below the terrain - negative values denote below the terrain*/

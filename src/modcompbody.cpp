@@ -263,7 +263,7 @@ bool fromJson(const nlohmann::json &j, Def &d)
 		p.flip = std::clamp(e.value("flip", 0), 0, 7);
 		if (e.contains("stretch")) { p.stretch = glm::clamp(vec3(e["stretch"]), glm::vec3(0.25f), glm::vec3(4.f)); }
 		p.texFrom = e.value("tex", std::string());
-		p.paint = std::clamp(e.value("paint", -1), -1, 17);   // (05.12.) eigene Farbe
+		p.paint = std::clamp(e.value("paint", -1), -1, MOD_NUM_PLAYER_COLOURS - 1);   // (05.12.) eigene Farbe ((06.12.) auch klassische/Alien-Farben)
 		if (e.contains("fx")) { p.fx = fxFrom(e["fx"]); }       // (06.12.) Effekte
 		if (e.contains("cut") && e["cut"].is_array() && e["cut"].size() >= 4)   // (27.11.) Schnitt
 		{
@@ -355,7 +355,7 @@ bool fromJson(const nlohmann::json &j, Def &d)
 	{
 		for (size_t k = 0; k < j["mountPaint"].size() && k < d.mounts.size(); ++k)
 		{
-			if (j["mountPaint"][k].is_number_integer()) { d.mounts[k].paint = std::clamp(j["mountPaint"][k].get<int>(), -1, 17); }
+			if (j["mountPaint"][k].is_number_integer()) { d.mounts[k].paint = std::clamp(j["mountPaint"][k].get<int>(), -1, MOD_NUM_PLAYER_COLOURS - 1); }
 		}
 	}
 	if (j.contains("mountFx") && j["mountFx"].is_array())   // (06.12.) Effekte der Tuerme
@@ -373,7 +373,7 @@ bool fromJson(const nlohmann::json &j, Def &d)
 			dr.scale = std::clamp(e.value("scale", 1.f), 0.25f, 4.f);
 			dr.body = e.value("body", std::string());
 			dr.prop = e.value("prop", std::string());
-			dr.paint = std::clamp(e.value("paint", -1), -1, 17);
+			dr.paint = std::clamp(e.value("paint", -1), -1, MOD_NUM_PLAYER_COLOURS - 1);
 			if (e.contains("fx")) { dr.fx = fxFrom(e["fx"]); }
 			d.drives.push_back(dr);
 		}
@@ -473,6 +473,25 @@ void classify(BodyInfo &b, const std::string &cls, const std::string &model)
 	}
 	// (Wunsch 01.12. 18:46) Anbauteile (Duesentriebwerke, w/jetengine.py) ganz oben in der Liste
 	if (startsWith(id, "ModPart")) { b.source = "Anbauteile"; b.sourceRank = 0; b.group = "Triebwerke"; b.groupRank = 0; return; }
+	// (Nutzer 06.12. 18:22 "riesiger Klemmbausteinkatalog ohne Noppen") Bausteine (tools/modbricks/gen_bricks.py): eigener Reiter, Gruppe aus
+	// der Kennung "ModBrick<Gruppe>_..."
+	if (startsWith(id, "ModBrick"))
+	{
+		static const struct { const char *code; const char *group; } G[] = {
+			{ "St", "Steine" }, { "Ho", "Hohe Steine" }, { "Pl", "Platten" }, { "Gr", "Grundplatten" }, { "Sc", "Schr\xC3\xA4gen" },
+			{ "Si", "Steile Schr\xC3\xA4gen" }, { "Um", "Umgekehrte Schr\xC3\xA4gen" }, { "Fi", "Firste und Ecken" }, { "Gb", "Gebogene Schr\xC3\xA4gen" },
+			{ "Ke", "Keile" }, { "Bo", "B\xC3\xB6gen" }, { "Ru", "Runde Teile" }, { "Ko", "Kegel und Kuppeln" }, { "Pa", "Paneele" },
+			{ "Fe", "Fenster und T\xC3\xBCren" }, { "Za", "Z\xC3\xA4une und Gitter" }, { "Sa", "S\xC3\xA4ulen und Stangen" }, { "Te", "Technik-Balken" },
+			{ "Wi", "Winkel und Ecken" }, { "Ra", "R\xC3\xA4" "der" },
+		};
+		b.source = "Bausteine"; b.sourceRank = 1; b.group = "Bausteine"; b.groupRank = 99;
+		const std::string code = id.substr(8, 2);
+		for (size_t k = 0; k < sizeof(G) / sizeof(G[0]); ++k)
+		{
+			if (code == G[k].code) { b.group = G[k].group; b.groupRank = static_cast<int>(k); break; }
+		}
+		return;
+	}
 	if (startsWith(id, "B3MF"))
 	{
 		b.source = "Metal Fatigue"; b.sourceRank = 7;
@@ -545,13 +564,36 @@ unsigned jsonU(const nlohmann::json &e, const char *k)
 	return static_cast<unsigned>(std::max(0.0, it->get<double>()));
 }
 
+/// (06.12.) Namen mit Zahlen nach Zahlenwert ordnen (Bausteine: 1x2 vor 1x10)
+bool naturalLess(const std::string &x, const std::string &y)
+{
+	size_t i = 0, j = 0;
+	while (i < x.size() && j < y.size())
+	{
+		const bool dx = std::isdigit(static_cast<unsigned char>(x[i])) != 0, dy = std::isdigit(static_cast<unsigned char>(y[j])) != 0;
+		if (dx && dy)
+		{
+			size_t ie = i, je = j;
+			while (ie < x.size() && std::isdigit(static_cast<unsigned char>(x[ie]))) { ++ie; }
+			while (je < y.size() && std::isdigit(static_cast<unsigned char>(y[je]))) { ++je; }
+			const unsigned long vx = std::stoul(x.substr(i, std::min<size_t>(ie - i, 9))), vy = std::stoul(y.substr(j, std::min<size_t>(je - j, 9)));
+			if (vx != vy) { return vx < vy; }
+			i = ie; j = je;
+			continue;
+		}
+		if (x[i] != y[j]) { return x[i] < y[j]; }
+		++i; ++j;
+	}
+	return x.size() - i < y.size() - j;
+}
+
 void finishCatalog(Catalog &c)
 {
 	std::stable_sort(c.all.begin(), c.all.end(), [](const BodyInfo &a, const BodyInfo &b) {
 		if (a.sourceRank != b.sourceRank) { return a.sourceRank < b.sourceRank; }
 		if (a.group != b.group) { return a.groupRank != b.groupRank ? a.groupRank < b.groupRank : a.group < b.group; }
 		if (a.size != b.size) { return a.size < b.size; }
-		return a.name < b.name;
+		return naturalLess(a.name, b.name);   // (06.12.) "Stein 1x2" vor "Stein 1x10"
 	});
 	// dasselbe Modell nur einmal in der Liste (der baubare Eintrag zuerst)
 	std::map<const iIMDBaseShape *, size_t> seen;
