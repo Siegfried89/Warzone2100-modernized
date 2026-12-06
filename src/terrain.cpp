@@ -655,8 +655,19 @@ static TileDecalInfo getTileDecalInfo(WorldMapState& mapState, int i, int j)
 		static const int DX[8] = {0, 1, 0, -1, 1, 1, -1, -1};
 		static const int DY[8] = {-1, 0, 1, 0, -1, 1, 1, -1};
 		const unsigned char ownType = terrainType(tile);
+		// (Nutzer 06.12. 21:21 "so sollen die Strassen nicht aussehen ... im Classic Look sahen sie besser aus"): Strassen loesen sich nicht
+		// gepixelt auf - Bit 20 = saubere Kante aus der eigenen Deckkraft (Shader), keine Kanten-/Ecken-Bits
+		// - auch die Strassen-Enden (zerbroeckelte Stuecke mit anderer Bodenart direkt an einer Strasse)
+		bool cleanEdge = ownType == TER_ROAD && concreteTex < 0;
+		for (int k = 0; k < 4 && !cleanEdge && concreteTex < 0; k++)
+		{
+			const int ni = i + DX[k], nj = j + DY[k];
+			if (ni < 0 || nj < 0 || ni >= mapState.width || nj >= mapState.height) { continue; }
+			const MAPTILE *nt = mapTile(mapState, ni, nj);
+			cleanEdge = TILE_HAS_DECAL(nt) && terrainType(nt) == TER_ROAD;
+		}
 		int flags = 0;
-		for (int k = 0; k < 8; k++)
+		for (int k = 0; k < 8 && !cleanEdge; k++)
 		{
 			const int ni = i + DX[k], nj = j + DY[k];
 			if (ni < 0 || nj < 0 || ni >= mapState.width || nj >= mapState.height) { continue; }
@@ -665,7 +676,7 @@ static TileDecalInfo getTileDecalInfo(WorldMapState& mapState, int i, int j)
 			const bool otherKind = nDecal && concreteTex < 0 && terrainType(nt) != ownType && TileNumber_tile(nt->texture) != MOD_TILE_VOID && TileNumber_tile(nt->texture) != MOD_TILE_SPACEVOID;
 			if (!nDecal || otherKind) { flags |= 1 << k; }
 		}
-		info.decalNo |= ((flags & 15) << 24) | ((flags >> 4) << 16);
+		info.decalNo |= ((flags & 15) << 24) | ((flags >> 4) << 16) | (cleanEdge ? (1 << 20) : 0);
 	}
 	PIELIGHT grounds;
 	grounds.fromRGBA(groundsBytes[0], groundsBytes[1], groundsBytes[2], groundsBytes[3]);

@@ -263,7 +263,9 @@ vec4 main_medium() {
 	vec3 ground = getGround(0) + getGround(1) + getGround(2) + getGround(3);
 #ifdef NEWGL
 	vec4 decal = tile >= 0 ? texture2DArray(decalTex, vec3(uvDecal, float(tile & 0xFFFF)), WZ_MIP_LOAD_BIAS) : vec4(0.f);   // MOD (26.11.)
-	if (tile >= 0) { decal = modtAlpha(decal, float(tile & 0xFFFF), uvDecal, modtGx, modtGy); }   // (26.11.) gepixelte Deckkraft
+	// MOD (Nutzer 06.12. 21:21 "so sollen die Strassen nicht aussehen - die Kanten sind komplett mit Wuestenterrain verpixelt, im Classic Look sahen sie besser aus"): Strassen (Bit 20, terrain.cpp) mit sauberer Kante aus der eigenen Deckkraft statt gepixelter Aufloesung
+	if (tile >= 0 && ((tile >> 20) & 1) != 0) { decal.a = smoothstep(0.3, 0.7, decal.a); }
+	else if (tile >= 0) { decal = modtAlpha(decal, float(tile & 0xFFFF), uvDecal, modtGx, modtGy); }   // (26.11.) gepixelte Deckkraft
 	decal.a *= tile >= 0 ? modtDecalKeep(tile) : 1.0;
 #else
 	vec4 decal = tile >= 0 ? texture2DArray(decalTex, vec3(uvDecal, float(tile)), WZ_MIP_LOAD_BIAS) : vec4(0.f);

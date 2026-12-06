@@ -10,11 +10,13 @@
 #include "lib/ivis_opengl/ivisdef.h"
 #include "lib/gamelib/gtime.h"
 #include "lib/framework/physfs_ext.h"
+#include "lib/ivis_opengl/imd.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <map>
 #include <memory>
 
 namespace modcqbrief
@@ -512,6 +514,100 @@ void drawPix(const Pix &pc, float cx, float by, float px, PIELIGHT body, PIELIGH
 	}
 }
 
+// (Wunsch 06.12. "Basisgebaeude als gruenes Gitternetz") Anlagen als Drahtgitter des echten WZ-Bauwerks auf dem Gelaendegitter -
+// Kanten aus den Modell-Dreiecken, nur Rand- und Knickkanten (keine Diagonalen/Rundungs-Unterteilung) (sieht aus wie das gruene Gittermodell im WZ-Briefing)
+struct Wire
+{
+	std::vector<Vector3f> pts;
+	std::vector<std::pair<uint32_t, uint32_t>> edges;
+	float extent = 1.f, minY = 0.f;
+};
+
+const char *wireModelFor(Glyph g)
+{
+	switch (g)
+	{
+	case G_HQ: return "blhq.pie";
+	case G_BASE: return "blfact0.pie";
+	case G_LAB: return "blresch0.pie";
+	case G_AIRBASE: return "blvfact0.pie";
+	case G_SENSOR: return "blguardr.pie";
+	case G_FIRE: return "blhowmnt.pie";
+	case G_SAT: return "miupbase.pie";
+	case G_NUKE: return "blhardpt.pie";
+	default: return nullptr;   // Siedlungen, Staedte, Marinebasen: Piktogramm
+	}
+}
+
+const Wire *wireFor(const char *model)
+{
+	static std::map<std::string, Wire> cache;
+	static unsigned gen = 0;
+	if (modelCacheStale(gen)) { cache.clear(); }
+	auto it = cache.find(model);
+	if (it != cache.end()) { return it->second.edges.empty() ? nullptr : &it->second; }
+	Wire &w = cache[model];
+	const iIMDBaseShape *base = modelGet(WzString::fromUtf8(model));
+	const iIMDShape *shape = base ? base->displayModel() : nullptr;
+	if (shape == nullptr) { return nullptr; }
+	struct Tri { uint32_t a, b, c; Vector3f n; };
+	std::vector<Tri> tris;
+	for (const iIMDShape *imd = shape; imd != nullptr; imd = imd->next.get())
+	{
+		const uint32_t off = static_cast<uint32_t>(w.pts.size());
+		w.pts.insert(w.pts.end(), imd->points.begin(), imd->points.end());
+		for (const iIMDPoly &pl : imd->polys)
+		{
+			const uint32_t a = pl.pindex[0] + off, b = pl.pindex[1] + off, c = pl.pindex[2] + off;
+			if (a >= w.pts.size() || b >= w.pts.size() || c >= w.pts.size()) { continue; }
+			const Vector3f n = glm::cross(w.pts[b] - w.pts[a], w.pts[c] - w.pts[a]);
+			const float len = glm::length(n);
+			tris.push_back({a, b, c, len > 1e-6f ? n / len : Vector3f(0.f, 1.f, 0.f)});
+		}
+	}
+	if (w.pts.empty() || tris.empty()) { return nullptr; }
+	std::map<std::pair<uint32_t, uint32_t>, std::vector<size_t>> edgeTris;
+	for (size_t t = 0; t < tris.size(); ++t)
+	{
+		const uint32_t v[3] = {tris[t].a, tris[t].b, tris[t].c};
+		for (int k = 0; k < 3; ++k)
+		{
+			const uint32_t p0 = v[k], p1 = v[(k + 1) % 3];
+			edgeTris[{std::min(p0, p1), std::max(p0, p1)}].push_back(t);
+		}
+	}
+	for (const auto &e : edgeTris)
+	{
+		const bool flatDiagonal = e.second.size() == 2 && glm::dot(tris[e.second[0]].n, tris[e.second[1]].n) > 0.94f;   // ebene/leicht gewoelbte Flaechen: nur Knickkanten
+		if (!flatDiagonal) { w.edges.push_back(e.first); }
+	}
+	float ext = 1.f, minY = w.pts[0].y;
+	for (const Vector3f &q : w.pts) { ext = std::max({ext, std::abs(q.x), std::abs(q.z)}); minY = std::min(minY, q.y); }
+	w.extent = ext; w.minY = minY;
+	return w.edges.empty() ? nullptr : &w;
+}
+
+/// Drahtgitter-Bauwerk auf dem Boden bei (u, v); halbe Breite hw in Gitter-Einheiten
+void drawWire(const Proj &p, const Wire &w, float u, float v, float hw, PIELIGHT c)
+{
+	const float fi = std::clamp(u, 0.f, 1.f) * N, fj = std::clamp(v, 0.f, 1.f) * N;
+	const int i0 = std::min(static_cast<int>(fi), N - 1), j0 = std::min(static_cast<int>(fj), N - 1);
+	const float ax = fi - static_cast<float>(i0), ay = fj - static_cast<float>(j0);
+	auto Y = [](int i, int j) { return s_grid.water[j][i] ? 0.f : s_grid.y[j][i]; };
+	const float gy = (Y(i0, j0) * (1 - ax) + Y(i0 + 1, j0) * ax) * (1 - ay) + (Y(i0, j0 + 1) * (1 - ax) + Y(i0 + 1, j0 + 1) * ax) * ay;
+	const float k = hw / w.extent, wx = u * 2.f - 1.f, wz = v * 2.f - 1.f;
+	std::vector<float> sx(w.pts.size()), sy(w.pts.size());
+	for (size_t i = 0; i < w.pts.size(); ++i)
+	{
+		float d;
+		p.at(wx + w.pts[i].x * k, gy + (w.pts[i].y - w.minY) * k, wz - w.pts[i].z * k, sx[i], sy[i], d);
+	}
+	std::vector<glm::ivec4> lines;
+	lines.reserve(w.edges.size());
+	for (const auto &e : w.edges) { lines.push_back(L(sx[e.first], sy[e.first], sx[e.second], sy[e.second])); }
+	iV_Lines(lines, c);
+}
+
 struct Placed { const Symbol *s; float u, v, dep; };
 
 void drawSymbol(const Proj &p, const Placed &pl, float sc)
@@ -566,6 +662,30 @@ void drawSymbol(const Proj &p, const Placed &pl, float sc)
 		ar.push_back(L(bx, by, bx - ux * hs - uy * hs * 0.6f, by - uy * hs + ux * hs * 0.6f));
 		ar.push_back(L(bx, by, bx - ux * hs + uy * hs * 0.6f, by - uy * hs - ux * hs * 0.6f));
 		iV_Lines(ar, withAlpha(c, 230));
+	}
+	// Anlagen: Drahtgitter des Bauwerks (eigene gruen, Feinde rot, sonstige in ihrer Farbe), Staerke-Balken darunter
+	if (s.installation)
+	{
+		const char *wm = wireModelFor(s.glyph);
+		const Wire *w = wm ? wireFor(wm) : nullptr;
+		if (w != nullptr)
+		{
+			PIELIGHT wc = s.colour;
+			if (s.frame == F_FRIEND) { wc = col(120, 255, 140, 255); }
+			else if (s.frame == F_HOSTILE) { wc = col(255, 72, 52, 255); }
+			int wa = 235;
+			if (s.unconfirmed) { wa = 110 + static_cast<int>(60.f * std::sin(static_cast<float>(realTime) / 260.f)); }
+			const float hw = 0.22f;
+			drawWire(p, *w, pl.u, pl.v, hw, withAlpha(wc, wa));
+			if (s.strength < 100)
+			{
+				const float bw = 9.f * sc, by = gy + 3.f * sc;
+				pie_UniTransBoxFill(gx - bw, by, gx + bw, by + 2.f * sc, col(30, 30, 30, 220));
+				const float f = std::clamp(static_cast<float>(s.strength) / 100.f, 0.f, 1.f);
+				pie_UniTransBoxFill(gx - bw, by, gx - bw + 2.f * bw * f, by + 2.f * sc, f > 0.5f ? col(90, 230, 90, 240) : (f > 0.25f ? col(240, 200, 60, 240) : col(240, 70, 50, 240)));
+			}
+			return;
+		}
 	}
 	// Mayday-Piktogramm(e) direkt auf dem Boden: eigene weiss, Feinde rot mit rotem Schein, sonstige in ihrer Farbe;
 	// Verbandsgroesse = Anzahl der Figuren (Kompanie 1, Regiment 2, Brigade/Division 3), nicht aufgeklaert = blass und flackernd
