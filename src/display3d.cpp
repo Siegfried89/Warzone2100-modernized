@@ -1562,6 +1562,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	avUpdateTiles(gameWorld.map);
 	emitProjectileLights(lightData);
 	emitUndergroundLights(lightData);
+	modguard::run("modminelights", [&] { modmines::emitLights(lightData); });   // MOD (06.12.): Minen-Leuchten auf dem Boden
 	wzPerfEnd(PERF_EFFECTS);
 
 	// The lightmap need to be ready at this point

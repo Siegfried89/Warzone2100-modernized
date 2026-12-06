@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: Minen (siehe modmines.h)
 #include "modmines.h"
+#include "lib/ivis_opengl/pielighting.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
@@ -320,11 +321,50 @@ int clearMines(unsigned player)
 	return sent;
 }
 
+float glowPulse()
+{
+	// weich: Sinus geglaettet (kein Blinken), langsam
+	const float t = static_cast<float>(realTime % 3200u) / 3200.f;
+	const float w = 0.5f - 0.5f * std::cos(t * 6.2831853f);
+	return w * w * (3.f - 2.f * w);
+}
+
+namespace
+{
+bool overlayWanted()
+{
+	return selectedPlayer < MAX_PLAYERS && (keyDown(KEY_LSHIFT) || keyDown(KEY_RSHIFT));
+}
+}
+
+void emitLights(LightingData &lightData)
+{
+	if (!overlayWanted()) { return; }
+	const STRUCTURE_STATS *ms = mineStats();
+	if (ms == nullptr) { return; }
+	const float pulse = glowPulse();
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		for (const STRUCTURE *s : gameWorld.objects.structures[p])
+		{
+			if (s == nullptr || s->died || s->pStructureType != ms || s->visible[selectedPlayer] == 0) { continue; }
+			if (modlayer::layerOf(s) != modlayer::current()) { continue; }
+			LIGHT light;
+			light.position = Vector3i(s->pos.x, map_Height(gameWorld.map, s->pos.x, s->pos.y) + 18, s->pos.y);
+			light.range = 190;                                 // ein kleiner Fleck (gut eine Kachel)
+			light.colour = pal_Colour(255, 140, 40);
+			light.intensity = 0.5f + 0.8f * pulse;
+			lightData.lights.push_back(light);
+		}
+	}
+}
+
 void drawMineDot(float x, float y, float r, float alpha)
 {
 	auto A = [alpha](int a) { return static_cast<uint8_t>(std::clamp(static_cast<float>(a) * alpha, 0.f, 255.f)); };
 	const float h = r * 2.6f;
-	pie_DrawSoftRoundedBox(x - h, y - h, x + h, y + h, pal_RGBA(255, 140, 40, A(62)), h, r * 2.f);                        // Lichthof
+	const float pu = glowPulse();
+	pie_DrawSoftRoundedBox(x - h, y - h, x + h, y + h, pal_RGBA(255, 140, 40, A(static_cast<int>(40.f + 50.f * pu))), h, r * 2.f);   // Lichthof (pulsiert weich)
 	pie_DrawSoftRoundedBox(x - r - 1.2f, y - r - 1.2f, x + r + 1.2f, y + r + 1.2f, pal_RGBA(106, 50, 4, A(235)), r + 1.2f, 1.f);   // dunkler Rand
 	pie_DrawSoftRoundedBox(x - r, y - r, x + r, y + r, pal_RGBA(228, 150, 84, A(255)), r, 1.f);                         // Koerper
 	const float k = r * 0.62f;
@@ -335,7 +375,7 @@ void drawMineDot(float x, float y, float r, float alpha)
 
 void drawOverlay(const glm::mat4 &m)
 {
-	if (selectedPlayer >= MAX_PLAYERS || !(keyDown(KEY_LSHIFT) || keyDown(KEY_RSHIFT))) { return; }
+	if (!overlayWanted()) { return; }
 	const STRUCTURE_STATS *ms = mineStats();
 	if (ms == nullptr) { return; }
 	const float sc = modui::uiScale();

@@ -248,6 +248,9 @@ bool s_shapeOpen = false;
 bool s_shapeAll = false;        // ganzer Rumpf statt des gewaehlten Teils
 int s_shapeStep = 1;            // 5 %, 10 %, 25 %
 std::vector<size_t> s_shapeBtns; // Indizes der Knoepfe des Form-Fensters in s_btns
+bool s_fxOpen = false;            // (06.12.) Effekte-Fenster (Leuchten, Pulsieren, Glas) - an der Stelle des Form-Fensters
+bool s_fxAll = false;             // Effekte fuer alle Teile
+std::vector<size_t> s_fxBtns;
 constexpr float SH_X = 172, SH_Y = 172, SH_W = 250, SH_H = 162;   // Form-Fenster (unten links in der Ansicht; (27.11.) hoeher: Schneiden)
 // MOD (Wunsch 27.11. 19:07 "die Moeglichkeit, die Textur von einem anderen Body zu nehmen ... der Knopf soll aufgeraeumt sein und keinen
 // zusaetzlichen Platz wegnehmen. Der Parts-Knopf rechts reagiert gar nicht - vielleicht koennen wir unter dem ein paar Funktionen
@@ -1562,8 +1565,10 @@ void paintSwatchDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 }
 void animShow(bool on);
 void alistShow(bool on);
+void fxShow(bool on);
 void shapeShow(bool on)
 {
+	if (on && s_fxOpen) { fxShow(false); }
 	if (on && s_partsOpen) { partsShow(false); }   // (27.11.) nur eines der beiden Fenster
 	if (on && s_animOpen) { animShow(false); }
 	if (on && s_alOpen) { alistShow(false); }
@@ -1573,6 +1578,7 @@ void shapeShow(bool on)
 
 void partsShow(bool on)
 {
+	if (on && s_fxOpen) { fxShow(false); }
 	if (on && s_shapeOpen) { shapeShow(false); }
 	if (on && s_animOpen) { animShow(false); }
 	if (on && s_alOpen) { alistShow(false); }
@@ -1583,12 +1589,86 @@ void partsShow(bool on)
 
 void animShow(bool on)
 {
+	if (on && s_fxOpen) { fxShow(false); }
 	if (on && s_shapeOpen) { shapeShow(false); }
 	if (on && s_partsOpen) { partsShow(false); }
 	if (on && s_alOpen) { alistShow(false); }
 	s_animOpen = on;
 	if (!on) { s_pivotEdit = false; s_parentPick = false; s_poseEdit = false; s_animPlay = -1; }
 	for (size_t k : s_animBtns) { if (k < s_btns.size()) { if (on) { s_btns[k].w->show(); } else { s_btns[k].w->hide(); } } }
+}
+
+// ---------------------------------------------------------------- (Wunsch 06.12.) Effekte: inneres Leuchten, Pulsieren, Glas
+void fxShow(bool on)
+{
+	if (on && s_shapeOpen) { shapeShow(false); }
+	if (on && s_partsOpen) { partsShow(false); }
+	if (on && s_animOpen) { animShow(false); }
+	if (on && s_alOpen) { alistShow(false); }
+	s_fxOpen = on;
+	for (size_t k : s_fxBtns) { if (k < s_btns.size()) { if (on) { s_btns[k].w->show(); } else { s_btns[k].w->hide(); } } }
+}
+
+struct FxCol { const char *name; float r, g, b; };
+constexpr int FX_COLS = 8;
+const FxCol kFxCols[FX_COLS] = {
+	{ "Romulan green", 0.06f, 1.f, 0.52f }, { "Belzaphar green", 0.02f, 0.65f, 0.45f }, { "Cyan", 0.24f, 0.86f, 1.f }, { "Blue", 0.3f, 0.55f, 1.f },
+	{ "Violet", 0.7f, 0.35f, 1.f }, { "Red", 1.f, 0.24f, 0.16f }, { "Orange", 1.f, 0.6f, 0.16f }, { "White", 1.f, 1.f, 0.94f },
+};
+
+/// Effekte der gewaehlten Ziele (Waffenplatz, Antrieb, Teile oder ganzer Rumpf); leer = nichts gewaehlt
+std::vector<modcompbody::Fx *> fxTargets(std::string *what = nullptr)
+{
+	std::vector<modcompbody::Fx *> out;
+	if (mountSelectedHF())
+	{
+		out.push_back(&s_def.mounts[static_cast<size_t>(s_selMount)].fx);
+		if (what) { *what = "weapon slot " + std::to_string(s_selMount + 1); }
+	}
+	else if (s_selDrive >= 0 && s_selDrive < static_cast<int>(s_def.drives.size()))
+	{
+		out.push_back(&s_def.drives[static_cast<size_t>(s_selDrive)].fx);
+		if (what) { *what = "drive " + std::to_string(s_selDrive + 1); }
+	}
+	else if (s_fxAll)
+	{
+		for (Part &p : s_def.parts) { out.push_back(&p.fx); }
+		if (what) { *what = "whole hull"; }
+	}
+	else
+	{
+		const std::vector<int> idx = selSet();
+		for (int k : idx) { out.push_back(&s_def.parts[static_cast<size_t>(k)].fx); }
+		if (what) { *what = idx.size() == 1 ? "part " + std::to_string(idx[0] + 1) : std::to_string(idx.size()) + " parts"; }
+	}
+	return out;
+}
+
+void fxEdit(const std::function<void(modcompbody::Fx &)> &f, const char *msg)
+{
+	std::string what;
+	const std::vector<modcompbody::Fx *> t = fxTargets(&what);
+	if (t.empty()) { setStatus(s_def.parts.empty() ? "Add a hull first." : "Select a part, drive or weapon slot first (or choose Whole hull).", true); return; }
+	for (modcompbody::Fx *x : t) { f(*x); }
+	s_dirty = true;
+	setStatus(what + ": " + msg);
+}
+
+/// Farbfeld der Leuchtfarbe (Nummer steht in der Beschriftung)
+void fxSwatchDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
+{
+	const W_BUTTON *b = static_cast<const W_BUTTON *>(psWidget);
+	const size_t bi = static_cast<size_t>(b->UserData);
+	if (bi >= s_btns.size()) { return; }
+	const int k = std::clamp(std::atoi(s_btns[bi].label.c_str()), 0, FX_COLS - 1);
+	const FxCol &cc = kFxCols[k];
+	const int x0 = static_cast<int>(xOffset) + psWidget->x(), y0 = static_cast<int>(yOffset) + psWidget->y();
+	const int x1 = x0 + psWidget->width() - 1, y1 = y0 + psWidget->height() - 1;
+	const std::vector<modcompbody::Fx *> t = fxTargets();
+	const bool chosen = !t.empty() && t[0]->glow > 0.f && glm::length(t[0]->color - glm::vec3(cc.r, cc.g, cc.b)) < 0.02f;
+	if (chosen) { pie_UniTransBoxFill(x0 - 2, y0 - 2, x1 + 2, y1 + 2, pal_RGBA(64, 220, 255, 90)); }
+	pie_BoxFill(x0, y0, x1, y1, pal_RGBA(static_cast<UBYTE>(cc.r * 255.f), static_cast<UBYTE>(cc.g * 255.f), static_cast<UBYTE>(cc.b * 255.f), 255));
+	iV_Box(x0, y0, x1, y1, chosen ? pal_RGBA(120, 240, 255, 255) : pal_RGBA(40, 70, 100, 255));
 }
 
 // ---------------------------------------------------------------- (27.11. 23:19) Animations-Liste
@@ -1602,6 +1682,7 @@ void alistRefresh()
 
 void alistShow(bool on)
 {
+	if (on && s_fxOpen) { fxShow(false); }
 	if (on && s_shapeOpen) { shapeShow(false); }
 	if (on && s_partsOpen) { partsShow(false); }
 	if (on && s_animOpen) { animShow(false); }
@@ -1782,7 +1863,7 @@ bool inShapePanel(int x, int y)
 	if (s_alOpen && x >= c.X(AL_X) && x <= c.X(AL_X + AL_W) && y >= c.Y(AL_Y) && y <= c.Y(AL_Y + AL_H)) { return true; }   // (27.11. 23:19) Animations-Liste
 	if (s_animOpen && x >= c.X(AM_X) && x <= c.X(AM_X + AM_W) && y >= c.Y(AM_Y) && y <= c.Y(AM_Y + AM_H)) { return true; }   // (27.11.) Animations-Fenster
 	if (s_partsOpen && x >= c.X(PM_X) && x <= c.X(PM_X + PM_W) && y >= c.Y(PM_Y) && y <= c.Y(PM_Y + PM_H)) { return true; }   // (27.11.) Parts-Fenster
-	if (!s_shapeOpen) { return false; }
+	if (!s_shapeOpen && !s_fxOpen) { return false; }
 	return x >= c.X(SH_X) && x <= c.X(SH_X + SH_W) && y >= c.Y(SH_Y) && y <= c.Y(SH_Y + SH_H);
 }
 
@@ -2135,8 +2216,10 @@ void drawBay(const Ctx &c)
 		const glm::mat4 pw = base * AW(static_cast<int>(i));
 		const iIMDShape *flipped = modcompbody::bakedShape(p);   // (27.11.) gespiegelt, umgefaerbt und/oder geschnitten
 		const int pteam = p.paint >= 0 ? p.paint : team;   // (05.12.) eigene Farbe des Teils
+		const bool fxOn = modcompbody::fxBegin(&p.fx, realTime);   // (06.12.) Leuchten/Pulsieren/Glas in der Vorschau
 		if (flipped != nullptr) { pie_Draw3DShape(flipped, 0, pteam, WZCOL_WHITE, pie_BUTTON, 0, pw * modcompbody::partMatrix(p, false), view); }
 		else { pie_Draw3DShape(b->model->displayModel(), 0, pteam, WZCOL_WHITE, pie_BUTTON, 0, pw * modcompbody::partMatrix(p), view); }
+		if (fxOn) { modcompbody::fxEnd(); }
 	}
 	// gewaehltes Teil: Rahmen ((27.11.) alle gewaehlten; das aktive pulsiert)
 	for (int fsel : (partSelected() ? selSet() : std::vector<int>()))
@@ -2194,7 +2277,9 @@ void drawBay(const Ctx &c)
 		const modcompbody::Drive &dr = s_def.drives[i];
 		const glm::mat4 dm = base * modcompbody::driveMatrix(dr);
 		const iIMDShape *sh = driveShape(dr);
+		const bool dfx = modcompbody::fxBegin(&dr.fx, realTime);
 		drawDrive(dr, dm, dr.paint >= 0 ? dr.paint : team, view);   // (30.11.) fester Antrieb oder gelber Platzhalter; (05.12.) eigene Farbe
+		if (dfx) { modcompbody::fxEnd(); }
 		const bool dsel = static_cast<int>(i) == s_selDrive;
 		Vector2i sp;
 		if (sh != nullptr && dsel)
@@ -2229,10 +2314,12 @@ void drawBay(const Ctx &c)
 		if (nt != nullptr)
 		{
 			const int mteam = m.paint >= 0 ? m.paint : team;   // (05.12.) eigene Farbe des Turms
+			const bool mfx = modcompbody::fxBegin(&m.fx, realTime);
 			pie_Draw3DShape(nt, 0, mteam, WZCOL_WHITE, pie_BUTTON, 0, mm, view);
 			glm::mat4 gm = mm;
 			if (!nt->connectors.empty()) { gm *= glm::translate(glm::mat4(1.f), glm::vec3(nt->connectors[0].xzy())); }
 			if (ng != nullptr) { pie_Draw3DShape(ng, 0, mteam, WZCOL_WHITE, pie_BUTTON, 0, gm, view); }
+			if (mfx) { modcompbody::fxEnd(); }
 		}
 		Vector2i sp;
 		if (!project(mbase, m.pos + glm::vec3(0.f, 3.f, 0.f), sp)) { continue; }
@@ -2447,6 +2534,32 @@ void drawScreen(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	}
 
 	drawBay(c);
+
+	// ---- (06.12.) Effekte-Fenster
+	if (s_fxOpen)
+	{
+		pie_UniTransBoxFill(c.X(SH_X), c.Y(SH_Y), c.X(SH_X + SH_W), c.Y(SH_Y + SH_H), pal_RGBA(6, 12, 28, 235));
+		groupFrame(c, SH_X, SH_Y, SH_W, SH_H, "EFFECTS");
+		std::string who;
+		const std::vector<modcompbody::Fx *> t = fxTargets(&who);
+		if (t.empty()) { who = "nothing selected"; }
+		wzText(fitW(who, c.L(SH_W - 128), TK_ROW, S), c.X(SH_X + 124), c.Y(SH_Y + 17), pal_RGBA(150, 195, 225, 230), TK_ROW, S);
+		static const char *names[3] = { "Glow", "Pulse", "Glass" };
+		for (int r = 0; r < 3; ++r)
+		{
+			const float ry = SH_Y + 34 + (r == 2 ? 3 : r) * 18.f;
+			wzText(names[r], c.X(SH_X + 6), c.Y(ry + 2), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+			std::string v = "-";
+			if (!t.empty())
+			{
+				const float val = r == 0 ? t[0]->glow : (r == 1 ? t[0]->pulse : t[0]->glass);
+				v = std::to_string(static_cast<int>(std::lround(val * 100.f))) + " %";
+			}
+			wzText(v, c.X(SH_X + 126) - textW(v, TK_ROW, S) / 2, c.Y(ry + 2), pal_RGBA(255, 226, 140, 255), TK_ROW, S);
+		}
+		wzText("Speed", c.X(SH_X + 6), c.Y(SH_Y + 72), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+		wzText("Colour", c.X(SH_X + 6), c.Y(SH_Y + 114), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+	}
 
 	// ---- (24.11.) Form-Fenster (die Knoepfe zeichnen sich selbst darueber)
 	if (s_shapeOpen)
@@ -2942,6 +3055,57 @@ void buildScreen()
 		s_shapeBtns.clear();
 		for (size_t k = first; k < s_btns.size(); ++k) { s_shapeBtns.push_back(k); }
 	}
+	// ---- (Wunsch 06.12.) Effekte-Fenster (anfangs verborgen; an der Stelle des Form-Fensters)
+	{
+		const size_t first = s_btns.size();
+		using modcompbody::Fx;
+		addBtn0(parent, SH_X + 4, SH_Y + 16, 44, 14, -1, "Part", "Effects for the selected part, drive or weapon slot", []() { s_fxAll = false; }, []() { return !s_fxAll; });
+		addBtn0(parent, SH_X + 50, SH_Y + 16, 70, 14, -1, "Whole hull", "Effects for all parts", []() { s_fxAll = true; }, []() { return s_fxAll; });
+		// Leuchten / Pulsieren / Glas in Zehnteln
+		struct Row { const char *minusTip, *plusTip; int which; };
+		static const Row rows[3] = {
+			{ "Less inner glow", "More inner glow (the part seems to shine softly from within)", 0 },
+			{ "Weaker pulse", "Stronger pulse of the glow", 1 },
+			{ "Less see-through", "More see-through, like glass", 2 },
+		};
+		for (int r = 0; r < 3; ++r)
+		{
+			const int w = rows[r].which;
+			const float ry = SH_Y + 34 + (r == 2 ? 3 : r) * 18.f;   // Glas eine Zeile tiefer (darueber die Pulsgeschwindigkeit)
+			auto step = [w](float d) {
+				fxEdit([w, d](Fx &f) {
+					float &v = w == 0 ? f.glow : (w == 1 ? f.pulse : f.glass);
+					v = std::clamp(std::round((v + d) * 10.f) / 10.f, 0.f, w == 2 ? 0.9f : 1.f);
+					if (w == 1 && f.pulse > 0.f && f.glow <= 0.f) { f.glow = 0.5f; }   // Pulsieren braucht Leuchten
+				}, w == 0 ? "inner glow" : (w == 1 ? "pulse" : "glass"));
+			};
+			addBtn0(parent, SH_X + 70, ry, 28, 16, -1, "-", rows[r].minusTip, [step]() { step(-0.1f); });
+			addBtn0(parent, SH_X + 154, ry, 28, 16, -1, "+", rows[r].plusTip, [step]() { step(0.1f); });
+		}
+		static const char *spL[3] = { "Slow", "Medium", "Fast" };
+		static const float spHz[3] = { 0.3f, 0.7f, 1.6f };
+		for (int k = 0; k < 3; ++k)
+		{
+			const float hz = spHz[k];
+			addBtn0(parent, SH_X + 70 + k * 50.f, SH_Y + 70, 48, 14, -1, spL[k], "Pulse speed", [hz]() { fxEdit([hz](Fx &f) { f.pulseHz = hz; }, "pulse speed"); }, [hz]() {
+				const std::vector<Fx *> t = fxTargets();
+				return !t.empty() && std::fabs(t[0]->pulseHz - hz) < 0.01f;
+			});
+		}
+		// Leuchtfarben (Standard: Romulaner-/Belzaphar-Gruen)
+		for (int k = 0; k < FX_COLS; ++k)
+		{
+			const FxCol cc = kFxCols[k];
+			auto bw = addBtn(parent, SH_X + 40 + k * 25.f, SH_Y + 112, 23, 14, -1, std::to_string(k), nullptr,
+			                 [cc](bool) { fxEdit([cc](Fx &f) { f.color = glm::vec3(cc.r, cc.g, cc.b); if (f.glow <= 0.f) { f.glow = 0.5f; } }, cc.name); }, nullptr,
+			                 fxSwatchDisplay);
+			bw->setTip(cc.name);
+		}
+		addBtn0(parent, SH_X + 4, SH_Y + 144, 60, 15, -1, "Off", "Remove all effects from the selection", []() { fxEdit([](Fx &f) { f = Fx(); }, "effects off"); });
+		addBtn0(parent, SH_X + SH_W - 64, SH_Y + 144, 60, 15, -1, "Done", "Close the effects window", []() { fxShow(false); });
+		s_fxBtns.clear();
+		for (size_t k = first; k < s_btns.size(); ++k) { s_fxBtns.push_back(k); }
+	}
 	// ---- (27.11.) Parts-Fenster (anfangs verborgen)
 	{
 		const size_t first = s_btns.size();
@@ -2985,6 +3149,8 @@ void buildScreen()
 		addBtn0(parent, PM_X + 4, PM_Y + PM_DY + 157, 70, 16, -1, "Edit parts", "Back to moving and turning the parts (instead of a weapon slot or drive)", []() {
 			s_selMount = -1; s_selDrive = -1; if (s_sel < 0 && !s_def.parts.empty()) { s_sel = 0; }
 		});
+		addBtn0(parent, PM_X + 78, PM_Y + PM_DY + 157, 62, 16, -1, "Effects", "Inner glow, pulse and glass for the selected part, drive or weapon slot",
+		        []() { fxShow(true); play("mfclick_move.ogg"); });
 		addBtn0(parent, PM_X + PM_W - 64, PM_Y + PM_DY + 157, 60, 16, -1, "Done", "Close the parts window", []() { partsShow(false); });
 		s_partsBtns.clear();
 		for (size_t k = first; k < s_btns.size(); ++k) { s_partsBtns.push_back(k); }
