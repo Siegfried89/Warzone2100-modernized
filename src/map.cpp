@@ -195,6 +195,8 @@ struct GATEWAY_SAVE
 #define WATER_MIN_DEPTH 500
 #define WATER_MAX_DEPTH (WATER_MIN_DEPTH + 400)
 
+int modBaseTileCount = 0;
+
 static bool SetGroundForTile(const char *filename, const char *nametype);
 static int getTextureType(const char *textureType);
 static int getGroundTypeIndex(const char *textureType);
@@ -646,6 +648,7 @@ static bool SetGroundForTile(const char *filename, const char *nametype)
 	//increment the pointer to the start of the next record
 	pFileData = tilesetNextLine(pFileData);
 
+	modBaseTileCount = numlines;   // MOD (06.12.): Zahl der Original-Kacheln des Satzes (danach kommen Zusatzkacheln)
 	// MOD: Platz fuer die Zusatzkacheln (MF-Inseln, ab 256); sie bekommen den Untergrund der letzten Kachel der Datei
 	const int numAlloc = std::max({numlines, static_cast<int>(MOD_TILE_MAX), extraFirst + extraCount});
 	numTile_types = numAlloc;

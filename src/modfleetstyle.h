@@ -96,21 +96,6 @@ inline void glowFrame(int x0, int y0, int x1, int y1, PIELIGHT col, int glow, fl
 	iV_Box(x0, y0, x1, y1, c);
 }
 
-/// Leuchtende Eckwinkel wie am Flotten-Designer
-inline void cornerAccents(int x0, int y0, int x1, int y1, int len, PIELIGHT col)
-{
-	const PIELIGHT glow = withAlpha(col, 70);
-	for (int t = 0; t < 4; ++t)
-	{
-		const PIELIGHT c = (t < 3) ? col : glow;
-		const int o = t - 2;
-		fillBox(x0 + o, y0 + o, x0 + len, y0 + o + 1, c); fillBox(x0 + o, y0 + o, x0 + o + 1, y0 + len, c);
-		fillBox(x1 - len, y0 + o, x1 - o, y0 + o + 1, c); fillBox(x1 - o - 1, y0 + o, x1 - o, y0 + len, c);
-		fillBox(x0 + o, y1 - o - 1, x0 + len, y1 - o, c); fillBox(x0 + o, y1 - len, x0 + o + 1, y1 - o, c);
-		fillBox(x1 - len, y1 - o - 1, x1 - o, y1 - o, c); fillBox(x1 - o - 1, y1 - len, x1 - o, y1 - o, c);
-	}
-}
-
 /// MOD (Wunsch 01.12. 14:01 "alle UIs ... auf dieses Design - es gilt als Standard"; 05.12. 23:40 "guck ob das neue sogar noch mehr
 /// verschoenert werden kann, und professioneller aussieht ... Es soll jetzt alles high quality werden"): Standard-Fenster aller
 /// Mod- und WZ-Fenster (RenderWindowFrame). Dunkler Marine-Graphit-Verlauf, abgeschraegte Ecken oben links und unten rechts,
@@ -161,12 +146,13 @@ inline void panel(int x0, int y0, int x1, int y1)
 	fillBox(x0 + c + 1, y0 + 1, x1 - 1, y0 + 2, pal_RGBA(150, 205, 255, 44));   // Glaslicht innen oben
 	fillBox(x0 + 1, y0 + c + 1, x0 + 2, y1 - 1, pal_RGBA(150, 205, 255, 18));   // ... und links
 	chamferEdge(x0, y0, x1, y1, c, COL_EDGE);
-	// Akzent: leuchtende Linie oben links (mit Lichthof) und kurzer Gegenstrich unten rechts
-	const int al = std::clamp(w / 3, 10, 120);
+	// Akzent: leuchtende Linie oben links (mit Lichthof) und kurzer Gegenstrich unten rechts - nicht an kleinen Teilen (Schieber usw.)
+	if (w < 40 || h < 16) { return; }
+	const int al = std::clamp(w / 3, 10, std::min(120, w - 2 * c - 12));
 	fillBox(x0 + c + 3, y0 - 1, x0 + c + 3 + al, y0 + 1, COL_GLOW);
 	fillBox(x0 + c + 3, y0 + 1, x0 + c + 3 + al, y0 + 2, withAlpha(COL_GLOW, 70));
 	fillBox(x0 + c + 3 + al, y0 - 1, x0 + c + 3 + al + std::max(4, al / 6), y0, withAlpha(COL_GLOW, 110));
-	const int bl = std::clamp(w / 8, 6, 40);
+	const int bl = std::clamp(w / 8, 6, std::min(40, w / 3));
 	fillBox(x1 - c - 3 - bl, y1 - 1, x1 - c - 3, y1 + 1, withAlpha(COL_GLOW, 190));
 }
 

@@ -1049,8 +1049,13 @@ struct WzModResearchView::Impl
 	{
 		gradientBox(ox, oy, ox + W, oy + H * 45 / 100, rgba(18, 28, 49, 250), rgba(7, 12, 24, 250), 14);
 		gradientBox(ox, oy + H * 45 / 100, ox + W, oy + H, rgba(7, 12, 24, 250), rgba(9, 11, 21, 250), 10);
-		iV_Box(ox, oy, ox + W - 1, oy + H - 1, rgba(29, 51, 82));
-		cornerAccents(ox, oy, ox + W, oy + H, 30, COL_ACCENT);
+		// (06.12. "Es soll jetzt alles high quality werden"): Kante und Akzent wie alle Fenster statt der grossen Eckwinkel
+		iV_Box(ox, oy, ox + W - 1, oy + H - 1, COL_EDGE);
+		fillBox(ox + 1, oy + 1, ox + W - 1, oy + 2, rgba(150, 205, 255, 40));
+		const int al = std::clamp(W / 4, 40, 260);
+		fillBox(ox + 18, oy - 1, ox + 18 + al, oy + 1, COL_GLOW);
+		fillBox(ox + 18, oy + 1, ox + 18 + al, oy + 2, withAlpha(COL_GLOW, 70));
+		fillBox(ox + W - 18 - al / 3, oy + H - 1, ox + W - 18, oy + H + 1, withAlpha(COL_GLOW, 190));
 	}
 
 	void drawAtom(int cx, int cy, int r)

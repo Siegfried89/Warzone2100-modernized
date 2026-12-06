@@ -330,6 +330,8 @@ extern UBYTE terrainTypes[MAX_TILE_TEXTURES];
 
 /// MOD: Zusatzkacheln: 256 = Orbit-Leere (blockiert, darunter der Planetenboden), 257 frei (frueher Shader-Fels),
 /// 258.. = Plattform der MF-Asteroiden, danach Betonkacheln (mf/concrete.txt)
+/// MOD (06.12.): Zahl der Original-Kacheln des aktuellen Kachelsatzes (Arizona 78 ...); hoehere Nummern sind Mod-Zusatzkacheln
+extern int modBaseTileCount;
 #define MOD_TILE_VOID		256
 #define MOD_TILE_ISLAND0	258
 /// MOD (01.12. 23:46): Leere des Weltraum-Gefechts (modspacemap) - gesperrt wie die Orbit-Leere, zeichnet aber GAR NICHTS (dahinter die
