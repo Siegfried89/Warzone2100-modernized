@@ -2007,36 +2007,49 @@ std::vector<Vector2i> fieldSpots(const std::vector<Vector2i> &raw, bool mines)
 	const int tx0 = std::max(1, std::max(0, x0) / DIST_TILE), ty0 = std::max(1, std::max(0, y0) / DIST_TILE);
 	const int tx1 = std::min(pw - 2, std::max(0, x1) / DIST_TILE), ty1 = std::min(ph - 2, std::max(0, y1) / DIST_TILE);
 	if (tx1 < tx0 || ty1 < ty0 || (tx1 - tx0) * (ty1 - ty0) > 4096) { return out; }
-	for (int ty = ty0; ty <= ty1; ++ty)
+	// (Wunsch 06.12. 03:13 "Minen sollen in einem Feld gezogen werden koennen, aber in einem Zickzackmuster - sodass man schnell im Zickzack
+	// verlegte Minenfelder anlegen kann"): Minen liegen auf Zickzack-Linien quer zur laengeren Seite des Gebiets ("/\/\/\", jede Plan-Kachel
+	// abwechselnd eine Reihe hoeher/tiefer), dazwischen freie Reihen. Werden es zu viele, ruecken die Linien weiter auseinander (das Feld
+	// bleibt bis an den Rand gefuellt) statt Minen herauszupicken.
+	const bool alongX = (x1 - x0) >= (y1 - y0);
+	const size_t mineCap = 60;
+	auto collect = [&](int spacing)
 	{
-		for (int tx = tx0; tx <= tx1; ++tx)
+		out.clear();
+		for (int ty = ty0; ty <= ty1; ++ty)
 		{
-			const int cx = tx * DIST_TILE + DIST_TILE / 2, cy = ty * DIST_TILE + DIST_TILE / 2;
-			if (!insidePoly(raw, cx, cy)) { continue; }
-			if (mines)
+			for (int tx = tx0; tx <= tx1; ++tx)
 			{
-				uint32_t h = static_cast<uint32_t>(tx) * 73856093u ^ static_cast<uint32_t>(ty) * 19349663u;
-				h *= 2654435761u;
-				if ((h >> 16) % 100u >= 36u) { continue; }
-			}
-			else if ((tx + ty) % 2 != 0) { continue; }
-			bool ok = true;   // alle Kartenfelder der Plan-Kachel frei
-			for (int fy = map_coord(ty * DIST_TILE); ok && fy <= map_coord(ty * DIST_TILE + DIST_TILE - 1); ++fy)
-			{
-				for (int fx = map_coord(tx * DIST_TILE); ok && fx <= map_coord(tx * DIST_TILE + DIST_TILE - 1); ++fx)
+				const int cx = tx * DIST_TILE + DIST_TILE / 2, cy = ty * DIST_TILE + DIST_TILE / 2;
+				if (!insidePoly(raw, cx, cy)) { continue; }
+				if (mines)
 				{
-					const MAPTILE *t = mapTile(gameWorld.map, fx, fy);
-					ok = !(t == nullptr || TileHasStructure(t) || TileHasFeature(t) || terrainType(t) == TER_WATER || terrainType(t) == TER_CLIFFFACE);
+					const int band = alongX ? ty - ty0 : tx - tx0, zig = alongX ? (tx & 1) : (ty & 1);
+					if (band % spacing != zig) { continue; }
 				}
+				else if ((tx + ty) % 2 != 0) { continue; }
+				bool ok = true;   // alle Kartenfelder der Plan-Kachel frei
+				for (int fy = map_coord(ty * DIST_TILE); ok && fy <= map_coord(ty * DIST_TILE + DIST_TILE - 1); ++fy)
+				{
+					for (int fx = map_coord(tx * DIST_TILE); ok && fx <= map_coord(tx * DIST_TILE + DIST_TILE - 1); ++fx)
+					{
+						const MAPTILE *t = mapTile(gameWorld.map, fx, fy);
+						ok = !(t == nullptr || TileHasStructure(t) || TileHasFeature(t) || terrainType(t) == TER_WATER || terrainType(t) == TER_CLIFFFACE);
+					}
+				}
+				if (!ok) { continue; }
+				out.emplace_back(cx, cy);
 			}
-			if (!ok) { continue; }
-			out.emplace_back(cx, cy);
 		}
-	}
+	};
+	int spacing = 3;
+	collect(spacing);
+	while (mines && out.size() > mineCap && spacing < 12) { collect(++spacing); }
+	if (mines) { return out; }
 	// (Wunsch 22.11. 15:59 "Die Minen und Panzerfallen sollen weiter auseinander verteilt sein bis fast an den Rand"): bei zu vielen Stellen
 	// nicht mehr nur die mittleren behalten (das ergab einen Klumpen in der Mitte), sondern gleichmaessig ueber die ganze Flaeche verteilen:
 	// immer die Stelle nehmen, die am weitesten von allen schon gewaehlten entfernt ist (beginnt am Rand, fuellt dann die Luecken)
-	const size_t cap = mines ? 44 : 64;
+	const size_t cap = 64;
 	if (out.size() > cap)
 	{
 		std::vector<Vector2i> pick;
@@ -2722,21 +2735,6 @@ void pyramidSegs(std::vector<Seg> &out, std::vector<Seg> &facets, const std::vec
 	}
 }
 
-// MOD (Wunsch 17.11. 18:13): Minenfeld - Minen-Zeichen (Scheibe mit Zuendkreuz) an den geplanten Stellen
-void mineSegs(std::vector<Seg> &out, std::vector<Seg> &cross, const std::vector<Vector2i> &marks, float alpha, const glm::mat4 &m)
-{
-	for (const Vector2i &p : marks)
-	{
-		glm::vec2 g, t;
-		const glm::vec2 w(static_cast<float>(p.x), static_cast<float>(p.y));
-		if (!projectF(w, m, g) || !projectF(w + glm::vec2(DIST_TILE * 0.28f, 0.f), m, t)) { continue; }
-		const float r = std::clamp(glm::length(t - g), 4.f, 34.f);
-		out.push_back(Seg{ g, g, r * 1.6f, alpha, false });   // Scheibe (Kapsel der Laenge 0 = Kreis)
-		cross.push_back(Seg{ g - glm::vec2(r * 0.6f, r * 0.6f), g + glm::vec2(r * 0.6f, r * 0.6f), std::max(1.5f, r * 0.22f), alpha, false });
-		cross.push_back(Seg{ g - glm::vec2(r * 0.6f, -r * 0.6f), g + glm::vec2(r * 0.6f, -r * 0.6f), std::max(1.5f, r * 0.22f), alpha, false });
-	}
-}
-
 // MOD (Wunsch 22.11. 15:47/15:49): Striche jetzt aus sauberen Baendern (modglow) statt aus ueberlappenden Kapseln - durchgehend leuchtend
 // wie die Reichweitenringe, ohne Perlen und ohne "Zwischenraum". Pfeile: dicker Stamm, Spitze nur etwa doppelt so breit wie der Stamm und
 // mit der Pfeillaenge begrenzt (auf der verkleinerten Karte deckten die Spitzen alles zu). Verteidigungs-/Angriffslinien: kraeftige Linie
@@ -2857,12 +2855,23 @@ void drawStroke(const std::vector<Vector2i> &pts, int mode, int alpha, const glm
 	}
 	if (field && marks != nullptr && !marks->empty())
 	{
+		if (mode == M_MINES)
+		{
+			// (Wunsch 06.12. 03:13): geplante Minen als kleine orange Punkte wie in MechCommander (vorher grosse Scheibe mit Zuendkreuz)
+			for (const Vector2i &q : *marks)
+			{
+				glm::vec2 g, t;
+				const glm::vec2 w(static_cast<float>(q.x), static_cast<float>(q.y));
+				if (!projectF(w, m, g) || !projectF(w + glm::vec2(DIST_TILE * 0.5f, 0.f), m, t)) { continue; }
+				modmines::drawMineDot(g.x, g.y, std::clamp(glm::length(t - g) * 0.13f, 2.2f, 8.f), static_cast<float>(alpha) / 255.f);
+			}
+			return;
+		}
 		std::vector<Seg> segs, extra;
-		if (mode == M_TRAPS) { pyramidSegs(segs, extra, *marks, static_cast<float>(alpha), m); }
-		else { mineSegs(segs, extra, *marks, static_cast<float>(alpha), m); }
+		pyramidSegs(segs, extra, *marks, static_cast<float>(alpha), m);
 		drawSegs(segs, mi);
-		// Pyramiden-Flanke heller, Zuendkreuz der Mine fast weiss
-		for (const Seg &g : extra) { drawSegLayer(g, 2, mi, mode == M_TRAPS ? 0.7f : 0.92f); }
+		// Pyramiden-Flanke heller
+		for (const Seg &g : extra) { drawSegLayer(g, 2, mi, 0.7f); }
 	}
 }
 
