@@ -15,9 +15,14 @@
 #include <cstdint>
 
 struct BODY_STATS;
+struct DROID_TEMPLATE;
 
 namespace modfactech
 {
+/// (06.12. Test-Leiste "Einheiten JEDER Fraktion setzbar, nach Fraktions-Knoepfen"): Fraktion einer Vorlage nach Rumpf/Infanterie und
+/// Kennung - FACTION_NORMAL = Scavengers, FACTION_PROJECT/NEW_PARADIGM/COLLECTIVE/NEXUS, 100 = Metal Fatigue, -1 = keine Fraktion
+int templateFaction(const DROID_TEMPLATE *psTempl);
+constexpr int FACTION_GROUP_MF = 100;
 /// darf dieser Spieler (nach seiner Fraktion) diesen Rumpf bauen?
 bool bodyAllowed(unsigned player, const BODY_STATS *psBody);
 /// Originalfarbe der Fraktion (WZ-Farbnummer): Scavengers 1 (orange), Nexus 3 (schwarz), Kollektiv 2 (grau), New Paradigm 8 (gelb), Project 0 (gruen)

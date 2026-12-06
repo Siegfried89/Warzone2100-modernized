@@ -14,12 +14,14 @@
 #include "lib/ivis_opengl/screen.h"
 #include "atmos.h"
 #include "display.h"
+#include "faction.h"
 #include "feature.h"
 #include "hci.h"
 #include "input/manager.h"
 #include "input/debugmappings.h"
 #include "keybind.h"
 #include "lighting.h"
+#include "modfactech.h"
 #include "modui.h"
 #include "modweather.h"
 #include "multiplay.h"
@@ -30,7 +32,10 @@
 
 #include <algorithm>
 #include <functional>
+#include <initializer_list>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
@@ -45,7 +50,7 @@ namespace
 {
 
 constexpr int PANEL_W = 236;   // bei Skalierung 1
-constexpr int LIST_W = 250;
+constexpr int LIST_W = 300;
 constexpr int LIST_ROWS = 18;
 constexpr int BTN_H = 21;
 constexpr int HEAD_H = 19;
@@ -77,6 +82,11 @@ bool s_invincible = false;
 bool s_instant = false;
 int s_listCat = -1;                 // offene Spawn-Liste: OBJ_DROID / OBJ_STRUCTURE / OBJ_FEATURE, -1 = zu
 int s_listPage = 0;
+// (Wunsch 06.12. "Gebaeude und Einheiten JEDER Fraktion im Cheatmenue setzbar - in verschiedene Fraktions-Knoepfe aufteilen")
+enum Grp { G_ALL = 0, G_SCAV, G_PROJECT, G_NP, G_COLL, G_NEXUS, G_MF, G_OTHER, G_COUNT };
+const char *const GRP_LABEL[G_COUNT] = {"Alle", "Scav", "Project", "N.Parad.", "Kollektiv", "Nexus", "M.Fatigue", "Sonstige"};
+int s_listGroup = G_ALL;
+std::unordered_map<uint32_t, int> s_structFaction;   // gesetzte Gebaeude -> Fraktions-Aussehen (nur Anzeige)
 std::vector<BASE_STATS *> s_listItems;
 bool s_rebuild = false;
 
@@ -111,30 +121,97 @@ std::string statsName(const BASE_STATS *s)
 	return (n != nullptr && *n != '\0') ? std::string(n) : s->id.toUtf8();
 }
 
-/// Inhalt der Spawn-Liste (alphabetisch)
+bool startsWithAny(const std::string &id, std::initializer_list<const char *> pres)
+{
+	for (const char *p : pres) { if (id.rfind(p, 0) == 0) { return true; } }
+	return false;
+}
+
+/// Gruppe eines Gebaeudes: G_SCAV ... G_OTHER, -1 = gemeinsames WZ-Gebaeude (sieht je Fraktion anders aus), -2 = nicht anbieten
+int structGroup(const std::string &id)
+{
+	if (id == "_config_" || id == "A0ADemolishStructure" || (id.size() > 5 && id.compare(id.size() - 5, 5, "-Orig") == 0)) { return -2; }
+	if (startsWithAny(id, {"A0BaBa", "A0Baba", "ScavRepair", "A0ShieldScav", "bbaatow", "A0BarrelPile"})) { return G_SCAV; }
+	if (startsWithAny(id, {"CO-", "Collective", "A0CommandCentreCO"})) { return G_COLL; }
+	if (startsWithAny(id, {"NX-", "NEXUS", "Sys-NX-", "Sys-NEXUS", "A0CommandCentreNE"})) { return G_NEXUS; }
+	if (startsWithAny(id, {"A0CommandCentreNP"})) { return G_NP; }
+	if (startsWithAny(id, {"MFS_", "MF"})) { return G_MF; }
+	if (startsWithAny(id, {"A0Mayday", "A0Settle", "A0Rail", "A0Wrecked", "WreckedTransporter", "A0Bridge", "A0Road", "CoolingTower",
+	                       "NuclearReactor", "A0TunnelMouth", "A0LayerShaft", "A0SpaceYard"}))
+	{
+		return G_OTHER;
+	}
+	return -1;
+}
+
+int unitGroup(const DROID_TEMPLATE *t)
+{
+	switch (modfactech::templateFaction(t))
+	{
+	case FACTION_NORMAL: return G_SCAV;
+	case FACTION_PROJECT: return G_PROJECT;
+	case FACTION_NEW_PARADIGM: return G_NP;
+	case FACTION_COLLECTIVE: return G_COLL;
+	case FACTION_NEXUS: return G_NEXUS;
+	case modfactech::FACTION_GROUP_MF: return G_MF;
+	default: return G_OTHER;
+	}
+}
+
+/// Fraktions-Aussehen fuer Gebaeude, die mit gewaehlter WZ-Fraktion gesetzt werden (-1 = das des Spielers)
+int groupFaction(int g)
+{
+	switch (g)
+	{
+	case G_SCAV: return FACTION_NORMAL;
+	case G_PROJECT: return FACTION_PROJECT;
+	case G_NP: return FACTION_NEW_PARADIGM;
+	case G_COLL: return FACTION_COLLECTIVE;
+	case G_NEXUS: return FACTION_NEXUS;
+	default: return -1;
+	}
+}
+
+/// Inhalt der Spawn-Liste: erst die Eigenen der gewaehlten Fraktion, dann (bei Gebaeuden) die gemeinsamen WZ-Gebaeude, je alphabetisch
 void fillList()
 {
 	s_listItems.clear();
+	std::vector<BASE_STATS *> shared;
 	if (s_listCat == OBJ_DROID)
 	{
-		for (DROID_TEMPLATE &t : localTemplates)
+		// alle Vorlagen aller Spieler (auch die vorgefertigten der Computer-Gegner und Kampagnen-Fraktionen), je Kennung einmal
+		std::unordered_set<std::string> seen;
+		for (int p = 0; p < MAX_PLAYERS; ++p)
 		{
-			if (t.hidden) { continue; }
-			// (Wunsch 17./20.11.) keine vorgefertigten Combots ausser den drei Konzern-Combots
-			const std::string tid = t.id.toUtf8();
-			if (tid.rfind("MFP_", 0) == 0 && tid != "MFP_Rimtech" && tid != "MFP_MilAgro" && tid != "MFP_Neuropa") { continue; }
-			s_listItems.push_back(&t);
+			enumerateTemplates(p, [&](DROID_TEMPLATE *t) {
+				const std::string tid = t->id.toUtf8();
+				// (Wunsch 17./20.11.) keine vorgefertigten Combots ausser den drei Konzern-Combots
+				if (tid.rfind("MFP_", 0) == 0 && tid != "MFP_Rimtech" && tid != "MFP_MilAgro" && tid != "MFP_Neuropa") { return true; }
+				if (!seen.insert(tid).second) { return true; }
+				if (s_listGroup == G_ALL || unitGroup(t) == s_listGroup) { s_listItems.push_back(t); }
+				return true;
+			});
 		}
 	}
 	else if (s_listCat == OBJ_STRUCTURE)
 	{
-		for (unsigned i = 0; i < numStructureStats; ++i) { s_listItems.push_back(asStructureStats + i); }
+		for (unsigned i = 0; i < numStructureStats; ++i)
+		{
+			STRUCTURE_STATS *st = asStructureStats + i;
+			const int g = structGroup(st->id.toUtf8());
+			if (g == -2) { continue; }
+			if (s_listGroup == G_ALL || g == s_listGroup) { s_listItems.push_back(st); }
+			else if (g == -1 && groupFaction(s_listGroup) >= 0) { shared.push_back(st); }
+		}
 	}
 	else if (s_listCat == OBJ_FEATURE)
 	{
 		for (FEATURE_STATS &f : asFeatureStats) { s_listItems.push_back(&f); }
 	}
-	std::stable_sort(s_listItems.begin(), s_listItems.end(), [](const BASE_STATS *a, const BASE_STATS *b) { return statsName(a) < statsName(b); });
+	auto byName = [](const BASE_STATS *a, const BASE_STATS *b) { return statsName(a) < statsName(b); };
+	std::stable_sort(s_listItems.begin(), s_listItems.end(), byName);
+	std::stable_sort(shared.begin(), shared.end(), byName);
+	s_listItems.insert(s_listItems.end(), shared.begin(), shared.end());
 }
 
 int pageCount()
@@ -329,6 +406,21 @@ void buildList(const std::shared_ptr<W_FORM> &root)
 	const int w = scaled(LIST_W);
 	const int inner = w - 2 * scaled(PAD);
 	int y = scaled(TITLE_H);
+	int top = y;
+	if (s_listCat != OBJ_FEATURE)
+	{
+		// Fraktions-Knoepfe in zwei Reihen zu je vier
+		const int bw = (inner - 3 * scaled(GAP)) / 4;
+		for (int g = 0; g < G_COUNT; ++g)
+		{
+			const int col = g % 4, row = g / 4;
+			addButton(form, { text(GRP_LABEL[g]), [g]() { if (s_listGroup != g) { s_listGroup = g; s_listPage = 0; fillList(); s_rebuild = true; } },
+			                  [g]() { return s_listGroup == g; } },
+			          scaled(PAD) + col * (bw + scaled(GAP)), y + row * (scaled(BTN_H) + scaled(GAP)), bw, scaled(BTN_H));
+		}
+		y += 2 * (scaled(BTN_H) + scaled(GAP)) + scaled(GAP) * 2;
+		top = y;
+	}
 	s_listPage = std::clamp(s_listPage, 0, pageCount() - 1);
 	const int first = s_listPage * LIST_ROWS;
 	for (int i = 0; i < LIST_ROWS; ++i)
@@ -342,7 +434,7 @@ void buildList(const std::shared_ptr<W_FORM> &root)
 		          scaled(PAD), y, inner, scaled(BTN_H));
 		y += scaled(BTN_H) + scaled(GAP);
 	}
-	y = scaled(TITLE_H) + LIST_ROWS * (scaled(BTN_H) + scaled(GAP)) + scaled(GAP);
+	y = top + LIST_ROWS * (scaled(BTN_H) + scaled(GAP)) + scaled(GAP);
 	const int navW = scaled(34);
 	addButton(form, { text("\xE2\x97\x82"), []() { if (s_listPage > 0) { --s_listPage; s_rebuild = true; } }, nullptr }, scaled(PAD), y, navW, scaled(BTN_H));
 	addButton(form, { []() { return std::string("Seite ") + std::to_string(s_listPage + 1) + " / " + std::to_string(pageCount()); }, nullptr, nullptr },
@@ -404,6 +496,27 @@ bool isOpen()
 void tick()
 {
 	if (s_screen) { (void)intModDebugPlacing(); }   // beendet den Setz-Modus der Test-Leiste nach Rechtsklick/Escape sauber
+}
+
+void notePlacedStructure(uint32_t structId)
+{
+	const int f = groupFaction(s_listGroup);
+	if (s_screen && s_listCat == OBJ_STRUCTURE && f >= 0) { s_structFaction[structId] = f; }
+}
+
+const FACTION *displayFaction(const STRUCTURE *psStructure)
+{
+	if (!s_structFaction.empty())
+	{
+		const auto it = s_structFaction.find(psStructure->id);
+		if (it != s_structFaction.end()) { return getFactionByID(static_cast<FactionID>(it->second)); }
+	}
+	return getPlayerFaction(psStructure->player);
+}
+
+void reset()
+{
+	s_structFaction.clear();
 }
 
 bool invincible(unsigned player)

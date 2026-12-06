@@ -828,6 +828,7 @@ void interfaceShutDown()
 	modscfx::reset();        // MOD (04.12.): SupCom-Partikeleffekte
 	modsat::reset();         // MOD (17.11. 21:34): Lasersatelliten
 	modconcrete::reset();    // MOD: Betonboden unter Gebaeuden
+	moddebugmenu::reset();   // MOD (06.12.): Fraktions-Aussehen gesetzter Gebaeude
 	modweather::reset();     // MOD
 	modwet::reset();         // MOD (01.12.): neue Partie / Spielstand: trocken beginnen
 	modinvade::reset();
@@ -1653,6 +1654,7 @@ INT_RETVAL intRunWidgets()
 						{
 							STRUCTURE tmp(generateNewObjectId(), selectedPlayer);
 							STRUCTURE *psStructure = &tmp;
+							if (s_modDebugPlacing) { moddebugmenu::notePlacedStructure(tmp.id); }   // MOD (06.12.): Fraktions-Aussehen
 							tmp.state = SAS_NORMAL;
 							tmp.pStructureType = (STRUCTURE_STATS *)psPositionStats;
 							tmp.pos = {pos.x, pos.y, map_Height(gameWorld.map, pos.x, pos.y) + (1 * DIST_TILE) / 10};
