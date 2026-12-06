@@ -170,6 +170,7 @@ struct iIMDShapeTextures
 	size_t tcmaskpage = iV_TEX_INVALID;
 	size_t normalpage = iV_TEX_INVALID;
 	size_t specularpage = iV_TEX_INVALID;
+	size_t glowpage = iV_TEX_INVALID;   ///< MOD (Nutzer 06.12. 17:27 "Glowmaps fuer alle Sachen"): Leuchtkarte <Textur>_glow.png
 };
 
 struct TilesetTextureFiles
@@ -248,6 +249,10 @@ struct iIMDShape
 
 public:
 	PIELIGHT getTeamColourForModel(int team) const;
+	/// MOD (06.12.): Leuchtkarten-Zwilling - dieselbe Geometrie mit der Leuchtkarte als Textur (additiv, unbeleuchtet gezeichnet);
+	/// nullptr ohne Leuchtkarte
+	const iIMDShape *modGlowShape() const;
+	bool modBorrowedBuffers = false;   ///< Zwilling: Puffer gehoeren dem Original
 
 protected:
 	friend void modelUpdateTilesetIdx(size_t tilesetIdx);
@@ -259,6 +264,7 @@ private:
 
 private:
 	std::unique_ptr<iIMDShapeTextures> m_textures = std::make_unique<iIMDShapeTextures>();
+	mutable std::unique_ptr<iIMDShape> m_modGlowTwin;
 };
 
 inline const iIMDShape *safeGetDisplayModelFromBase(iIMDBaseShape* pBaseIMD)

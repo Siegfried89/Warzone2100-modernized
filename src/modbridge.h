@@ -37,4 +37,7 @@ void reset();
 bool drawBridge(const STRUCTURE *s, PIELIGHT brightness, const glm::mat4 &viewMatrix);
 /// structure.cpp destroyStruct (nach removeStruct): zerstoerte Bruecke hinterlaesst Wracks
 void onDestroyed(const STRUCTURE *s, GameWorld &world);
+/// (Nutzer 06.12. 16:34 "Fluesse mit Bruecken") Kartenbruecken: Daemme der Zufallskarten (1-2 Felder breite Landstreifen quer durch einen
+/// Fluss, Wasser auf beiden Seiten in Flussrichtung) bekommen die Vanilla-Brueckenmitte - nur Darstellung, befahrbar sind sie als Land
+void drawMapBridges(const glm::mat4 &viewMatrix);
 }
