@@ -144,6 +144,11 @@ PIELIGHT clanColours[] =
 	{{128, 0, 0, 255}},		// 30 infrared
 	{{64, 0, 128, 255}},	// 31 ultraviolet
 	{{128, 128, 0, 255}},	// 32 brown
+	// MOD (06.12.): Alien-Muster (Tuerkis/Schwarz) - Minikarte im Leuchtton
+	{{0, 214, 232, 255}},	// 33 Alien splinter
+	{{40, 190, 186, 255}},	// 34 Teal camo
+	{{62, 196, 186, 255}},	// 35 Alien hex
+	{{20, 170, 170, 255}},	// 36 Teal digital
 };
 static_assert(sizeof(clanColours) / sizeof(clanColours[0]) == MOD_NUM_PLAYER_COLOURS, "clanColours: eine Minikarten-Farbe je Spielerfarbe");
 
@@ -171,6 +176,7 @@ static PIELIGHT flashColours[] =
 	{{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}},   // MOD (06.12.): klassische Farben 18..32
 	{{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}},
 	{{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}},
+	{{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}},   // MOD (06.12.): Alien-Muster 33..36
 };
 static_assert(sizeof(flashColours) / sizeof(flashColours[0]) == MOD_NUM_PLAYER_COLOURS, "flashColours: eine Blinkfarbe je Spielerfarbe");
 

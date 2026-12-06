@@ -6,7 +6,7 @@
 namespace modcamo
 {
 struct Scheme { const char *name; int style; float scale; uint8_t pal[4][3]; uint8_t mid[3]; };
-constexpr int NUM_SCHEMES = 17;
+constexpr int NUM_SCHEMES = 21;
 const Scheme SCHEMES[NUM_SCHEMES] = {
 	{ "Woodland", 1, 1.00f, { { 92, 107, 64 }, { 102, 77, 51 }, { 30, 30, 26 }, { 153, 143, 102 } }, { 98, 97, 63 } },
 	{ "Desert tiger", 2, 1.00f, { { 189, 163, 117 }, { 133, 97, 61 }, { 77, 56, 38 }, { 217, 199, 158 } }, { 161, 134, 96 } },
@@ -25,7 +25,14 @@ const Scheme SCHEMES[NUM_SCHEMES] = {
 	{ "Multi-terrain", 1, 0.80f, { { 158, 145, 110 }, { 107, 112, 77 }, { 115, 87, 61 }, { 199, 189, 158 } }, { 147, 138, 105 } },
 	{ "Autumn", 1, 1.00f, { { 115, 84, 56 }, { 71, 51, 36 }, { 158, 138, 97 }, { 31, 28, 23 } }, { 94, 72, 50 } },
 	{ "Desert camo", 0, 1.00f, { { 205, 187, 149 }, { 171, 149, 113 }, { 128, 106, 77 }, { 225, 214, 184 } }, { 181, 161, 126 } },
+	{ "Alien splinter", 1, 0.85f, { { 24, 26, 28 }, { 0, 214, 232 }, { 64, 68, 72 }, { 128, 134, 138 } }, { 42, 97, 104 } },
+	{ "Teal camo", 1, 1.15f, { { 18, 150, 148 }, { 10, 12, 13 }, { 12, 84, 90 }, { 96, 196, 190 } }, { 29, 116, 115 } },
+	{ "Alien hex", 7, 1.00f, { { 26, 32, 34 }, { 62, 196, 186 }, { 18, 82, 84 }, { 6, 7, 8 } }, { 29, 71, 70 } },
+	{ "Teal digital", 0, 1.00f, { { 0, 132, 132 }, { 232, 238, 236 }, { 8, 10, 10 }, { 0, 86, 88 } }, { 62, 134, 134 } },
 };
+
+/// Tabellenzeile zu einer Spielerfarbe (0..16 Tarnmuster, 33.. Alien-Muster); -1 = kein Tarnmuster
+inline int schemeOf(int colour) { return (colour >= 0 && colour < 17) ? colour : ((colour >= 33 && colour < 37) ? colour - 16 : -1); }
 
 // Ton 0..3 des Musters am Punkt (x, y, z) - dasselbe Verfahren wie modCamoIndex im Shader (fuer die Farbfelder im Menue)
 inline float hash3(float x, float y, float z) { const float v = std::sin(x * 12.9898f + y * 78.233f + z * 37.719f) * 43758.5453f; return v - std::floor(v); }
@@ -46,7 +53,7 @@ inline int sampleIndex(int scheme, float x, float y, float z = 0.f)   // (x, y, 
 	const float sc = SCHEMES[scheme].scale;
 	int idx = 0;
 	const float ox = x, oy = y, oz = z;
-	if (style == 1 || style == 3 || style == 5 || style == 6)
+	if (style == 1 || style == 3 || style == 5 || style == 6 || style == 7)
 	{
 		x = 0.732f * ox - 0.358f * oy + 0.58f * oz; y = 0.62f * ox + 0.702f * oy - 0.349f * oz; z = -0.282f * ox + 0.616f * oy + 0.736f * oz;
 	}
@@ -104,6 +111,21 @@ inline int sampleIndex(int scheme, float x, float y, float z = 0.f)   // (x, y, 
 		idx = v > 0.60f ? 1 : (v < 0.32f ? 2 : 0);
 		float rain = x / (1.1f * sc) + 0.31f * std::floor(z / (1.1f * sc)); rain -= std::floor(rain);
 		if (rain < 0.10f && noise3(x / (3.f * sc) + 9.f, y * 0.4f / (3.f * sc) + 9.f, z / (3.f * sc) + 9.f) > 0.62f) { idx = 3; }
+	}
+	else if (style == 7)
+	{
+		auto md = [](float a, float b) { return a - b * std::floor(a / b); };
+		const float hx = (x + 0.35f * y) / (2.4f * sc), hy = (z - 0.25f * y) / (2.4f * sc);
+		const float ax = md(hx, 1.f) - 0.5f, ay = md(hy, 1.7320508f) - 0.8660254f;
+		const float bx = md(hx - 0.5f, 1.f) - 0.5f, by = md(hy - 0.8660254f, 1.7320508f) - 0.8660254f;
+		const bool useA = ax * ax + ay * ay < bx * bx + by * by;
+		const float gx = useA ? ax : bx, gy = useA ? ay : by;
+		const float cx = hx - gx, cy = hy - gy;
+		const float d = std::max(std::fabs(gx), 0.5f * std::fabs(gx) + 0.8660254f * std::fabs(gy));
+		const float n = 0.65f * noise3(cx * 0.32f, cy * 0.32f, 3.7f) + 0.35f * hash3(std::floor(cx * 4.f + 0.5f), std::floor(cy * 4.f + 0.5f), 1.3f);
+		const float m = noise3(x / (10.f * sc) + 13.f, y / (10.f * sc) + 13.f, z / (10.f * sc) + 13.f);
+		if (n > 0.66f - 0.18f * m) { idx = 1; } else if (n > 0.46f) { idx = 2; }
+		if (d > 0.43f) { idx = 3; }
 	}
 	else
 	{

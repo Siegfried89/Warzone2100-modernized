@@ -1533,8 +1533,8 @@ void paintSwatchDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	const bool chosen = paintOfTarget() == val;
 	if (chosen) { pie_UniTransBoxFill(x0 - 2, y0 - 2, x1 + 2, y1 + 2, pal_RGBA(64, 220, 255, 90)); }
 	pie_BoxFill(x0, y0, x1, y1, pal_RGBA(8, 16, 26, 255));
-	const int scheme = val >= 0 ? val : teamColour();
-	if (scheme >= 0 && scheme < modcamo::NUM_SCHEMES)
+	const int scheme = modcamo::schemeOf(val >= 0 ? val : teamColour());   // (06.12.) Spielerfarbe -> Tabellenzeile (Alien-Muster 33..)
+	if (scheme >= 0)
 	{
 		const int w = std::max(1, x1 - x0 - 2), h = std::max(1, y1 - y0 - 2);
 		const int n = 6;
@@ -3189,12 +3189,13 @@ void buildScreen()
 			setStatus(s_texPick ? std::string("Click a hull on the left - its colours go onto ") + (s_texAll ? "all parts" : "part " + std::to_string(s_sel + 1)) + " (Esc cancels)" : "Cancelled.");
 		}, []() { return s_texPick; });
 		addBtn0(parent, PM_X + 104, PM_Y + 52, 60, 16, -1, "Own", "Back to the part's own colours", []() { s_texPick = false; setTexFrom(std::string(), std::string()); });
-		// (05.12.) Farbfelder: 17 Tarnmuster, keine Farbe, Spielerfarbe
+		// (05.12.) Farbfelder: Tarnmuster (17 + (06.12.) 4 Alien-Muster = Spielerfarben 33..36), keine Farbe, Spielerfarbe - 12 je Zeile
 		for (int k = 0; k < modcamo::NUM_SCHEMES + 2; ++k)
 		{
-			const int val = k < modcamo::NUM_SCHEMES ? k : (k == modcamo::NUM_SCHEMES ? MOD_COLOUR_NONE : -1);
-			const int col = k % 10, row = k / 10;
-			auto bw = addBtn(parent, PM_X + 5 + static_cast<float>(col) * 19.8f, PM_Y + 96 + static_cast<float>(row) * 15.f, 18, 13, -1, std::to_string(val), nullptr,
+			const int val = k < modcamo::NUM_SCHEMES ? (k < MOD_COLOUR_NONE ? k : MOD_COLOUR_ALIEN_FIRST + (k - MOD_COLOUR_NONE))
+			                                         : (k == modcamo::NUM_SCHEMES ? MOD_COLOUR_NONE : -1);
+			const int col = k % 12, row = k / 12;
+			auto bw = addBtn(parent, PM_X + 5 + static_cast<float>(col) * 16.6f, PM_Y + 96 + static_cast<float>(row) * 15.f, 15, 13, -1, std::to_string(val), nullptr,
 			                 [val](bool) { setPaint(val); }, nullptr, paintSwatchDisplay);
 			bw->setTip(val == -1 ? std::string("Player colour (as chosen in the menu)") : std::string(modcolour::name(val)));
 		}

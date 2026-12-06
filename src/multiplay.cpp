@@ -2103,6 +2103,8 @@ const char *getPlayerColourName(int player)
 		// MOD (06.12.): klassische WZ-Farben 18..32 (ohne Pink)
 		N_("Green"), N_("Orange"), N_("Grey"), N_("Black"), N_("Red"), N_("Blue"), N_("Cyan"), N_("Yellow"), N_("Purple"), N_("White"),
 		N_("Bright blue"), N_("Neon green"), N_("Infrared"), N_("Ultraviolet"), N_("Brown"),
+		// MOD (06.12.): Alien-Muster 33..36
+		N_("Alien splinter"), N_("Teal camo"), N_("Alien hex"), N_("Teal digital"),
 	};
 	STATIC_ASSERT(MAX_PLAYERS <= ARRAY_SIZE(playerColors));
 

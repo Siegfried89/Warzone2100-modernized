@@ -35,6 +35,7 @@
 #include "../../display3d.h"
 #include "../../scene_effect_surfaces.h"
 #include "lib/ivis_opengl/piestate.h"
+#include "lib/ivis_opengl/piedef.h"   // MOD (06.12.): Leuchtkarten an/aus
 #include "lib/framework/wzapp.h"
 
 // MARK: -
@@ -221,6 +222,26 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 			},
 			[](const auto &newValue) -> bool {
 				atmosSetWeatherEnabled(newValue);
+				return true;
+			}, false
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		// MOD (Nutzer 06.12. 18:00 "die Glowmaps sollen an- und abgeschaltet werden koennen")
+		auto optionInfo = OptionInfo("gfx.glowMaps", "Leuchtkarten", "Selbstleuchtende Stellen an Einheiten, Gebäuden und Objekten (Glowmaps), auch nachts sichtbar.");
+		auto valueChanger = OptionsDropdown<bool>::make(
+			[]() {
+				OptionChoices<bool> result;
+				result.choices = {
+					{ WzString::fromUtf8("Aus"), "", false },
+					{ WzString::fromUtf8("An"), "", true },
+				};
+				result.setCurrentIdxForValue(pie_GetGlowMapsEnabled());
+				return result;
+			},
+			[](const auto &newValue) -> bool {
+				pie_SetGlowMapsEnabled(newValue);
 				return true;
 			}, false
 		);

@@ -3321,7 +3321,7 @@ static PIELIGHT getBlueprintColour(STRUCT_STATES state)
 static int modStructTeam(unsigned player)
 {
 	const int c = static_cast<int>(getPlayerColour(player));
-	return (c >= 0 && c < MOD_COLOUR_NONE) ? c + MOD_TEAM_STRUCTURE : c;
+	return modIsCamoColour(c) ? c + MOD_TEAM_STRUCTURE : c;
 }
 
 static void renderStructureTurrets(STRUCTURE *psStructure, const iIMDShape *strImd, PIELIGHT buildingBrightness, int pieFlag, int pieFlagData, int ecmFlag,

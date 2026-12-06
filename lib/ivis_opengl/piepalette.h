@@ -149,7 +149,15 @@ PIELIGHT pal_GetTeamColour(int team);
 /// 18..32 = die klassischen WZ-Teamfarben als feste Farbe (ohne Pink); Standard bleiben die Tarnmuster 0..16
 #define MOD_COLOUR_LEGACY_FIRST 18
 #define MOD_COLOUR_LEGACY_COUNT 15
-#define MOD_NUM_PLAYER_COLOURS 33
+/// MOD (Nutzer 06.12. 17:06 "Alien-Camo-Patterns als Farben - passt perfekt fuer das Kollektiv"): 33..36 = Tuerkis/Schwarz-Tarnmuster
+#define MOD_COLOUR_ALIEN_FIRST 33
+#define MOD_COLOUR_ALIEN_COUNT 4
+#define MOD_NUM_PLAYER_COLOURS 37
+/// Spielerfarbe ist ein Tarnmuster (im Shader gemustert): 0..16 und die Alien-Muster
+static inline bool modIsCamoColour(int colour)
+{
+	return (colour >= 0 && colour < MOD_COLOUR_NONE) || (colour >= MOD_COLOUR_ALIEN_FIRST && colour < MOD_COLOUR_ALIEN_FIRST + MOD_COLOUR_ALIEN_COUNT);
+}
 /// klassische WZ-Teamnummer (0..15, ohne 6 = Pink) einer Legacy-Spielerfarbe; -1 = keine Legacy-Farbe
 static inline int modLegacyTeam(int colour)
 {

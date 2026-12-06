@@ -51,17 +51,18 @@ public:
 		PIELIGHT c = pal_GetTeamColour(colour);
 		if (!ok) { c.byte.r /= 3; c.byte.g /= 3; c.byte.b /= 3; }
 		pie_BoxFill(x0 + 2, y0 + 2, x1 - 2, y1 - 2, c);
-		if (colour >= 0 && colour < modcamo::NUM_SCHEMES)
+		if (modcamo::schemeOf(colour) >= 0)
 		{
 			// (05.12.) Tarnmuster: 8x8 Ausschnitt des Musters (wie im Shader modcamo.glsl, siehe modcamo::sampleIndex)
+			const int scheme = modcamo::schemeOf(colour);
 			const int w = std::max(1, x1 - x0 - 4), h = std::max(1, y1 - y0 - 4);
 			const int n = 8;
 			for (int j = 0; j < n; ++j)
 			{
 				for (int i = 0; i < n; ++i)
 				{
-					const int k = modcamo::sampleIndex(colour, static_cast<float>(i) * 2.2f, static_cast<float>(n - j) * 2.2f);
-					const uint8_t *pc = modcamo::SCHEMES[colour].pal[k];
+					const int k = modcamo::sampleIndex(scheme, static_cast<float>(i) * 2.2f, static_cast<float>(n - j) * 2.2f);
+					const uint8_t *pc = modcamo::SCHEMES[scheme].pal[k];
 					PIELIGHT p = pal_RGBA(pc[0], pc[1], pc[2], 255);
 					if (!ok) { p.byte.r /= 3; p.byte.g /= 3; p.byte.b /= 3; }
 					pie_BoxFill(x0 + 2 + i * w / n, y0 + 2 + j * h / n, x0 + 2 + (i + 1) * w / n, y0 + 2 + (j + 1) * h / n, p);
@@ -153,7 +154,9 @@ const char *colourName(int c)
 		N_("No colour"),
 		// (06.12.) klassische WZ-Farben 18..32 (ohne Pink)
 		N_("Green"), N_("Orange"), N_("Grey"), N_("Black"), N_("Red"), N_("Blue"), N_("Cyan"), N_("Yellow"), N_("Purple"), N_("White"),
-		N_("Bright blue"), N_("Neon green"), N_("Infrared"), N_("Ultraviolet"), N_("Brown") };
+		N_("Bright blue"), N_("Neon green"), N_("Infrared"), N_("Ultraviolet"), N_("Brown"),
+		// (06.12.) Alien-Muster 33..36
+		N_("Alien splinter"), N_("Teal camo"), N_("Alien hex"), N_("Teal digital") };
 	return (c >= 0 && c < MOD_NUM_PLAYER_COLOURS) ? gettext(names[c]) : "";
 }
 
