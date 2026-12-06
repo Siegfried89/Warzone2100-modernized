@@ -3899,7 +3899,8 @@ void beaconMark(const Elem &e, const glm::mat4 &m, int alpha, bool hits)
 void drawVectors(const glm::mat4 &m, int alpha, bool hits)
 {
 	std::vector<const Elem *> vs;
-	for (const Elem &e : s_elems) { if (e.kind == K_VECTOR && e.pts.size() >= 2) { vs.push_back(&e); } }
+	// (Nutzer 06.12. 21:29 "Befehle an der Oberflaeche erscheinen immer noch in anderen Ebenen") Angriffsvektoren nur in ihrer Ebene
+	for (const Elem &e : s_elems) { if (e.kind == K_VECTOR && e.pts.size() >= 2 && (s_proj || e.layer == modlayer::current().index())) { vs.push_back(&e); } }
 	std::vector<int> grp(vs.size(), -1);
 	auto startDir = [](const Elem *v) {
 		const Vector2i a = v->pts.front(), b = pathAt(v->pts, std::min(pathLen(v->pts) * 0.5, 3.0 * DIST_TILE));
@@ -3991,6 +3992,7 @@ void draw(const glm::mat4 &m)
 			const Elem *s = elem(static_cast<uint32_t>(k >> 32));
 			const Elem *t = elem(static_cast<uint32_t>(k & 0xffffffffu));
 			if (s == nullptr || t == nullptr || !s->beacon) { continue; }
+			if (!s_proj && s->layer != modlayer::current().index()) { continue; }   // (06.12.) nur in der Ebene des Leuchtfeuers
 			if (s_proj) { drawStroke({ s->beaconPos, dropPoint(*t) }, M_FERRY, alpha, m); }
 			else { modairlift::drawRoute(s->beaconPos, dropPoint(*t), m, open); }
 		}

@@ -14,6 +14,7 @@ layout(location = 1) in vec2 vertexTexCoord;
 
 layout(location = 0) out vec2 uv;
 layout(location = 1) out vec4 fog;
+layout(location = 2) out vec3 skyPos;
 
 void main()
 {
@@ -21,6 +22,7 @@ void main()
 	uv = vertexTexCoord;
 
 	gl_Position = posMatrix * vertex;
+	skyPos = vertex.xyz;
 	gl_Position.y *= -1.;
 	gl_Position.z = (gl_Position.z + gl_Position.w) / 2.0;
 
