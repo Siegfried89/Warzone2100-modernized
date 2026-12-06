@@ -121,7 +121,11 @@ int overrideTexture(WorldMapState &m, int x, int y, bool classic)
 	}
 	if (classic) { return -1; }
 	const MAPTILE *t = mapTile(m, x, y);
-	if (TILE_HAS_DECAL(t)) { return -1; }
+	// (Bug 06.12. "bei der Remastered HQ Grafik gibt es noch keine Betonboden-Transitions - zu sehen an den Scav-Fabriken und vielen
+	// anderen Gebaeuden"): in Remastered (HQ) sind 57 der 78 Arizona-Kacheln Decals (Gestruepp, Geroell ...) - rund um die Gebaeude
+	// bekam darum fast kein Feld den weichen Betonrand. Jetzt ersetzt der Rand das Decal einer Original-Kachel; nur Mod-Zusatzkacheln
+	// (Krater, Landfills, Inseln) behalten ihr eigenes Bild, Strassen/Wasser/Klippen wie bisher.
+	if (TILE_HAS_DECAL(t) && (modBaseTileCount <= 0 || static_cast<int>(TileNumber_tile(t->texture)) >= modBaseTileCount)) { return -1; }
 	const unsigned char tt = terrainType(t);
 	if (tt == TER_WATER || tt == TER_CLIFFFACE || roadTile(t)) { return -1; }
 	int mask = 0;
