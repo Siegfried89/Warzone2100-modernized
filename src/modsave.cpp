@@ -50,6 +50,7 @@
 #include "game.h"
 #include "modfuel.h"
 #include "modcybpower.h"
+#include "modcable3d.h"
 #include "modoil.h"
 #include "modterrain.h"
 #include "modwreck.h"
@@ -482,7 +483,7 @@ static void resetSimState()
 	modoil::reset(); modwreck::reset(); modparts::reset(); modmorale::reset(); modincoming::reset(); modrecover::reset();
 	modnestcrew::reset(); modcrates::reset(); modcontrol::reset(); modairlift::reset(); modtunnel::reset(); modterrain::reset();
 	modfort::reset(); modbuild::reset(); modhelp::reset(); modammo::reset(); modtankguns::reset(); modinertia::reset();
-	modmines::reset(); modfuel::reset(); modcybpower::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();
+	modmines::reset(); modfuel::reset(); modcybpower::reset(); modcable3d::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();
 	modgdiart::reset(); modarty::reset(); modapc::reset(); modrail::reset(); modroad::reset(); modnuke::reset(); modicbm::reset(); modscfx::reset();
 	modsat::reset(); modbeam::reset(); modarms::reset(); modinvade::reset(); modlava::reset(); modsalvage::reset(); modlayerdig::reset(); modduel::reset();
 	modcombot::resetState(); modMoveClearState();

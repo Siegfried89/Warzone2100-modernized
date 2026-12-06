@@ -318,7 +318,7 @@ void drawMapBridges(const glm::mat4 &viewMatrix)
 			// Fahrbahn auf dem Damm (Mitte = hoechste Linie, das Flussbett senkt nur die Raender) - Einheiten fahren obenauf
 			const float deck = static_cast<float>(map_Height(m, static_cast<int>(c.x), static_cast<int>(c.y))) - 1.f;
 			const glm::mat4 mm = glm::scale(glm::rotate(glm::translate(glm::mat4(1.f), glm::vec3(c.x, deck - MID_DECK, -c.y)), yaw, glm::vec3(0.f, 1.f, 0.f)), scale);
-			pie_Draw3DShape(shape, 0, 0, WZCOL_WHITE, 0, 0, mm, viewMatrix);
+			pie_Draw3DShape(shape, 0, 0, WZCOL_WHITE, pie_SHADOW, 0, mm, viewMatrix);
 		}
 	}
 }

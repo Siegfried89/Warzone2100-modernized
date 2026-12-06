@@ -137,6 +137,7 @@
 #include "modoil.h"
 #include "modcrates.h"
 #include "modshield.h"
+#include "modcable3d.h"
 #include "modshockwave.h"
 #include "modapc.h"
 #include "transporter.h"
@@ -1645,6 +1646,8 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	modguard::run("modicbm", [&] { modicbm::draw3D(viewMatrix); });     // MOD (18.11.): Atomrakete im Flug
 	modguard::run("modscfx", [&] { modscfx::draw3D(viewMatrix); });     // MOD (04.12.): Supreme-Commander-Partikeleffekte (Atomexplosion ...)
 	modguard::run("modshield", [&] { modshield::draw3D(viewMatrix); });   // MOD (18.11.): Schildkuppeln, Einschlag-Aufblitzen
+	// MOD (06.12. 23:04 "richtige 3D-Modelle"): Stromkabel der Zaunkaesten und Ladekabel der Cyborgs als 3D-Kabel mit Seilphysik
+	modguard::run("modcable3d", [&] { modfencepower::reportCables(); modcybpower::reportCables(); modcable3d::draw(viewMatrix); });
 	modguard::run("modshockwave", [&] { modshockwave::draw3D(viewMatrix); });   // MOD (22.11. 21:19): Druckwelle grosser Oel-/Munitionsexplosionen
 	modguard::run("modtracks", [&] { modtracks::draw3D(viewMatrix); });   // MOD (18.11.): Fahrspuren
 	modguard::run("modrocket", [&] { modrocket::draw3D(viewMatrix); });   // MOD (17.11. 20:56): Raketen im Silo, Countdown-Dampf, Start   // MOD (17.11. 20:44): warmweisse Nachtlichter an Masten, Kraenen, Tuermen, Gebaeuden
@@ -2263,7 +2266,7 @@ void	renderProjectile(PROJECTILE *psCurr, const glm::mat4 &viewMatrix, const glm
 		}
 		else
 		{
-			pie_Draw3DShape(pIMD, 0, 0, WZCOL_WHITE, 0, 0, modelMatrix, viewMatrix, 0.f, true);
+			pie_Draw3DShape(pIMD, 0, 0, WZCOL_WHITE, pie_SHADOW, 0, modelMatrix, viewMatrix, 0.f, true);   // MOD (07.12.): auch Geschosse werfen Schatten
 		}
 	}
 
@@ -3514,7 +3517,7 @@ static void renderStructureTurrets(STRUCTURE *psStructure, const iIMDShape *strI
 				for (size_t cIdx = 1; cIdx < psStructure->sDisplay.imd->displayModel()->connectors.size(); cIdx++)
 				{
 					const iIMDShape *lImd = getDisplayImdFromIndex(MI_LANDING);
-					pie_Draw3DShape(lImd, getModularScaledGraphicsTime(lImd->animInterval, lImd->numFrames), colour, buildingBrightness, 0, 0,
+					pie_Draw3DShape(lImd, getModularScaledGraphicsTime(lImd->animInterval, lImd->numFrames), colour, buildingBrightness, pie_SHADOW, 0,
 									modelMatrix * glm::translate(glm::vec3(psStructure->sDisplay.imd->displayModel()->connectors[cIdx].xzy())), viewMatrix);
 				}
 				break;
@@ -6749,8 +6752,6 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 
 	modguard::run("modoil", [&] { modoil::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Faesser-Anzeige
 	modguard::run("modgrid", [&] { modgrid::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Stromkabel / Stromnetz-Anzeige
-	modguard::run("modfencepower", [&] { modfencepower::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });
-	modguard::run("modcybpower", [&] { modcybpower::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (06.12.): Ladekabel der Cyborgs   // MOD (05.12.): Bodenkabel der Zaun-Stromkaesten
 	modguard::run("modoilui", [&] { modoilui::drawWorldIcons(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (20.11.): PowerDown- und Oel-Warnsymbole
 	modguard::run("modpaint", [&] { modpaint::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: Schlachtplan-Zeichnungen
 	modguard::run("modairlift", [&] { modairlift::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: SupCom-Faehrpfeile

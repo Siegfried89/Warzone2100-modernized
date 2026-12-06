@@ -647,7 +647,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 		glm::vec3 pos, dir;
 		if (!missileAt(f, t, pos, dir)) { continue; }
 		const glm::mat4 m = alignY(pos, dir) * glm::scale(glm::vec3(f.scale));
-		pie_Draw3DShape(s_missile->displayModel(), 0, getPlayerColour(f.player), WZCOL_WHITE, 0, 0, m, viewMatrix, 0.f);
+		pie_Draw3DShape(s_missile->displayModel(), 0, getPlayerColour(f.player), WZCOL_WHITE, pie_SHADOW, 0, m, viewMatrix, 0.f);
 		if (s_flame != nullptr)
 		{
 			const float fl = 2.0f + 0.3f * static_cast<float>((graphicsTime / 40u) % 3u);

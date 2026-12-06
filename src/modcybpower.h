@@ -40,8 +40,8 @@ int boxesLeft(const DROID *psTransport);
 int boxPermille(const STRUCTURE *psBox);
 /// Spielschritt (alle 500 ms): Verbrauch, Laden, Selbstversorgung, Kaesten absetzen (Zweitbefehl DSO_ARTILLERY am Transporter)
 void tick(GameWorld &world);
-/// Ladekabel (nach dem 3D-Bild)
-void drawOverlay(const glm::mat4 &perspectiveViewMatrix);
+/// Ladekabel als 3D-Kabel melden (modcable3d, in jedem Bild vor dessen draw)
+void reportCables();
 void reset();
 /// Spielstand
 void saveState(std::vector<int> &out);

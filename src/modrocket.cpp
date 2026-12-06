@@ -325,7 +325,7 @@ const iIMDBaseShape *s_rocket = nullptr, *s_flame = nullptr, *s_booster = nullpt
 
 void drawShape(const iIMDBaseShape *shape, unsigned player, const glm::mat4 &m, const glm::mat4 &viewMatrix)
 {
-	if (shape != nullptr) { pie_Draw3DShape(shape->displayModel(), 0, getPlayerColour(player), WZCOL_WHITE, 0, 0, m, viewMatrix, 0.f); }
+	if (shape != nullptr) { pie_Draw3DShape(shape->displayModel(), 0, getPlayerColour(player), WZCOL_WHITE, pie_SHADOW, 0, m, viewMatrix, 0.f); }
 }
 
 void drawFlame(const glm::vec3 &at, float size, const glm::mat4 &viewMatrix)
@@ -458,7 +458,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 			}
 			const glm::vec3 base(static_cast<float>(s->pos.x), ground + lift, static_cast<float>(-s->pos.y));
 			const glm::mat4 m = glm::translate(glm::mat4(1.f), base);
-			pie_Draw3DShape(s_rocket->displayModel(), 0, getPlayerColour(p), WZCOL_WHITE, 0, 0, m, viewMatrix, 0.f);
+			pie_Draw3DShape(s_rocket->displayModel(), 0, getPlayerColour(p), WZCOL_WHITE, pie_SHADOW, 0, m, viewMatrix, 0.f);
 			unsigned &next = s_nextPuff[s->id];
 			if ((steam || flame) && graphicsTime >= next)
 			{

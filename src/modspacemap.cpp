@@ -183,14 +183,14 @@ void drawGrates(const glm::mat4 &viewMatrix)
 			const PIELIGHT col = TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t) ? WZCOL_WHITE : pal_RGBA(34, 34, 40, 255);
 			const float h = 0.25f * static_cast<float>(map_TileHeight(m, x, y) + map_TileHeight(m, x + 1, y) + map_TileHeight(m, x, y + 1) + map_TileHeight(m, x + 1, y + 1));
 			const glm::mat4 base = glm::translate(glm::vec3(static_cast<float>(world_coord(x) + TILE_UNITS / 2), h, -static_cast<float>(world_coord(y) + TILE_UNITS / 2)));
-			pie_Draw3DShape(grate, 0, 0, col, 0, 0, base * glm::scale(glm::vec3(sc)), viewMatrix);
+			pie_Draw3DShape(grate, 0, 0, col, pie_SHADOW, 0, base * glm::scale(glm::vec3(sc)), viewMatrix);
 			if (rail == nullptr) { continue; }
 			// Gelaender zur Leere hin: +x 0 Grad, -y (Modell +z) -90, -x 180, +y (Modell -z) +90
 			const int nb[4][3] = { {1, 0, 0}, {0, 1, 90}, {-1, 0, 180}, {0, -1, -90} };
 			for (const auto &d : nb)
 			{
 				if (TileNumber_tile(mapTile(m, x + d[0], y + d[1])->texture) != MOD_TILE_SPACEVOID) { continue; }
-				pie_Draw3DShape(rail, 0, 0, col, 0, 0, base * glm::rotate(glm::radians(static_cast<float>(d[2])), glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(sc)), viewMatrix);
+				pie_Draw3DShape(rail, 0, 0, col, pie_SHADOW, 0, base * glm::rotate(glm::radians(static_cast<float>(d[2])), glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(sc)), viewMatrix);
 			}
 		}
 	}

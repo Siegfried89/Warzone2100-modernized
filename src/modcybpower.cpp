@@ -5,7 +5,7 @@
 #include "modclock.h"
 #include "modcombot.h"
 #include "modcontrol.h"
-#include "modfencepower.h"
+#include "modcable3d.h"
 #include "modgrid.h"
 #include "modlayer.h"
 
@@ -325,7 +325,7 @@ void tick(GameWorld &world)
 			{
 				const int moved = iHypot(d->pos.x - st.lastX, d->pos.y - st.lastY);
 				if (moved > 0 && moved < 8 * DIST_TILE) { st.charge = std::max(0, st.charge - moved); }
-				if (moved > 0) { st.stillSince = gameTime; }
+				if (moved > 6) { st.stillSince = gameTime; }   // (06.12.) kleines Zurechtruecken zaehlt nicht als Losgehen
 			}
 			else { st.stillSince = gameTime; }
 			st.lastX = d->pos.x; st.lastY = d->pos.y; st.havePos = true;
@@ -455,20 +455,14 @@ void tick(GameWorld &world)
 	for (auto it = s_box.begin(); it != s_box.end();) { it = seenBox.count(it->first) ? std::next(it) : s_box.erase(it); }
 }
 
-void drawOverlay(const glm::mat4 &m)
+void reportCables()
 {
-	if (s_cables.empty()) { return; }
-	const int view = modlayer::current().index();
-	std::vector<modfencepower::CablePoly> polys;
 	for (const Cable &c : s_cables)
 	{
-		if (c.layer != view) { continue; }
 		const DROID *d = IdToDroid(gameWorld.objects, c.droid, c.player);
-		if (d == nullptr || d->died || modlayer::hiddenInView(d)) { continue; }
-		polys.emplace_back();
-		modfencepower::groundCable(polys.back(), c.sx, c.sy, d->pos.x, d->pos.y, c.droid * 2654435761u, m);
+		if (d == nullptr || d->died || modlayer::hiddenInView(d) || !d->visibleForLocalDisplay()) { continue; }
+		modcable3d::wantCyborg(c.droid, c.player, Vector3i(c.sx, c.sy, map_Height(gameWorld.map, c.sx, c.sy)), c.layer);
 	}
-	modfencepower::drawCables(polys);
 }
 
 void reset()
