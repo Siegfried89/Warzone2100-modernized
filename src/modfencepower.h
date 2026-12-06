@@ -29,18 +29,8 @@ void shutdown();
 void connect(STRUCTURE *fence);
 /// Anzeige: steht dieses Zaunstueck unter Strom? (zusammenhaengender Zaun mit gespeistem Stromkasten)
 bool isElectrified(const STRUCTURE *fence);
-/// (06.12.) Bodenkabel als Bildschirm-Linienzug (auf der gezeichneten Oberflaeche) mit seiner Breite in Bildpunkten
-struct CablePoly
-{
-	std::vector<Vector2f> pts;
-	float width = 0.f;
-};
-/// weiches Kabel von (ax, ay) nach (bx, by) (Saat = feste Form); leer, wenn ein Teil nicht im Bild liegt
-void groundCable(CablePoly &out, int ax, int ay, int bx, int by, unsigned seed, const glm::mat4 &perspectiveViewMatrix);
-/// dick, grauschwarzer Kunststoff mit Glanzlicht
-void drawCables(const std::vector<CablePoly> &cables);
-/// Kabel vom Stromkasten zur Quelle (nach dem 3D-Bild)
-void drawOverlay(const glm::mat4 &perspectiveViewMatrix);
+/// (06.12.) Kabel vom Stromkasten zur Quelle als 3D-Kabel melden (modcable3d, in jedem Bild vor dessen draw)
+void reportCables();
 /// beim Spielende / Laden
 void reset();
 }

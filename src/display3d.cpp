@@ -137,6 +137,7 @@
 #include "modoil.h"
 #include "modcrates.h"
 #include "modshield.h"
+#include "modcable3d.h"
 #include "modshockwave.h"
 #include "modapc.h"
 #include "transporter.h"
@@ -992,15 +993,12 @@ static PIELIGHT structureBrightness(STRUCTURE *psStructure)
 		{
 			buildingBrightness = selectionBrightness();
 		}
-		if (!getRevealStatus())
-		{
-			buildingBrightness = pal_SetBrightness(avGetObjLightLevel((BASE_OBJECT *)psStructure, buildingBrightness.byte.r));
-		}
 		if (!hasSensorOnTile(mapTile(gameWorld.map, map_coord(psStructure->pos.x), map_coord(psStructure->pos.y)), selectedPlayer))
 		{
-			buildingBrightness.byte.r /= 2;
-			buildingBrightness.byte.g /= 2;
-			buildingBrightness.byte.b /= 2;
+			// MOD (06.12., Nebel wie C&C3): bekannte Gebaeude ausserhalb der Sicht nur so leicht gedaempft wie der Boden darunter
+			buildingBrightness.byte.r = static_cast<uint8_t>(buildingBrightness.byte.r * MOD_FOG_DIM);
+			buildingBrightness.byte.g = static_cast<uint8_t>(buildingBrightness.byte.g * MOD_FOG_DIM);
+			buildingBrightness.byte.b = static_cast<uint8_t>(buildingBrightness.byte.b * MOD_FOG_DIM);
 		}
 	}
 	return buildingBrightness;
@@ -1648,6 +1646,8 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	modguard::run("modicbm", [&] { modicbm::draw3D(viewMatrix); });     // MOD (18.11.): Atomrakete im Flug
 	modguard::run("modscfx", [&] { modscfx::draw3D(viewMatrix); });     // MOD (04.12.): Supreme-Commander-Partikeleffekte (Atomexplosion ...)
 	modguard::run("modshield", [&] { modshield::draw3D(viewMatrix); });   // MOD (18.11.): Schildkuppeln, Einschlag-Aufblitzen
+	// MOD (06.12. 23:04 "richtige 3D-Modelle"): Stromkabel der Zaunkaesten und Ladekabel der Cyborgs als 3D-Kabel mit Seilphysik
+	modguard::run("modcable3d", [&] { modfencepower::reportCables(); modcybpower::reportCables(); modcable3d::draw(viewMatrix); });
 	modguard::run("modshockwave", [&] { modshockwave::draw3D(viewMatrix); });   // MOD (22.11. 21:19): Druckwelle grosser Oel-/Munitionsexplosionen
 	modguard::run("modtracks", [&] { modtracks::draw3D(viewMatrix); });   // MOD (18.11.): Fahrspuren
 	modguard::run("modrocket", [&] { modrocket::draw3D(viewMatrix); });   // MOD (17.11. 20:56): Raketen im Silo, Countdown-Dampf, Start   // MOD (17.11. 20:44): warmweisse Nachtlichter an Masten, Kraenen, Tuermen, Gebaeuden
@@ -2266,7 +2266,7 @@ void	renderProjectile(PROJECTILE *psCurr, const glm::mat4 &viewMatrix, const glm
 		}
 		else
 		{
-			pie_Draw3DShape(pIMD, 0, 0, WZCOL_WHITE, 0, 0, modelMatrix, viewMatrix, 0.f, true);
+			pie_Draw3DShape(pIMD, 0, 0, WZCOL_WHITE, pie_SHADOW, 0, modelMatrix, viewMatrix, 0.f, true);   // MOD (07.12.): auch Geschosse werfen Schatten
 		}
 	}
 
@@ -2969,9 +2969,10 @@ void setViewDistance(float dist)
 void	renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix)
 {
 	PIELIGHT brightness = pal_SetBrightness(200);
-	// MOD (Wunsch 18.11. 12:51 "Man sieht Objekte und Gebaeude von der Oberflaeche" im Orbit): auch "von Anfang an sichtbare"
-	// Merkmale (Bunker-Ruinen, Baeume ...) nur in ihrer eigenen Ebene zeichnen
-	bool bForceDraw = (getRevealStatus() && psFeature->psStats->visibleAtStart && !modlayer::hiddenInView(psFeature));
+	// MOD (Wunsch 18.11. 12:51 "Man sieht Objekte und Gebaeude von der Oberflaeche" im Orbit): Merkmale nur in ihrer eigenen Ebene.
+	// (06.12., Nebel wie C&C3 "die Karte ist ueberall zu sehen"): alle Merkmale (Ruinen, Autos, Oelquellen, Faesser ...) gehoeren zur
+	// Karte und sind immer zu sehen - nur Wracks erst, wenn man sie sieht (sonst verraten sie Gefechte im Nebel)
+	const bool bForceDraw = !modlayer::hiddenInView(psFeature) && !modwreck::isWreckStats(psFeature->psStats);
 	int pieFlags = 0;
 
 	if (modgroundfire::isMarkerStats(psFeature->psStats))   // MOD: Bodenziel-Punkt wird nie gezeichnet und nie angeklickt
@@ -3026,10 +3027,6 @@ void	renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::m
 		modelMatrix *= objectShimmy((BASE_OBJECT *)psFeature);
 	}
 
-	if (!getRevealStatus())
-	{
-		brightness = pal_SetBrightness(avGetObjLightLevel((BASE_OBJECT *)psFeature, brightness.byte.r));
-	}
 	// MOD (Wunsch 05.12. 19:28 "warum dunkeln die Buesche nicht ab?"): Merkmale (Buesche, Baeume, Schrott ...) so hell wie der Boden
 	// darunter - vorher nur halbe Helligkeit ausserhalb der Sicht, der unerkundete Boden ist aber viel dunkler (Stufe ~1/5, im
 	// Gelaende-Shader "Hoch" zusaetzlich pow). Anteil = Helligkeitsstufe der Kachel / volle Stufe, wie im Gelaende-Shader gerechnet.
@@ -3520,7 +3517,7 @@ static void renderStructureTurrets(STRUCTURE *psStructure, const iIMDShape *strI
 				for (size_t cIdx = 1; cIdx < psStructure->sDisplay.imd->displayModel()->connectors.size(); cIdx++)
 				{
 					const iIMDShape *lImd = getDisplayImdFromIndex(MI_LANDING);
-					pie_Draw3DShape(lImd, getModularScaledGraphicsTime(lImd->animInterval, lImd->numFrames), colour, buildingBrightness, 0, 0,
+					pie_Draw3DShape(lImd, getModularScaledGraphicsTime(lImd->animInterval, lImd->numFrames), colour, buildingBrightness, pie_SHADOW, 0,
 									modelMatrix * glm::translate(glm::vec3(psStructure->sDisplay.imd->displayModel()->connectors[cIdx].xzy())), viewMatrix);
 				}
 				break;
@@ -6755,8 +6752,6 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 
 	modguard::run("modoil", [&] { modoil::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Faesser-Anzeige
 	modguard::run("modgrid", [&] { modgrid::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Stromkabel / Stromnetz-Anzeige
-	modguard::run("modfencepower", [&] { modfencepower::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });
-	modguard::run("modcybpower", [&] { modcybpower::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (06.12.): Ladekabel der Cyborgs   // MOD (05.12.): Bodenkabel der Zaun-Stromkaesten
 	modguard::run("modoilui", [&] { modoilui::drawWorldIcons(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (20.11.): PowerDown- und Oel-Warnsymbole
 	modguard::run("modpaint", [&] { modpaint::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: Schlachtplan-Zeichnungen
 	modguard::run("modairlift", [&] { modairlift::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: SupCom-Faehrpfeile

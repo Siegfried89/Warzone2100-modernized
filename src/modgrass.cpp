@@ -112,7 +112,7 @@ void drawPlants(const glm::mat4 &viewMatrix, int cx, int cy)
 		for (int tx = tx0; tx <= tx1; ++tx)
 		{
 			MAPTILE *tile = mapTile(m, tx, ty);
-			if (tile == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(tile) || TileHasStructure(tile) || TileHasFeature(tile)) { continue; }
+			if (tile == nullptr || TileHasStructure(tile) || TileHasFeature(tile)) { continue; }
 			const unsigned char ter = terrainType(tile);
 			// je 128er-Flaeche in Promille: Gras-/Buschboden 100, roter Busch 60, Lehm 20 (Sand, Fels, Strasse, Wasser: keine)
 			const int perMille = (ter == TER_GREENMUD || ter == TER_SANDYBRUSH) ? 100 : (ter == TER_REDBRUSH ? 60 : (ter == TER_BAKEDEARTH ? 20 : 0));
@@ -187,7 +187,7 @@ void draw(const glm::mat4 &viewMatrix)
 		for (int tx = tx0; tx <= tx1; ++tx)
 		{
 			MAPTILE *tile = mapTile(m, tx, ty);
-			if (tile == nullptr || !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(tile) || TileHasStructure(tile) || TileHasFeature(tile)) { continue; }
+			if (tile == nullptr || TileHasStructure(tile) || TileHasFeature(tile)) { continue; }
 			const int dens = densityOf(terrainType(tile), biome) * areaScale / 100;   // x 100
 			if (dens <= 0) { continue; }
 			if (modterrain::centerSink(m, tx, ty) > 0) { continue; }   // Krater/Graben: kein Gras in der Mulde

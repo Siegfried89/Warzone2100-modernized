@@ -183,7 +183,7 @@ void rebuildTexture()
 	}
 	std::vector<float> rgb(static_cast<size_t>(mw) * mh * 3, 0.f);
 	std::vector<float> hgt(static_cast<size_t>(mw) * mh, 0.f);
-	std::vector<unsigned char> wat(static_cast<size_t>(mw) * mh, 0), see(static_cast<size_t>(mw) * mh, 0);
+	std::vector<unsigned char> wat(static_cast<size_t>(mw) * mh, 0);
 	float hMin = 1e9f, hMax = -1e9f;
 	for (int y = 0; y < mh; ++y)
 	{
@@ -193,7 +193,6 @@ void rebuildTexture()
 			const size_t i = static_cast<size_t>(y) * mw + x;
 			hgt[i] = static_cast<float>(t->height);
 			wat[i] = terrainType(t) == TER_WATER ? 1 : 0;
-			see[i] = (selectedPlayer >= MAX_PLAYERS || TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(const_cast<MAPTILE *>(t))) ? 1 : 0;
 			hMin = std::min(hMin, hgt[i]); hMax = std::max(hMax, hgt[i]);
 		}
 	}
@@ -207,7 +206,7 @@ void rebuildTexture()
 			// Licht von Nordwest: Hoehenunterschied zum Nachbarn
 			const float hn = hgt[static_cast<size_t>(std::max(0, y - 1)) * mw + std::max(0, x - 1)];
 			const float shade = std::clamp(1.f + (hgt[i] - hn) / 260.f, 0.55f, 1.45f);
-			const bool seen = see[i] != 0;
+			// (06.12., Nebel wie C&C3): die ganze Karte ist bekannt - kein Abdunkeln unerkundeter Felder mehr
 			const float e = (hgt[i] - hMin) / hRange;   // 0 tief .. 1 hoch
 			float *o = &rgb[i * 3];
 			switch (s_view)
@@ -218,7 +217,6 @@ void rebuildTexture()
 				const float sh = 1.f + (shade - 1.f) * 0.45f;
 				o[0] = (236.f - 30.f * e) * sh; o[1] = (226.f - 42.f * e) * sh; o[2] = (196.f - 58.f * e) * sh;
 				if (wat[i]) { o[0] = 168.f; o[1] = 206.f; o[2] = 232.f; }
-				if (!seen) { o[0] *= 0.55f; o[1] *= 0.55f; o[2] *= 0.6f; }
 				break;
 			}
 			case V_ELEV:
@@ -230,7 +228,6 @@ void rebuildTexture()
 				const float a = f - static_cast<float>(k);
 				for (int c = 0; c < 3; ++c) { o[c] = (stops[k][c] * (1.f - a) + stops[k + 1][c] * a) * shade; }
 				if (wat[i]) { o[0] = 40.f; o[1] = 90.f; o[2] = 170.f; }
-				if (!seen) { o[0] *= 0.35f; o[1] *= 0.35f; o[2] *= 0.4f; }
 				break;
 			}
 			case V_STRAT:
@@ -239,7 +236,6 @@ void rebuildTexture()
 				const float sh = std::clamp(shade, 0.7f, 1.3f);
 				o[0] = 14.f * sh + 10.f * e; o[1] = 24.f * sh + 14.f * e; o[2] = 44.f * sh + 18.f * e;
 				if (wat[i]) { o[0] = 10.f; o[1] = 36.f; o[2] = 70.f; }
-				if (!seen) { o[0] *= 0.5f; o[1] *= 0.5f; o[2] *= 0.5f; }
 				break;
 			}
 			default:
@@ -253,7 +249,6 @@ void rebuildTexture()
 				const float k = 1.08f * (1.f + (shade - 1.f) * 1.25f);
 				o[0] = rr * k; o[1] = gg * k; o[2] = bb * k;
 				if (wat[i]) { o[0] = 38.f * shade; o[1] = 96.f * shade; o[2] = 168.f * shade; }
-				if (!seen) { o[0] = 12.f + 6.f * e; o[1] = 18.f + 8.f * e; o[2] = 36.f + 10.f * e; }
 				break;
 			}
 			}

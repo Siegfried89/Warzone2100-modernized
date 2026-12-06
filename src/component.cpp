@@ -1590,7 +1590,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 	else if (!bButton && psStillAnim) // standing still
 	{
 		const iIMDShape *displayModel = psStillAnim->displayModel();
-		if (pie_Draw3DShape(displayModel, getModularScaledGraphicsTime(displayModel->animInterval, displayModel->numFrames), colour, brightness, 0, 0, propMatrix, viewMatrix, -(psDroid->heightAboveMap)))
+		if (pie_Draw3DShape(displayModel, getModularScaledGraphicsTime(displayModel->animInterval, displayModel->numFrames), colour, brightness, pie_SHADOW, 0, propMatrix, viewMatrix, -(psDroid->heightAboveMap)))   // MOD (07.12.): stehende Beine werfen Schatten
 		{
 			didDrawSomething = true;
 		}

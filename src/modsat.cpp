@@ -301,7 +301,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 		const float lift = 50.f + 70.f * t * t;
 		const glm::mat4 m = glm::translate(glm::mat4(1.f), glm::vec3(static_cast<float>(it->x), static_cast<float>(it->z) + lift, static_cast<float>(-it->y)))
 		                    * glm::rotate(glm::mat4(1.f), UNDEG(-it->dir) + t * 0.6f, glm::vec3(0.f, 1.f, 0.f));
-		pie_Draw3DShape(shape, 0, getPlayerColour(it->player), WZCOL_WHITE, 0, 0, m, viewMatrix, 0.f);
+		pie_Draw3DShape(shape, 0, getPlayerColour(it->player), WZCOL_WHITE, pie_SHADOW, 0, m, viewMatrix, 0.f);
 		if (puff)
 		{
 			Vector3i pp(it->x, it->z + static_cast<int>(lift) - 40, it->y);
@@ -323,7 +323,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 			                    -(static_cast<float>(cy) + rad * std::sin(a)));
 			const glm::mat4 m = glm::translate(glm::mat4(1.f), pos) * glm::rotate(glm::mat4(1.f), -a, glm::vec3(0.f, 1.f, 0.f))
 			                    * glm::scale(glm::mat4(1.f), glm::vec3(1.8f));
-			pie_Draw3DShape(shape, 0, getPlayerColour(p), WZCOL_WHITE, 0, 0, m, viewMatrix, 0.f);
+			pie_Draw3DShape(shape, 0, getPlayerColour(p), WZCOL_WHITE, pie_SHADOW, 0, m, viewMatrix, 0.f);
 			drawBlink(m, viewMatrix, static_cast<unsigned>(k + 1), 1.8f);
 			// (21:55) feuernder Satellit: die 10 Linsen des Emitterrings gluehen rosa-rot, rotes Licht
 			const unsigned since = gameTime - s_firedAt[p];

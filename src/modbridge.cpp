@@ -304,9 +304,6 @@ void drawMapBridges(const glm::mat4 &viewMatrix)
 	for (const MapDam &d : s_dams)
 	{
 		const int ax = d.alongX ? 1 : 0, ay = d.alongX ? 0 : 1;
-		MAPTILE *t0 = mapTile(gameWorld.map, d.tx, d.ty);
-		MAPTILE *t1 = mapTile(gameWorld.map, d.tx + (d.n - 1) * ax, d.ty + (d.n - 1) * ay);
-		if (!TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t0) && !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t1)) { continue; }
 		// Mitte quer zum Lauf (breiter Damm: zwischen den beiden Reihen)
 		const float across = d.wide ? TILE_UNITS : TILE_UNITS / 2;
 		auto centre = [&](float along) {
@@ -321,7 +318,7 @@ void drawMapBridges(const glm::mat4 &viewMatrix)
 			// Fahrbahn auf dem Damm (Mitte = hoechste Linie, das Flussbett senkt nur die Raender) - Einheiten fahren obenauf
 			const float deck = static_cast<float>(map_Height(m, static_cast<int>(c.x), static_cast<int>(c.y))) - 1.f;
 			const glm::mat4 mm = glm::scale(glm::rotate(glm::translate(glm::mat4(1.f), glm::vec3(c.x, deck - MID_DECK, -c.y)), yaw, glm::vec3(0.f, 1.f, 0.f)), scale);
-			pie_Draw3DShape(shape, 0, 0, WZCOL_WHITE, 0, 0, mm, viewMatrix);
+			pie_Draw3DShape(shape, 0, 0, WZCOL_WHITE, pie_SHADOW, 0, mm, viewMatrix);
 		}
 	}
 }

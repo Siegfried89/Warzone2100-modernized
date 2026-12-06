@@ -109,6 +109,7 @@
 #include "modsat.h"
 #include "modmines.h"
 #include "modcybpower.h"
+#include "modcable3d.h"
 #include "modfxparticles.h"
 #include "modheathaze.h"
 #include "modbigmap.h"
@@ -811,6 +812,7 @@ void interfaceShutDown()
 	modheathaze::reset();    // MOD (06.12.): Hitzeflimmern
 	modfuel::reset();        // MOD
 	modcybpower::reset();    // MOD (06.12.): Strom der Cyborgs
+	modcable3d::reset();     // MOD (06.12.): 3D-Kabel
 	modai::reset();          // MOD
 	modpointdef::reset();    // MOD: Punktverteidigung
 	modshield::reset();      // MOD: Schildkuppeln

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: Maschendrahtzaun unter Strom setzen (siehe modfencepower.h)
 #include "modfencepower.h"
+#include "modcable3d.h"
 #include "modgrid.h"
 #include "modlayer.h"
 #include "modui.h"
@@ -225,12 +226,6 @@ void ensureScreen()
 	s_btn = b;
 }
 
-bool project(const Vector3i &world, const glm::mat4 &m, Vector2i &out)
-{
-	const Vector3i pos(world.x, world.z, -world.y);   // wie clipXYZ(): Hoehe wird y, Kartenrichtung z (negiert)
-	return pie_RotateProjectWithPerspective(&pos, m, &out) > 0;
-}
-
 } // namespace
 
 bool isFence(const STRUCTURE_STATS *psStats)
@@ -347,106 +342,15 @@ bool isElectrified(const STRUCTURE *fence)
 	return s_live.count(fence->id) != 0;
 }
 
-// (Nutzer 06.12. 22:01 "die Kabel sehen sehr zickzackartig und nicht weich genug aus ... etwas dicker, glaenzender, nicht ganz so schwarz,
-// eher grauschwarz, sodass man mal eine Lichtspiegelung auf dem Kunststoffkabel sieht"): das Kabel liegt als weiche, leicht durchhaengende
-// S-Kurve auf der gezeichneten (geglaetteten) Oberflaeche - fest je Saat, ohne Schlaufen und Zacken
-void groundCable(CablePoly &out, int iax, int iay, int ibx, int iby, unsigned seed, const glm::mat4 &m)
-{
-	out.pts.clear();
-	out.width = 0.f;
-	const float ax = static_cast<float>(iax), ay = static_cast<float>(iay), bx = static_cast<float>(ibx), by = static_cast<float>(iby);
-	const float dx = bx - ax, dy = by - ay, len = std::max(1.f, std::sqrt(dx * dx + dy * dy));
-	const float nx = -dy / len, ny = dx / len;
-	const float slack = std::min(len * 0.16f, 46.f);
-	const float o1 = slack * (0.55f + 0.45f * static_cast<float>(seed % 13) / 12.f) * ((seed & 1u) ? 1.f : -1.f);
-	const float o2 = -o1 * (0.6f + 0.3f * static_cast<float>((seed >> 4) % 7) / 6.f);
-	const glm::vec2 P0(ax, ay), P1(ax + dx * 0.33f + nx * o1, ay + dy * 0.33f + ny * o1), P2(ax + dx * 0.67f + nx * o2, ay + dy * 0.67f + ny * o2), P3(bx, by);
-	const int steps = std::clamp(static_cast<int>(len / 6.f), 10, 240);
-	const int mw = world_coord(gameWorld.map.width) - 1, mh = world_coord(gameWorld.map.height) - 1;
-	for (int k = 0; k <= steps; k++)
-	{
-		const float t = static_cast<float>(k) / static_cast<float>(steps), u = 1.f - t;
-		const glm::vec2 p = u * u * u * P0 + 3.f * u * u * t * P1 + 3.f * u * t * t * P2 + t * t * t * P3;
-		const int ix = std::clamp(static_cast<int>(p.x), 0, mw), iy = std::clamp(static_cast<int>(p.y), 0, mh);
-		const int z = map_Height(gameWorld.map, ix, iy);
-		const int zz = z + static_cast<int>(getTerrainVisualObjectHeightDelta(gameWorld.map, ix, iy, z)) + 3;
-		Vector2i sp(0, 0);
-		if (!project(Vector3i(ix, iy, zz), m, sp)) { out.pts.clear(); return; }
-		out.pts.emplace_back(static_cast<float>(sp.x), static_cast<float>(sp.y));
-		if (k == steps / 2)
-		{
-			// Breite auf dem Bildschirm: ein Kabel ist etwa 5 Welteinheiten dick
-			Vector2i sp2(0, 0);
-			if (project(Vector3i(std::clamp(ix + 5, 0, mw), iy, zz), m, sp2)) { out.width = std::hypot(static_cast<float>(sp2.x - sp.x), static_cast<float>(sp2.y - sp.y)); }
-		}
-	}
-}
-
-void drawCables(const std::vector<CablePoly> &cables)
-{
-	// (Nutzer 06.12. 22:43 "auch am besten mit Rillen, und den Spiegeleffekt noch staerker, dass es wie Plastik aussieht"): grauschwarzer
-	// Kunststoff mit dunklem Rand, quer laufenden Rillen und einem kraeftigen Glanzstreifen oben - je Abschnitt so hell, wie er zum Licht steht
-	std::vector<glm::ivec4> edge, bodyLow, body, groove, shine[4];
-	const glm::vec2 light = glm::normalize(glm::vec2(-0.55f, -1.f));   // Licht von oben rechts (Bildschirm)
-	for (const CablePoly &c : cables)
-	{
-		if (c.pts.size() < 2) { continue; }
-		const int w = std::clamp(static_cast<int>(std::lround(c.width)), 3, 7);
-		const float hw = static_cast<float>(w) * 0.5f;
-		const float pitch = std::max(4.f, static_cast<float>(w) * 1.6f);   // Rillen-Abstand in Bildpunkten
-		float run = 0.f;
-		for (size_t k = 1; k < c.pts.size(); k++)
-		{
-			const glm::vec2 a(c.pts[k - 1].x, c.pts[k - 1].y), b(c.pts[k].x, c.pts[k].y);
-			const glm::vec2 d = b - a;
-			const float l = glm::length(d);
-			if (l < 0.01f) { continue; }
-			glm::vec2 n(-d.y / l, d.x / l);
-			if (n.y > 0.f) { n = -n; }   // Normale nach oben (Bildschirm)
-			auto seg = [&](std::vector<glm::ivec4> &dst, float off) {
-				const glm::vec2 o = n * off;
-				dst.emplace_back(static_cast<int>(std::lround(a.x + o.x)), static_cast<int>(std::lround(a.y + o.y)), static_cast<int>(std::lround(b.x + o.x)), static_cast<int>(std::lround(b.y + o.y)));
-			};
-			seg(edge, -hw);
-			seg(edge, hw);
-			for (int q = 1; q < w; q++) { seg(q * 2 < w ? bodyLow : body, -hw + static_cast<float>(q)); }   // untere Haelfte im Schatten
-			// Rillen: kurze dunkle Querstriche in festem Abstand entlang des Kabels
-			for (float t = pitch - std::fmod(run, pitch); t < l; t += pitch)
-			{
-				const glm::vec2 p = a + d * (t / l);
-				const glm::vec2 e0 = p - n * (hw - 0.5f), e1 = p + n * (hw - 0.5f);
-				groove.emplace_back(static_cast<int>(std::lround(e0.x)), static_cast<int>(std::lround(e0.y)), static_cast<int>(std::lround(e1.x)), static_cast<int>(std::lround(e1.y)));
-			}
-			run += l;
-			const float facing = std::max(0.f, glm::dot(n, light));
-			const int bucket = facing > 0.9f ? 3 : (facing > 0.7f ? 2 : (facing > 0.4f ? 1 : 0));
-			seg(shine[bucket], hw * 0.5f);
-			if (bucket >= 2 && w >= 4) { seg(shine[bucket - 1], hw * 0.5f - 1.f); }   // breiterer Glanz, wo das Licht trifft
-		}
-	}
-	if (!edge.empty()) { iV_Lines(edge, pal_RGBA(22, 23, 26, 255)); }
-	if (!body.empty()) { iV_Lines(body, pal_RGBA(66, 68, 74, 255)); }
-	if (!bodyLow.empty()) { iV_Lines(bodyLow, pal_RGBA(46, 48, 52, 255)); }
-	if (!shine[0].empty()) { iV_Lines(shine[0], pal_RGBA(104, 108, 115, 255)); }
-	if (!shine[1].empty()) { iV_Lines(shine[1], pal_RGBA(150, 155, 164, 255)); }
-	if (!shine[2].empty()) { iV_Lines(shine[2], pal_RGBA(205, 210, 218, 255)); }
-	if (!shine[3].empty()) { iV_Lines(shine[3], pal_RGBA(245, 248, 252, 255)); }
-	if (!groove.empty()) { iV_Lines(groove, pal_RGBA(38, 39, 44, 255)); }   // Rillen zuletzt: unterbrechen auch den Glanz
-}
-
-void drawOverlay(const glm::mat4 &m)
+void reportCables()
 {
 	refresh();
-	if (s_cables.empty()) { return; }
-	const int view = modlayer::current().index();
-	std::vector<CablePoly> polys;
 	for (const Cable &c : s_cables)
 	{
-		if (c.layer != view) { continue; }
-		polys.emplace_back();
-		groundCable(polys.back(), c.a.x + 10, c.a.y + 12, c.b.x, c.b.y, c.seed, m);
+		const STRUCTURE *box = IdToStruct(c.seed, ANYPLAYER);
+		if (box != nullptr && !box->visibleForLocalDisplay()) { continue; }   // fremde, nie gesehene Kaesten verraten keine Kabel
+		modcable3d::wantGround(c.seed, Vector3i(c.a.x + 10, c.a.y + 12, c.a.z), c.b, c.seed, c.layer);
 	}
-	drawCables(polys);
 }
 
 void reset()
