@@ -75,6 +75,7 @@
 #include "modgrid.h"
 #include "modoil.h"
 #include "effects.h"
+#include "modheathaze.h"
 #include "modfencepower.h"
 #include "modlayer.h"
 #include "modlayermap.h"
@@ -391,6 +392,29 @@ void addEffect(const Vector3i *pos, EFFECT_GROUP group, EFFECT_TYPE type, bool s
 	if (gamePaused() || headlessGameMode())
 	{
 		return;
+	}
+	// MOD (06.12., C&C3-Hitzeflimmern): heisse Stellen fuer die letzte Bildstufe merken (nur Anzeige)
+	if (group == EFFECT_EXPLOSION)
+	{
+		float r = 100.f, st = 0.8f;
+		unsigned life = 900;
+		switch (type)
+		{
+		case EXPLOSION_TYPE_VERY_SMALL: r = 55.f; st = 0.5f; life = 600; break;
+		case EXPLOSION_TYPE_SMALL: r = 85.f; st = 0.7f; break;
+		case EXPLOSION_TYPE_MEDIUM: r = 140.f; st = 0.9f; life = 1200; break;
+		case EXPLOSION_TYPE_LARGE: r = 230.f; st = 1.f; life = 1600; break;
+		case EXPLOSION_TYPE_FLAMETHROWER: r = 70.f; st = 0.8f; life = 700; break;
+		case EXPLOSION_TYPE_LASER: r = 50.f; st = 0.5f; life = 500; break;
+		case EXPLOSION_TYPE_PLASMA: r = 130.f; st = 1.f; life = 1300; break;
+		case EXPLOSION_TYPE_KICKUP: case EXPLOSION_TYPE_LAND_LIGHT: case EXPLOSION_TYPE_DISCOVERY: case EXPLOSION_TYPE_SHOCKWAVE: r = 0.f; break;
+		default: break;
+		}
+		if (r > 0.f) { modheathaze::note(*pos, r, st, life); }
+	}
+	else if (group == EFFECT_FIRE)
+	{
+		modheathaze::note(*pos, 80.f, 0.6f, 700);
 	}
 	EFFECT effect;
 	/* Reset control bits */

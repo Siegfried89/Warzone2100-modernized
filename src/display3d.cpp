@@ -129,6 +129,7 @@
 #include "modsat.h"
 #include "modmines.h"
 #include "modfxparticles.h"
+#include "modheathaze.h"
 #include "modcybpower.h"
 #include "modui.h"
 #include "modtactical.h"
@@ -6755,7 +6756,8 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 	modguard::run("modwasdfire", [&] { modwasdfire::drawBar(); });   // MOD (03.12., Punkt 24): Waffenleiste mit Ladebalken im WASD-Modus
 	modguard::run("modtunnel", [&] { modtunnel::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); }); // MOD (22.11.): eigene Tunnel / Grabungen
 	modguard::run("modtactical", [&] { modtactical::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (17.11. 18:48): taktische Symbole statt Modelle
-	modguard::run("modfxparticles", [&] { modfxparticles::drawWorld(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (06.12.): Glimmen/Funken
+	modguard::run("modfxparticles", [&] { modfxparticles::drawWorld(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });
+	modguard::run("modheathaze", [&] { modheathaze::project(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (06.12.): Hitzeflimmern   // MOD (06.12.): Glimmen/Funken
 	modguard::run("modmines", [&] { modmines::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (17.11. 18:48): Shift = gelbe Minen-Zeichen
 	modguard::run("modgroundfire", [&] { modgroundfire::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (27.11. 22:05): rote Fadenkreuze "Boden beschiessen"
 	drawDroidAndStructureSelections();
