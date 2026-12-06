@@ -112,36 +112,8 @@ float modcNoise(vec2 p)
 	return mix(mix(modcHash(i), modcHash(i + vec2(1.0, 0.0)), f.x), mix(modcHash(i + vec2(0.0, 1.0)), modcHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 bool modcBit(int m, int b) { int q = m / b; return (q - (q / 2) * 2) == 1; }
-// ===== MOD (Wunsch 26.11.) gepixelte Uebergaenge =====
-// "Fehlende Transitions, harte Schnitte bei den Tiles - fuer alles Uebergaenge, aber NICHT blurry, sondern schoen pixelig und stark,
-// sodass es den Pixel-Look nicht verliert" und (17:31) "die kleinste Transition nicht nur aus zwei Pixeln, sondern auch aus einzelnen -
-// fein auslaufen". Jeder Texel (Bildpunkt der Kacheltextur) entscheidet ganz oder gar nicht (kein Weichzeichnen) ueber eine Schwelle aus
-// Zufallswerten je 8er-, 4er-, 2er- und 1er-Texel-Block: grobe Klumpen, deren Raender zu einzelnen Pixeln ausfransen.
-uint modtHash(ivec2 p)
-{
-	uint h = uint(p.x) * 73856093u ^ uint(p.y) * 19349663u;
-	h ^= h >> 13u; h *= 0x5bd1e995u; h ^= h >> 15u;
-	return h;
-}
-float modtRand(ivec2 p, int salt)
-{
-	return float(modtHash(p + ivec2(salt * 7919, salt * 15401)) & 65535u) / 65535.0;
-}
-// Schwelle eines Welt-Texels tx (Mittel 0,5, symmetrisch): lvMin = feinste Stufe, die noch groesser als ein Bildschirmpixel ist
-float modtThresh(ivec2 tx, int lvMin, int salt)
-{
-	float t = 0.10 * modtRand(tx >> max(0, lvMin), salt * 4);
-	t += 0.15 * modtRand(tx >> max(1, lvMin), salt * 4 + 1);
-	t += 0.25 * modtRand(tx >> max(2, lvMin), salt * 4 + 2);
-	t += 0.50 * modtRand(tx >> max(3, lvMin), salt * 4 + 3);
-	return t;
-}
-// feinste Stufe aus der Bildschirmgroesse eines Texels (Ableitungen der Kachel-UV, 1 = ein Feld)
-int modtLevel(vec2 gx, vec2 gy, float texN)
-{
-	float texelsPerPixel = max(max(length(gx), length(gy)) * texN, 1e-4);
-	return clamp(int(ceil(log2(texelsPerPixel) - 0.25)), 0, 7);
-}
+// ===== MOD (Wunsch 26.11.) Uebergaenge zwischen den Kacheln - (Nutzer 06.12. 22:08 "die verpixelten Transitions waren eine schlechte
+// Idee ... nicht mehr der Pixellook") seit dem 06.12. weich ineinander laufend statt gepixelt =====
 // Abstand (in Feldern) vom Punkt f (0..1 im Feld) zum Nachbarfeld k: 0 N, 1 O, 2 S, 3 W, 4 NO, 5 SO, 6 SW, 7 NW
 float modtDist(vec2 f, int k)
 {
@@ -153,20 +125,6 @@ float modtDist(vec2 f, int k)
 	if (k == 5) { return length(vec2(1.0 - f.x, 1.0 - f.y)); }
 	if (k == 6) { return length(vec2(f.x, 1.0 - f.y)); }
 	return length(f);
-}
-// (26.11.) halbdurchsichtige Stellen einer Kachel (Ufer, Krater, Gleise, Decals) nicht weich, sondern gepixelt: je Texelblock ganz oder gar
-// nicht, Wahrscheinlichkeit = Deckkraft in der Blockmitte
-vec4 modtAlpha(vec4 decal, float layer, vec2 uv, vec2 gx, vec2 gy)
-{
-	float texN = float(textureSize(decalTex, 0).x);
-	int lv = modtLevel(gx, gy, texN);
-	float bn = texN / exp2(float(lv));
-	vec2 bq = floor(uv * bn);
-	float a = textureGrad(decalTex, vec3((bq + 0.5) / bn, layer), gx, gy).a;
-	if (a <= 0.004) { return vec4(decal.rgb, 0.0); }
-	if (a >= 0.996) { return vec4(decal.rgb, 1.0); }
-	float T = modtThresh((ivec2(bq) << lv) + ivec2(int(layer) * 1031, 0), lv, 3);
-	return vec4(decal.rgb, T < a ? 1.0 : 0.0);
 }
 vec4 modcSample(float layer, vec2 uv)
 {
@@ -180,9 +138,8 @@ vec4 modcApply(vec4 decal, int t, vec3 P)
 	vec2 w = vec2(P.x, -P.z);
 	if (k == 1)
 	{
-		if (decal.a > 0.5) { return decal; }   // (26.11.) Uebergangs-Pixel der Nachbarfelder (modtApply) bleiben
-		vec4 wc = modcSample(17.0, w / 512.0);
-		return vec4(wc.rgb, 0.85);
+		vec4 wc = modcSample(17.0, w / 512.0);   // (06.12.) Wasser unter dem weichen Uebergang der Nachbarfelder (modtApply)
+		return vec4(mix(wc.rgb, decal.rgb, decal.a), max(0.85, decal.a));
 	}
 	int hi = k - 2;
 	int lay = hi / 2;
@@ -204,29 +161,10 @@ vec4 modcApply(vec4 decal, int t, vec3 P)
 	// (18.11. 02:44 "genauso wie bei der LZ ... maximal die Haelfte (einer Kachel), wenn ueberhaupt"): Beton unter Gebaeuden laeuft genau so
 	// weit aus wie der Karten-Beton der LZ (etwa 0,4 Feld)
 	float reach = 54.0;
-	// (26.11.) gepixelt statt weich: je Texelblock (Mitte) ganz Beton oder gar nicht, Wahrscheinlichkeit = bisheriger weicher Anteil
-	float texN = float(textureSize(decalTex, 0).x);
-	vec2 wt = w / 128.0;                                          // Weltlage in Feldern
-	int lv = modtLevel(dFdx(wt), dFdy(wt), texN);
-	float bs = exp2(float(lv)) / texN;                            // Blockgroesse in Feldern
-	vec2 wq = (floor(wt / bs) + 0.5) * bs;                        // Blockmitte
-	vec2 fq = fract(wq * 128.0 / size);
-	float dq = 9.0;
-	if (modcBit(m, 1)) { dq = min(dq, fq.y); }
-	if (modcBit(m, 2)) { dq = min(dq, 1.0 - fq.x); }
-	if (modcBit(m, 4)) { dq = min(dq, 1.0 - fq.y); }
-	if (modcBit(m, 8)) { dq = min(dq, fq.x); }
-	if (modcBit(m, 16)) { dq = min(dq, length(vec2(1.0 - fq.x, fq.y))); }
-	if (modcBit(m, 32)) { dq = min(dq, length(vec2(1.0 - fq.x, 1.0 - fq.y))); }
-	if (modcBit(m, 64)) { dq = min(dq, length(vec2(fq.x, 1.0 - fq.y))); }
-	if (modcBit(m, 128)) { dq = min(dq, length(vec2(fq.x, fq.y))); }
-	dq *= size;
-	vec2 wqw = wq * 128.0;
-	float nq = ((modcNoise(wqw / 37.0) - 0.5) * 34.0 + (modcNoise(wqw / 11.0) - 0.5) * 14.0) * smoothstep(0.0, 14.0, dq);
-	float a = 1.0 - smoothstep(0.0, reach, dq + nq * (reach / 54.0));
-	if (a <= 0.001 || modtThresh(ivec2(floor(wt * texN)), lv, 2) >= a) { return decal; }
+	float a = 1.0 - smoothstep(0.0, reach, d + n * (reach / 54.0));
+	if (a <= 0.001) { return decal; }
 	vec4 c = modcSample(float(lay), w / 128.0);
-	return vec4(c.rgb, 1.0);
+	return vec4(mix(decal.rgb, c.rgb, a), max(decal.a, a));
 }
 
 
@@ -235,9 +173,8 @@ vec4 modcApply(vec4 decal, int t, vec3 P)
 //     Bit 3 schmaler Saum, Bit 4 = Bit 8 der Kachelnummer, Bit 7 immer
 //   diag (Tangente) = NO, SO, SW, NW: x = NO + 512 SO, y = SW + 512 NW, z = deren Lage/Saum je 4 Bit,
 //     w = 1 + 2 * eigene Lage + 16 * Ufer + 32 * Feinraster (Kachel-Viertelung: ein Feld zeigt ein Viertel der Kacheltextur)
-// Je Texel gilt der naechste abweichende Nachbar; an der Kante zeigt jede Seite die Haelfte der Texel vom Nachbarn (beide Seiten benutzen
-// dieselbe Schwelle - die niedrigere Kachelnummer T, die hoehere 1 - T - so passen die Pixel beider Seiten genau ineinander), nach innen
-// immer weniger. Der Nachbar wird an der Kante gespiegelt gelesen (mit seiner Drehung), Ecken punktgespiegelt.
+// Je Bildpunkt gilt der naechste abweichende Nachbar; an der Kante mischen sich beide Seiten halb/halb, nach innen immer weniger (weich,
+// beide Seiten treffen sich genau). Der Nachbar wird an der Kante gespiegelt gelesen (mit seiner Drehung), Ecken punktgespiegelt.
 // Saum: andere Bodenart 0,6 Kachel, gleiche Bodenart / Strasse / Klippe / Wasser 0,3 Kachel (Feinraster: hoechstens ein Feld).
 vec4 modtApply(vec4 decal, int ownKey, vec2 gx, vec2 gy, vec2 wuv, vec2 wgx, vec2 wgy)
 {
@@ -265,30 +202,21 @@ vec4 modtApply(vec4 decal, int ownKey, vec2 gx, vec2 gy, vec2 wuv, vec2 wgx, vec
 	vec2 f = ft * S - par;
 	vec2 tc = frag.uvLightmap * vec2(textureSize(lightmap_tex, 0)) - 0.5;   // Weltlage in Feldern (ein Lichtkarten-Texel ist ein Feld)
 	ivec2 tileO = ivec2(floor(tc - f + 0.5));
-	float texN = float(textureSize(decalTex, 0).x) / S;      // Texel je Feld
-	int lv = modtLevel(gx * S, gy * S, texN);
-	// Entscheidung je Block der feinsten Stufe: Mitte des Blocks
-	float bn = max(1.0, texN / exp2(float(lv)));             // Bloecke je Feld
-	vec2 bq = min(floor(f * bn), vec2(bn - 1.0));
-	vec2 fc = (bq + 0.5) / bn;
-	ivec2 tx = tileO * int(texN) + ivec2(bq) * (1 << lv);     // Welt-Texel (Ecke des Blocks)
 	float wide = fineGrid ? 1.0 : 0.6, narrow = fineGrid ? 0.6 : 0.3;
 	float best = 9.0;
 	int k = -1;
 	for (int q = 0; q < 8; q++)
 	{
 		if (lay[q] == 511) { continue; }
-		float dn = max(0.0, modtDist(fc, q) - 0.5 / bn) / (((cd[q] & 8) != 0) ? narrow : wide);   // Abstand der dem Nachbarn naechsten Blockseite
+		float dn = modtDist(f, q) / (((cd[q] & 8) != 0) ? narrow : wide);
 		if (dn < best) { best = dn; k = q; }
 	}
 	if (k < 0 || best >= 1.0) { return decal; }
-	float wob = (modtRand(ivec2(floor((vec2(tileO) + fc) * 3.0 / S)), 3) - 0.5) * 0.22;   // Saum nicht ueberall gleich breit
-	float p = 0.5 * (1.0 - best - wob);
+	float wob = (modcNoise((vec2(tileO) + f) * 3.0 / S) - 0.5) * 0.22;   // Saum nicht ueberall gleich breit (weich)
+	float p = clamp(0.5 * (1.0 - best - wob), 0.0, 0.5);   // an der Kante halb/halb, nach innen weniger - beide Seiten treffen sich genau
+	if (p <= 0.0) { return decal; }
 	int c = cd[k];
 	int layer = lay[k];
-	bool lower = ownKey < layer || (ownKey == layer && own < (c & 7));
-	float T = modtThresh(tx, lv, 1);
-	if ((lower ? T : 1.0 - T) >= p) { return decal; }
 	vec4 n;
 	if (layer == 510)
 	{
@@ -307,8 +235,8 @@ vec4 modtApply(vec4 decal, int ownKey, vec2 gx, vec2 gy, vec2 wuv, vec2 wgx, vec
 		float g = exp2(WZ_MIP_LOAD_BIAS);
 		n = textureGrad(decalTex, vec3(uv, float(layer)), gx * g, gy * g);
 	}
-	if (n.a < 0.5) { return decal; }   // durchsichtige Stellen des Nachbarn (Ufer, Krater, Gleise) nicht einstreuen
-	return vec4(n.rgb, 1.0);
+	float a = p * smoothstep(0.3, 0.7, n.a);   // durchsichtige Stellen des Nachbarn (Ufer, Krater, Gleise) nicht einmischen
+	return vec4(mix(decal.rgb, n.rgb, a), max(decal.a, a));
 }
 // Ufer-Felder (Wasser-Art): ihre durchsichtigen Stellen bekommen dasselbe Wasser wie die reinen Wasserfelder (keine Kante zwischen beiden)
 vec4 modtShore(vec4 decal, vec2 wuv, vec2 wgx, vec2 wgy)
@@ -402,14 +330,13 @@ vec4 main_classic() {
 	vec2 modtW = vec2(frag.posModelSpace.x, -frag.posModelSpace.z) / 512.0;   // Wasser weltfest (wie modcApply)
 	vec2 modtWx = dFdx(modtW), modtWy = dFdy(modtW);
 	vec4 decal = modcBaseTile >= 0 ? texture(decalTex, vec3(frag.uvDecal, modcBaseTile), WZ_MIP_LOAD_BIAS) : vec4(0);
-	// MOD (26.11.): gepixelte Kachel-Uebergaenge; reines Wasserfeld (k = 1) zaehlt als Kachel 510 und zeigt zuerst nichts (Wasser folgt)
+	// MOD (26.11.): Kachel-Uebergaenge (seit 06.12. weich); reines Wasserfeld (k = 1) zaehlt als Kachel 510 und zeigt zuerst nichts (Wasser folgt)
 	bool modtWaterOnly = fragf.tileNo >= MODC_BASE && fragf.tileNo < 2 * MODC_BASE;
 	if (modtWaterOnly) { decal = vec4(0.0); }
-	else if (modcBaseTile >= 0) { decal = modtAlpha(decal, float(modcBaseTile), frag.uvDecal, modtGx, modtGy); }
 	vec4 modOwnDecal = decal;
 	if (modcBaseTile >= 0) { decal = modtApply(decal, modtWaterOnly ? 510 : modcBaseTile, modtGx, modtGy, modtW, modtWx, modtWy); }
 	decal = modtShore(decal, modtW, modtWx, modtWy);
-	decal = modcApply(decal, fragf.tileNo, frag.posModelSpace);   // MOD (17.11.): Betonrand (seit 26.11. gepixelt) / Wasserflaeche
+	decal = modcApply(decal, fragf.tileNo, frag.posModelSpace);   // MOD (17.11.): Betonrand (weich) / Wasserflaeche
 
 	vec3 L = normalize(frag.groundLightDir);
 	vec3 N = vec3(0,0,1);

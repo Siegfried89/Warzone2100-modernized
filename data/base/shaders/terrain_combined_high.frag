@@ -139,31 +139,10 @@ vec3 modvColor(vec3 P)
 #include "pointlights.frag"
 
 #ifdef NEWGL
-// MOD (Wunsch 26.11. "fehlende Transitions, harte Schnitte bei den Tiles - fuer alles Uebergaenge, aber NICHT blurry, sondern schoen pixelig
-// und stark, sodass es den Pixel-Look nicht verliert"; 17:31 "auch einzelne Pixel - fein auslaufen"):
-//  - Boden: statt weicher Mischung der vier Ecken-Boeden zeigt jeder Texel (Bildpunkt in Kachel-Aufloesung) genau EINEN Boden - gewaehlt
-//    nach dem Ecken-Gewicht plus einer Zufallsschwelle aus 8er-, 4er-, 2er- und 1er-Texel-Bloecken: grobe Klumpen, die zu einzelnen
-//    Pixeln ausfransen.
-//  - Decals (Strassen, Krater, Klippen, Beton ...): an Feldern ohne Decal oder mit Decal einer anderen Bodenart loesen sie sich zur Kante hin
-//    gepixelt auf (Kanten N, O, S, W = Bits 24-27, Ecken NO, SO, SW, NW = Bits 16-19 der Decal-Nummer, terrain.cpp).
-uint modtHash(ivec2 p)
-{
-	uint h = uint(p.x) * 73856093u ^ uint(p.y) * 19349663u;
-	h ^= h >> 13u; h *= 0x5bd1e995u; h ^= h >> 15u;
-	return h;
-}
-float modtRand(ivec2 p, int salt)
-{
-	return float(modtHash(p + ivec2(salt * 7919, salt * 15401)) & 65535u) / 65535.0;
-}
-float modtThresh(ivec2 tx, int lvMin, int salt)
-{
-	float t = 0.10 * modtRand(tx >> max(0, lvMin), salt * 4);
-	t += 0.15 * modtRand(tx >> max(1, lvMin), salt * 4 + 1);
-	t += 0.25 * modtRand(tx >> max(2, lvMin), salt * 4 + 2);
-	t += 0.50 * modtRand(tx >> max(3, lvMin), salt * 4 + 3);
-	return t;
-}
+// MOD (Nutzer 06.12. 22:08 "die verpixelten Transitions, die ich mal gefordert hatte, waren eine schlechte Idee ... nicht mehr der Pixellook"):
+// wieder weiche Uebergaenge - die Boeden mischen sich nach den Ecken-Gewichten, Decals behalten ihre eigene Deckkraft. Decals (Strassen,
+// Krater, Klippen, Beton ...) enden an Feldern ohne passendes Decal nicht mit hartem Schnitt, sondern blenden weich aus
+// (Kanten N, O, S, W = Bits 24-27, Ecken NO, SO, SW, NW = Bits 16-19 der Decal-Nummer, terrain.cpp).
 float modtDist(vec2 f, int k)
 {
 	if (k == 0) { return f.y; }
@@ -175,73 +154,24 @@ float modtDist(vec2 f, int k)
 	if (k == 6) { return length(vec2(f.x, 1.0 - f.y)); }
 	return length(f);
 }
-int modtLevel(vec2 gx, vec2 gy, float texN)
-{
-	float texelsPerPixel = max(max(length(gx), length(gy)) * texN, 1e-4);
-	return clamp(int(ceil(log2(texelsPerPixel) - 0.25)), 0, 7);
-}
-// (26.11.) halbdurchsichtige Stellen einer Kachel (Ufer, Krater, Gleise, Decals) nicht weich, sondern gepixelt: je Texelblock ganz oder gar
-// nicht, Wahrscheinlichkeit = Deckkraft in der Blockmitte
-vec4 modtAlpha(vec4 decal, float layer, vec2 uv, vec2 gx, vec2 gy)
-{
-	float texN = float(textureSize(decalTex, 0).x);
-	int lv = modtLevel(gx, gy, texN);
-	float bn = texN / exp2(float(lv));
-	vec2 bq = floor(uv * bn);
-	float a = textureGrad(decalTex, vec3((bq + 0.5) / bn, layer), gx, gy).a;
-	if (a <= 0.004) { return vec4(decal.rgb, 0.0); }
-	if (a >= 0.996) { return vec4(decal.rgb, 1.0); }
-	float T = modtThresh((ivec2(bq) << lv) + ivec2(int(layer) * 1031, 0), lv, 3);
-	return vec4(decal.rgb, T < a ? 1.0 : 0.0);
-}
-vec4 modtW = vec4(0.25);   // Boden-Gewichte (ein Boden je Texel)
-vec2 modtF = vec2(0.5);    // Mitte des Texel-Blocks im Feld (0..1)
-ivec2 modtTx = ivec2(0);   // Welt-Texel
-int modtLv = 0;            // feinste Stufe (Texel-Block nicht kleiner als ein Bildschirmpixel)
-vec2 modtGx = vec2(0.0), modtGy = vec2(0.0);   // Ableitungen der Decal-UV (in modtSetup, ausserhalb jeder Verzweigung)
+vec4 modtW = vec4(0.25);   // Boden-Gewichte
+vec2 modtF = vec2(0.5);    // Lage im Feld (0..1)
 void modtSetup()
 {
-	modtGx = dFdx(uvDecal); modtGy = dFdy(uvDecal);
 	vec4 w = fgroundWeights;
-	vec2 f = clamp(vec2(w.z + w.w, w.y + w.z), 0.0, 1.0);   // Lage im Feld, genau aus den Ecken-Gewichten
-	vec2 tc = uvLightmap * vec2(textureSize(lightmap_tex, 0)) - 0.5;   // Weltlage in Feldern
-	ivec2 tileO = ivec2(floor(tc - f + 0.5));
-	float texN = float(textureSize(decalTex, 0).x);
-	vec2 dfx = dFdx(tc), dfy = dFdy(tc);
-	modtLv = clamp(int(ceil(log2(max(max(length(dfx), length(dfy)) * texN, 1e-4)) - 0.25)), 0, 7);
-	float bn = texN / exp2(float(modtLv));
-	vec2 bq = min(floor(f * bn), vec2(bn - 1.0));
-	modtF = (bq + 0.5) / bn;
-	modtTx = tileO * int(texN) + ivec2(bq) * (1 << modtLv);
-	vec2 c = modtF;
-	vec4 wc = vec4((1.0 - c.x) * (1.0 - c.y), (1.0 - c.x) * c.y, c.x * c.y, c.x * (1.0 - c.y));
-	uvec4 g = fgrounds;
-	float bestS = -10.0;
-	int bi = 0;
-	for (int i = 0; i < 4; i++)
-	{
-		float tot = 0.0;
-		for (int j = 0; j < 4; j++) { if (g[j] == g[i]) { tot += wc[j]; } }
-		float sc = tot + (modtThresh(modtTx, modtLv, 20 + int(g[i])) - 0.5) * 1.1;
-		if (sc > bestS) { bestS = sc; bi = i; }
-	}
-	modtW = vec4(0.0);
-	modtW[bi] = 1.0;
+	modtF = clamp(vec2(w.z + w.w, w.y + w.z), 0.0, 1.0);   // Lage im Feld, genau aus den Ecken-Gewichten
+	modtW = w;
 }
-float modtDecalKeep(int tileNo)   // 1 = Decal zeigen, 0 = hier Boden (gepixelte Aufloesung zu Feldern ohne passendes Decal)
+float modtDecalKeep(int tileNo)   // 1 = Decal zeigen, zur Kante ohne passendes Decal weich auf 0
 {
 	int flags = ((tileNo >> 24) & 15) | (((tileNo >> 16) & 15) << 4);
 	if (flags == 0) { return 1.0; }
 	float d = 9.0;
 	for (int k = 0; k < 8; k++) { if ((flags & (1 << k)) != 0) { d = min(d, modtDist(modtF, k)); } }
-	const float BAND = 0.45;
-	if (d >= BAND) { return 1.0; }
-	float wob = (modtRand(ivec2(floor(vec2(modtTx) / 42.0)), 3) - 0.5) * 0.2;
-	float p = 1.0 - d / BAND - wob;   // an der Kante fast alles Boden, nach innen immer mehr Decal
-	return modtThresh(modtTx, modtLv, 7) < p ? 0.0 : 1.0;
+	return smoothstep(0.0, 0.45, d);
 }
 // MOD (06.12., Engine-Plan wie C&C3 "eigene Texturierung fuer Klippen"): steile Haenge werden von der Seite texturiert statt von oben
-// (keine senkrecht gestreckten Texturen mehr); der Uebergang ab etwa 37 Grad ist gepixelt wie der uebrige Boden (modtThresh).
+// (keine senkrecht gestreckten Texturen mehr); Uebergang ab etwa 37 Grad.
 bool modcSide = false;            // dieser Bildpunkt seitlich projiziert
 vec2 modcSideUv = vec2(0.0);      // Welt-Einheiten (wie uvGround)
 vec2 modcGx = vec2(0.0), modcGy = vec2(0.0);   // Ableitungen der seitlichen Decal-UV (ausserhalb jeder Verzweigung)
@@ -254,7 +184,9 @@ void modcSetup()
 	modcSideUv = (abs(n.x) > abs(n.z)) ? a : b;
 	vec2 su = modcSideUv / 128.0;   // Ableitungen fuer die gespiegelte Decal-UV (Mass 1/128 je Einheit)
 	modcGx = dFdx(su); modcGy = dFdy(su);
-	modcSide = steep > 0.0 && modtThresh(modtTx + ivec2(4099, 1237), modtLv, 31) < steep;
+	// (06.12.) weiche, unregelmaessige Grenzlinie statt gepixelter Aufloesung
+	float wob = fract(sin(dot(floor(posModelSpace.xz / 96.0), vec2(127.1, 311.7))) * 43758.5453);
+	modcSide = steep > 0.35 + 0.3 * wob;
 }
 // (06.12., C&C3 "Makro-Textur"): grossflaechige, weiche Helligkeits- und Farbschwankung ueber viele Kacheln - bricht das Kachelmuster
 float modcHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -293,7 +225,7 @@ struct BumpData {
 void getGroundBM(int i, inout BumpData res) {
 	vec3 uv = getGroundUv(i);
 #ifdef NEWGL
-	float w = modtW[i];   // MOD (26.11.): ein Boden je Block
+	float w = modtW[i];   // MOD (06.12.): weich nach den Ecken-Gewichten
 #else
 	float w = fgroundWeights[i];
 #endif
@@ -439,7 +371,6 @@ vec4 main_bumpMapping() {
 #ifdef NEWGL
 		// MOD (Nutzer 06.12. 21:21 "so sollen die Strassen nicht aussehen - die Kanten sind komplett mit Wuestenterrain verpixelt, im Classic Look sahen sie besser aus"): Strassen (Bit 20, terrain.cpp) mit sauberer Kante aus der eigenen Deckkraft statt gepixelter Aufloesung
 		if (((tile >> 20) & 1) != 0) { decalColor.a = smoothstep(0.3, 0.7, decalColor.a); }
-		else { decalColor = modtAlpha(decalColor, uv.z, uv.xy, modtGx, modtGy); }   // (26.11.) gepixelte Deckkraft
 		decalColor.a *= modtDecalKeep(tile);
 		// MOD (06.12.): deckende Decals (Klippen) an steilen Stellen seitlich - die Farbe; Deckkraft, Normale und Glanz bleiben von oben
 		if (modcSide && decalColor.a > 0.9)

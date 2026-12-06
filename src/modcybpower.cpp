@@ -61,6 +61,7 @@ struct State
 	bool board = false;            // Fahrt zum Cyborgtransporter (begleiten - modapc laesst ihn einsteigen)
 	int originX = 0, originY = 0, goalX = 0, goalY = 0;
 	unsigned since = 0, nextAllowed = 0;
+	unsigned stillSince = 0;       // (06.12.) nur Anzeige: seit wann er stillsteht (das Ladekabel liegt nur im Stand)
 };
 
 struct Transport
@@ -324,7 +325,9 @@ void tick(GameWorld &world)
 			{
 				const int moved = iHypot(d->pos.x - st.lastX, d->pos.y - st.lastY);
 				if (moved > 0 && moved < 8 * DIST_TILE) { st.charge = std::max(0, st.charge - moved); }
+				if (moved > 0) { st.stillSince = gameTime; }
 			}
+			else { st.stillSince = gameTime; }
 			st.lastX = d->pos.x; st.lastY = d->pos.y; st.havePos = true;
 
 			// Laden
@@ -367,7 +370,8 @@ void tick(GameWorld &world)
 							break;
 						}
 					}
-					if (src != nullptr)
+					// (Nutzer 06.12. 22:01 "die Kabel wandern mit dem Cyborg mit, wenn er sich bewegt - sie sollen nur daliegen, wenn er stillsteht")
+					if (src != nullptr && gameTime - st.stillSince >= 600)
 					{
 						Cable c;
 						c.droid = d->id; c.player = p; c.sx = src->pos.x; c.sy = src->pos.y; c.layer = modlayer::layerOf(src).index();
@@ -455,15 +459,16 @@ void drawOverlay(const glm::mat4 &m)
 {
 	if (s_cables.empty()) { return; }
 	const int view = modlayer::current().index();
-	std::vector<glm::ivec4> lines;
+	std::vector<modfencepower::CablePoly> polys;
 	for (const Cable &c : s_cables)
 	{
 		if (c.layer != view) { continue; }
 		const DROID *d = IdToDroid(gameWorld.objects, c.droid, c.player);
 		if (d == nullptr || d->died || modlayer::hiddenInView(d)) { continue; }
-		modfencepower::appendGroundCable(lines, c.sx, c.sy, d->pos.x, d->pos.y, c.droid * 2654435761u, m);
+		polys.emplace_back();
+		modfencepower::groundCable(polys.back(), c.sx, c.sy, d->pos.x, d->pos.y, c.droid * 2654435761u, m);
 	}
-	if (!lines.empty()) { iV_Lines(lines, pal_RGBA(20, 20, 22, 255)); }
+	modfencepower::drawCables(polys);
 }
 
 void reset()
