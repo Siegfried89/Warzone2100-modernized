@@ -23,6 +23,8 @@
 #include "modspacemap.h"
 #include "modbiome.h"
 #include "lighting.h"
+#include "terrain.h"
+#include "terrain_surface.h"
 #include "lib/framework/fixedpoint.h"
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
@@ -76,6 +78,23 @@ inline uint32_t hash3(int x, int y, int k)
 /// (Wunsch 04.12. 14:15 "Deko-Pflanzen auf gruenen Karten - ja"): auf gruenen Karten stehen zwischen dem Gras vereinzelt kleine
 /// Buesche und junge Baeume (die gruenen Mayday-Aufsteller der Baeume, verkleinert), mit flachem Schatten. Reine Anzeige, fest nach der
 /// Lage gestreut (ueberall gleich, kein Einfluss auf das Spiel).
+// (Bug 06.12. "manchmal ist schwebendes / in der Luft haengendes Gras zu sehen"): Gras und Pflanzen standen auf der Spiel-Hoehe
+// (map_Height, eckige Kachel-Facetten), gezeichnet wird aber die geglaettete Oberflaeche (terrain_surface, Unterteilung > 1) mit
+// gerundeten Klippen- und Uferkanten - in Mulden und an Kanten hingen Halme in der Luft. Jetzt: Hoehe der gezeichneten Oberflaeche.
+float drawnGround(WorldMapState &m, int px, int py)
+{
+	const int z = map_Height(m, px, py);
+	return static_cast<float>(z) + getTerrainVisualObjectHeightDelta(m, px, py, z);
+}
+
+/// an gerundeten Klippen-/Uferkanten (dort zieht die Zeichnung die Kante ueber die Kachel) kein Gras
+bool nearRoundedOutline(const WorldMapState &m, int px, int py)
+{
+	if (getTerrainMeshSubdivision() <= 1) { return false; }
+	const Vector2f o = terrainSurface::outlineOffsetAt(m, static_cast<float>(px), static_cast<float>(py));
+	return o.x * o.x + o.y * o.y > 4.f * 4.f;
+}
+
 void drawPlants(const glm::mat4 &viewMatrix, int cx, int cy)
 {
 	constexpr int PRADIUS = 20 * 128;
@@ -114,7 +133,8 @@ void drawPlants(const glm::mat4 &viewMatrix, int cx, int cy)
 			const float sc = (sapling ? 0.60f + 0.20f * static_cast<float>((h >> 24) % 100u) / 100.f
 			                          : 1.00f + 0.40f * static_cast<float>((h >> 24) % 100u) / 100.f) * edge;
 			if (sc < 0.06f) { continue; }
-			const float y = static_cast<float>(map_Height(m, px, py));
+			if (nearRoundedOutline(m, px, py)) { continue; }
+			const float y = drawnGround(m, px, py);
 			const glm::mat4 base = glm::translate(glm::vec3(static_cast<float>(px), y, -static_cast<float>(py)));
 			if (g.shadow != nullptr)
 			{
@@ -200,7 +220,8 @@ void draw(const glm::mat4 &viewMatrix)
 				const float edge = std::clamp((static_cast<float>(r) - dist) / (static_cast<float>(r) * FADE), 0.f, 1.f);
 				const float s = (0.8f + 0.4f * static_cast<float>((h >> 16) % 100u) / 100.f) * edge;
 				if (s < 0.08f) { continue; }
-				const float y = static_cast<float>(map_Height(m, px, py));
+				if (nearRoundedOutline(m, px, py)) { continue; }
+				const float y = drawnGround(m, px, py);
 				const float phase = static_cast<float>(px) * 0.0021f + static_cast<float>(py) * 0.0017f;
 				const float sway = 0.07f * std::sin(t * 1.9f + phase * 6.f + static_cast<float>(h % 7u)) + 0.04f * std::sin(t * 0.63f + phase * 2.f);
 				glm::mat4 shear(1.f);
