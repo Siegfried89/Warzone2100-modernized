@@ -373,7 +373,9 @@ vec4 main_bumpMapping() {
 	if (fragf.tileNo >= 0) {
 		vec3 uv = vec3(frag.uvDecal, fragf.tileNo & 0xFFFF);   // MOD (26.11.): Bits 16-27 = Kanten/Ecken ohne passendes Decal
 		vec4 decalColor = texture(decalTex, uv, WZ_MIP_LOAD_BIAS);
-		decalColor = modtAlpha(decalColor, uv.z, uv.xy, modtGx, modtGy);   // (26.11.) gepixelte Deckkraft
+		// MOD (Nutzer 06.12. 21:21 "so sollen die Strassen nicht aussehen - die Kanten sind komplett mit Wuestenterrain verpixelt, im Classic Look sahen sie besser aus"): Strassen (Bit 20, terrain.cpp) mit sauberer Kante aus der eigenen Deckkraft statt gepixelter Aufloesung
+		if (((fragf.tileNo >> 20) & 1) != 0) { decalColor.a = smoothstep(0.3, 0.7, decalColor.a); }
+		else { decalColor = modtAlpha(decalColor, uv.z, uv.xy, modtGx, modtGy); }   // (26.11.) gepixelte Deckkraft
 		decalColor.a *= modtDecalKeep(fragf.tileNo);
 		// MOD (06.12.): deckende Decals (Klippen) an steilen Stellen seitlich - die Farbe; Deckkraft, Normale und Glanz bleiben von oben
 		if (modcSide && decalColor.a > 0.9)

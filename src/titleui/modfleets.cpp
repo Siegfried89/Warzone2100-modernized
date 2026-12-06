@@ -1161,6 +1161,7 @@ constexpr unsigned ID_D_NAME = 4599664, ID_D_VIEW = 4599665, ID_D_INFO = 4599666
 constexpr unsigned ID_D_FORGE = 4599667;   // (23.11. 04:23) Rumpf-Baukasten
 constexpr unsigned ID_D_CAT = 4599780;     // (04.12.) + Kategorie (Turm-Liste)
 constexpr unsigned ID_D_COPY = 4599668;    // (Wunsch 28.11. 20:56) Entwurf kopieren
+constexpr unsigned ID_D_DEL = 4599669;     // (Nutzer 06.12. 21:14) Muelleimer: Entwurf sofort loeschen
 constexpr unsigned ID_D_SLOT = 4599800, ID_D_SPREV = 4599840, ID_D_SNEXT = 4599841, ID_D_SCLEAR = 4599842, ID_D_SFILL = 4599843;
 constexpr unsigned ID_D_SLOTEYE = 4599844;   // (27.11.) alle Plaetze anzeigen/ausblenden
 constexpr unsigned ID_D_DRIVE = 4599870;     // (27.11.) + Index: Antriebsplatz-Knoepfe (bis 8)
@@ -1221,6 +1222,8 @@ void loadParts()
 				// (27.11.) SupCom-Gebaeude (SC_xxB/SC_xxC) sind nur Bauteile im Rumpf-Baukasten, keine Einheiten-Rumpfe
 				const std::string &k = it.key();
 				if (k.size() >= 6 && k.rfind("SC_", 0) == 0 && (k[5] == 'B' || k[5] == 'C')) { want = false; }
+				// (Nutzer 06.12. 21:14 "die Lego-Bauteile sollen nur in der Hull Forge sein") Klemmbausteine sind keine Einheiten-Rumpfe
+				if (k.rfind("ModBrick", 0) == 0) { want = false; }
 			}
 			else if (src.kind == PK_PROP)
 			{
@@ -2090,8 +2093,11 @@ public:
 		const DesignPart *b = partAt(s_ds.body), *p = partAt(s_ds.prop);
 		const iIMDShape *bs = b ? shapeOf(b->model) : nullptr;
 		if (bs == nullptr) { return; }
-		static int s_rot = 45;
-		s_rot = (s_rot + realTimeAdjustedAverage(BUTTONOBJ_ROTSPEED)) % 360;
+		// (Nutzer 06.12. 21:05 "Strikeforces rechts drehen sich zu schnell") Winkel aus der Uhrzeit statt je Aufruf weiterzaehlen - die
+		// Feldzug-Leiste zeichnet bis zu 12 Vorschauen je Bild mit derselben Ansicht, jede schob den Winkel weiter (12-fache Drehung);
+		// die kleinen Einheitenkarten drehen zudem halb so schnell wie die grosse Vorschau
+		const uint64_t rotSpeed = s_previewPlain ? BUTTONOBJ_ROTSPEED / 2 : BUTTONOBJ_ROTSPEED;
+		const int viewRot = static_cast<int>((45 + static_cast<uint64_t>(realTime) * rotSpeed / 1000) % 360);
 		// Laufwerk: Modell des Rumpfs fuer diesen Antrieb (links/rechts), bzw. Lauf-Beine
 		const iIMDShape *propL = nullptr, *propR = nullptr;
 		if (p != nullptr && b->extra.is_object())
@@ -2146,13 +2152,13 @@ public:
 		const float scale = want / (pxPerUnit * radius);
 		const glm::mat4 base = glm::translate(glm::vec3(0.f, 0.f, static_cast<float>(BUTTON_DEPTH)))
 		                     * glm::rotate(glm::radians(-30.f), glm::vec3(1.f, 0.f, 0.f))
-		                     * glm::rotate(glm::radians(static_cast<float>(s_rot)), glm::vec3(0.f, 1.f, 0.f))
+		                     * glm::rotate(glm::radians(static_cast<float>(viewRot)), glm::vec3(0.f, 1.f, 0.f))
 		                     * glm::scale(glm::vec3(scale))
 		                     * glm::translate(glm::vec3(0.f, -midY, 0.f));
 		const glm::mat4 propBase = legs != nullptr ? base : base * b->propM;   // Verbundrumpf: Laufwerk unter dem Fahrgestell
 		const glm::mat4 bodyBase = base * glm::translate(bodyOff);
 		// Laufwerk links/rechts (die vom Betrachter abgewandte Seite zuerst)
-		const bool leftFirst = s_rot > 180;
+		const bool leftFirst = viewRot > 180;
 		const iIMDShape *firstProp = leftFirst ? propL : propR, *secondProp = leftFirst ? propR : propL;
 		if (legs) { drawShape(legs, base); }
 		if (firstProp) { drawShape(firstProp, propBase); }
@@ -2645,15 +2651,18 @@ void WzUnitDesignTitleUI::build()
 	form->attach(edit);
 	edit->id = ID_D_NAME;
 	edit->FontID = font_regular;
-	edit->setGeometry(254, 384, 200, 26);
+	edit->setGeometry(254, 384, 186, 26);
 	edit->setBoxColours(pal_RGBA(80, 100, 150, 255), pal_RGBA(80, 100, 150, 255), pal_RGBA(10, 12, 20, 255));
 	edit->setMaxStringSize(60);
 	edit->setPlaceholder(_("Design name"));
 	edit->setString(WzString::fromUtf8(s_ds.name));
-	wzImgButton(form, ID_D_SAVE, 524, 380, 45 * 13 / 10, 24 * 13 / 10, IMAGE_DES_SAVE, IMAGE_DES_SAVEH, _("Save this design into the fleet and into every game mode"), IC_STAR);
-	headLabel(form, ID_D_HEAD + 5, 514, 414, 82, _("Save"), pal_RGBA(255, 214, 110, 255), font_small, 16, true);
+	wzImgButton(form, ID_D_SAVE, 506, 380, 45 * 13 / 10, 24 * 13 / 10, IMAGE_DES_SAVE, IMAGE_DES_SAVEH, _("Save this design into the fleet and into every game mode"), IC_STAR);
+	headLabel(form, ID_D_HEAD + 5, 496, 414, 82, _("Save"), pal_RGBA(255, 214, 110, 255), font_small, 16, true);
 	// (Wunsch 28.11. 20:56 "ein selbst gebautes Unit Design kopieren") Kopie unter neuem Namen; das Original bleibt, wie es gespeichert war
-	wzTextButton(form, ID_D_COPY, 460, 384, 58, 26, _("Copy"), _("Save as a copy with a new name - the original stays as it was saved, you keep working on the copy"));
+	wzTextButton(form, ID_D_COPY, 446, 384, 54, 26, _("Copy"), _("Save as a copy with a new name - the original stays as it was saved, you keep working on the copy"));
+	// (Nutzer 06.12. 21:14 "beim Unit Designer fehlt der Muelleimer-Button um das jetzige Design sofort zu loeschen ... genau wie im WZ-
+	// Einheiteneditor") Original-WZ-Muelleimer rechts neben Speichern
+	wzImgButton(form, ID_D_DEL, 570, 380, 36, 32, IMAGE_DES_BIN, IMAGE_DES_BINH, _("Delete this design now - from the fleet and from every game mode"), IC_DELETE);
 
 	// ---- Fusszeile
 	addMultiBut(*form, ID_D_BACK, 16, PANEL_H - 34, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
@@ -3004,6 +3013,41 @@ TITLECODE WzUnitDesignTitleUI::run()
 				if (ok) { s_ds.info = astringf(_("Copy saved as \"%s\" - the original stays as it was saved; you are now working on the copy"), name.c_str()); }
 			}
 		}
+	}
+	else if (id == ID_D_DEL)
+	{
+		// gespeicherten Entwurf sofort aus der Flotte und aus den Entwuerfen aller Spielarten entfernen (kein Papierkorb); ein noch nicht
+		// gespeicherter wird nur verworfen - danach steht ein leerer neuer Entwurf da
+		std::string gone = s_ds.name;
+		bool removed = false;
+		if (!s_ds.editId.empty() && s_ds.editFleet >= 0 && s_ds.editFleet < static_cast<int>(fleets().size()))
+		{
+			nlohmann::json &designs = fleets()[static_cast<size_t>(s_ds.editFleet)]["designs"];
+			if (designs.is_array())
+			{
+				for (size_t k = 0; k < designs.size(); ++k)
+				{
+					if (identity(designs[k]) == s_ds.editId) { designs.erase(designs.begin() + static_cast<std::ptrdiff_t>(k)); removed = true; break; }
+				}
+			}
+			if (removed) { save(); s_selDesign = -1; }
+			for (const char *tag : TAGS)
+			{
+				const std::string path = std::string("userdata/") + tag + "/templates.json";
+				if (!PHYSFS_exists(path.c_str())) { continue; }
+				auto j = parseJsonFile(path.c_str());
+				if (!j.has_value() || !j->is_object() || !j->contains("templates") || !(*j)["templates"].is_array()) { continue; }
+				nlohmann::json &list = (*j)["templates"];
+				const size_t before = list.size();
+				for (size_t k = list.size(); k-- > 0;) { if (identity(list[k]) == s_ds.editId) { list.erase(list.begin() + static_cast<std::ptrdiff_t>(k)); } }
+				if (list.size() != before) { saveJSONToFile(*j, path.c_str()); removed = true; }
+			}
+		}
+		const std::string keepFaction = s_ds.faction;
+		s_ds = DesignState();
+		s_ds.faction = keepFaction;
+		defaultDesign();
+		s_ds.info = removed ? astringf(_("Deleted \"%s\""), gone.c_str()) : std::string(_("Design discarded - new design"));
 	}
 	else if (id == ID_D_BACK) { s_fleetReturnSelect = fleet; changeTitleUI(std::make_shared<WzFleetTitleUI>()); rebuild = false; }
 	else if (id == ID_D_FORGE) { changeTitleUI(std::make_shared<WzHullForgeTitleUI>(wzTitleUICurrent)); rebuild = false; }   // (17:55) Rumpf-Baukasten im Menue
