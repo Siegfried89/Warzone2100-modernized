@@ -819,7 +819,10 @@ std::string paintMaskFile(const iIMDShape &lvl)
 	const std::string &tex = lvl.tilesetTextureFiles[0].texfile;
 	if (tex.empty()) { return std::string(); }
 	const size_t dot = tex.rfind('.');
-	const std::string name = (dot == std::string::npos ? tex : tex.substr(0, dot)) + "_paint.png";
+	std::string stem = dot == std::string::npos ? tex : tex.substr(0, dot);
+	const size_t tilde = stem.find('~');   // (06.12.) umgefaerbte Seite ("<Seite>~belz.png"): gleiche Aufteilung, gleiche Maske
+	if (tilde != std::string::npos) { stem = stem.substr(0, tilde); }
+	const std::string name = stem + "_paint.png";
 	return PHYSFS_exists(("texpages/" + name).c_str()) ? name : std::string();
 }
 
@@ -1282,7 +1285,20 @@ void applyStats(BODY_STATS &out, const Def &d, size_t slotIdx)
 	for (const Drive &dr : d.drives) { if (sl.drivePaint.size() < MAX_DRIVES) { sl.drivePaint.push_back(dr.paint); } }
 	// (06.12.) Effekte je Modell-Ebene (Teil) und je Antriebsplatz
 	sl.levelFx.clear(); sl.driveFx.clear();
-	for (int pi : lvlPart) { sl.levelFx.push_back(pi >= 0 && pi < static_cast<int>(d.parts.size()) ? d.parts[static_cast<size_t>(pi)].fx : Fx()); }
+	for (int pi : lvlPart)
+	{
+		Fx f;
+		if (pi >= 0 && pi < static_cast<int>(d.parts.size()))
+		{
+			const Part &pt = d.parts[static_cast<size_t>(pi)];
+			f = pt.fx;
+			if (!f.any())   // (06.12.) Teil eines Rumpfes mit eingebautem Leuchten (Belzaphar) leuchtet mit
+			{
+				if (const Fx *bf = bodyFx(pt.texFrom.empty() ? pt.body : pt.texFrom)) { f = *bf; }
+			}
+		}
+		sl.levelFx.push_back(f);
+	}
 	for (const Drive &dr : d.drives) { if (sl.driveFx.size() < MAX_DRIVES) { sl.driveFx.push_back(dr.fx); } }
 	sl.partIdx.clear();
 	if (d.hasUnlock)
@@ -1458,6 +1474,32 @@ int levelPaint(size_t bodyIdx, size_t level)
 	return level < sl.levelPaint.size() ? sl.levelPaint[level] : -1;
 }
 
+// (06.12. Belzaphar-Ruempfe "leicht leuchtend"): eingebaute Effekte je Rumpf aus body.json "modFx" (gleiche Form wie "fx" der Teile)
+namespace
+{
+std::vector<Fx> s_bodyFx;   // Index wie asBodyStats
+}
+
+void setBodyFx(size_t bodyIdx, const nlohmann::json &fx)
+{
+	const Fx f = fxFrom(fx);
+	if (!f.any() && bodyIdx >= s_bodyFx.size()) { return; }
+	if (bodyIdx >= s_bodyFx.size()) { s_bodyFx.resize(bodyIdx + 1); }
+	s_bodyFx[bodyIdx] = f;
+}
+
+const Fx *bodyFx(size_t bodyIdx)
+{
+	return bodyIdx < s_bodyFx.size() && s_bodyFx[bodyIdx].any() ? &s_bodyFx[bodyIdx] : nullptr;
+}
+
+const Fx *bodyFx(const std::string &bodyId)
+{
+	if (bodyId.empty() || s_bodyFx.empty()) { return nullptr; }
+	const int idx = getCompFromName(COMP_BODY, WzString::fromUtf8(bodyId));
+	return idx >= 0 ? bodyFx(static_cast<size_t>(idx)) : nullptr;
+}
+
 bool fxBegin(const Fx *fx, uint32_t timeMs)
 {
 	if (fx == nullptr || !fx->any()) { return false; }
@@ -1477,7 +1519,7 @@ void fxEnd()
 
 const Fx *levelFx(size_t bodyIdx, size_t level)
 {
-	if (!isComposite(bodyIdx)) { return nullptr; }
+	if (!isComposite(bodyIdx)) { return bodyFx(bodyIdx); }   // (06.12.) eingebaute Effekte des Rumpfes (body.json "modFx")
 	const Slot &sl = s_slots[bodyIdx - s_first];
 	return level < sl.levelFx.size() && sl.levelFx[level].any() ? &sl.levelFx[level] : nullptr;
 }

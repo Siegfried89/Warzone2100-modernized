@@ -5243,6 +5243,10 @@ nonstd::optional<nlohmann::json> parseJsonFile(const char *filename)
 		result = nullopt;
 	}
 	free(ppFileData);
+	if (result.has_value() && std::strncmp(filename, "stats/", 6) == 0)
+	{
+		wzApplyJsonDiffs(filename, *result);   // MOD (06.12.): Zusatz-Werte (diffs) wie beim Laden der Spielwerte (Hull Forge, Flotten-Menue)
+	}
 	return result;
 }
 

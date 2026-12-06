@@ -562,6 +562,7 @@ struct BODY_STATS : public COMPONENT_STATS
 	float drawScale = 1.f;          ///< MOD (03.12. "Madcat 50 % groesser"): ganze Einheit groesser/kleiner zeichnen (nur Anzeige; Schrittlaenge waechst mit)
 	int transportSlots = 0;         ///< MOD (03.12., SupCom-Lufttransport): Plaetze als Transporter (0 = Standard 10; Courier 6, Starlifter 14)
 	bool hiddenWeapons = false;     ///< MOD (27.11.): Waffe im Rumpfmodell eingebaut (Scav-Trike/-Buggy/-Jeep) - nur Muendungsfeuer, kein Waffenmodell
+	WzString modVariantOf;          ///< MOD (06.12.): umgefaerbte Fassung dieses Rumpfes (body.json "variantOf") - Fraktion und Forschung wie das Original
 	bool hasHeadlight = false;      ///< MOD (18.11.): Scheinwerfer-Position aus body.json ("headlight": [x, y, z], Modell; links = -x gespiegelt)
 	float headlight[3] = {0.f, 0.f, 0.f};
 

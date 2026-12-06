@@ -125,6 +125,8 @@ static std::string modMeanKey(std::string name)
 	std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	const size_t dot = name.rfind('.');
 	if (dot != std::string::npos) { name = name.substr(0, dot); }
+	const size_t tilde = name.find('~');   // (06.12.) umgefaerbte Seite ("<Seite>~belz.png") wie ihr Original
+	if (tilde != std::string::npos) { name = name.substr(0, tilde); }
 	return name + ".png";
 }
 
@@ -293,6 +295,15 @@ gfx_api::texture* loadTextureHandleGraphicsOverrides(const char *filename, gfx_a
 	gfx_api::texture *pTexture = gfx_api::context::get().loadTextureFromFile(loadPath.c_str(), textureType, maxWidth, maxHeight, true);
 	if (!pTexture)
 	{
+		// MOD (06.12.): eigene Texturseiten des Spiels (umgefaerbte Ruempfe usw.) liegen in modtex/ - texpages/ ist das unveraenderte WZ-Paket
+		loadPath = std::string("modtex/") + filename;
+		if (PHYSFS_exists(loadPath.c_str()))
+		{
+			pTexture = gfx_api::context::get().loadTextureFromFile(loadPath.c_str(), textureType, maxWidth, maxHeight);
+		}
+	}
+	if (!pTexture)
+	{
 		// Try to load it from the regular path
 		loadPath = "texpages/";
 		loadPath += filename;
@@ -362,6 +373,7 @@ void iV_PrefetchTexturePages(const std::vector<std::pair<std::string, gfx_api::t
 		if (pg.first.empty() || _NAME_TO_TEX_PAGE_MAP.count(pg.first) != 0 || !seen.insert(pg.first).second) { continue; }
 		// gleiche Reihenfolge wie loadTextureHandleGraphicsOverrides: erst die Grafik-Ersetzungen, dann texpages/
 		std::string path = WZ_CURRENT_GRAPHICS_OVERRIDES_PREFIX "/texpages/" + pg.first;
+		if (!PHYSFS_exists(path.c_str())) { path = "modtex/" + pg.first; }   // (06.12.) eigene Texturseiten (siehe loadTextureHandleGraphicsOverrides)
 		if (!PHYSFS_exists(path.c_str())) { path = "texpages/" + pg.first; }
 		const WzString load = gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(path));
 		// (29.11.) auch KTX2 (fast alle Mod-Texturen): Umwandlung auf den Hilfsfaeden

@@ -123,6 +123,8 @@ static float modShapeMean(const iIMDShape *shape)
 	std::transform(file.begin(), file.end(), file.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	const size_t dotPie = file.rfind(".pie");
 	if (dotPie != std::string::npos) { file = file.substr(0, dotPie + 4); }
+	const size_t tilde = file.find('~');   // (06.12.) umgefaerbtes Modell ("<Modell>~belz.pie") wie sein Original
+	if (tilde != std::string::npos && file.size() > 4) { file = file.substr(0, tilde) + ".pie"; }
 	float mean = pie_ModelMean(file);
 	if (mean <= 0.f)
 	{

@@ -24,6 +24,7 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/physfs_ext.h"
 #include "lib/framework/file.h"
+#include "lib/framework/wzconfig.h"
 
 optional<nlohmann::json> wzLoadJsonObjectFromFile(const std::string& filePath, bool quiet /*= false*/)
 {
@@ -71,6 +72,10 @@ optional<nlohmann::json> wzLoadJsonObjectFromFile(const std::string& filePath, b
 		return nullopt;
 	}
 	data.clear();
+	if (filePath.rfind("stats/", 0) == 0)
+	{
+		wzApplyJsonDiffs(filePath, mRoot);   // MOD (06.12.): Zusatz-Werte (diffs) wie beim Laden der Spielwerte
+	}
 
 	return mRoot;
 }

@@ -1,0 +1,20 @@
+{
+    "CO-Belz-Tiger-PulseLas": {
+        "modInherit": "TigerPulseTracks",
+        "id": "CO-Belz-Tiger-PulseLas",
+        "name": "Belzaphar Tiger Pulse Laser",
+        "body": "Body9BELZ"
+    },
+    "CO-Belz-Panther-PulseLas": {
+        "modInherit": "PantherHoverPulseLas",
+        "id": "CO-Belz-Panther-PulseLas",
+        "name": "Belzaphar Panther Pulse Laser",
+        "body": "Body6BELZ"
+    },
+    "CO-Belz-Leopard-PulseLas": {
+        "modInherit": "LeopardHoverPulseLas",
+        "id": "CO-Belz-Leopard-PulseLas",
+        "name": "Belzaphar Leopard Pulse Laser",
+        "body": "Body2BELZ"
+    }
+}

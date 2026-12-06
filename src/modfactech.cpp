@@ -19,6 +19,8 @@
 
 #include <cstring>
 #include <random>
+#include <utility>
+#include <vector>
 
 namespace modfactech
 {
@@ -38,7 +40,7 @@ int bodyFaction(const BODY_STATS *b)
 		// (Wunsch 18.11. 13:21 "die Soldaten-Infanteriemodelle auch bei den Scavengers ausbildbar machen"): Soeldner - fuer alle frei,
 		// also auch in der Scav-Fabrik; deshalb hier nicht mehr an New Paradigm gebunden.
 	};
-	const std::string id = b->id.toUtf8();
+	const std::string id = (b->modVariantOf.isEmpty() ? b->id : b->modVariantOf).toUtf8();   // (06.12.) umgefaerbte Fassung wie das Original
 	for (const Entry &e : kBodies)
 	{
 		if (id == e.id)
@@ -199,6 +201,9 @@ int s_index[4][3];
 const BODY_STATS *s_indexFor = nullptr;
 size_t s_indexSize = 0;
 
+/// (06.12.) umgefaerbte Rumpf-Fassungen (body.json "variantOf"): Paare (Fassung, Original)
+std::vector<std::pair<int, int>> s_variants;
+
 void ensureIndex()
 {
 	if (s_indexFor == asBodyStats.data() && s_indexSize == asBodyStats.size()) { return; }
@@ -207,6 +212,13 @@ void ensureIndex()
 	for (int r = 0; r < 4; ++r)
 	{
 		for (int c = 0; c < 3; ++c) { s_index[r][c] = getCompFromName(COMP_BODY, WzString::fromUtf8(kClassBodies[r][c])); }
+	}
+	s_variants.clear();
+	for (size_t v = 0; v < asBodyStats.size(); ++v)
+	{
+		if (asBodyStats[v].modVariantOf.isEmpty()) { continue; }
+		const int src = getCompFromName(COMP_BODY, asBodyStats[v].modVariantOf);
+		if (src >= 0) { s_variants.emplace_back(static_cast<int>(v), src); }
 	}
 }
 }
@@ -244,6 +256,18 @@ void tick()
 			{
 				apCompLists[p][COMP_BODY][own] = AVAILABLE;
 				syncDebug("modfactech: player %u body %d available", p, own);
+			}
+		}
+	}
+	// (06.12.) umgefaerbte Fassungen folgen ihrem Original (auch den Fraktions-Ruempfen, die oben erst frei wurden)
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		for (const auto &vs : s_variants)
+		{
+			if (apCompLists[p][COMP_BODY][vs.second] == AVAILABLE && apCompLists[p][COMP_BODY][vs.first] != AVAILABLE && apCompLists[p][COMP_BODY][vs.first] != REDUNDANT)
+			{
+				apCompLists[p][COMP_BODY][vs.first] = AVAILABLE;
+				syncDebug("modfactech: player %u variant body %d available", p, vs.first);
 			}
 		}
 	}
