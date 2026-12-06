@@ -106,6 +106,7 @@ nlohmann::json fxJson(const Fx &f)
 	if (f.glow > 0.001f) { e["glow"] = f.glow; e["color"] = vec3(f.color); }
 	if (f.pulse > 0.001f) { e["pulse"] = f.pulse; e["hz"] = f.pulseHz; }
 	if (f.glass > 0.001f) { e["glass"] = f.glass; }
+	if (f.particles > 0) { e["particles"] = f.particles; e["prate"] = f.prate; }
 	return e;
 }
 
@@ -118,6 +119,8 @@ Fx fxFrom(const nlohmann::json &e)
 	f.pulse = std::clamp(e.value("pulse", 0.f), 0.f, 1.f);
 	f.pulseHz = std::clamp(e.value("hz", 0.6f), 0.05f, 8.f);
 	f.glass = std::clamp(e.value("glass", 0.f), 0.f, 1.f);
+	f.particles = std::clamp(e.value("particles", 0), 0, 3);
+	f.prate = std::clamp(e.value("prate", 1.f), 0.25f, 4.f);
 	return f;
 }
 

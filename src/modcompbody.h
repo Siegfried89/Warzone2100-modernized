@@ -65,7 +65,9 @@ struct Fx
 	float pulse = 0.f;                                  ///< Pulsieren 0..1 (Anteil des Leuchtens, der an- und abschwillt)
 	float pulseHz = 0.6f;                               ///< Pulse je Sekunde
 	float glass = 0.f;                                  ///< Durchsicht 0..1 (wie Glas)
-	bool any() const { return glow > 0.001f || glass > 0.001f; }
+	int particles = 0;                                  ///< (06.12.) Partikel: 0 aus, 1 Glimmen, 2 Funken, 3 Dampf (modfxparticles)
+	float prate = 1.f;                                  ///< Partikel-Dichte (0.5 wenig, 1 normal, 2 viel)
+	bool any() const { return glow > 0.001f || glass > 0.001f || particles > 0; }
 };
 
 struct Part

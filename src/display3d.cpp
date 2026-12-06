@@ -128,6 +128,7 @@
 #include "modunitbar.h"
 #include "modsat.h"
 #include "modmines.h"
+#include "modfxparticles.h"
 #include "modtactical.h"
 #include "modbigmap.h"
 #include "modoil.h"
@@ -1562,6 +1563,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	avUpdateTiles(gameWorld.map);
 	emitProjectileLights(lightData);
 	emitUndergroundLights(lightData);
+	modguard::run("modfxparticles", [] { modfxparticles::beginFrame(); });   // MOD (06.12.): Partikel der Hull-Forge-Effekte weiterbewegen
 	modguard::run("modminelights", [&] { modmines::emitLights(lightData); });   // MOD (06.12.): Minen-Leuchten auf dem Boden
 	wzPerfEnd(PERF_EFFECTS);
 
@@ -6715,6 +6717,7 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 	modguard::run("modwasdfire", [&] { modwasdfire::drawBar(); });   // MOD (03.12., Punkt 24): Waffenleiste mit Ladebalken im WASD-Modus
 	modguard::run("modtunnel", [&] { modtunnel::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); }); // MOD (22.11.): eigene Tunnel / Grabungen
 	modguard::run("modtactical", [&] { modtactical::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (17.11. 18:48): taktische Symbole statt Modelle
+	modguard::run("modfxparticles", [&] { modfxparticles::drawWorld(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (06.12.): Glimmen/Funken
 	modguard::run("modmines", [&] { modmines::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (17.11. 18:48): Shift = gelbe Minen-Zeichen
 	modguard::run("modgroundfire", [&] { modgroundfire::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (27.11. 22:05): rote Fadenkreuze "Boden beschiessen"
 	drawDroidAndStructureSelections();
