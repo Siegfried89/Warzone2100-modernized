@@ -16,6 +16,7 @@
 #include <glm/fwd.hpp>
 
 struct DROID;
+struct LightingData;
 
 namespace modmines
 {
@@ -26,6 +27,11 @@ void drawOverlay(const glm::mat4 &perspectiveViewMatrix);
 /// (Wunsch 06.12. 03:13 "Minen-Icons sollen ab jetzt so aussehen - kleiner und diese Farben", Bild MechCommander): kleiner orange
 /// leuchtender Punkt mit hellem Kern und dunkelbraunem Rand; r = Radius in Bildpunkten, alpha 0..1 (Shift-Anzeige und Minenfeld-Planung)
 void drawMineDot(float x, float y, float r, float alpha);
+/// (Wunsch 06.12. 03:46 "Das Leuchten soll auch einen langsamen, soften Pulseffekt haben, der auch einen kleinen Minibereich des Bodens
+/// beleuchtet"): solange die Minen-Zeichen zu sehen sind, wirft jede sichtbare Mine ein kleines, langsam pulsierendes oranges Licht auf den Boden
+void emitLights(LightingData &lightData);
+/// gemeinsamer weicher Puls (0..1, Periode gut 3 s) fuer Zeichen und Bodenlicht
+float glowPulse();
 void reset();
 /// (Wunsch 17.11. 19:36) Faehigkeit "Minen raeumen": gewaehlte Infanterie (sonst alle) geht zu den bekannten feindlichen Minen und
 /// entschaerft sie (Befehle laufen ueber ModeQueue = Mehrspieler-synchron); Rueckgabe: Anzahl losgeschickter Infanteristen

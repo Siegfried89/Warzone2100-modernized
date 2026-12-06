@@ -3,6 +3,8 @@
 #include <nlohmann/json.hpp> // Must come before WZ includes
 
 #include "modcompbody.h"
+#include "lib/ivis_opengl/piedef.h"
+#include "lib/ivis_opengl/piepalette.h"
 #include "modbackup.h"   // MOD (04.12.): automatische Sicherungen
 #include "lib/gamelib/gtime.h"
 
@@ -68,6 +70,7 @@ struct Slot
 	std::vector<int> levelPart;                      // Teil je Modell-Ebene
 	std::vector<int> mountPart;                      // Teil je Anschluss (-1 = am Rumpf)
 	std::vector<int> levelPaint, mountPaint, drivePaint;   // (05.12.) eigene Farben (-1 = Spielerfarbe)
+	std::vector<Fx> levelFx, mountFx, driveFx;             // (06.12.) Effekte (Leuchten, Pulsieren, Glas)
 };
 std::vector<Slot> s_slots;
 size_t s_first = 0;
@@ -96,6 +99,28 @@ glm::vec3 vec3(const nlohmann::json &j)
 	return v;
 }
 
+// (06.12.) Effekte als {"glow", "color", "pulse", "hz", "glass"}
+nlohmann::json fxJson(const Fx &f)
+{
+	nlohmann::json e = nlohmann::json::object();
+	if (f.glow > 0.001f) { e["glow"] = f.glow; e["color"] = vec3(f.color); }
+	if (f.pulse > 0.001f) { e["pulse"] = f.pulse; e["hz"] = f.pulseHz; }
+	if (f.glass > 0.001f) { e["glass"] = f.glass; }
+	return e;
+}
+
+Fx fxFrom(const nlohmann::json &e)
+{
+	Fx f;
+	if (!e.is_object()) { return f; }
+	f.glow = std::clamp(e.value("glow", 0.f), 0.f, 1.f);
+	if (e.contains("color")) { f.color = glm::clamp(vec3(e["color"]), glm::vec3(0.f), glm::vec3(1.f)); }
+	f.pulse = std::clamp(e.value("pulse", 0.f), 0.f, 1.f);
+	f.pulseHz = std::clamp(e.value("hz", 0.6f), 0.05f, 8.f);
+	f.glass = std::clamp(e.value("glass", 0.f), 0.f, 1.f);
+	return f;
+}
+
 nlohmann::json toJson(const Def &d)
 {
 	nlohmann::json j = nlohmann::json::object();
@@ -116,6 +141,7 @@ nlohmann::json toJson(const Def &d)
 		if (p.cut != 0) { e["cut"] = { p.cut, p.cutAngle, p.cutPos, p.cutFlip ? 1 : 0 }; }   // (27.11.) Schnitt
 		if (p.group != 0) { e["group"] = p.group; }                                          // (27.11.) Verbund
 		if (p.paint >= 0) { e["paint"] = p.paint; }                                          // (05.12.) eigene Farbe
+		if (p.fx.any()) { e["fx"] = fxJson(p.fx); }                                         // (06.12.) Effekte
 		// (27.11.) Animation
 		if (p.parent >= 0) { e["parent"] = p.parent; }
 		if (glm::length(p.pivot) > 1e-4f) { e["pivot"] = vec3(p.pivot); }
@@ -161,6 +187,16 @@ nlohmann::json toJson(const Def &d)
 		}
 	}
 	{
+		bool anyFx = false;
+		for (const Mount &m : d.mounts) { anyFx = anyFx || m.fx.any(); }
+		if (anyFx)   // (06.12.) Effekte der Tuerme je Platz
+		{
+			nlohmann::json mf = nlohmann::json::array();
+			for (const Mount &m : d.mounts) { mf.push_back(fxJson(m.fx)); }
+			j["mountFx"] = mf;
+		}
+	}
+	{
 		bool anyPart = false;
 		for (const Mount &m : d.mounts) { anyPart = anyPart || m.part >= 0; }
 		if (anyPart)   // (27.11.) Teil je Waffenplatz (Animation)
@@ -187,6 +223,7 @@ nlohmann::json toJson(const Def &d)
 			if (!dr.body.empty()) { e["body"] = dr.body; }
 			if (!dr.prop.empty()) { e["prop"] = dr.prop; }   // (30.11.) fester Antrieb
 			if (dr.paint >= 0) { e["paint"] = dr.paint; }    // (05.12.) eigene Farbe
+			if (dr.fx.any()) { e["fx"] = fxJson(dr.fx); }  // (06.12.) Effekte
 			drives.push_back(e);
 		}
 		j["drives"] = drives;
@@ -220,6 +257,7 @@ bool fromJson(const nlohmann::json &j, Def &d)
 		if (e.contains("stretch")) { p.stretch = glm::clamp(vec3(e["stretch"]), glm::vec3(0.25f), glm::vec3(4.f)); }
 		p.texFrom = e.value("tex", std::string());
 		p.paint = std::clamp(e.value("paint", -1), -1, 17);   // (05.12.) eigene Farbe
+		if (e.contains("fx")) { p.fx = fxFrom(e["fx"]); }       // (06.12.) Effekte
 		if (e.contains("cut") && e["cut"].is_array() && e["cut"].size() >= 4)   // (27.11.) Schnitt
 		{
 			const auto &c = e["cut"];
@@ -313,6 +351,10 @@ bool fromJson(const nlohmann::json &j, Def &d)
 			if (j["mountPaint"][k].is_number_integer()) { d.mounts[k].paint = std::clamp(j["mountPaint"][k].get<int>(), -1, 17); }
 		}
 	}
+	if (j.contains("mountFx") && j["mountFx"].is_array())   // (06.12.) Effekte der Tuerme
+	{
+		for (size_t k = 0; k < j["mountFx"].size() && k < d.mounts.size(); ++k) { d.mounts[k].fx = fxFrom(j["mountFx"][k]); }
+	}
 	if (j.contains("drives") && j["drives"].is_array())   // (27.11.) Antriebsplaetze
 	{
 		for (const auto &e : j["drives"])
@@ -325,6 +367,7 @@ bool fromJson(const nlohmann::json &j, Def &d)
 			dr.body = e.value("body", std::string());
 			dr.prop = e.value("prop", std::string());
 			dr.paint = std::clamp(e.value("paint", -1), -1, 17);
+			if (e.contains("fx")) { dr.fx = fxFrom(e["fx"]); }
 			d.drives.push_back(dr);
 		}
 	}
@@ -1230,12 +1273,17 @@ void applyStats(BODY_STATS &out, const Def &d, size_t slotIdx)
 	{
 		std::vector<Mount> mounts = d.mounts;
 		if (mounts.empty() && !d.parts.empty()) { mounts = defaultMounts(d.parts[0]); }
-		for (const Mount &m : mounts) { sl.yaw.push_back(m.yaw); sl.pitch.push_back(m.pitch); sl.roll.push_back(m.roll); sl.mountPaint.push_back(m.paint); }
+		sl.mountFx.clear();
+		for (const Mount &m : mounts) { sl.yaw.push_back(m.yaw); sl.pitch.push_back(m.pitch); sl.roll.push_back(m.roll); sl.mountPaint.push_back(m.paint); sl.mountFx.push_back(m.fx); }
 	}
 	// (05.12.) eigene Farben je Modell-Ebene (Teil) und je Antriebsplatz
 	sl.levelPaint.clear(); sl.drivePaint.clear();
 	for (int pi : lvlPart) { sl.levelPaint.push_back(pi >= 0 && pi < static_cast<int>(d.parts.size()) ? d.parts[static_cast<size_t>(pi)].paint : -1); }
 	for (const Drive &dr : d.drives) { if (sl.drivePaint.size() < MAX_DRIVES) { sl.drivePaint.push_back(dr.paint); } }
+	// (06.12.) Effekte je Modell-Ebene (Teil) und je Antriebsplatz
+	sl.levelFx.clear(); sl.driveFx.clear();
+	for (int pi : lvlPart) { sl.levelFx.push_back(pi >= 0 && pi < static_cast<int>(d.parts.size()) ? d.parts[static_cast<size_t>(pi)].fx : Fx()); }
+	for (const Drive &dr : d.drives) { if (sl.driveFx.size() < MAX_DRIVES) { sl.driveFx.push_back(dr.fx); } }
 	sl.partIdx.clear();
 	if (d.hasUnlock)
 	{
@@ -1408,6 +1456,44 @@ int levelPaint(size_t bodyIdx, size_t level)
 	if (!isComposite(bodyIdx)) { return -1; }
 	const Slot &sl = s_slots[bodyIdx - s_first];
 	return level < sl.levelPaint.size() ? sl.levelPaint[level] : -1;
+}
+
+bool fxBegin(const Fx *fx, uint32_t timeMs)
+{
+	if (fx == nullptr || !fx->any()) { return false; }
+	const float t = static_cast<float>(timeMs % 3600000u) / 1000.f;
+	const float wave = 0.5f + 0.5f * std::sin(t * fx->pulseHz * 6.2831853f);
+	const float inten = fx->glow * (1.f - fx->pulse * (1.f - wave));
+	auto ch = [](float v) { return static_cast<UBYTE>(std::clamp(v, 0.f, 1.f) * 255.f); };
+	pie_SetModelFx(pal_RGBA(ch(fx->color.r), ch(fx->color.g), ch(fx->color.b), 255), static_cast<int>(inten * 200.f),
+	               static_cast<int>((1.f - fx->glass * 0.85f) * 255.f));
+	return true;
+}
+
+void fxEnd()
+{
+	pie_ClearModelFx();
+}
+
+const Fx *levelFx(size_t bodyIdx, size_t level)
+{
+	if (!isComposite(bodyIdx)) { return nullptr; }
+	const Slot &sl = s_slots[bodyIdx - s_first];
+	return level < sl.levelFx.size() && sl.levelFx[level].any() ? &sl.levelFx[level] : nullptr;
+}
+
+const Fx *mountFx(size_t bodyIdx, size_t connector)
+{
+	if (!isComposite(bodyIdx)) { return nullptr; }
+	const Slot &sl = s_slots[bodyIdx - s_first];
+	return connector < sl.mountFx.size() && sl.mountFx[connector].any() ? &sl.mountFx[connector] : nullptr;
+}
+
+const Fx *driveFx(size_t bodyIdx, size_t i)
+{
+	if (!isComposite(bodyIdx)) { return nullptr; }
+	const Slot &sl = s_slots[bodyIdx - s_first];
+	return i < sl.driveFx.size() && sl.driveFx[i].any() ? &sl.driveFx[i] : nullptr;
 }
 
 int mountPaint(size_t bodyIdx, size_t connector)

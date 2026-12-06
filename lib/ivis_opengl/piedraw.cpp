@@ -414,7 +414,8 @@ static gfx_api::buffer* getZeroedVertexBuffer(size_t size)
 	return pZeroedVertexBuffer;
 }
 
-void pie_Draw3DButton(const iIMDShape *shape, PIELIGHT teamcolour, const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix)
+template<typename PSO>
+static void pie_Draw3DButtonWith(const iIMDShape *shape, PIELIGHT teamcolour, const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix, PIELIGHT colour)
 {
 	const auto& textures = shape->getTextures();
 	auto* tcmask = textures.tcmaskpage != iV_TEX_INVALID ? &pie_Texture(textures.tcmaskpage) : nullptr;
@@ -423,12 +424,11 @@ void pie_Draw3DButton(const iIMDShape *shape, PIELIGHT teamcolour, const glm::ma
 
 	gfx_api::buffer* pTangentBuffer = (shape->buffers[VBO_TANGENT] != nullptr) ? shape->buffers[VBO_TANGENT] : getZeroedVertexBuffer(shape->vertexCount * 4 * sizeof(gfx_api::gfxFloat));
 
-	const PIELIGHT colour = WZCOL_WHITE;
 	glm::vec4 sceneColor = sceneLighting(lightingDefault[LIGHT_EMISSIVE]);
 	glm::vec4 ambient = sceneLighting(lightingDefault[LIGHT_AMBIENT]);
 	glm::vec4 diffuse = sceneLighting(lightingDefault[LIGHT_DIFFUSE]);
 	glm::vec4 specular = sceneLighting(lightingDefault[LIGHT_SPECULAR]);
-	gfx_api::Draw3DShapeOpaque::get().bind();
+	PSO::get().bind();
 
 	gfx_api::Draw3DShapeGlobalUniforms globalUniforms {
 		pie_UIPerspectiveGet(), viewMatrix, glm::mat4(1.f),
@@ -459,15 +459,56 @@ void pie_Draw3DButton(const iIMDShape *shape, PIELIGHT teamcolour, const glm::ma
 
 	// TODO: Maybe use a separate shader that doesn't bother querying the shadow map?
 
-	gfx_api::Draw3DShapeOpaque::get().set_uniforms(globalUniforms, meshUniforms, instanceUniforms);
+	PSO::get().set_uniforms(globalUniforms, meshUniforms, instanceUniforms);
 
-	gfx_api::Draw3DShapeOpaque::get().bind_textures(&pie_Texture(textures.texpage), tcmask, normalmap, specularmap);
-	gfx_api::Draw3DShapeOpaque::get().bind_vertex_buffers(shape->buffers[VBO_VERTEX], shape->buffers[VBO_NORMAL], shape->buffers[VBO_TEXCOORD], pTangentBuffer);
+	PSO::get().bind_textures(&pie_Texture(textures.texpage), tcmask, normalmap, specularmap);
+	PSO::get().bind_vertex_buffers(shape->buffers[VBO_VERTEX], shape->buffers[VBO_NORMAL], shape->buffers[VBO_TEXCOORD], pTangentBuffer);
 	gfx_api::context::get().bind_index_buffer(*shape->buffers[VBO_INDEX], gfx_api::index_type::u16);
-	gfx_api::Draw3DShapeOpaque::get().draw_elements(shape->polys.size() * 3, 0);
+	PSO::get().draw_elements(shape->polys.size() * 3, 0);
 	polyCount += shape->polys.size();
-	gfx_api::Draw3DShapeOpaque::get().unbind_vertex_buffers(shape->buffers[VBO_VERTEX], shape->buffers[VBO_NORMAL], shape->buffers[VBO_TEXCOORD], pTangentBuffer);
+	PSO::get().unbind_vertex_buffers(shape->buffers[VBO_VERTEX], shape->buffers[VBO_NORMAL], shape->buffers[VBO_TEXCOORD], pTangentBuffer);
 	gfx_api::context::get().unbind_index_buffer(*shape->buffers[VBO_INDEX]);
+}
+
+// MOD (Wunsch 06.12. Hull-Forge-Effekte): solange gesetzt, bekommt jedes gezeichnete Modell inneres Leuchten (zweiter, additiver Durchgang in
+// der Leuchtfarbe) und/oder Durchsicht (Glas) - in der Welt und in Knoepfen/Vorschauen
+static PIELIGHT s_modFxGlow = WZCOL_WHITE;
+static int s_modFxGlowAlpha = 0, s_modFxGlassAlpha = 255;
+static bool s_modFxActive = false;
+
+void pie_SetModelFx(PIELIGHT glowColour, int glowAlpha, int glassAlpha)
+{
+	s_modFxGlow = glowColour;
+	s_modFxGlowAlpha = std::clamp(glowAlpha, 0, 255);
+	s_modFxGlassAlpha = std::clamp(glassAlpha, 0, 255);
+	s_modFxActive = s_modFxGlowAlpha > 0 || s_modFxGlassAlpha < 255;
+}
+
+void pie_ClearModelFx()
+{
+	s_modFxActive = false;
+	s_modFxGlowAlpha = 0;
+	s_modFxGlassAlpha = 255;
+}
+
+void pie_Draw3DButton(const iIMDShape *shape, PIELIGHT teamcolour, const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix)
+{
+	if (s_modFxActive && s_modFxGlassAlpha < 255)
+	{
+		PIELIGHT c = WZCOL_WHITE;
+		c.byte.a = static_cast<UBYTE>(s_modFxGlassAlpha);
+		pie_Draw3DButtonWith<gfx_api::Draw3DShapeAlpha>(shape, teamcolour, modelMatrix, viewMatrix, c);
+	}
+	else
+	{
+		pie_Draw3DButtonWith<gfx_api::Draw3DShapeOpaque>(shape, teamcolour, modelMatrix, viewMatrix, WZCOL_WHITE);
+	}
+	if (s_modFxActive && s_modFxGlowAlpha > 0)
+	{
+		PIELIGHT c = s_modFxGlow;
+		c.byte.a = static_cast<UBYTE>(s_modFxGlowAlpha);
+		pie_Draw3DButtonWith<gfx_api::Draw3DShapeAdditive>(shape, teamcolour, modelMatrix, viewMatrix, c);
+	}
 }
 
 struct templatedState
@@ -1609,7 +1650,18 @@ bool pie_Draw3DShape(const iIMDShape *shape, int frame, int team, PIELIGHT colou
 		}
 		else
 		{
-			retVal = instancedMeshRenderer.Draw3DShape(pCurrShape, frame, teamcolour, modNormalisedColour(pCurrShape, colour, pieFlag), pieFlag, pieFlagData, modelMatrix, viewMatrix, stretchDepth);
+			int fxFlag = pieFlag, fxData = pieFlagData;
+			const bool fxOk = s_modFxActive && !(pieFlag & (pie_ADDITIVE | pie_PREMULTIPLIED | pie_SHIELD | pie_HEIGHT_SCALED | pie_RAISE));
+			if (fxOk && s_modFxGlassAlpha < 255)   // MOD (06.12.): Glas - durchscheinend, aber beleuchtet
+			{
+				fxData = (pieFlag & pie_TRANSLUCENT) ? std::min(pieFlagData, s_modFxGlassAlpha) : s_modFxGlassAlpha;
+				fxFlag = pieFlag | pie_TRANSLUCENT | pie_FORCELIGHT;
+			}
+			retVal = instancedMeshRenderer.Draw3DShape(pCurrShape, frame, teamcolour, modNormalisedColour(pCurrShape, colour, fxFlag), fxFlag, fxData, modelMatrix, viewMatrix, stretchDepth);
+			if (retVal && fxOk && s_modFxGlowAlpha > 0)   // MOD (06.12.): inneres Leuchten - zweiter, additiver Durchgang in der Leuchtfarbe
+			{
+				instancedMeshRenderer.Draw3DShape(pCurrShape, frame, teamcolour, s_modFxGlow, pie_ADDITIVE, s_modFxGlowAlpha, modelMatrix, viewMatrix, stretchDepth);
+			}
 			if (retVal && s_modPickRecorder && !(pieFlag & (pie_ADDITIVE | pie_SHIELD)))
 			{
 				s_modPickRecorder(pCurrShape, modelMatrix, s_modPickUser);

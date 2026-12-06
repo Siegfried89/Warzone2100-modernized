@@ -1227,6 +1227,16 @@ static bool modDrawSysTurrets(const DROID *psDroid, const iIMDShape *connBody, c
 	return drew;
 }
 
+// MOD (Wunsch 06.12. Hull-Forge-Effekte): Leuchten/Pulsieren/Glas eines Teils, Turms oder Laufwerks fuer die Dauer eines Blocks
+struct ModFxScope
+{
+	explicit ModFxScope(const modcompbody::Fx *fx) : active(modcompbody::fxBegin(fx, graphicsTime)) {}
+	~ModFxScope() { if (active) { modcompbody::fxEnd(); } }
+	ModFxScope(const ModFxScope &) = delete;
+	ModFxScope &operator=(const ModFxScope &) = delete;
+	bool active = false;
+};
+
 static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& modelMatrix2, const glm::mat4 &viewMatrix)
 {
 	iIMDBaseShape *psMoveAnim, *psStillAnim;
@@ -1360,6 +1370,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 			const BODY_STATS &sb = asBodyStats[sizeBody];
 			const glm::mat4 mm = driveBase * dm;
 			const int dpaint = modcompbody::drivePaint(psDroid->asBits[COMP_BODY], di);   // MOD (05.12.): eigene Farbe des Laufwerks
+			const ModFxScope driveFxScope(modcompbody::driveFx(psDroid->asBits[COMP_BODY], di));   // MOD (06.12.): Effekte des Laufwerks
 			const UDWORD dcol = dpaint >= 0 ? static_cast<UDWORD>(dpaint) : colour;
 			const iIMDBaseShape *models[2] = { nullptr, nullptr };
 			if (dps.walkerIMD != nullptr) { models[0] = dps.walkerIMD; }
@@ -1503,6 +1514,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 		{
 			const glm::mat4 lvlMatrix = modAnimBody ? modPartMatrix(modcompbody::levelPart(modBodyIdx, modLevel), bodyMatrix) : bodyMatrix;
 			const int lvlPaint = modcompbody::levelPaint(modBodyIdx, modLevel);   // MOD (05.12.): eigene Farbe des Teils (Hull Forge; sonst -1)
+			const ModFxScope lvlFx(modcompbody::levelFx(modBodyIdx, modLevel));   // MOD (06.12.): Leuchten/Pulsieren/Glas des Teils
 			const UDWORD lvlCol = lvlPaint >= 0 ? static_cast<UDWORD>(lvlPaint) : colour;
 			if (drawShape(strImd, bodyAnimStart, lvlCol, brightness, pieFlag, iPieData, lvlMatrix, viewMatrix, -(psDroid->heightAboveMap)))
 			{
@@ -1646,6 +1658,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					size_t bodyConnectorIndex = (iConnector < VTOL_CONNECTOR_START) ? static_cast<size_t>(psDroid->modSlots.conn(i)) : iConnector + i;   // MOD (23.11. 02:16): frei belegte Plaetze
 					if (iConnector < VTOL_CONNECTOR_START) { localModelMatrix = modPartMatrix(modcompbody::mountPart(modBodyIdx, bodyConnectorIndex), localModelMatrix); }   // MOD (27.11.)
 					const int wpaint = iConnector < VTOL_CONNECTOR_START ? modcompbody::mountPaint(modBodyIdx, bodyConnectorIndex) : -1;   // MOD (05.12.): eigene Farbe des Turms (Hull Forge)
+					const ModFxScope mountFxScope(iConnector < VTOL_CONNECTOR_START ? modcompbody::mountFx(modBodyIdx, bodyConnectorIndex) : nullptr);   // MOD (06.12.)
 					const UDWORD wcol = wpaint >= 0 ? static_cast<UDWORD>(wpaint) : colour;
 					if (bodyConnectorIndex < connBody->connectors.size())
 					{

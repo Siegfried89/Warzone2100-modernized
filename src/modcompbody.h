@@ -53,6 +53,20 @@ struct PoseKey
 	glm::vec3 pos = glm::vec3(0.f);    ///< Verschiebung (Modellachsen)
 };
 
+/// (Wunsch 06.12. 02:34 "Alle Ruempfe und Bauteile sollen die Option bekommen, Partikel- und Shadereffekte direkt in der Hull Forge
+/// anzubringen bzw. einzubacken - dass z.B. der neue gruenere Tiger angenehm leicht von innen zu leuchten scheint. Auch ein Pulseffekt
+/// fuer das innere Leuchten ... ebenso ein Transparenzeffekt, als koennte man durch ihn teilweise wie durch Glas hineinsehen"):
+/// Effekte je Teil, Waffenplatz und Antriebsplatz. Nur Anzeige.
+struct Fx
+{
+	float glow = 0.f;                                   ///< inneres Leuchten 0..1
+	glm::vec3 color = glm::vec3(0.06f, 1.f, 0.52f);     ///< Leuchtfarbe (Standard: Gruen wie das Romulaner-Leuchten / der Belzaphar-Stein)
+	float pulse = 0.f;                                  ///< Pulsieren 0..1 (Anteil des Leuchtens, der an- und abschwillt)
+	float pulseHz = 0.6f;                               ///< Pulse je Sekunde
+	float glass = 0.f;                                  ///< Durchsicht 0..1 (wie Glas)
+	bool any() const { return glow > 0.001f || glass > 0.001f; }
+};
+
 struct Part
 {
 	std::string body;                 ///< ID des Teil-Rumpfes
@@ -82,6 +96,7 @@ struct Part
 	/// (Wunsch 05.12. "alle Farben auch in der Hull Forge ... Bodies, Propulsion und Turrets einfaerben"): eigene Spielerfarbe (Tarnmuster
 	/// 0..16, 17 = keine Farbe) dieses Teils; -1 = Farbe des Spielers
 	int paint = -1;
+	Fx fx;                             ///< (06.12.) Leuchten, Pulsieren, Glas
 };
 
 struct Mount
@@ -94,6 +109,7 @@ struct Mount
 	float roll = 0.f;
 	int part = -1;                     ///< (27.11.) Teil, an dem der Platz sitzt (bewegt sich mit dessen Animation); -1 = unbekannt
 	int paint = -1;                    ///< (05.12.) eigene Farbe des Turms auf diesem Platz (wie Part::paint)
+	Fx fx;                             ///< (06.12.) Effekte des Turms auf diesem Platz
 };
 
 /// (Wunsch 27.11. 19:16 "um so eine Einheit wie den Fatboy zu machen, braeuchten wir mehrere Propulsion-Slots ... bis zu 8"): Antriebsplaetze
@@ -106,6 +122,7 @@ struct Drive
 	std::string body;                  ///< Rumpf, dessen Laufwerk-Modelle (Groesse) es traegt; leer = Fahrgestell (Teil 0)
 	std::string prop;                  ///< (Wunsch 30.11.) fester Antrieb dieses Platzes (Antriebs-ID); leer = im Unit Designer waehlbar
 	int paint = -1;                    ///< (05.12.) eigene Farbe des Laufwerks (wie Part::paint)
+	Fx fx;                             ///< (06.12.) Effekte des Laufwerks
 };
 
 /// Schwenkbereich der Waffen auf Verbundrumpfen: halber Winkel um die Blickrichtung des Platzes (Wunsch 23.11. 03:05: "maximal 180 Grad")
@@ -290,6 +307,13 @@ bool animate(size_t bodyIdx, const AnimCtx &c, std::vector<glm::mat4> &partW);
 int levelPart(size_t bodyIdx, size_t level);
 /// (05.12.) eigene Farbe (Spielerfarben-Nummer) der Modell-Ebene / des Anschlusses / des Antriebsplatzes; -1 = Farbe des Spielers
 int levelPaint(size_t bodyIdx, size_t level);
+/// (06.12.) Effekte der Modell-Ebene (Teil), des Turms an Anschluss connector bzw. des Antriebsplatzes i; nullptr = keine
+const Fx *levelFx(size_t bodyIdx, size_t level);
+const Fx *mountFx(size_t bodyIdx, size_t connector);
+const Fx *driveFx(size_t bodyIdx, size_t i);
+/// (06.12.) Effekte fuer die folgenden Modell-Zeichnungen einschalten (Pulsieren nach timeMs); false = keine Effekte. fxEnd schaltet sie aus.
+bool fxBegin(const Fx *fx, uint32_t timeMs);
+void fxEnd();
 int mountPaint(size_t bodyIdx, size_t connector);
 int drivePaint(size_t bodyIdx, size_t drive);
 int mountPart(size_t bodyIdx, size_t connector);
