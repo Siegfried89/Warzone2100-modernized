@@ -5,8 +5,8 @@
 //   inklusive 'was fehlt noch zu dieser und dieser Einheit'. Genau gleich wie die Forschung in der Kampagne ... das gleiche Menue (aber nicht
 //   doppelt oder eine Ingame-Kopie davon). Am besten verlegen wir das komplett in den Conquest-Modus."
 // - Die Forschung des Feldzugs laeuft auf der Karte (Tage, Forschungsplaetze, Energie aus der Feldzugskasse). Das Forschungsmenue ist das
-//   normale Menue (WzModResearchView): in den Schlachten des Feldzugs und in der Forschungs-Sitzung von der Karte arbeitet es mit diesem
-//   Stand statt mit Laboren.
+//   normale Menue (WzModResearchView): in den Schlachten des Feldzugs arbeitet es mit diesem Stand statt mit Laboren. Auf der Karte selbst
+//   (Nutzer 06.12. 21:36 "die 3D-Karten sind nur noch zum Kaempfen da") das Forschungsfenster titleui/modcqresearch.
 // - Entwuerfe: Vorschlaege (Unterboden-Antriebe, Wunsch "Cobra und Python UBP sehen mit MGs und Kanonen aus wie echte SPz/APC/Panzer") und
 //   die eigenen gespeicherten Entwuerfe (Stern im Einheiten-Designer). Frei, sobald alle Bauteile erforscht sind; nur diese bauen die Fabriken
 //   in der Schlacht, und aus ihnen setzen sich die Verbaende zusammen.
@@ -37,6 +37,7 @@ struct Topic
 };
 const Topic *topic(const std::string &id);
 size_t topicCount();
+std::vector<std::string> topicIds();          // (06.12.) alle Kennungen (Forschungsfenster der Eroberungskarte)
 /// Tage fuer ein Thema auf einem Forschungsplatz (mindestens 1)
 int daysFor(const Topic &t);
 
@@ -100,14 +101,12 @@ std::vector<const Design *> lockedFor(int armyType);
 /// Vorlage zum Bauen (im Spiel, Bauteile muessen geladen sein)
 bool buildTemplate(const Design &d, DROID_TEMPLATE &out);
 
-// ---------------------------------------------------------------- Schlacht / Forschungs-Sitzung
+// ---------------------------------------------------------------- Schlacht
 void setBattle(bool active);                // die Eroberungskarte startet/beendet eine Schlacht
 bool battleActive();
-void setSession(bool active);               // Forschungs-Sitzung von der Karte (Hintergrundspiel nur fuer das Menue)
-bool sessionActive();
 /// das Forschungsmenue arbeitet mit dem Feldzug-Stand (statt mit Laboren)
 bool researchMode();
-/// in der Schlacht/Sitzung einmal am Anfang: erforschte Themen eintragen, Fabriken bauen nur die freien Entwuerfe (und Lastwagen)
+/// in der Schlacht einmal am Anfang: erforschte Themen eintragen, Fabriken bauen nur die freien Entwuerfe (und Lastwagen)
 void applyToGame(unsigned player);
 /// Gegner in der Schlacht: Forschung wie die fruehere Technikstufe (1-4) - ohne den Feldzug-Stand zu beruehren
 void applyTier(unsigned player, int tier);

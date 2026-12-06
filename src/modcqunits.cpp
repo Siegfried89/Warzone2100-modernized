@@ -115,7 +115,7 @@ struct State
 	bool boost = false;   // (05.12. B5) Energie beschleunigt die Forschung
 };
 State s_st;
-bool s_battle = false, s_session = false;
+bool s_battle = false;
 
 // Vorschlaege: die Verbands-Vorlagen der frueheren Technikstufen (stats/templates.json) - Kampffahrzeuge mit Ketten, Halbketten und
 // Raedern bekommen den Unterboden-Antrieb (UBP), Cyborgs und Schwebe-/Beinfahrzeuge bleiben
@@ -316,6 +316,13 @@ const Topic *topic(const std::string &id)
 size_t topicCount()
 {
 	return tables().topics.size();
+}
+
+std::vector<std::string> topicIds()
+{
+	std::vector<std::string> out;
+	for (const Topic &t : tables().topics) { out.push_back(t.id); }
+	return out;
 }
 
 int daysFor(const Topic &t)
@@ -703,12 +710,10 @@ bool buildTemplate(const Design &d, DROID_TEMPLATE &out)
 	return true;
 }
 
-// ---------------------------------------------------------------- Schlacht / Sitzung
+// ---------------------------------------------------------------- Schlacht
 void setBattle(bool active) { s_battle = active; }
 bool battleActive() { return s_battle; }
-void setSession(bool active) { s_session = active; }
-bool sessionActive() { return s_session; }
-bool researchMode() { return s_battle || s_session; }
+bool researchMode() { return s_battle; }
 
 void applyToGame(unsigned player)
 {
