@@ -54,6 +54,7 @@
 #include "../objmem.h"
 #include "../structure.h"
 #include "../template.h"
+#include "../ai.h"
 #include "../wzjsonhelpers.h"
 #include "../modsettle.h"
 #include "../modbuild.h"
@@ -102,6 +103,11 @@ struct Sector
 	int shelled = 0;                               // (04.12.) Beschuss: geschwaechte Verteidigung in Prozent (0..60), klingt ab
 	int townLv = 0;                                // (05.12. Nutzer 10:34 "erst Huettensiedlung, dann Hochhaussiedlung (bringt mehr)") 0 Huetten, 1 Hochhaeuser
 	double townReady = 0.0;                        // Hochhaeuser im Bau, fertig an diesem Tag
+	// (Wunsch 06.12. "Unentschieden-Schlachten - Sektor im Verhaeltnis geteilt, schraeg gezackte Frontlinie, rein optisch, abschaltbar"):
+	// Anteil des Spielers in Prozent nach einem Unentschieden (-1 = keine Front); gilt nur, solange der Besitzer frontOwner ist
+	int front = -1;
+	int frontOwner = -1;
+	int frontFoe = -1;                             // Gegner des Spielers an dieser Front (fuer die Farbe der anderen Seite)
 };
 // (Wunsch 04.12. 14:28/14:31/14:37 "Feuerbasen ... vorgelagerte Sensorbase ... Flugbasen influencen das Gebiet drumherum ... Beschuss soll
 // Sektoren nur schwaechen, nie allein erobern ... New Paradigm baut ebenfalls Sensor- und Feuerbasen" und 16:02 "Neue Basenart:
@@ -189,7 +195,7 @@ MiniMap s_mini;
 struct MapView { float zoom = 1.f, px = 0.f, py = 0.f; };   // (05.12. M4) Karte zoomen (Mausrad) und schieben (mittlere Maustaste, Pfeiltasten)
 MapView s_view;
 bool s_freshRegion = false;    // die angezeigte Region wird zum ersten Mal besucht
-const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "fleets", "enemy", "alertSize", "alertOwner", "special", "hq"};
+const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "fleets", "enemy", "alertSize", "alertOwner", "special", "hq", "fronts"};
 const std::string &regionId() { static const std::string none = "westus"; return s_regions.empty() ? none : s_regions[static_cast<size_t>(s_region)].id; }
 
 // (Konzept Feldzug-Modus, Bauabschnitt 3, 04.12.): durchgehende Zeit in Tagen (L1) mit Zeitknopf, gemeinsame Kasse aus gehaltenen
@@ -320,7 +326,9 @@ bool s_researchOpened = false;
 bool s_researchQuit = false;
 bool s_gameApplied = false;    // Forschung/Entwuerfe in der laufenden Schlacht eingetragen
 UDWORD s_stripAt = 0;          // (05.12. M6) naechstes Nachziehen der Fraktions-Ausruestung des Gegners
-int s_result = -1;            // -1 nichts, 0 verloren, 1 gewonnen
+int s_result = -1;            // -1 nichts, 0 verloren, 1 gewonnen, 2 unentschieden (Waffenstillstand, 06.12.)
+int s_drawShare = 50;         // (06.12.) Unentschieden: Anteil des Spielers (Kraefteverhaeltnis beim Waffenstillstand)
+bool s_showFronts = true;     // (06.12.) Frontlinien auf der Karte zeigen (Knopf)
 bool s_autostart = false;
 bool s_green = false;         // Wald-Sektor: Gefecht mit dem gruenen Biom
 bool s_desert = false;        // (05.12. M2) Wuesten-Sektor: Gefecht mit den Mayday-Wuestentexturen
@@ -392,6 +400,9 @@ void saveState()
 	nlohmann::json sh = nlohmann::json::array();
 	for (size_t i = 0; i < s_d.sectors.size(); ++i) { if (s_d.sectors[i].shelled > 0) { sh.push_back({static_cast<int>(i), s_d.sectors[i].shelled}); } }
 	j["shelled"] = sh;
+	nlohmann::json fr = nlohmann::json::array();   // (06.12.) Frontlinien nach Unentschieden
+	for (size_t i = 0; i < s_d.sectors.size(); ++i) { if (s_d.sectors[i].front >= 0) { fr.push_back({static_cast<int>(i), s_d.sectors[i].front, s_d.sectors[i].frontOwner, s_d.sectors[i].frontFoe}); } }
+	j["fronts"] = fr;
 	j["camp"] = {{"day", s_c.day}, {"speed", s_c.speed}, {"power", s_c.power}, {"manpower", s_c.manpower}, {"lastEnemyDay", s_c.lastEnemyDay},
 	             {"alert", s_c.alert}, {"fight", s_fight}, {"enemies", s_c.enemies}, {"lastNukeDay", s_c.lastNukeDay}};
 	nlohmann::json ar = nlohmann::json::array();
@@ -518,6 +529,17 @@ void loadState()
 		if (!e.is_array() || e.size() != 2) { continue; }
 		const int i = e[0].get<int>();
 		if (i >= 0 && i < static_cast<int>(s_d.sectors.size())) { s_d.sectors[static_cast<size_t>(i)].shelled = std::clamp(e[1].get<int>(), 0, 60); }
+	}
+	for (Sector &q : s_d.sectors) { q.front = -1; q.frontOwner = -1; q.frontFoe = -1; }
+	for (const auto &e : j->value("fronts", nlohmann::json::array()))   // (06.12.) Frontlinien
+	{
+		if (!e.is_array() || e.size() < 3 || !e[0].is_number_integer()) { continue; }
+		const int i = e[0].get<int>();
+		if (i < 0 || i >= static_cast<int>(s_d.sectors.size())) { continue; }
+		Sector &q = s_d.sectors[static_cast<size_t>(i)];
+		q.front = std::clamp(e[1].get<int>(), 5, 95);
+		q.frontOwner = e[2].get<int>();
+		q.frontFoe = e.size() > 3 ? e[3].get<int>() : q.frontOwner;
 	}
 	// (05.12. M4) andere Regionen, Verbaende im Durchzug, zum ersten Mal besuchte Region
 	s_regionStates.clear();
@@ -1767,6 +1789,46 @@ void autoResolve(int idx, bool defend, int army = -1)
 	uint32_t h = static_cast<uint32_t>(s_c.day * 1000.0) * 2246822519u ^ static_cast<uint32_t>(idx) * 3266489917u ^ 0xa11ce5u;
 	h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12;
 	const int roll = static_cast<int>(h % 100u);
+	// (Wunsch 06.12.) Unentschieden: der Wurf liegt dicht an der Chance - keiner setzt sich durch; der Sektor bleibt beim Besitzer, die
+	// Front teilt ihn nach dem Kraefteverhaeltnis (= Chance)
+	if (std::abs(roll - chance) <= 4 && chance >= 15 && chance <= 85)
+	{
+		Report rep;
+		rep.open = true; rep.won = false; rep.chance = chance; rep.sector = s.name;
+		rep.head = _("Draw");
+		const int enemyOwner = defend ? s_alertOwner : s.owner;
+		const int allot = defend ? std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)) : std::min(s_c.power, ATTACK_ALLOT);
+		const int spent = std::min(s_c.power, allot * 6 / 10);
+		s_c.power -= spent;
+		const int armyBefore = army >= 0 ? s_armies[static_cast<size_t>(army)].strength : 0;
+		const std::string an = army >= 0 ? armyName(s_armies[static_cast<size_t>(army)]) : std::string();
+		if (army < 0)
+		{
+			const int crew = std::min(s_c.manpower, ATTACK_CREW);
+			s_c.manpower -= crew / 2;
+			rep.lines.push_back(astringf(_("Your losses: %d militia (manpower)"), crew / 2));
+		}
+		const bool alive = army >= 0 && armyLosses(army, 45);
+		if (army >= 0)
+		{
+			rep.lines.push_back(alive ? astringf(_("Your losses: %s - strength %d %% -> %d %%"), an.c_str(), armyBefore, s_armies[static_cast<size_t>(army)].strength)
+			                          : astringf(_("Your losses: %s was wiped out"), an.c_str()));
+			if (alive) { s_armies[static_cast<size_t>(army)].target = -1; }
+		}
+		rep.lines.push_back(astringf(_("Energy spent: %d   -   chance was %d %%"), spent, chance));
+		s.front = std::clamp(chance, 10, 90);
+		s.frontOwner = s.owner;
+		s.frontFoe = enemyOwner;
+		rep.lines.push_back(astringf(_("Neither side broke through - the front line splits %s (%d %% yours, %d %% %s)."), s.name.c_str(), s.front, 100 - s.front, ownerName(enemyOwner).c_str()));
+		showMsg(astringf(_("Calculated: draw at %s - the front line splits the sector (%d %% to %d %%)."), s.name.c_str(), s.front, 100 - s.front));
+		s_report = rep;
+		s_c.alert = -1;
+		s_fight = -1;
+		s_textsDirty = true;
+		findHQs();
+		saveState();
+		return;
+	}
 	const bool won = roll < chance;
 	// Bericht vorbereiten (Werte vor den Verlusten)
 	Report rep;
@@ -2721,7 +2783,7 @@ void drawRadarMap(const Layout &l, int selectedSector)
 		pie_UniTransBoxFill(cx - 3.f, cy - 3.f, cx + 3.f, cy + 3.f, rgba(235, 60, 40, 255));
 	}
 }
-enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_FLEETS, BTN_SAVES, BTN_COUNT };
+enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_FLEETS, BTN_SAVES, BTN_FRONTS, BTN_COUNT };
 struct BtnRect { float x0, y0, x1, y1; };
 std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 {
@@ -2730,7 +2792,7 @@ std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 	const float w = std::max(110.f, static_cast<float>(l.W) * 0.085f), gap = 8.f;
 	b[BTN_BACK] = {20.f, y0, 20.f + w, y0 + h};
 	float x = static_cast<float>(l.W) - 20.f;
-	for (int i : {BTN_NEW, BTN_SAVES, BTN_CLEAR, BTN_OWNERS, BTN_TOPO, BTN_FLEETS, BTN_RESEARCH}) { b[static_cast<size_t>(i)] = {x - w, y0, x, y0 + h}; x -= w + gap; }
+	for (int i : {BTN_NEW, BTN_SAVES, BTN_CLEAR, BTN_FRONTS, BTN_OWNERS, BTN_TOPO, BTN_FLEETS, BTN_RESEARCH}) { b[static_cast<size_t>(i)] = {x - w, y0, x, y0 + h}; x -= w + gap; }
 	return b;
 }
 
@@ -3858,6 +3920,29 @@ void stripFaction(unsigned player, int owner)
 	if (nw + ns > 0) { debug(LOG_INFO, "Feldzug: Fraktion %d (Spieler %u) - %d Waffen und %d Verteidigungen gesperrt", owner, player, nw, ns); }
 }
 
+// (Wunsch 06.12.) laufende Schlacht des Feldzugs (nicht Besichtigung/Forschung/Sondermission) - im Spielmenue gibt es dann "Waffenstillstand"
+bool battleActive()
+{
+	return s_battle >= 0 && challengeActive && !s_inspect && !s_research && !s_battleSpecial;
+}
+
+// Waffenstillstand: Unentschieden; Anteil des Spielers = Kraefteverhaeltnis (Trefferpunkte der Einheiten und Bauwerke) in diesem Moment
+void declareDraw()
+{
+	if (!battleActive() || selectedPlayer >= MAX_PLAYERS) { return; }
+	int64_t mine = 0, theirs = 0;
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		int64_t sum = 0;
+		for (const DROID *d : gameWorld.objects.droids[p]) { if (d != nullptr && !d->died) { sum += d->body; } }
+		for (const STRUCTURE *st : gameWorld.objects.structures[p]) { if (st != nullptr && !st->died) { sum += st->body / 2; } }
+		if (p == selectedPlayer) { mine += sum; }
+		else if (!aiCheckAlliances(p, selectedPlayer)) { theirs += sum; }
+	}
+	s_drawShare = mine + theirs > 0 ? static_cast<int>(mine * 100 / (mine + theirs)) : 50;
+	s_result = 2;
+}
+
 bool consumeAutostart()
 {
 	const bool r = s_autostart && s_battle >= 0 && challengeActive;
@@ -4043,6 +4128,27 @@ bool titleReturn()
 			s_armies[static_cast<size_t>(army)].target = -1;
 			if (s_result == 1) { alive = armyLosses(army, 30); if (alive && !s_c.defend) { s_armies[static_cast<size_t>(army)].sector = idx; } }
 			else if (s_result == 0) { alive = armyLosses(army, 70); }
+			else if (s_result == 2) { alive = armyLosses(army, 45); }
+		}
+		(void)alive;
+		if (s_result == 2)
+		{
+			// (Wunsch 06.12.) Waffenstillstand: Unentschieden - der Sektor bleibt beim Besitzer, die Front teilt ihn nach dem Kraefteverhaeltnis
+			s_c.manpower += s_c.crew / 2;
+			s.front = std::clamp(s_drawShare, 10, 90);
+			s.frontOwner = s.owner;
+			s.frontFoe = s_c.defend ? s_alertOwner : s.owner;
+			s_msg = astringf(_("Ceasefire at %s - a draw. The front line splits the sector (%d %% yours, %d %% %s). Energy back: %d"),
+			                 s.name.c_str(), s.front, 100 - s.front, ownerName(s_c.defend ? s_alertOwner : s.owner).c_str(), back);
+			s_c.allot = 0;
+			s_c.crew = 0;
+			s_c.defend = false;
+			s_c.alert = -1;
+			findHQs();
+			saveState();
+			s_msgTime = realTime;
+			s_result = -1;
+			return true;
 		}
 		if (s_result == 1)
 		{
@@ -4561,6 +4667,7 @@ TITLECODE WzConquestTitleUI::run()
 		if (hit == BTN_BACK) { changeTitleMode(SINGLE); return TITLECODE_CONTINUE; }
 		if (hit == BTN_TOPO) { topoMode = (topoMode + 1) % TOPO_COUNT; }
 		else if (hit == BTN_OWNERS) { showOwners = !showOwners; }
+		else if (hit == BTN_FRONTS) { s_showFronts = !s_showFronts; }   // (06.12.) Frontlinien nach Unentschieden
 		else if (hit == BTN_CLEAR) { s_d.strokes.clear(); saveState(); }
 		else if (hit == BTN_RESEARCH)
 		{
@@ -4863,6 +4970,66 @@ void WzConquestTitleUI::render()
 			const PIELIGHT c = s_d.owners[static_cast<size_t>(o)].colour;
 			if (!border[o].empty()) { iV_Lines(border[o], rgba(c.byte.r, c.byte.g, c.byte.b, static_cast<int>(200.f * a))); }
 		}
+	}
+	// --- (Wunsch 06.12.) Frontlinien nach Unentschieden: der Sektor schraeg geteilt (Anteil des Spielers in seiner Farbe, zur eigenen
+	// Seite hin), dazwischen eine gezackte Linie - rein zur Anzeige, abschaltbar
+	if (s_showFronts && built)
+	{
+		const PIELIGHT pc = s_d.owners.size() > 1 ? s_d.owners[1].colour : rgba(80, 160, 255, 255);
+		std::vector<glm::ivec4> fill, line, glow, foeFill[8];
+		for (size_t i = 0; i < s_d.sectors.size(); ++i)
+		{
+			const Sector &s = s_d.sectors[i];
+			if (s.front < 0 || s.owner != s.frontOwner) { continue; }
+			float x0, y0, x1, y1; sectorRect(l, static_cast<int>(i), x0, y0, x1, y1);
+			const float w = x1 - x0, hgt = y1 - y0;
+			if (w < 6.f || hgt < 6.f) { continue; }
+			// eigene Seite: links, ausser rechts liegt eigenes Gebiet und links nicht
+			auto ownAt = [&](int c2, int r2) { return c2 >= 0 && r2 >= 0 && c2 < s_d.cols && r2 < s_d.rows && s_d.sectors[static_cast<size_t>(r2 * s_d.cols + c2)].owner == 1; };
+			const bool mirror = ownAt(s.c + 1, s.r) && !ownAt(s.c - 1, s.r);
+			const float f = static_cast<float>(s.front) / 100.f;
+			const float slant = 0.42f;   // schraeg: oben weiter, unten weniger weit (Flaeche bleibt f)
+			const int segs = 9;
+			// Zacken je Sektor fest (Saat = Sektornummer)
+			auto jag = [&](int k) { const uint32_t hh = (static_cast<uint32_t>(i) * 2654435761u) ^ (static_cast<uint32_t>(k) * 40503u); return ((hh >> 7) % 1000u) / 1000.f - 0.5f; };
+			auto lineX = [&](float t) {   // t = 0 oben .. 1 unten; Anteil von der eigenen Seite gemessen
+				float u = f + slant * (0.5f - t);
+				const float kf = t * static_cast<float>(segs);
+				const int k = static_cast<int>(kf);
+				const float fr = kf - static_cast<float>(k);
+				u += (jag(k) * (1.f - fr) + jag(k + 1) * fr) * 0.09f;
+				u = std::clamp(u, 0.03f, 0.97f);
+				return mirror ? x1 - u * w : x0 + u * w;
+			};
+			// eigener Sektor: die Seite des Gegners in dessen Farbe; fremder Sektor: die eigene Seite in der eigenen Farbe
+			const bool ownSector = s.owner == 1;
+			std::vector<glm::ivec4> &dst = ownSector ? foeFill[std::clamp(s.frontFoe, 0, 7)] : fill;
+			for (int yy = static_cast<int>(y0) + 1; yy < static_cast<int>(y1); ++yy)
+			{
+				const float t = (static_cast<float>(yy) - y0) / hgt;
+				const int lx = static_cast<int>(lineX(t));
+				const bool leftPart = mirror == ownSector;   // Teil links der Linie?
+				if (leftPart) { dst.emplace_back(static_cast<int>(x0) + 1, yy, lx, yy); } else { dst.emplace_back(lx, yy, static_cast<int>(x1) - 1, yy); }
+			}
+			const int steps = segs * 3;
+			for (int k = 0; k < steps; ++k)
+			{
+				const float ta = static_cast<float>(k) / static_cast<float>(steps), tb = static_cast<float>(k + 1) / static_cast<float>(steps);
+				const int ax2 = static_cast<int>(lineX(ta)), ay2 = static_cast<int>(y0 + ta * hgt), bx2 = static_cast<int>(lineX(tb)), by2 = static_cast<int>(y0 + tb * hgt);
+				line.emplace_back(ax2, ay2, bx2, by2);
+				glow.emplace_back(ax2 + 1, ay2, bx2 + 1, by2);
+				glow.emplace_back(ax2 - 1, ay2, bx2 - 1, by2);
+			}
+		}
+		if (!fill.empty()) { iV_Lines(fill, rgba(pc.byte.r, pc.byte.g, pc.byte.b, 70)); }
+		for (int o = 0; o < 8; ++o)
+		{
+			if (foeFill[o].empty()) { continue; }
+			const PIELIGHT fc = o < static_cast<int>(s_d.owners.size()) ? s_d.owners[static_cast<size_t>(o)].colour : rgba(255, 140, 120, 255);
+			iV_Lines(foeFill[o], rgba(fc.byte.r, fc.byte.g, fc.byte.b, 90));
+		}
+		if (!glow.empty()) { iV_Lines(glow, rgba(255, 150, 60, 110)); }
+		if (!line.empty()) { iV_Lines(line, rgba(255, 236, 190, 235)); }
 	}
 	// --- feines Sektor-Raster
 	if (built)
@@ -5435,7 +5602,8 @@ void WzConquestTitleUI::render()
 	for (const auto &sl : modcqunits::slots()) { busy += sl.id.empty() ? 0 : 1; }
 	const std::string resLabel = astringf(_("Research (%d/%d)"), busy, modcqunits::slotCount());
 	static const char *const TOPO_NAME[TOPO_COUNT] = {N_("Map: mosaic"), N_("Map: relief"), N_("Map: height"), N_("Map: combined"), N_("Map: owners"), N_("Map: resources"), N_("Map: underground"), N_("Map: radar"), N_("Map: DEFCON")};
-	const char *labels[BTN_COUNT] = {_("Back"), gettext(TOPO_NAME[std::clamp(topoMode, 0, TOPO_COUNT - 1)]), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str(), _("Fleets & designer"), _("Saved campaigns")};
+	const char *labels[BTN_COUNT] = {_("Back"), gettext(TOPO_NAME[std::clamp(topoMode, 0, TOPO_COUNT - 1)]), showOwners ? _("Hide owners") : _("Show owners"), _("Clear drawings"), _("New campaign"), resLabel.c_str(), _("Fleets & designer"), _("Saved campaigns"),
+	                                   s_showFronts ? _("Hide front lines") : _("Show front lines")};
 	for (int i = 0; i < BTN_COUNT; ++i)
 	{
 		const bool over = mxp >= b[i].x0 && mxp < b[i].x1 && myp >= b[i].y0 && myp < b[i].y1;

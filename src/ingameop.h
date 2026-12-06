@@ -100,7 +100,8 @@ enum
 	INTINGAMEOP_CENTRESCREEN,
 	INTINGAMEOP_REPLAY,
 	INTINGAMEOP_OPENGAMEGUIDE,
-	INTINGAMEOP_COLOUR              ///< MOD: Spielerfarbe aendern
+	INTINGAMEOP_COLOUR,             ///< MOD: Spielerfarbe aendern
+	INTINGAMEOP_CQ_DRAW             ///< MOD (06.12.): Feldzug-Schlacht - Waffenstillstand (Unentschieden)
 };
 
 

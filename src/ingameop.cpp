@@ -46,6 +46,7 @@
 #include "modcolour.h"
 #include "modui.h"
 #include "ingameop.h"
+#include "modconquest.h"
 #include "mission.h"
 #include "notifications.h"
 #include "wrappers.h"
@@ -232,6 +233,14 @@ static bool _intAddInGameOptions()
 				row++;
 			}
 		}
+	}
+
+	// MOD (Wunsch 06.12. "Unentschieden-Schlachten"): in einer Schlacht des Feldzugs - Waffenstillstand (der Sektor wird nach dem
+	// Kraefteverhaeltnis geteilt, die Front erscheint auf der Eroberungskarte)
+	if (modconquest::battleActive())
+	{
+		addIGTextButton(INTINGAMEOP_CQ_DRAW, INTINGAMEOP_1_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP_OP_W, _("Ceasefire (draw)"), OPALIGN);
+		row++;
 	}
 
 	// add 'quit' text
@@ -534,6 +543,11 @@ void intProcessInGameOptions(UDWORD id)
 		break;
 
 	case INTINGAMEOP_QUIT:		//quit was confirmed.
+		intCloseInGameOptions(false, false);
+		break;
+
+	case INTINGAMEOP_CQ_DRAW:	// MOD (06.12.): Waffenstillstand - Unentschieden eintragen, dann wie "Beenden" zur Eroberungskarte
+		modconquest::declareDraw();
 		intCloseInGameOptions(false, false);
 		break;
 
