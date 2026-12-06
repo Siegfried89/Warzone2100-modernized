@@ -346,6 +346,44 @@ bool isElectrified(const STRUCTURE *fence)
 	return s_live.count(fence->id) != 0;
 }
 
+// Kabel liegt lose geschlungen auf dem Boden: von (ax, ay) bis (bx, by), seitlich in Wellen, dazu zwei, drei Schlaufen - fest je Saat
+// (06.12.) auch fuer die Ladekabel der Cyborgs (modcybpower)
+void appendGroundCable(std::vector<glm::ivec4> &lines, int iax, int iay, int ibx, int iby, unsigned seed, const glm::mat4 &m)
+{
+	const double ax = iax, ay = iay, bx = ibx, by = iby;
+	const double dx = bx - ax, dy = by - ay, len = std::max(1.0, std::sqrt(dx * dx + dy * dy));
+	const double nx = -dy / len, ny = dx / len;
+	const int steps = std::clamp(static_cast<int>(len / 14.0), 8, 160);
+	const double ph = (seed % 97) * 0.13, waves = std::max(1.5, len / 260.0);
+	Vector2i prev(0, 0);
+	bool havePrev = false;
+	for (int k = 0; k <= steps; k++)
+	{
+		const double t = static_cast<double>(k) / steps;
+		const double fade = std::min(1.0, std::min(t, 1.0 - t) * 8.0);   // an den Enden gerade
+		double off = std::sin(t * waves * 6.2831853 + ph) * 9.0 * fade;
+		// Schlaufen: kleine Kreise an zwei Stellen
+		for (double at : { 0.33 + (seed % 7) * 0.02, 0.68 - (seed % 5) * 0.02 })
+		{
+			const double u = (t - at) * len / 30.0;
+			if (u > -0.5 && u < 0.5) { off += std::sin((u + 0.5) * 6.2831853) * 10.0; }
+		}
+		const double wx = ax + dx * t + nx * off, wy = ay + dy * t + ny * off;
+		const int ix = std::clamp(static_cast<int>(wx), 0, world_coord(gameWorld.map.width) - 1);
+		const int iy = std::clamp(static_cast<int>(wy), 0, world_coord(gameWorld.map.height) - 1);
+		const Vector3i w(ix, iy, map_Height(gameWorld.map, ix, iy) + 2);
+		Vector2i sp(0, 0);
+		const bool ok = project(w, m, sp);
+		if (ok && havePrev)
+		{
+			lines.emplace_back(prev.x, prev.y, sp.x, sp.y);
+			lines.emplace_back(prev.x, prev.y + 1, sp.x, sp.y + 1);
+		}
+		prev = sp;
+		havePrev = ok;
+	}
+}
+
 void drawOverlay(const glm::mat4 &m)
 {
 	refresh();
@@ -355,40 +393,7 @@ void drawOverlay(const glm::mat4 &m)
 	for (const Cable &c : s_cables)
 	{
 		if (c.layer != view) { continue; }
-		// Kabel liegt lose geschlungen auf dem Boden: vom Kabelrohr hinten am Kasten bis zum Fuss der Quelle, seitlich in Wellen, dazu
-		// zwei, drei Schlaufen - fest je Kasten (Saat = Kennung)
-		const double ax = c.a.x + 10, ay = c.a.y + 12, bx = c.b.x, by = c.b.y;
-		const double dx = bx - ax, dy = by - ay, len = std::max(1.0, std::sqrt(dx * dx + dy * dy));
-		const double nx = -dy / len, ny = dx / len;
-		const int steps = std::clamp(static_cast<int>(len / 14.0), 8, 160);
-		const double ph = (c.seed % 97) * 0.13, waves = std::max(1.5, len / 260.0);
-		Vector2i prev(0, 0);
-		bool havePrev = false;
-		for (int k = 0; k <= steps; k++)
-		{
-			const double t = static_cast<double>(k) / steps;
-			const double fade = std::min(1.0, std::min(t, 1.0 - t) * 8.0);   // an den Enden gerade
-			double off = std::sin(t * waves * 6.2831853 + ph) * 9.0 * fade;
-			// Schlaufen: kleine Kreise an zwei Stellen
-			for (double at : { 0.33 + (c.seed % 7) * 0.02, 0.68 - (c.seed % 5) * 0.02 })
-			{
-				const double u = (t - at) * len / 30.0;
-				if (u > -0.5 && u < 0.5) { off += std::sin((u + 0.5) * 6.2831853) * 10.0; }
-			}
-			const double wx = ax + dx * t + nx * off, wy = ay + dy * t + ny * off;
-			const int ix = std::clamp(static_cast<int>(wx), 0, world_coord(gameWorld.map.width) - 1);
-			const int iy = std::clamp(static_cast<int>(wy), 0, world_coord(gameWorld.map.height) - 1);
-			const Vector3i w(ix, iy, map_Height(gameWorld.map, ix, iy) + 2);
-			Vector2i s(0, 0);
-			const bool ok = project(w, m, s);
-			if (ok && havePrev)
-			{
-				lines.emplace_back(prev.x, prev.y, s.x, s.y);
-				lines.emplace_back(prev.x, prev.y + 1, s.x, s.y + 1);
-			}
-			prev = s;
-			havePrev = ok;
-		}
+		appendGroundCable(lines, c.a.x + 10, c.a.y + 12, c.b.x, c.b.y, c.seed, m);
 	}
 	if (!lines.empty()) { iV_Lines(lines, pal_RGBA(28, 28, 30, 255)); }
 }

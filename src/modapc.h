@@ -21,6 +21,8 @@ namespace modapc
 bool isApc(const DROID *psDroid);
 /// sitzt dieses Objekt gerade in einem Schuetzenpanzer?
 bool aboard(const SIMPLE_OBJECT *psObj);
+/// (06.12.) Kennung des Transporters, in dem dieses Objekt sitzt (0 = keiner)
+uint32_t carrier(const SIMPLE_OBJECT *psObj);
 /// Zahl der Insassen
 int load(const DROID *psApc);
 constexpr int CAPACITY = 8;

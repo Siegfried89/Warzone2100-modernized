@@ -129,6 +129,8 @@
 #include "modsat.h"
 #include "modmines.h"
 #include "modfxparticles.h"
+#include "modcybpower.h"
+#include "modui.h"
 #include "modtactical.h"
 #include "modbigmap.h"
 #include "modoil.h"
@@ -4803,6 +4805,35 @@ static void modQueueFuelBar(BatchedMultiRectRenderer& renderer, size_t rectGroup
 	modQueueBarSegments(renderer, rectGroup, x0, full, y0 + 1, y0 + 4);
 }
 
+// MOD (Wunsch 06.12. "kleiner blauer Blitz bei wenig"): Cyborg-Batterie fast leer - kleiner blauer Blitz rechts neben dem Balken
+// (Pixel-Blitz aus Rechtecken, weich blinkend - nur Anzeige)
+static void modQueueLowChargeBolt(BatchedMultiRectRenderer& renderer, size_t rectGroup, int cx, int cy, int half, int row)
+{
+	static const char *const kBolt[7] = { "...##", "..##.", ".##..", "#####", "..##.", ".##..", "##..." };
+	const int px = std::max(1, static_cast<int>(modui::uiScale() + 0.25f));
+	const int x0 = cx + half + 3, y0 = cy + 2 + 6 * row - 2 * px + 1;
+	const double t = static_cast<double>(realTime) / 1000.0;
+	const UBYTE a = static_cast<UBYTE>(150 + static_cast<int>(105.0 * (0.5 + 0.5 * std::sin(t * 6.0))));
+	for (int r = 0; r < 7; ++r)
+	{
+		for (int c = 0; c < 5; ++c)
+		{
+			if (kBolt[r][c] != '#') { continue; }
+			const int x = x0 + c * px, y = y0 + r * px;
+			renderer.addRect(PIERECT_DrawRequest(x - 1, y - 1, x + px + 1, y + px + 1, pal_RGBA(8, 14, 34, static_cast<UBYTE>(a * 3 / 4))), rectGroup);
+		}
+	}
+	for (int r = 0; r < 7; ++r)
+	{
+		for (int c = 0; c < 5; ++c)
+		{
+			if (kBolt[r][c] != '#') { continue; }
+			const int x = x0 + c * px, y = y0 + r * px;
+			renderer.addRect(PIERECT_DrawRequest(x, y, x + px, y + px, pal_RGBA(90, 180, 255, a)), rectGroup);
+		}
+	}
+}
+
 // MOD (18.11.): fahrender Schildgenerator - Schildbalken (hellblau, 10 Abschnitte) knapp ueber dem Lebensbalken, wie bei den Schild-Bauwerken
 static void modQueueDroidShieldBar(const DROID *psDroid, BatchedMultiRectRenderer& batchedMultiRectRenderer, size_t rectGroup, int cx, int barY, int barHalf)
 {
@@ -4895,10 +4926,16 @@ static void queueDroidPowerBarsRects(DROID *psDroid, bool drawBox, BatchedMultiR
 		{
 			modQueueAmmoBar(batchedMultiRectRenderer, rectGroup, static_cast<int>(psDroid->sDisplay.screenX), barY, barHalf, ammoSegs);
 		}
-		const int fuelPm = modfuel::permille(psDroid);
+		int fuelPm = modfuel::permille(psDroid);
+		const bool cybCharge = fuelPm < 0 && modcybpower::usesCharge(psDroid);   // MOD (06.12.): Cyborgs - Batterie im selben blauen Balken
+		if (cybCharge) { fuelPm = modcybpower::permille(psDroid); }
 		if (fuelPm >= 0)
 		{
 			modQueueFuelBar(batchedMultiRectRenderer, rectGroup, static_cast<int>(psDroid->sDisplay.screenX), barY, barHalf, fuelPm, ammoSegs >= 0 ? 2 : 1);
+			if (cybCharge && modcybpower::low(psDroid))
+			{
+				modQueueLowChargeBolt(batchedMultiRectRenderer, rectGroup, static_cast<int>(psDroid->sDisplay.screenX), barY, barHalf, ammoSegs >= 0 ? 2 : 1);
+			}
 		}
 		// MOD (20.11.): Ladung der Fracht-Lkw / Oeltanker (orange, ein Abschnitt je Fass) unter dem Tankbalken - die Ladung startet leer
 		int cargoCap = 0;
@@ -6710,7 +6747,8 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 
 	modguard::run("modoil", [&] { modoil::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Faesser-Anzeige
 	modguard::run("modgrid", [&] { modgrid::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD: Stromkabel / Stromnetz-Anzeige
-	modguard::run("modfencepower", [&] { modfencepower::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (05.12.): Bodenkabel der Zaun-Stromkaesten
+	modguard::run("modfencepower", [&] { modfencepower::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });
+	modguard::run("modcybpower", [&] { modcybpower::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (06.12.): Ladekabel der Cyborgs   // MOD (05.12.): Bodenkabel der Zaun-Stromkaesten
 	modguard::run("modoilui", [&] { modoilui::drawWorldIcons(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (20.11.): PowerDown- und Oel-Warnsymbole
 	modguard::run("modpaint", [&] { modpaint::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: Schlachtplan-Zeichnungen
 	modguard::run("modairlift", [&] { modairlift::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: SupCom-Faehrpfeile

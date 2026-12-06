@@ -45,6 +45,7 @@
 #include "modparts.h"
 #include "modrail.h"   // MOD (21.11.): Zuege
 #include "modfuel.h"
+#include "modcybpower.h"
 #include "modoil.h"   // MOD
 #include "modtankguns.h"   // MOD
 #include "modinertia.h"
@@ -1917,6 +1918,7 @@ SDWORD moveCalcDroidSpeed(DROID *psDroid)
 		speed = 2 * speed / 3; // slow down damaged droids.
 	}
 	speed = speed * modfuel::speedPercent(psDroid) / 100;   // MOD: leerer Tank -> Mindesttempo
+	speed = speed * modcybpower::speedPercent(psDroid) / 100;   // MOD (06.12.): leere Cyborg-Batterie -> Mindesttempo
 	speed = speed * modterrain::craterSpeedPercent(psDroid) / 100;   // MOD (Wunsch 01.12. 20:24): Krater bremsen statt sperren
 	if (psDroid->isFlying() == false && psDroid->getPropulsionStats() != nullptr && psDroid->getPropulsionStats()->propulsionType == PROPULSION_TYPE_LEGGED
 	    && modfacing::isDriving(psDroid))

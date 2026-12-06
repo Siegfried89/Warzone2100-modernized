@@ -49,6 +49,7 @@
 #include "lib/framework/file.h"
 #include "game.h"
 #include "modfuel.h"
+#include "modcybpower.h"
 #include "modoil.h"
 #include "modterrain.h"
 #include "modwreck.h"
@@ -180,6 +181,11 @@ static nlohmann::json buildJson()
 		j["shields"] = shields;
 		j["craters"] = terrain;
 		j["fuel"] = fuel;
+		{
+			std::vector<int> cyb;
+			modguard::run("modcybpower", [&] { modcybpower::saveState(cyb); });   // MOD (06.12.): Strom der Cyborgs
+			j["cybPower"] = cyb;
+		}
 		j["oil"] = oil;
 		std::vector<int64_t> basket;
 		modguard::run("modlava", [&] { modlava::saveState(basket); });   // MOD (29.11.): Uranfaesser im Harvester-Korb
@@ -360,6 +366,11 @@ static void applyJson(const nlohmann::json *j)
 		readArray(*j, "oil", oil);
 		modguard::run("modterrain", [&] { modterrain::loadState(terrain); });
 		modguard::run("modfuel", [&] { modfuel::loadState(fuel); });
+		{
+			std::vector<int> cyb;
+			readArray(*j, "cybPower", cyb);
+			modguard::run("modcybpower", [&] { modcybpower::loadState(cyb); });
+		}
 		modguard::run("modoil", [&] { modoil::loadState(oil); });
 		std::vector<int64_t> basket;
 		readArray(*j, "uraniumBasket", basket);
@@ -471,7 +482,7 @@ static void resetSimState()
 	modoil::reset(); modwreck::reset(); modparts::reset(); modmorale::reset(); modincoming::reset(); modrecover::reset();
 	modnestcrew::reset(); modcrates::reset(); modcontrol::reset(); modairlift::reset(); modtunnel::reset(); modterrain::reset();
 	modfort::reset(); modbuild::reset(); modhelp::reset(); modammo::reset(); modtankguns::reset(); modinertia::reset();
-	modmines::reset(); modfuel::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();
+	modmines::reset(); modfuel::reset(); modcybpower::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();
 	modgdiart::reset(); modarty::reset(); modapc::reset(); modrail::reset(); modroad::reset(); modnuke::reset(); modicbm::reset(); modscfx::reset();
 	modsat::reset(); modbeam::reset(); modarms::reset(); modinvade::reset(); modlava::reset(); modsalvage::reset(); modlayerdig::reset(); modduel::reset();
 	modcombot::resetState(); modMoveClearState();

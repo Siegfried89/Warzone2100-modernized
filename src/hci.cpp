@@ -108,6 +108,7 @@
 #include "modunitbar.h"
 #include "modsat.h"
 #include "modmines.h"
+#include "modcybpower.h"
 #include "modfxparticles.h"
 #include "modbigmap.h"
 #include "modglow.h"
@@ -807,6 +808,7 @@ void interfaceShutDown()
 	modmines::reset();       // MOD (17.11. 18:13): Minen
 	modfxparticles::reset(); // MOD (06.12.): Partikel der Hull-Forge-Effekte
 	modfuel::reset();        // MOD
+	modcybpower::reset();    // MOD (06.12.): Strom der Cyborgs
 	modai::reset();          // MOD
 	modpointdef::reset();    // MOD: Punktverteidigung
 	modshield::reset();      // MOD: Schildkuppeln
