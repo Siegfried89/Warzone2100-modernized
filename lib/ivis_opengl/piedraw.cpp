@@ -1676,6 +1676,14 @@ bool pie_Draw3DShape(const iIMDShape *shape, int frame, int team, PIELIGHT colou
 			{
 				instancedMeshRenderer.Draw3DShape(pCurrShape, frame, teamcolour, s_modFxGlow, pie_ADDITIVE, s_modFxGlowAlpha, modelMatrix, viewMatrix, stretchDepth);
 			}
+			// MOD (Nutzer 06.12. 17:27 "Glowmaps fuer alle Sachen"): Leuchtkarte (<Textur>_glow.png) - additiv und unbeleuchtet obendrauf
+			if (retVal && !(pieFlag & (pie_ADDITIVE | pie_PREMULTIPLIED | pie_SHIELD | pie_HEIGHT_SCALED | pie_RAISE | pie_TRANSLUCENT)))
+			{
+				if (const iIMDShape *glow = pCurrShape->modGlowShape())
+				{
+					instancedMeshRenderer.Draw3DShape(glow, frame, teamcolour, WZCOL_WHITE, pie_ADDITIVE, 255, modelMatrix, viewMatrix, stretchDepth);
+				}
+			}
 			if (retVal && s_modPickRecorder && !(pieFlag & (pie_ADDITIVE | pie_SHIELD)))
 			{
 				s_modPickRecorder(pCurrShape, modelMatrix, s_modPickUser);

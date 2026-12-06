@@ -200,13 +200,38 @@ iIMDShape::~iIMDShape()
 
 void iIMDShape::freeInternalResources()
 {
+	m_modGlowTwin.reset();   // MOD (06.12.): der Leuchtkarten-Zwilling leiht sich die Puffer - zuerst weg
 	free(shadowEdgeList);
 	shadowEdgeList = nullptr;
 	for (auto& buffer : buffers)
 	{
-		delete buffer;
+		if (!modBorrowedBuffers) { delete buffer; }
 		buffer = nullptr;
 	}
+}
+
+const iIMDShape *iIMDShape::modGlowShape() const
+{
+	const iIMDShapeTextures &t = getTextures();
+	if (t.glowpage == iV_TEX_INVALID || modBorrowedBuffers) { return nullptr; }
+	if (!m_modGlowTwin)
+	{
+		auto g = std::make_unique<iIMDShape>();
+		g->min = min; g->max = max; g->sradius = sradius; g->radius = radius; g->crossSection = crossSection; g->ocen = ocen;
+		g->flags = flags & ~static_cast<unsigned>(iV_IMD_ADDITIVE);
+		g->numFrames = numFrames; g->animInterval = animInterval;
+		g->polys = polys;
+		g->buffers = buffers;
+		g->vertexCount = vertexCount;
+		g->interpolate = interpolate;
+		g->modelName = modelName + "#glow";
+		g->modelLevel = modelLevel;
+		g->modBorrowedBuffers = true;
+		g->m_textures->initialized = true;
+		m_modGlowTwin = std::move(g);
+	}
+	m_modGlowTwin->m_textures->texpage = t.glowpage;   // folgt dem Original (Kachelsatz-Wechsel, neu geladene Texturen)
+	return m_modGlowTwin.get();
 }
 
 iIMDShape& iIMDShape::operator=(iIMDShape&& other) noexcept
@@ -215,6 +240,8 @@ iIMDShape& iIMDShape::operator=(iIMDShape&& other) noexcept
 	{
 		// Release existing resources
 		freeInternalResources();
+		other.m_modGlowTwin.reset();   // MOD (06.12.): Zwilling haengt an den Puffern des alten Besitzers
+		std::swap(modBorrowedBuffers, other.modBorrowedBuffers);
 
 		// Transfer resources from other
 		std::swap(min, other.min);
@@ -1751,7 +1778,35 @@ struct ImdResolvedLevelTextureFiles
 	optional<std::string> tcmaskFile;
 	optional<std::string> normalFile;
 	optional<std::string> specularFile;
+	optional<std::string> glowFile;   // MOD (06.12.)
 };
+
+/// MOD (Nutzer 06.12. 17:27 "Fuer alle Sachen im Spiel Glowmaps moeglich machen"): Leuchtkarte zur Diffus-Textur - "<name>_glow.png" daneben
+/// (texpages/, modtex/ oder Grafik-Ersetzungen); schwarz = kein Leuchten, Farbe = leuchtet in dieser Farbe, auch nachts
+static optional<std::string> modGlowFileFor(const std::string &diffuse)
+{
+	static std::unordered_map<std::string, optional<std::string>> s_cache;
+	static std::mutex s_cacheMutex;
+	std::lock_guard<std::mutex> lock(s_cacheMutex);
+	auto it = s_cache.find(diffuse);
+	if (it != s_cache.end()) { return it->second; }
+	optional<std::string> result;
+	const size_t dot = diffuse.find_last_of('.');
+	const std::string stem = dot == std::string::npos ? diffuse : diffuse.substr(0, dot);
+	if (stem.size() < 5 || stem.compare(stem.size() - 5, 5, "_glow") != 0)
+	{
+		const std::string name = stem + "_glow.png";
+		static const char *const dirs[] = { WZ_CURRENT_GRAPHICS_OVERRIDES_PREFIX "/texpages/", "modtex/", "texpages/" };
+		for (const char *dirC : dirs)
+		{
+			const std::string dir(dirC);
+			const std::string ktx = dir + stem + "_glow.ktx2";
+			if (PHYSFS_exists((dir + name).c_str()) || PHYSFS_exists(ktx.c_str())) { result = name; break; }
+		}
+	}
+	s_cache.emplace(diffuse, result);
+	return result;
+}
 
 static bool imdResolveLevelTextureFiles(const iIMDShape& s, size_t tilesetIdx, ImdResolvedLevelTextureFiles& resolved)
 {
@@ -1791,15 +1846,17 @@ static bool imdResolveLevelTextureFiles(const iIMDShape& s, size_t tilesetIdx, I
 		resolved.specularFile = pLevelSettingsToUseForSpecular->specfile;
 	}
 
+	resolved.glowFile = modGlowFileFor(resolved.diffuseFile);   // MOD (06.12.): Leuchtkarte neben der Textur
 	return true;
 }
 
-static void imdAssignLoadedLevelTexturePages(iIMDShapeTextures& output, size_t texpage, const optional<size_t>& tcmaskpage, const optional<size_t>& normalpage, const optional<size_t>& specpage)
+static void imdAssignLoadedLevelTexturePages(iIMDShapeTextures& output, size_t texpage, const optional<size_t>& tcmaskpage, const optional<size_t>& normalpage, const optional<size_t>& specpage, const optional<size_t>& glowpage)
 {
 	output.texpage = texpage;
 	output.tcmaskpage = tcmaskpage.value_or(iV_TEX_INVALID);
 	output.normalpage = normalpage.value_or(iV_TEX_INVALID);
 	output.specularpage = specpage.value_or(iV_TEX_INVALID);
+	output.glowpage = glowpage.value_or(iV_TEX_INVALID);
 }
 
 static bool _imd_load_level_textures(const iIMDShape& s, size_t tilesetIdx, iIMDShapeTextures& output)
@@ -1842,7 +1899,14 @@ static bool _imd_load_level_textures(const iIMDShape& s, size_t tilesetIdx, iIMD
 		if (!specpage.has_value()) { debug(LOG_ERROR, "%s could not load specular map %s - ignored", filename.toUtf8().c_str(), resolved.specularFile->c_str()); }
 	}
 
-	imdAssignLoadedLevelTexturePages(output, texpage.value(), tcmaskpage, normalpage, specpage);
+	optional<size_t> glowpage;
+	if (resolved.glowFile.has_value())
+	{
+		glowpage = iV_GetTexture(resolved.glowFile->c_str(), gfx_api::texture_type::game_texture);
+		if (!glowpage.has_value()) { debug(LOG_ERROR, "%s could not load glow map %s - ignored", filename.toUtf8().c_str(), resolved.glowFile->c_str()); }
+	}
+
+	imdAssignLoadedLevelTexturePages(output, texpage.value(), tcmaskpage, normalpage, specpage, glowpage);
 	return true;
 }
 
@@ -1895,7 +1959,15 @@ LoadingTask<> imdLoadLevelTexturesTask(
 		else { debug(LOG_ERROR, "%s could not load specular map %s - ignored", filename.toUtf8().c_str(), resolved.specularFile->c_str()); }   // MOD: nicht abbrechen
 	}
 
-	imdAssignLoadedLevelTexturePages(output, texpage.value(), tcmaskpage, normalpage, specpage);
+	optional<size_t> glowpage;
+	if (resolved.glowFile.has_value())
+	{
+		const auto glowpageResult = co_await iV_GetTextureTask(controller, resolved.glowFile->c_str(), gfx_api::texture_type::game_texture);
+		if (glowpageResult.has_value() && glowpageResult->has_value()) { glowpage = glowpageResult.value(); }
+		else { debug(LOG_ERROR, "%s could not load glow map %s - ignored", filename.toUtf8().c_str(), resolved.glowFile->c_str()); }
+	}
+
+	imdAssignLoadedLevelTexturePages(output, texpage.value(), tcmaskpage, normalpage, specpage, glowpage);
 	co_return load_ok();
 }
 
@@ -1909,11 +1981,12 @@ static bool imdTryAssignLoadedTexturesSync(const iIMDShape& s, size_t tilesetIdx
 	if (!imdResolveLevelTextureFiles(s, tilesetIdx, resolved)) { nothingToLoad = true; return true; }
 	const optional<size_t> tex = iV_FindLoadedTexture(resolved.diffuseFile);
 	if (!tex.has_value()) { return false; }
-	optional<size_t> tc, nm, sp;
+	optional<size_t> tc, nm, sp, gl;
 	if (resolved.tcmaskFile.has_value()) { tc = iV_FindLoadedTexture(*resolved.tcmaskFile); if (!tc.has_value()) { return false; } }
 	if (resolved.normalFile.has_value()) { nm = iV_FindLoadedTexture(*resolved.normalFile); if (!nm.has_value()) { return false; } }
 	if (resolved.specularFile.has_value()) { sp = iV_FindLoadedTexture(*resolved.specularFile); if (!sp.has_value()) { return false; } }
-	imdAssignLoadedLevelTexturePages(output, tex.value(), tc, nm, sp);
+	if (resolved.glowFile.has_value()) { gl = iV_FindLoadedTexture(*resolved.glowFile); if (!gl.has_value()) { return false; } }
+	imdAssignLoadedLevelTexturePages(output, tex.value(), tc, nm, sp, gl);
 	return true;
 }
 
