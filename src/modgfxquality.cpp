@@ -35,11 +35,13 @@ const TextureLevel TEXTURE_LEVELS[] = {
 };
 
 struct ShadowLevel { bool on; uint32_t resolution; uint32_t filter; bool terrain; };
+// (06.12. "laengere und HQ-Schatten wie Supreme Commander, weicher Look"): eine Stufe schaerfer und weicher gefiltert, Gelaendeschatten
+// (Huegel werfen Schatten) ab "Mittel"
 const ShadowLevel SHADOW_LEVELS[] = {
 	{ false, 1024, 3, false },
-	{ true, 1024, 3, false },
 	{ true, 2048, 5, true },
-	{ true, 4096, 5, true },
+	{ true, 4096, 7, true },
+	{ true, 4096, 7, true },   // 7x7 ist der weichste Filter der Engine
 	{ true, 4096, 7, true },
 };
 

@@ -48,7 +48,9 @@ gfx_api::buffer* pie_internal::rectBuffer = nullptr;
 static RENDER_STATE rendStates;
 static gfx_api::gfxFloat timeState = 0.0f;
 
-const Vector3f defaultSunPosition(225.0f, -600.0f, 450.0f);
+// MOD (Nutzer 06.12. 15:18 "WZ hat relativ kurze Schatten, C&C3 extrem lange - Supreme Commander hat den Sweet Spot"): Sonne tiefer -
+// Hoehe ueber dem Horizont 34 Grad statt 50 (Schatten etwa 1,5-mal so lang wie das Objekt hoch, WZ bisher 0,84), Himmelsrichtung wie WZ
+const Vector3f defaultSunPosition(225.0f, -339.0f, 450.0f);
 
 void rendStatesRendModeHack()
 {
