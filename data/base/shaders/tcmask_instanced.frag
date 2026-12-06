@@ -116,6 +116,10 @@ void main()
 	float visibility = getShadowVisibility(posModelSpace, posViewSpace, diffuseFactor, 0.0002f);
 	diffuseFactor = min(diffuseFactor, visibility*diffuseFactor);
 	visibility = mix(visibility, 1.0, (specularmap == 1) ? 1.0 : 0.0); // MOD (26.11.): 2 = Glanz nur fuer Reflexe (klassisch beleuchtet) // check to exclude double multiply for hq models
+	// MOD (Wunsch 06.12. 02:56/02:58 "mir gefallen die hellen Scav-Fabriken sehr gut ... mit den anderen bitte auch - ich meinte die
+	// Helligkeit"): klassisch beleuchtete Modelle haben nur Umgebungslicht - mit Schatten wurde es auf allen von der Sonne abgewandten
+	// Seiten und im Schatten ganz weggenommen (Gebaeude wirkten dunkel und gruenstichig). Jetzt dunkelt Schatten sie nur noch leicht ab.
+	visibility = mix(0.74 + 0.26 * visibility, visibility, (specularmap == 1) ? 1.0 : 0.0);
 	vec4 lightmap_vec4 = texture(lightmap_tex, uvLightmap.xy, 0.f);
 	float distanceAboveTerrain = uvLightmap.z;
 	float lightmapFactor = 1.0f - (clamp(distanceAboveTerrain, 0.f, 300.f) / 300.f);

@@ -53,7 +53,8 @@ float getShadowVisibility(vec3 fragPosModelSpace, vec3 fragPosViewSpace, float N
 		vec4 shadowPos = ShadowMapMVPMatrix[cascadeIndex] * vec4(fragPosModelSpace, 1.0);
 		vec3 pos = shadowPos.xyz / shadowPos.w;
 
-		float bias = (sqrt(1.0 - NdotL*NdotL) / NdotL) * offset; // should be faster than tan(acos(NdotL))
+		float modNL = clamp(NdotL, 0.05, 1.0); // MOD (06.12.): bei abgewandten Flaechen (NdotL <= 0) war die Verschiebung unendlich/NaN
+		float bias = (sqrt(1.0 - modNL*modNL) / modNL) * offset; // should be faster than tan(acos(NdotL))
 
 		float visibility = 0.f;
 
