@@ -128,7 +128,24 @@ PIELIGHT clanColours[] =
 	{{150, 115, 80, 255}},	// 15 Autumn
 	{{199, 177, 139, 255}},	// 16 Desert camo
 	{{170, 170, 176, 255}},	// 17 keine Spielerfarbe
+	// MOD (06.12.): klassische WZ-Farben (ohne Pink), wie frueher auf der Minikarte
+	{{0, 255, 0, 255}},		// 18 green
+	{{255, 192, 40, 255}},	// 19 orange
+	{{255, 255, 255, 255}},	// 20 grey
+	{{0, 0, 0, 255}},		// 21 black
+	{{255, 0, 0, 255}},		// 22 red
+	{{20, 20, 255, 255}},	// 23 blue
+	{{0, 255, 255, 255}},	// 24 cyan
+	{{255, 255, 0, 255}},	// 25 yellow
+	{{144, 0, 255, 255}},	// 26 purple
+	{{200, 255, 255, 255}},	// 27 white
+	{{128, 128, 255, 255}},	// 28 bright blue
+	{{128, 255, 128, 255}},	// 29 neon green
+	{{128, 0, 0, 255}},		// 30 infrared
+	{{64, 0, 128, 255}},	// 31 ultraviolet
+	{{128, 128, 0, 255}},	// 32 brown
 };
+static_assert(sizeof(clanColours) / sizeof(clanColours[0]) == MOD_NUM_PLAYER_COLOURS, "clanColours: eine Minikarten-Farbe je Spielerfarbe");
 
 static PIELIGHT flashColours[] =
 {
@@ -151,7 +168,11 @@ static PIELIGHT flashColours[] =
 	{{254, 37, 37, 200}},   // Player F
 	{{254, 37, 37, 200}},   // MOD: Wuestentarn (Farbe 16)
 	{{254, 37, 37, 200}},   // MOD: keine Spielerfarbe (Farbe 17)
+	{{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}},   // MOD (06.12.): klassische Farben 18..32
+	{{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}},
+	{{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}},
 };
+static_assert(sizeof(flashColours) / sizeof(flashColours[0]) == MOD_NUM_PLAYER_COLOURS, "flashColours: eine Blinkfarbe je Spielerfarbe");
 
 static size_t radarWidth, radarHeight, radarTexWidth, radarTexHeight;
 static SDWORD radarCenterX, radarCenterY;

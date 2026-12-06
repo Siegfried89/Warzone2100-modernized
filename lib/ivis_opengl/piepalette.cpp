@@ -92,6 +92,10 @@ PIELIGHT pal_GetTeamColour(int team)
 		return PIELIGHT{ m[0], m[1], m[2], 255 };
 	}
 	PIELIGHT tcolour;
+	if (modLegacyTeam(team) >= 0)
+	{
+		team = modLegacyTeam(team);   // MOD (06.12.): klassische Farben als feste Teamfarbe
+	}
 
 	// set correct team colour based on team
 	switch (team)

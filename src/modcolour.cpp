@@ -103,6 +103,46 @@ public:
 	}
 };
 
+/// (Wunsch 06.12. 13:50) kleiner Knopf am Ende der Farbfelder: wechselt zwischen Tarnmustern (Standard) und den klassischen WZ-Farben
+class ModeToggle : public W_BUTTON
+{
+public:
+	std::shared_ptr<bool> legacyShown;
+
+	void display(int xOffset, int yOffset) override
+	{
+		const int x0 = xOffset + x(), y0 = yOffset + y();
+		const int x1 = x0 + width(), y1 = y0 + height();
+		const bool hover = (getState() & WBUT_HIGHLIGHT) != 0;
+		pie_BoxFill(x0, y0, x1, y1, pal_RGBA(8, 16, 26, 255));
+		const int ix0 = x0 + 3, iy0 = y0 + 3, w = std::max(2, x1 - x0 - 6), h = std::max(2, y1 - y0 - 6);
+		if (legacyShown && *legacyShown)
+		{
+			// zeigt die Tarnmuster: kleines Woodland-Muster
+			const int n = 4;
+			for (int j = 0; j < n; ++j)
+			{
+				for (int i = 0; i < n; ++i)
+				{
+					const int k = modcamo::sampleIndex(0, static_cast<float>(i) * 3.f, static_cast<float>(n - j) * 3.f);
+					const uint8_t *pc = modcamo::SCHEMES[0].pal[k];
+					pie_BoxFill(ix0 + i * w / n, iy0 + j * h / n, ix0 + (i + 1) * w / n, iy0 + (j + 1) * h / n, pal_RGBA(pc[0], pc[1], pc[2], 255));
+				}
+			}
+		}
+		else
+		{
+			// zeigt die klassischen Farben: vier feste Farben
+			static const PIELIGHT q[4] = { { 16, 112, 16, 255 }, { 255, 176, 53, 255 }, { 155, 15, 15, 255 }, { 39, 49, 185, 255 } };
+			pie_BoxFill(ix0, iy0, ix0 + w / 2, iy0 + h / 2, q[0]);
+			pie_BoxFill(ix0 + w / 2, iy0, ix0 + w, iy0 + h / 2, q[1]);
+			pie_BoxFill(ix0, iy0 + h / 2, ix0 + w / 2, iy0 + h, q[2]);
+			pie_BoxFill(ix0 + w / 2, iy0 + h / 2, ix0 + w, iy0 + h, q[3]);
+		}
+		iV_Box(x0, y0, x1, y1, hover ? pal_RGBA(70, 190, 230, 255) : pal_RGBA(50, 80, 100, 255));
+	}
+};
+
 const char *colourName(int c)
 {
 	// Namen je FARBE (getPlayerColourName erwartet einen Spieler)
@@ -110,7 +150,10 @@ const char *colourName(int c)
 		// (05.12.) Tarnmuster (modcamotable.h), 17 = keine Spielerfarbe
 		N_("Woodland"), N_("Desert tiger"), N_("Urban"), N_("Night"), N_("Rust"), N_("Navy"), N_("Flecktarn"), N_("Splinter"), N_("Chocolate chip"),
 		N_("Tiger stripes"), N_("Snow"), N_("Sky grey"), N_("Digital woodland"), N_("Danish dots"), N_("Multi-terrain"), N_("Autumn"), N_("Desert camo"),
-		N_("No colour") };
+		N_("No colour"),
+		// (06.12.) klassische WZ-Farben 18..32 (ohne Pink)
+		N_("Green"), N_("Orange"), N_("Grey"), N_("Black"), N_("Red"), N_("Blue"), N_("Cyan"), N_("Yellow"), N_("Purple"), N_("White"),
+		N_("Bright blue"), N_("Neon green"), N_("Infrared"), N_("Ultraviolet"), N_("Brown") };
 	return (c >= 0 && c < MOD_NUM_PLAYER_COLOURS) ? gettext(names[c]) : "";
 }
 
@@ -160,24 +203,48 @@ void apply(int colour, bool inGame)
 int addSwatches(WIDGET *parent, int x, int y, int cols, int size, int gap, bool inGame, const std::function<void()> &afterPick)
 {
 	if (parent == nullptr) { return 0; }
-	int shown = 0;
+	// (06.12.) zwei Saetze an denselben Plaetzen: Tarnmuster (Standard) und klassische Farben - der kleine Knopf am Ende wechselt
+	struct Sets { std::vector<std::shared_ptr<Swatch>> camo, legacy; };
+	auto sets = std::make_shared<Sets>();
+	auto legacyShown = std::make_shared<bool>(modLegacyTeam(current(inGame)) >= 0);
+	int shownCamo = 0, shownLegacy = 0;
+	auto place = [&](const std::shared_ptr<WIDGET> &w, int idx) {
+		const int col = idx % cols, row = idx / cols;
+		w->setGeometry(x + col * (size + gap), y + row * (size + gap), size, size);
+	};
 	for (int c = 0; c < NUM_COLOURS; ++c)
 	{
 		if (!inGame && !allowed(c, false)) { continue; }
+		const bool legacy = modLegacyTeam(c) >= 0;
 		auto b = std::make_shared<Swatch>();
 		parent->attach(b);
 		b->colour = c;
 		b->inGame = inGame;
-		const int col = shown % cols, row = shown / cols;
-		b->setGeometry(x + col * (size + gap), y + row * (size + gap), size, size);
+		place(b, legacy ? shownLegacy++ : shownCamo++);
 		b->setTip(colourName(c));
 		b->addOnClickHandler([c, inGame, afterPick](W_BUTTON &) {
 			apply(c, inGame);
 			if (afterPick) { afterPick(); }
 		});
-		++shown;
+		(legacy ? sets->legacy : sets->camo).push_back(b);
 	}
-	const int rows = (shown + cols - 1) / cols;
+	auto showSets = [sets, legacyShown]() {
+		for (auto &b : sets->camo) { if (*legacyShown) { b->hide(); } else { b->show(); } }
+		for (auto &b : sets->legacy) { if (*legacyShown) { b->show(); } else { b->hide(); } }
+	};
+	const int toggleIdx = std::max(shownCamo, shownLegacy);
+	auto t = std::make_shared<ModeToggle>();
+	parent->attach(t);
+	t->legacyShown = legacyShown;
+	place(t, toggleIdx);
+	t->setTip(*legacyShown ? _("Camouflage patterns") : _("Classic colours"));
+	t->addOnClickHandler([legacyShown, showSets](W_BUTTON &btn) {
+		*legacyShown = !*legacyShown;
+		showSets();
+		btn.setTip(*legacyShown ? _("Camouflage patterns") : _("Classic colours"));
+	});
+	showSets();
+	const int rows = (toggleIdx + 1 + cols - 1) / cols;
 	return rows * size + (rows - 1) * gap;
 }
 const char *name(int colour)

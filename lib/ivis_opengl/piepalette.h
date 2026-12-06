@@ -145,7 +145,18 @@ PIELIGHT pal_GetTeamColour(int team);
 #define MOD_COLOUR_NONE 17
 /// (05.12.) Teamfarben-Nummer + MOD_TEAM_STRUCTURE = dasselbe Tarnmuster fuer ein Gebaeude (Shader: nur Farbton, Helligkeit bleibt)
 #define MOD_TEAM_STRUCTURE 64
-#define MOD_NUM_PLAYER_COLOURS 18
+/// MOD (Wunsch 06.12. 13:50 "Die alten Legacy-Farben (bis auf Magenta/Pink) unter einem kleinen Button bei den Farben wieder zurueckbringen"):
+/// 18..32 = die klassischen WZ-Teamfarben als feste Farbe (ohne Pink); Standard bleiben die Tarnmuster 0..16
+#define MOD_COLOUR_LEGACY_FIRST 18
+#define MOD_COLOUR_LEGACY_COUNT 15
+#define MOD_NUM_PLAYER_COLOURS 33
+/// klassische WZ-Teamnummer (0..15, ohne 6 = Pink) einer Legacy-Spielerfarbe; -1 = keine Legacy-Farbe
+static inline int modLegacyTeam(int colour)
+{
+	if (colour < MOD_COLOUR_LEGACY_FIRST || colour >= MOD_COLOUR_LEGACY_FIRST + MOD_COLOUR_LEGACY_COUNT) { return -1; }
+	const int k = colour - MOD_COLOUR_LEGACY_FIRST;
+	return k < 6 ? k : k + 1;
+}
 
 static inline PIELIGHT WZ_DECL_PURE pal_Colour(UBYTE r, UBYTE g, UBYTE b)
 {
