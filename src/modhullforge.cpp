@@ -2992,9 +2992,9 @@ void buildScreen()
 		}, nullptr, noDisplay);
 	}
 	// (Wunsch 27.11. 20:38 "noch einen zusaetzlichen schnellen Zentrier-Knopf, ohne das bisherige UI zu verschieben"): oben rechts in der Ansicht
-	addBtn0(parent, CEN_X, CEN_Y, CEN_W, CEN_H, -1, "Centre", "Centre the hull on its base (saving does this too)", []() {
+	addBtn0(parent, CEN_X, CEN_Y, CEN_W, CEN_H, -1, "Centre", "Centre the hull on its base and reset its height (saving centres it too)", []() {
 		if (s_def.parts.empty()) { setStatus("Nothing to centre yet.", true); return; }
-		if (modcompbody::centerDef(s_def)) { s_dirty = true; setStatus("Centred on its base."); play("mfclick_move.ogg"); }
+		if (modcompbody::centerDef(s_def, true)) { s_dirty = true; setStatus("Centred on its base (height reset)."); play("mfclick_move.ogg"); }
 		else { setStatus("Already centred."); }
 	});
 	addBtn0(parent, 6, 317, 75, 18, FI_SCROLL_UP, "Up", "Scroll up", []() { s_listScroll = std::max(0, s_listScroll - 3); });
@@ -3433,6 +3433,7 @@ void buildScreen()
 	widgRegisterOverlayScreenOnTopOfScreen(screen, psWScreen);
 	s_screen = screen;
 	s_root = root;
+	fxShow(s_fxOpen);         // (Nutzer 06.12. 19:49 "man sieht keine % Zahlen mehr"): Effekte-Knoepfe waren beim Oeffnen sichtbar, das Fenster selbst zu
 	shapeShow(s_shapeOpen);
 	partsShow(s_partsOpen);   // (27.11.)
 	animShow(s_animOpen);     // (27.11.)
