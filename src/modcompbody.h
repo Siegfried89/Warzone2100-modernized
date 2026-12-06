@@ -67,7 +67,9 @@ struct Fx
 	float glass = 0.f;                                  ///< Durchsicht 0..1 (wie Glas)
 	int particles = 0;                                  ///< (06.12.) Partikel: 0 aus, 1 Glimmen, 2 Funken, 3 Dampf (modfxparticles)
 	float prate = 1.f;                                  ///< Partikel-Dichte (0.5 wenig, 1 normal, 2 viel)
-	bool any() const { return glow > 0.001f || glass > 0.001f || particles > 0; }
+	bool crystal = false;                               ///< (06.12.) Kristall: facettiertes, funkelndes Glas im Farbton "color"
+	bool clear = false;                                 ///< (06.12.) Klarglas: halb durchsichtig, Teil bleibt erkennbar, Glanzkanten im Farbton
+	bool any() const { return glow > 0.001f || glass > 0.001f || particles > 0 || crystal || clear; }
 };
 
 struct Part

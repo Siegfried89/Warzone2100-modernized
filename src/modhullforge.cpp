@@ -3089,7 +3089,7 @@ void buildScreen()
 		static const Row rows[3] = {
 			{ "Less inner glow", "More inner glow (the part seems to shine softly from within)", 0 },
 			{ "Weaker pulse", "Stronger pulse of the glow", 1 },
-			{ "Less see-through", "More see-through, like glass", 2 },
+			{ "Less see-through (also crystal and clear glass)", "More see-through, like glass (also crystal and clear glass)", 2 },
 		};
 		for (int r = 0; r < 3; ++r)
 		{
@@ -3105,12 +3105,43 @@ void buildScreen()
 			addBtn0(parent, SH_X + 70, ry, 28, 16, -1, "-", rows[r].minusTip, [step]() { step(-0.1f); });
 			addBtn0(parent, SH_X + 154, ry, 28, 16, -1, "+", rows[r].plusTip, [step]() { step(0.1f); });
 		}
-		static const char *spL[3] = { "Slow", "Medium", "Fast" };
+		// (Nutzer 06.12. 16:27 "permanent glow, nicht nur das Pulsieren") Dauerleuchten: gleichmaessig, ohne Pulsieren
+		addBtn0(parent, SH_X + 186, SH_Y + 52, 58, 16, -1, "Steady", "Steady glow: shines all the time without pulsing",
+		        []() {
+			        fxEdit([](Fx &f) {
+				        f.pulse = 0.f;
+				        if (f.glow <= 0.f) { f.glow = 0.6f; }
+			        }, "steady glow");
+		        },
+		        []() { const std::vector<Fx *> t = fxTargets(); return !t.empty() && t[0]->glow > 0.001f && t[0]->pulse <= 0.001f; });
+		// (Nutzer 06.12. 15:58 / 16:26 "kristallines, durchsichtiges Glas" - beide Varianten) Kristall: facettiert und funkelnd;
+		// Klarglas: halb durchsichtig, das Teil bleibt erkennbar, Glanzkanten im Farbton
+		auto iceDefault = [](Fx &f) {   // Standard-Gruen des Leuchtens -> eisblaues Glas; Durchsicht mittel (danach mit Glas +/- einstellbar)
+			if (f.glow <= 0.f && glm::length(f.color - glm::vec3(0.06f, 1.f, 0.52f)) < 0.01f) { f.color = glm::vec3(0.55f, 0.85f, 1.f); }
+			if (f.glass <= 0.001f) { f.glass = 0.6f; }
+		};
+		addBtn0(parent, SH_X + 186, SH_Y + 70, 58, 16, -1, "Crystal", "Crystal: cut, sparkling see-through glass in the chosen colour (edges catch the light)",
+		        [iceDefault]() {
+			        fxEdit([iceDefault](Fx &f) {
+				        f.crystal = !f.crystal;
+				        if (f.crystal) { f.clear = false; iceDefault(f); }
+			        }, "crystal");
+		        },
+		        []() { const std::vector<Fx *> t = fxTargets(); return !t.empty() && t[0]->crystal; });
+		addBtn0(parent, SH_X + 186, SH_Y + 88, 58, 16, -1, "Clear", "Clear glass: half see-through, the part stays visible, glossy edges in the chosen colour",
+		        [iceDefault]() {
+			        fxEdit([iceDefault](Fx &f) {
+				        f.clear = !f.clear;
+				        if (f.clear) { f.crystal = false; iceDefault(f); }
+			        }, "clear glass");
+		        },
+		        []() { const std::vector<Fx *> t = fxTargets(); return !t.empty() && t[0]->clear; });
+		static const char *spL[3] = { "Slow", "Med", "Fast" };
 		static const float spHz[3] = { 0.3f, 0.7f, 1.6f };
 		for (int k = 0; k < 3; ++k)
 		{
 			const float hz = spHz[k];
-			addBtn0(parent, SH_X + 70 + k * 50.f, SH_Y + 70, 48, 14, -1, spL[k], "Pulse speed", [hz]() { fxEdit([hz](Fx &f) { f.pulseHz = hz; }, "pulse speed"); }, [hz]() {
+			addBtn0(parent, SH_X + 70 + k * 38.f, SH_Y + 70, 36, 14, -1, spL[k], "Pulse speed", [hz]() { fxEdit([hz](Fx &f) { f.pulseHz = hz; }, "pulse speed"); }, [hz]() {
 				const std::vector<Fx *> t = fxTargets();
 				return !t.empty() && std::fabs(t[0]->pulseHz - hz) < 0.01f;
 			});
@@ -3120,7 +3151,7 @@ void buildScreen()
 		{
 			const FxCol cc = kFxCols[k];
 			auto bw = addBtn(parent, SH_X + 40 + k * 25.f, SH_Y + 112, 23, 14, -1, std::to_string(k), nullptr,
-			                 [cc](bool) { fxEdit([cc](Fx &f) { f.color = glm::vec3(cc.r, cc.g, cc.b); if (f.glow <= 0.f) { f.glow = 0.5f; } }, cc.name); }, nullptr,
+			                 [cc](bool) { fxEdit([cc](Fx &f) { f.color = glm::vec3(cc.r, cc.g, cc.b); if (f.glow <= 0.f && !f.crystal && !f.clear) { f.glow = 0.5f; } }, cc.name); }, nullptr,
 			                 fxSwatchDisplay);
 			bw->setTip(cc.name);
 		}
@@ -3189,7 +3220,7 @@ void buildScreen()
 		addBtn0(parent, PM_X + 4, PM_Y + PM_DY + 157, 70, 16, -1, "Edit parts", "Back to moving and turning the parts (instead of a weapon slot or drive)", []() {
 			s_selMount = -1; s_selDrive = -1; if (s_sel < 0 && !s_def.parts.empty()) { s_sel = 0; }
 		});
-		addBtn0(parent, PM_X + 78, PM_Y + PM_DY + 157, 62, 16, -1, "Effects", "Inner glow, pulse and glass for the selected part, drive or weapon slot",
+		addBtn0(parent, PM_X + 78, PM_Y + PM_DY + 157, 62, 16, -1, "Effects", "Inner glow (steady or pulsing), glass, crystal and clear glass for the selected part, drive or weapon slot",
 		        []() { fxShow(true); play("mfclick_move.ogg"); });
 		addBtn0(parent, PM_X + PM_W - 64, PM_Y + PM_DY + 157, 60, 16, -1, "Done", "Close the parts window", []() { partsShow(false); });
 		s_partsBtns.clear();

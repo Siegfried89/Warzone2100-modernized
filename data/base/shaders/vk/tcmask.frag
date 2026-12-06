@@ -165,6 +165,18 @@ void main()
 			: light * colour;
 	}
 
+	if (modCrystalActive(teamcolour))   // MOD (06.12.): Kristall-Material (Hull Forge; Blickrichtung aus dem Halbvektor angenaehert)
+	{
+		vec4 cr = modCrystalShade(N, L, normalize(2.0 * normalize(halfVec) - L), posLocal, teamcolour.rgb, colour.a);
+		fragColour = vec4((linearLighting != 0) ? wzSrgbToLinear(cr.rgb) : cr.rgb, cr.a);
+	}
+	else if (modClearGlassActive(teamcolour))   // MOD (06.12.): Klarglas (Hull Forge)
+	{
+		vec3 litD = (linearLighting != 0) ? wzLinearToSrgb(fragColour.rgb) : fragColour.rgb;
+		vec4 cg = modClearGlassShade(N, L, normalize(2.0 * normalize(halfVec) - L), litD, teamcolour.rgb, colour.a);
+		fragColour = vec4((linearLighting != 0) ? wzSrgbToLinear(cg.rgb) : cg.rgb, cg.a);
+	}
+
 	if (ecmEffect > 0)
 	{
 		fragColour.a = 0.66 + 0.66 * graphicsCycle;

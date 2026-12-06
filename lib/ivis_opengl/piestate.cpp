@@ -48,9 +48,13 @@ gfx_api::buffer* pie_internal::rectBuffer = nullptr;
 static RENDER_STATE rendStates;
 static gfx_api::gfxFloat timeState = 0.0f;
 
-// MOD (Nutzer 06.12. 15:18 "WZ hat relativ kurze Schatten, C&C3 extrem lange - Supreme Commander hat den Sweet Spot"): Sonne tiefer -
-// Hoehe ueber dem Horizont 34 Grad statt 50 (Schatten etwa 1,5-mal so lang wie das Objekt hoch, WZ bisher 0,84), Himmelsrichtung wie WZ
-const Vector3f defaultSunPosition(225.0f, -339.0f, 450.0f);
+// MOD (Nutzer 06.12. 15:18 "WZ hat relativ kurze Schatten, C&C3 extrem lange - Supreme Commander hat den Sweet Spot" und 16:34 "wie SupCom
+// usw. von oben rechts nach unten links, so entsteht ein mittellanger schoener Schatten"): Sonne im Nordosten (oben rechts bei
+// Kamera nach Norden), 40 Grad ueber dem Horizont - Schatten etwa 1,2-mal so lang wie das Objekt hoch, fallen nach unten links.
+// Der Vektor zeigt von der Sonne weg (Shader: Lichtrichtung = -Sonne). Die Sonne steht damit auch vor der Kamera: Glanz auf dem
+// Boden (Glanzkarten) wird sichtbar. Knoepfe/Vorschauen behalten das WZ-Licht von vorn (uiSunPosition).
+const Vector3f defaultSunPosition(-380.0f, -451.0f, -380.0f);
+const Vector3f uiSunPosition(225.0f, -600.0f, 450.0f);
 
 void rendStatesRendModeHack()
 {
@@ -276,4 +280,9 @@ int pie_GetMaxAntialiasing()
 const Vector3f& getDefaultSunPosition()
 {
 	return defaultSunPosition;
+}
+
+const Vector3f& getUiSunPosition()
+{
+	return uiSunPosition;
 }

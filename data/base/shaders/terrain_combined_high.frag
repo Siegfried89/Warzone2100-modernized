@@ -333,6 +333,14 @@ float modCloudShade(vec3 worldPos)
 	return 1.0 - 0.24 * cloud;
 }
 
+// MOD (Nutzer 06.12. 16:34 "Glanzkarten fuer den Boden auch ohne Regen ein kleines bisschen merkbar, aber nicht zu viel"):
+// Gewicht des Glanzes - vorher gloss^2 (bei typischem trockenem Boden 0,3 nur 9 %), jetzt etwa doppelt so viel, bei glaenzenden
+// Stellen (Fels, Metall, Nasses) nur wenig mehr als vorher
+float modGroundGlossWeight(float gloss)
+{
+	return min(gloss * (0.35 + 0.65 * gloss) * 1.2, 1.0);
+}
+
 vec4 doBumpMapping(BumpData b, vec3 groundLightDir, vec3 groundHalfVec) {
 	vec3 L = normalize(groundLightDir);
 	float diffuseFactor = lambertTerm(b.N, L); // diffuse lighting
@@ -354,7 +362,7 @@ vec4 doBumpMapping(BumpData b, vec3 groundLightDir, vec3 groundHalfVec) {
 		vec3 diffuseD = wzLinearToSrgb(diffuseLight.rgb);
 		vec3 specularD = wzLinearToSrgb(specularLight.rgb);
 		vec3 lightD = ambientD * adjustedTileBrightness + diffuseD * diffuseFactor + lightmap_vec4.rgb / 1.4f;
-		vec3 specD = (specularD * specularFactor * diffuseFactor + lightmap_vec4.rgb / 2.5f) * (b.gloss * b.gloss);
+		vec3 specD = (specularD * specularFactor * diffuseFactor + lightmap_vec4.rgb / 2.5f) * modGroundGlossWeight(b.gloss);
 		res = vec4(wzSrgbToLinear(b.color.rgb * lightD + specD), b.color.a);
 		albedoLinear.rgb = wzSrgbToLinear(b.color.rgb);
 		// Like the albedo, the gloss map scales display values, so convert it to linear the same way
@@ -368,7 +376,7 @@ vec4 doBumpMapping(BumpData b, vec3 groundLightDir, vec3 groundHalfVec) {
 
 		vec4 light_spec = specularLight * specularFactor * diffuseFactor;
 		light_spec.rgb = blendAddEffectLighting(light_spec.rgb, lightmap_vec4.rgb / 2.5f); // additive color (from environmental point lights / effects)
-		light_spec *= (b.gloss * b.gloss);
+		light_spec *= modGroundGlossWeight(b.gloss);
 
 		res = (b.color*light) + light_spec;
 	}

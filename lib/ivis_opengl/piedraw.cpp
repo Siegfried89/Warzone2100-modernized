@@ -437,7 +437,7 @@ static void pie_Draw3DButtonWith(const iIMDShape *shape, PIELIGHT teamcolour, co
 		// The button "camera" sits at the origin looking down -Z
 		// Callers pass an identity view matrix, so world space and eye space coincide here
 		glm::vec4(0.f, 0.f, 0.f, 0.f),
-		glm::vec4(getDefaultSunPosition(), 0.f),
+		glm::vec4(getUiSunPosition(), 0.f),
 		sceneColor, ambient, diffuse, specular,
 		glm::vec4(0.f), glm::vec4(0.f),
 		0.f, gfx_api::context::get().getMipLodBias()
@@ -477,18 +477,30 @@ static void pie_Draw3DButtonWith(const iIMDShape *shape, PIELIGHT teamcolour, co
 static PIELIGHT s_modFxGlow = WZCOL_WHITE;
 static int s_modFxGlowAlpha = 0, s_modFxGlassAlpha = 255;
 static bool s_modFxActive = false;
+static int s_modFxCrystal = 0;   // MOD (06.12.): 1 Kristall / 2 Klarglas - Teamfarbe = Farbton mit Alpha 6/255 bzw. 7/255 (modcamo.glsl)
 
-void pie_SetModelFx(PIELIGHT glowColour, int glowAlpha, int glassAlpha)
+void pie_SetModelFx(PIELIGHT glowColour, int glowAlpha, int glassAlpha, int glassMode)
 {
 	s_modFxGlow = glowColour;
 	s_modFxGlowAlpha = std::clamp(glowAlpha, 0, 255);
 	s_modFxGlassAlpha = std::clamp(glassAlpha, 0, 255);
-	s_modFxActive = s_modFxGlowAlpha > 0 || s_modFxGlassAlpha < 255;
+	s_modFxCrystal = std::clamp(glassMode, 0, 2);
+	s_modFxActive = s_modFxGlowAlpha > 0 || s_modFxGlassAlpha < 255 || s_modFxCrystal != 0;
+}
+
+/// (06.12.) Kristall/Klarglas: Teamfarbe ersetzen durch den Farbton mit der Kennung 6/255 bzw. 7/255 (der Shader zeichnet dann das Glas)
+static PIELIGHT modCrystalTeam(PIELIGHT teamcolour)
+{
+	if (!s_modFxActive || s_modFxCrystal == 0) { return teamcolour; }
+	PIELIGHT c = s_modFxGlow;
+	c.byte.a = s_modFxCrystal == 2 ? 7 : 6;
+	return c;
 }
 
 void pie_ClearModelFx()
 {
 	s_modFxActive = false;
+	s_modFxCrystal = 0;
 	s_modFxGlowAlpha = 0;
 	s_modFxGlassAlpha = 255;
 }
@@ -499,7 +511,7 @@ void pie_Draw3DButton(const iIMDShape *shape, PIELIGHT teamcolour, const glm::ma
 	{
 		PIELIGHT c = WZCOL_WHITE;
 		c.byte.a = static_cast<UBYTE>(s_modFxGlassAlpha);
-		pie_Draw3DButtonWith<gfx_api::Draw3DShapeAlpha>(shape, teamcolour, modelMatrix, viewMatrix, c);
+		pie_Draw3DButtonWith<gfx_api::Draw3DShapeAlpha>(shape, modCrystalTeam(teamcolour), modelMatrix, viewMatrix, c);
 	}
 	else
 	{
@@ -1659,7 +1671,7 @@ bool pie_Draw3DShape(const iIMDShape *shape, int frame, int team, PIELIGHT colou
 				fxData = (pieFlag & pie_TRANSLUCENT) ? std::min(pieFlagData, s_modFxGlassAlpha) : s_modFxGlassAlpha;
 				fxFlag = pieFlag | pie_TRANSLUCENT | pie_FORCELIGHT;
 			}
-			retVal = instancedMeshRenderer.Draw3DShape(pCurrShape, frame, teamcolour, modNormalisedColour(pCurrShape, colour, fxFlag), fxFlag, fxData, modelMatrix, viewMatrix, stretchDepth);
+			retVal = instancedMeshRenderer.Draw3DShape(pCurrShape, frame, fxOk ? modCrystalTeam(teamcolour) : teamcolour, modNormalisedColour(pCurrShape, colour, fxFlag), fxFlag, fxData, modelMatrix, viewMatrix, stretchDepth);
 			if (retVal && fxOk && s_modFxGlowAlpha > 0)   // MOD (06.12.): inneres Leuchten - zweiter, additiver Durchgang in der Leuchtfarbe
 			{
 				instancedMeshRenderer.Draw3DShape(pCurrShape, frame, teamcolour, s_modFxGlow, pie_ADDITIVE, s_modFxGlowAlpha, modelMatrix, viewMatrix, stretchDepth);
