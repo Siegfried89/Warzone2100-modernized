@@ -304,9 +304,6 @@ void drawMapBridges(const glm::mat4 &viewMatrix)
 	for (const MapDam &d : s_dams)
 	{
 		const int ax = d.alongX ? 1 : 0, ay = d.alongX ? 0 : 1;
-		MAPTILE *t0 = mapTile(gameWorld.map, d.tx, d.ty);
-		MAPTILE *t1 = mapTile(gameWorld.map, d.tx + (d.n - 1) * ax, d.ty + (d.n - 1) * ay);
-		if (!TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t0) && !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t1)) { continue; }
 		// Mitte quer zum Lauf (breiter Damm: zwischen den beiden Reihen)
 		const float across = d.wide ? TILE_UNITS : TILE_UNITS / 2;
 		auto centre = [&](float along) {

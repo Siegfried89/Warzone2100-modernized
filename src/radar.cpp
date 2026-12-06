@@ -521,12 +521,6 @@ static PIELIGHT inline appliedRadarColour(RADAR_DRAW_MODE drawMode, MAPTILE *WTi
 {
 	PIELIGHT WScr = WZCOL_BLACK;	// squelch warning
 
-	// draw radar on/off feature
-	if (!getRevealStatus() && !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(WTile))
-	{
-		return WZCOL_TRANSPARENT_BOX;
-	}
-
 	switch (drawMode)
 	{
 	case RADAR_MODE_TERRAIN:
@@ -543,17 +537,11 @@ static PIELIGHT inline appliedRadarColour(RADAR_DRAW_MODE drawMode, MAPTILE *WTi
 				col.byte.g /= 2;
 				col.byte.b /= 2;
 			}
-			if (!hasSensorOnTile(WTile, selectedPlayer))
+			if (!hasSensorOnTile(WTile, selectedPlayer))   // MOD (06.12., Nebel wie C&C3): ganze Karte zu sehen, ausserhalb der Sicht leicht gedaempft
 			{
-				col.byte.r = col.byte.r * 2 / 3;
-				col.byte.g = col.byte.g * 2 / 3;
-				col.byte.b = col.byte.b * 2 / 3;
-			}
-			if (!TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(WTile))
-			{
-				col.byte.r /= 2;
-				col.byte.g /= 2;
-				col.byte.b /= 2;
+				col.byte.r = static_cast<uint8_t>(col.byte.r * MOD_FOG_DIM);
+				col.byte.g = static_cast<uint8_t>(col.byte.g * MOD_FOG_DIM);
+				col.byte.b = static_cast<uint8_t>(col.byte.b * MOD_FOG_DIM);
 			}
 			WScr = col;
 		}
@@ -572,17 +560,11 @@ static PIELIGHT inline appliedRadarColour(RADAR_DRAW_MODE drawMode, MAPTILE *WTi
 				col.byte.g /= 2;
 				col.byte.b /= 2;
 			}
-			if (!hasSensorOnTile(WTile, selectedPlayer))
+			if (!hasSensorOnTile(WTile, selectedPlayer))   // MOD (06.12., Nebel wie C&C3): ganze Karte zu sehen, ausserhalb der Sicht leicht gedaempft
 			{
-				col.byte.r = col.byte.r * 2 / 3;
-				col.byte.g = col.byte.g * 2 / 3;
-				col.byte.b = col.byte.b * 2 / 3;
-			}
-			if (!TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(WTile))
-			{
-				col.byte.r /= 2;
-				col.byte.g /= 2;
-				col.byte.b /= 2;
+				col.byte.r = static_cast<uint8_t>(col.byte.r * MOD_FOG_DIM);
+				col.byte.g = static_cast<uint8_t>(col.byte.g * MOD_FOG_DIM);
+				col.byte.b = static_cast<uint8_t>(col.byte.b * MOD_FOG_DIM);
 			}
 			WScr = col;
 		}

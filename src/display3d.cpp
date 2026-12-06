@@ -992,15 +992,12 @@ static PIELIGHT structureBrightness(STRUCTURE *psStructure)
 		{
 			buildingBrightness = selectionBrightness();
 		}
-		if (!getRevealStatus())
-		{
-			buildingBrightness = pal_SetBrightness(avGetObjLightLevel((BASE_OBJECT *)psStructure, buildingBrightness.byte.r));
-		}
 		if (!hasSensorOnTile(mapTile(gameWorld.map, map_coord(psStructure->pos.x), map_coord(psStructure->pos.y)), selectedPlayer))
 		{
-			buildingBrightness.byte.r /= 2;
-			buildingBrightness.byte.g /= 2;
-			buildingBrightness.byte.b /= 2;
+			// MOD (06.12., Nebel wie C&C3): bekannte Gebaeude ausserhalb der Sicht nur so leicht gedaempft wie der Boden darunter
+			buildingBrightness.byte.r = static_cast<uint8_t>(buildingBrightness.byte.r * MOD_FOG_DIM);
+			buildingBrightness.byte.g = static_cast<uint8_t>(buildingBrightness.byte.g * MOD_FOG_DIM);
+			buildingBrightness.byte.b = static_cast<uint8_t>(buildingBrightness.byte.b * MOD_FOG_DIM);
 		}
 	}
 	return buildingBrightness;
@@ -2969,9 +2966,10 @@ void setViewDistance(float dist)
 void	renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix)
 {
 	PIELIGHT brightness = pal_SetBrightness(200);
-	// MOD (Wunsch 18.11. 12:51 "Man sieht Objekte und Gebaeude von der Oberflaeche" im Orbit): auch "von Anfang an sichtbare"
-	// Merkmale (Bunker-Ruinen, Baeume ...) nur in ihrer eigenen Ebene zeichnen
-	bool bForceDraw = (getRevealStatus() && psFeature->psStats->visibleAtStart && !modlayer::hiddenInView(psFeature));
+	// MOD (Wunsch 18.11. 12:51 "Man sieht Objekte und Gebaeude von der Oberflaeche" im Orbit): Merkmale nur in ihrer eigenen Ebene.
+	// (06.12., Nebel wie C&C3 "die Karte ist ueberall zu sehen"): alle Merkmale (Ruinen, Autos, Oelquellen, Faesser ...) gehoeren zur
+	// Karte und sind immer zu sehen - nur Wracks erst, wenn man sie sieht (sonst verraten sie Gefechte im Nebel)
+	const bool bForceDraw = !modlayer::hiddenInView(psFeature) && !modwreck::isWreckStats(psFeature->psStats);
 	int pieFlags = 0;
 
 	if (modgroundfire::isMarkerStats(psFeature->psStats))   // MOD: Bodenziel-Punkt wird nie gezeichnet und nie angeklickt
@@ -3026,10 +3024,6 @@ void	renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::m
 		modelMatrix *= objectShimmy((BASE_OBJECT *)psFeature);
 	}
 
-	if (!getRevealStatus())
-	{
-		brightness = pal_SetBrightness(avGetObjLightLevel((BASE_OBJECT *)psFeature, brightness.byte.r));
-	}
 	// MOD (Wunsch 05.12. 19:28 "warum dunkeln die Buesche nicht ab?"): Merkmale (Buesche, Baeume, Schrott ...) so hell wie der Boden
 	// darunter - vorher nur halbe Helligkeit ausserhalb der Sicht, der unerkundete Boden ist aber viel dunkler (Stufe ~1/5, im
 	// Gelaende-Shader "Hoch" zusaetzlich pow). Anteil = Helligkeitsstufe der Kachel / volle Stufe, wie im Gelaende-Shader gerechnet.

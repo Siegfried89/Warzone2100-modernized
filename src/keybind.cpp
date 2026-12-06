@@ -2255,16 +2255,7 @@ void	kf_ToggleArtilleryMode()
 // --------------------------------------------------------------------------
 void	kf_ToggleVisibility()
 {
-	if (getRevealStatus())
-	{
-		CONPRINTF("%s", _("Reveal OFF"));
-		setRevealStatus(false);
-	}
-	else
-	{
-		CONPRINTF("%s", _("Reveal ON"));
-		setRevealStatus(true);
-	}
+	CONPRINTF("%s", "Karte ist immer aufgedeckt (Nebel wie C&C3)");   // MOD (06.12.)
 }
 
 // --------------------------------------------------------------------------

@@ -33,11 +33,10 @@
 // ------------------------------------------------------------------------------------
 #define FADE_IN_TIME	(GAME_TICKS_PER_SEC/10)
 #define	START_DIVIDE	(8)
-#define MIN_ILLUM       (45.0f)
 
-/// Whether unexplored tiles should be shown as just darker fog. Left here as a future option
-/// for scripts, since campaign may still want total darkness on unexplored tiles.
-static bool bRevealActive = true;
+// MOD (Nutzer 06.12. 22:43 "Fog of war nicht wie in WZ, sehr dunkel und schwarz, sondern wie in C&C3: sehr hell, die Karte ist
+// ueberall zu sehen, nur nicht die Einheiten und Gebaeude"): jede Kachel ist von Anfang an aufgedeckt; ausserhalb der eigenen Sicht
+// nur leicht gedaempft (MOD_FOG_DIM). Verborgen bleiben fremde Einheiten und noch nie gesehene Gebaeude (Spielzustand unveraendert).
 
 // For display only (*NOT* for use in game state calculations)
 inline float getTileIllumination(const MAPTILE *psTile)
@@ -45,39 +44,31 @@ inline float getTileIllumination(const MAPTILE *psTile)
 	return psTile->ambientOcclusion; // sunlight is handled by shaders so only AO needed for lightmap
 }
 
+static inline float fogTarget(const MAPTILE *psTile, PlayerMask playerAllianceBits)
+{
+	const float full = getTileIllumination(psTile);
+	return (godMode || (playerAllianceBits & (satuplinkbits | psTile->sensorBits))) ? full : full * MOD_FOG_DIM;
+}
+
 // ------------------------------------------------------------------------------------
 void	avUpdateTiles(WorldMapState& mapState)
 {
 	WZ_PROFILE_SCOPE(avUpdateTiles);
 	const int len = mapState.height * mapState.width;
-	const int playermask = 1 << selectedPlayer;
-	UDWORD i = 0;
-	float maxLevel, increment = graphicsTimeAdjustedIncrement(FADE_IN_TIME);	// call once per frame
-	MAPTILE *psTile;
+	const float increment = graphicsTimeAdjustedIncrement(FADE_IN_TIME);	// call once per frame
+	const PlayerMask playerAllianceBits = (selectedPlayer < MAX_PLAYER_SLOTS) ? alliancebits[selectedPlayer] : 0;
 
-	PlayerMask playerAllianceBits = (selectedPlayer < MAX_PLAYER_SLOTS) ? alliancebits[selectedPlayer] : 0;
-
-	/* Go through the tiles */
-	for (; i < len; i++)
+	for (int i = 0; i < len; i++)
 	{
-		psTile = &mapState.tiles[i];
-		maxLevel = getTileIllumination(psTile);
-
-		if (psTile->level > MIN_ILLUM || psTile->tileExploredBits & playermask)	// seen
+		MAPTILE *psTile = &mapState.tiles[i];
+		const float maxLevel = fogTarget(psTile, playerAllianceBits);
+		if (psTile->level > maxLevel)
 		{
-			// If we are not omniscient, and we are not seeing the tile, and none of our allies see the tile...
-			if (!godMode && !(playerAllianceBits & (satuplinkbits | psTile->sensorBits)))
-			{
-				maxLevel /= 2;
-			}
-			if (psTile->level > maxLevel)
-			{
-				psTile->level = MAX(psTile->level - increment, maxLevel);
-			}
-			else if (psTile->level < maxLevel)
-			{
-				psTile->level = MIN(psTile->level + increment, maxLevel);
-			}
+			psTile->level = MAX(psTile->level - increment, maxLevel);
+		}
+		else if (psTile->level < maxLevel)
+		{
+			psTile->level = MIN(psTile->level + increment, maxLevel);
 		}
 	}
 }
@@ -98,33 +89,26 @@ UDWORD	avGetObjLightLevel(BASE_OBJECT const *psObj, UDWORD origLevel)
 }
 
 // ------------------------------------------------------------------------------------
+// MOD (06.12.): die Karte ist immer aufgedeckt (Nebel wie C&C3) - Skripte (setRevealStatus(false) in Kampagnen-Regeln) und die
+// Taste "Aufdecken" aendern daran nichts mehr
 bool	getRevealStatus()
 {
-	return bRevealActive;
+	return true;
 }
 
 // ------------------------------------------------------------------------------------
 void	setRevealStatus(bool val)
 {
-	debug(LOG_FOG, "avSetRevealStatus: Setting reveal to %s", val ? "ON" : "OFF");
-	bRevealActive = val;
+	debug(LOG_FOG, "setRevealStatus(%s) ignoriert: Karte immer aufgedeckt", val ? "true" : "false");
 }
 
 // ------------------------------------------------------------------------------------
 void	preProcessVisibility(WorldMapState& mapState)
 {
-	for (int i = 0; i < mapState.width; i++)
+	const PlayerMask playerAllianceBits = (selectedPlayer < MAX_PLAYER_SLOTS) ? alliancebits[selectedPlayer] : 0;
+	for (int i = 0; i < mapState.width * mapState.height; i++)
 	{
-		for (int j = 0; j < mapState.height; j++)
-		{
-			MAPTILE *psTile = mapTile(mapState, i, j);
-			psTile->level = bRevealActive ? MIN(MIN_ILLUM, getTileIllumination(psTile) / 4.0f) : 0;
-
-			if (TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(psTile))
-			{
-				psTile->level = getTileIllumination(psTile);
-			}
-		}
+		mapState.tiles[i].level = fogTarget(&mapState.tiles[i], playerAllianceBits);
 	}
 }
 // ------------------------------------------------------------------------------------

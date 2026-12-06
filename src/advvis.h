@@ -25,6 +25,9 @@
 
 struct WorldMapState;
 
+/// MOD (06.12., Nebel wie C&C3): Helligkeitsanteil von Boden, Merkmalen und bekannten Gebaeuden ausserhalb der eigenen Sicht
+constexpr float MOD_FOG_DIM = 0.78f;
+
 void avUpdateTiles(WorldMapState& mapState);
 UDWORD avGetObjLightLevel(BASE_OBJECT const *psObj, UDWORD origLevel);
 void setRevealStatus(bool val);
