@@ -237,10 +237,47 @@ float modtDecalKeep(int tileNo)   // 1 = Decal zeigen, 0 = hier Boden (gepixelte
 	float p = 1.0 - d / BAND - wob;   // an der Kante fast alles Boden, nach innen immer mehr Decal
 	return modtThresh(modtTx, modtLv, 7) < p ? 0.0 : 1.0;
 }
+// MOD (06.12., Engine-Plan wie C&C3 "eigene Texturierung fuer Klippen"): steile Haenge werden von der Seite texturiert statt von oben
+// (keine senkrecht gestreckten Texturen mehr); der Uebergang ab etwa 37 Grad ist gepixelt wie der uebrige Boden (modtThresh).
+bool modcSide = false;            // dieser Bildpunkt seitlich projiziert
+vec2 modcSideUv = vec2(0.0);      // Welt-Einheiten (wie uvGround)
+vec2 modcGx = vec2(0.0), modcGy = vec2(0.0);   // Ableitungen der seitlichen Decal-UV (ausserhalb jeder Verzweigung)
+void modcSetup()
+{
+	vec3 n = transpose(ModelTangentMatrix)[2];
+	n *= inversesqrt(max(dot(n, n), 1e-8));
+	float steep = smoothstep(0.80, 0.55, n.y);
+	vec2 a = vec2(-posModelSpace.z, -posModelSpace.y), b = vec2(posModelSpace.x, -posModelSpace.y);
+	modcSideUv = (abs(n.x) > abs(n.z)) ? a : b;
+	vec2 su = modcSideUv / 128.0;   // Ableitungen fuer die gespiegelte Decal-UV (Mass 1/128 je Einheit)
+	modcGx = dFdx(su); modcGy = dFdy(su);
+	modcSide = steep > 0.0 && modtThresh(modtTx + ivec2(4099, 1237), modtLv, 31) < steep;
+}
+// (06.12., C&C3 "Makro-Textur"): grossflaechige, weiche Helligkeits- und Farbschwankung ueber viele Kacheln - bricht das Kachelmuster
+float modcHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float modcNoise(vec2 p)
+{
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(modcHash(i), modcHash(i + vec2(1.0, 0.0)), f.x), mix(modcHash(i + vec2(0.0, 1.0)), modcHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+vec3 modcMacro(vec3 c, vec3 wp)
+{
+	vec2 p = wp.xz / 1800.0;
+	float v = modcNoise(p) * 0.6 + modcNoise(p * 2.7 + vec2(5.2, 1.3)) * 0.4;   // 0..1
+	float h = modcNoise(p * 0.7 + vec2(13.1, 7.7));
+	c *= 0.93 + 0.14 * v;                                       // +-7 % Helligkeit
+	c *= mix(vec3(0.985, 1.0, 1.02), vec3(1.02, 1.0, 0.98), h);  // leicht kuehler oder waermer
+	return c;
+}
 #endif
 
 vec3 getGroundUv(int i) {
 	uint groundNo = fgrounds[i];
+#ifdef NEWGL
+	if (modcSide) { return vec3(modcSideUv * groundScale[groundNo/4u][groundNo%4u], float(groundNo)); }   // MOD (06.12.): Klippen seitlich
+#endif
 	return vec3(uvGround * groundScale[groundNo/4u][groundNo%4u], float(groundNo));
 }
 
@@ -374,6 +411,7 @@ vec4 main_bumpMapping() {
 	bump.gloss = 0.f;
 #ifdef NEWGL
 	modtSetup();
+	modcSetup();   // MOD (06.12.): Klippen seitlich texturieren
 #endif
 	getGroundBM(0, bump);
 	getGroundBM(1, bump);
@@ -390,6 +428,13 @@ vec4 main_bumpMapping() {
 #ifdef NEWGL
 		decalColor = modtAlpha(decalColor, uv.z, uv.xy, modtGx, modtGy);   // (26.11.) gepixelte Deckkraft
 		decalColor.a *= modtDecalKeep(tile);
+		// MOD (06.12.): deckende Decals (Klippen) an steilen Stellen seitlich - die Farbe; Deckkraft, Normale und Glanz bleiben von oben
+		if (modcSide && decalColor.a > 0.9)
+		{
+			vec2 m = modcSideUv / 256.0;   // gespiegelt wiederholt: Decal-Kacheln passen an ihren Raendern nicht nahtlos aneinander
+			vec3 suv = vec3(1.0 - abs(fract(m) * 2.0 - 1.0), uv.z);
+			decalColor.rgb = textureGrad(decalTex, suv, modcGx, modcGy).rgb;
+		}
 #endif
 		if (linearLighting != 0)
 		{
@@ -407,6 +452,9 @@ vec4 main_bumpMapping() {
 	}
 	// Every lighting term below assumes unit length - but a weighted sum of unit normals is shorter than unit when they disagree (so normalize)
 	bump.N = normalize(bump.N);
+#ifdef NEWGL
+	bump.color.rgb = modcMacro(bump.color.rgb, posModelSpace);   // MOD (06.12.): grossflaechige Variation
+#endif
 	return doBumpMapping(bump, groundLightDir, groundHalfVec);
 }
 
