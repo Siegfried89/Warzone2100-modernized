@@ -528,7 +528,6 @@ void selNextSpecifiedBuilding(WorldObjectState& objState, STRUCTURE_TYPE structT
 		}
 		psResult->selected = true;
 		triggerEventSelected();
-		jsDebugSelected(psResult);
 	}
 	else
 	{

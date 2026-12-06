@@ -37,6 +37,7 @@
 #include "range_rings.h"
 #include "edit3d.h"
 #include "keybind.h"
+#include "moddebugmenu.h"
 #include "modwasdfire.h"
 #include "modarty.h"   // MOD: Steilfeuer-Taste
 #include "modargfx.h"
@@ -1718,10 +1719,15 @@ void	kf_ToggleEnergyBars()
 // --------------------------------------------------------------------------
 void	kf_ChooseOptions()
 {
-	std::string cmsg = astringf(_("(Player %u) is using cheat :%s"),
-	          selectedPlayer, _("Debug menu is Open"));
-	sendInGameSystemMessage(cmsg.c_str());
-	jsShowDebug();
+	// MOD (05.12. 23:03): schmale Test-Leiste am Rand statt des grossen Skript-Debuggers
+	const bool wasOpen = moddebugmenu::isOpen();
+	moddebugmenu::toggle();
+	if (!wasOpen && moddebugmenu::isOpen())
+	{
+		std::string cmsg = astringf(_("(Player %u) is using cheat :%s"),
+		          selectedPlayer, _("Debug menu is Open"));
+		sendInGameSystemMessage(cmsg.c_str());
+	}
 }
 
 // --------------------------------------------------------------------------

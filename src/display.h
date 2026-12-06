@@ -228,6 +228,7 @@ BASE_OBJECT	*mouseTarget();
 void cancelDeliveryRepos();
 void startDeliveryPosition(FLAG_POSITION *psFlag);
 bool deliveryReposValid();
+bool deliveryReposActive();   ///< MOD (05.12.): Setz-Vorgang laeuft (auch wenn die Maus gerade ungueltig steht)
 void processDeliveryRepos();
 void renderDeliveryRepos(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix);
 bool deliveryReposFinished(FLAG_POSITION *psFlag = nullptr);

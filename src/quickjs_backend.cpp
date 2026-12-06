@@ -2758,7 +2758,6 @@ static JSValue callFunction(JSContext *ctx, const std::string &function, std::ve
 			static JSValue JS_FUNC_IMPL_NAME(func_name)(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) \
 			{ \
 				JSValue retVal = wrap_(wrapped_func, ctx, argc, argv); \
-				jsDebugMessageUpdate(); \
 				return retVal; \
 			}
 
@@ -3857,7 +3856,6 @@ static JSValue js_removeBeacon(JSContext *ctx, JSValueConst this_val, int argc, 
 	JSValue retVal = wrap_(wzapi::removeBeacon, ctx, argc, argv);
 	if (JS_IsBool(retVal) && JS_ToBool(ctx, retVal))
 	{
-		jsDebugMessageUpdate();
 	}
 	return retVal;
 }

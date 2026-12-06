@@ -803,6 +803,10 @@ static bool CheckFinishedFindPosition()
 			buildState = BUILD3D_FINISHED;
 			return true;
 		}
+		else if ((deliveryReposActive() || buildState == BUILD3D_POS) && intModDebugPlacing() != nullptr)
+		{
+			return true;   // MOD (05.12.): Test-Leiste - Klick auf gesperrten/belegten Boden beendet das Setzen nicht
+		}
 	}
 
 	return false;
@@ -2182,6 +2186,12 @@ void cancelDeliveryRepos()
 	flagReposVarsValid = false;
 }
 
+// MOD (05.12.): Test-Leiste - laeuft gerade ein Setz-Vorgang (unabhaengig davon, ob die Mausposition gerade gueltig ist)
+bool deliveryReposActive()
+{
+	return flagReposVarsValid;
+}
+
 void renderDeliveryRepos(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix)
 {
 	if (flagReposVarsValid)
@@ -2576,7 +2586,6 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 				psStructure->selected = true;
 				modsound::structureSelected(psStructure);   // MOD: MF-Auswahlklang
 				triggerEventSelected();
-				jsDebugSelected(psStructure);
 			}
 			//determine if LasSat structure has been selected
 			bLasSatStruct = lasSatStructSelected(psStructure);
@@ -2601,7 +2610,6 @@ static void dealWithLMBStructure(STRUCTURE *psStructure, SELECTION_TYPE selectio
 		/* Establish new one */
 		psStructure->selected = true;
 		triggerEventSelected();
-		jsDebugSelected(psStructure);
 	}
 	// MOD (Wunsch 30.11.): Infanterie auf eine Sandsackmauer klicken = an der Langseite dahinter Deckung nehmen (statt Bewachen)
 	if (psDominantSelected != nullptr && modcover::isCoverWall(psStructure, psDominantSelected)
@@ -3071,7 +3079,6 @@ static void dealWithRMB()
 					psStructure->selected = false;
 					intObjectSelected(nullptr);
 					triggerEventSelected();
-					jsDebugSelected(psStructure);
 				}
 				else if (!psStructure->isBlueprint())
 				{
@@ -3086,7 +3093,6 @@ static void dealWithRMB()
 
 							psStructure->selected = true;
 							modsound::structureSelected(psStructure);   // MOD: MF-Auswahlklang
-							jsDebugSelected(psStructure);
 
 							// Open structure menu
 							intObjectSelected((BASE_OBJECT *)psStructure);

@@ -81,7 +81,7 @@
 #include <queue>
 #include <limits>
 
-#include "wzscriptdebug.h"
+#include "moddebugmenu.h"
 #include "quickjs_backend.h"
 
 #define ATTACK_THROTTLE 1000
@@ -300,8 +300,6 @@ typedef struct monitor_bin
 typedef std::unordered_map<std::string, MONITOR_BIN> MONITOR;
 static std::unordered_map<wzapi::scripting_instance *, MONITOR *> monitors;
 
-static bool globalDialog = false;
-
 bool bInTutorial = false;
 
 // ----------------------------------------------------------
@@ -462,8 +460,7 @@ bool shutdownScripts()
 bool scripting_engine::shutdownScripts()
 {
 	scriptsReady = false;
-	jsDebugShutdown();
-	globalDialog = false;
+	moddebugmenu::close();
 	clearReticuleCallbacks();
 	for (auto *instance : scripts)
 	{
@@ -520,7 +517,7 @@ bool scripting_engine::reloadScriptInstances()
 	// keeping the UI that isn't the scripts')
 	const bool wasReady = scriptsReady;
 	scriptsReady = false;
-	jsDebugShutdown();
+	moddebugmenu::close();
 	for (auto *instance : scripts)
 	{
 		delete monitors.at(instance);
@@ -1484,27 +1481,6 @@ bool scripting_engine::loadScriptStates2(const nlohmann::ordered_json &root, int
 	return !anySkipped;
 }
 
-std::unordered_map<wzapi::scripting_instance *, nlohmann::json> scripting_engine::debug_GetGlobalsSnapshot() const
-{
-	MODELMAP debug_globals;
-	for (auto *instance : scripts)
-	{
-		json scriptGlobals = instance->debugGetAllScriptGlobals();
-		debug_globals[instance] = std::move(scriptGlobals);
-	}
-	return debug_globals;
-}
-
-std::vector<scripting_engine::timerNodeSnapshot> scripting_engine::debug_GetTimersSnapshot() const
-{
-	std::vector<scripting_engine::timerNodeSnapshot> debug_timer_snapshot;
-	for (auto& timer : timers)
-	{
-		debug_timer_snapshot.emplace_back(timerNodeSnapshot(timer));
-	}
-	return debug_timer_snapshot;
-}
-
 void jsAutogameSpecific(const WzString &name, int player, AIDifficulty difficulty)
 {
 	if (bMultiPlayer && NetPlay.bComms)
@@ -1526,19 +1502,6 @@ void jsAutogameSpecific(const WzString &name, int player, AIDifficulty difficult
 	console(_("Loaded the %s AI script for current player!"), name.toUtf8().c_str());
 	instance->handle_eventGameInit();
 	instance->handle_eventStartLevel();
-}
-
-void jsHandleDebugClosed()
-{
-	globalDialog = false;
-}
-
-void jsShowDebug()
-{
-	globalDialog = true;
-	class make_shared_enabler : public scripting_engine::DebugInterface { };
-	bool isSpectator = NetPlay.players[realSelectedPlayer].isSpectator;
-	jsDebugCreate(std::make_shared<make_shared_enabler>(), jsHandleDebugClosed, isSpectator);
 }
 
 // ----------------------------------------------------------------------------------------
@@ -2363,56 +2326,6 @@ scripting_engine& scripting_engine::instance()
 	return engine;
 }
 
-std::vector<scripting_engine::LabelInfo> scripting_engine::debug_GetLabelInfo() const
-{
-	std::vector<scripting_engine::LabelInfo> results;
-	// 'scope' is the owning script for an owned label, or "global" for a map-authored / legacy label
-	auto addLabelInfo = [&](const std::string& name, const LABEL& l, const WzString& scope)
-	{
-		scripting_engine::LabelInfo labelInfo;
-		labelInfo.label = WzString::fromUtf8(name);
-		const char *c = "?";
-		switch (l.type)
-		{
-		case OBJ_DROID: c = "DROID"; break;
-		case OBJ_FEATURE: c = "FEATURE"; break;
-		case OBJ_STRUCTURE: c = "STRUCTURE"; break;
-		case SCRIPT_POSITION: c = "POSITION"; break;
-		case SCRIPT_AREA: c = "AREA"; break;
-		case SCRIPT_RADIUS: c = "RADIUS"; break;
-		case SCRIPT_GROUP: c = "GROUP"; break;
-		case SCRIPT_PLAYER:
-		case SCRIPT_RESEARCH:
-		case OBJ_PROJECTILE:
-		case SCRIPT_COUNT: c = "ERROR"; break;
-		}
-		labelInfo.type = WzString::fromUtf8(c);
-		switch (l.triggered)
-		{
-		case -1: labelInfo.trigger = "N/A"; break;
-		case 0: labelInfo.trigger = "Active"; break;
-		default: labelInfo.trigger = "Done"; break;
-		}
-		labelInfo.owner = (l.player == ALL_PLAYERS) ? WzString("ALL") : WzString::number(l.player);
-		labelInfo.subscriber = (l.subscriber == ALL_PLAYERS) ? WzString("ALL") : WzString::number(l.subscriber);
-		labelInfo.scope = scope;
-		results.push_back(std::move(labelInfo));
-	};
-	for (const auto &it : globalLabels)
-	{
-		addLabelInfo(it.first, it.second, WzString("global"));
-	}
-	for (const auto &bucket : ownedLabels)
-	{
-		WzString scope = WzString::fromUtf8(bucket.first->scriptName());
-		for (const auto &it : bucket.second)
-		{
-			addLabelInfo(it.first, it.second, scope);
-		}
-	}
-	return results;
-}
-
 void clearMarks()
 {
 	for (int y = 0; y < gameWorld.map.height; y++)
@@ -2425,134 +2338,7 @@ void clearMarks()
 	}
 }
 
-void scripting_engine::markAllLabels(bool only_active)
-{
-	auto markBucket = [&](const LABELMAP& bucket)
-	{
-		for (const auto &it : bucket)
-		{
-			if (!only_active || it.second.triggered <= 0)
-			{
-				showLabel(it.first, false, false);
-			}
-		}
-	};
-	markBucket(globalLabels);
-	for (const auto &bucket : ownedLabels)
-	{
-		markBucket(bucket.second);
-	}
-}
-
 #include "display3d.h"
-
-void scripting_engine::showLabel(const std::string &key, bool clear_old, bool jump_to)
-{
-	// Search all scopes (global, then any owned bucket) for the label by name
-	const LABEL *pLabel = nullptr;
-	auto globalIt = globalLabels.find(key);
-	if (globalIt != globalLabels.end())
-	{
-		pLabel = &globalIt->second;
-	}
-	else
-	{
-		for (const auto &bucket : ownedLabels)
-		{
-			auto ownedIt = bucket.second.find(key);
-			if (ownedIt != bucket.second.end())
-			{
-				pLabel = &ownedIt->second;
-				break;
-			}
-		}
-	}
-	if (pLabel == nullptr)
-	{
-		debug(LOG_ERROR, "label %s not found", key.c_str());
-		return;
-	}
-	const LABEL &l = *pLabel;
-	if (clear_old)
-	{
-		clearMarks();
-	}
-	if (l.type == SCRIPT_AREA || l.type == SCRIPT_POSITION)
-	{
-		if (jump_to)
-		{
-			setViewPos(map_coord(l.p1.x), map_coord(l.p1.y), false); // move camera position
-		}
-		int maxx = map_coord(l.p2.x);
-		int maxy = map_coord(l.p2.y);
-		if (l.type == SCRIPT_POSITION)
-		{
-			maxx = MIN(gameWorld.map.width, maxx + 1);
-			maxy = MIN(gameWorld.map.height, maxy + 1);
-		}
-		for (int x = map_coord(l.p1.x); x < maxx; x++) // make new ones
-		{
-			for (int y = map_coord(l.p1.y); y < maxy; y++)
-			{
-				MAPTILE *psTile = mapTile(gameWorld.map, x, y);
-				psTile->tileInfoBits |= BITS_MARKED;
-			}
-		}
-	}
-	else if (l.type == SCRIPT_RADIUS)
-	{
-		if (jump_to)
-		{
-			setViewPos(map_coord(l.p1.x), map_coord(l.p1.y), false); // move camera position
-		}
-		for (int x = MAX(map_coord(l.p1.x - l.p2.x), 0); x < MIN(map_coord(l.p1.x + l.p2.x), gameWorld.map.width); x++)
-		{
-			for (int y = MAX(map_coord(l.p1.y - l.p2.x), 0); y < MIN(map_coord(l.p1.y + l.p2.x), gameWorld.map.height); y++) // l.p2.x is radius, not a bug
-			{
-				if (iHypot(map_coord(l.p1) - Vector2i(x, y)) < map_coord(l.p2.x))
-				{
-					MAPTILE *psTile = mapTile(gameWorld.map, x, y);
-					psTile->tileInfoBits |= BITS_MARKED;
-				}
-			}
-		}
-	}
-	else if (l.type == OBJ_DROID || l.type == OBJ_FEATURE || l.type == OBJ_STRUCTURE)
-	{
-		BASE_OBJECT *psObj = IdToObject((OBJECT_TYPE)l.type, l.id, l.player);
-		if (psObj)
-		{
-			if (jump_to)
-			{
-				setViewPos(map_coord(psObj->pos.x), map_coord(psObj->pos.y), false); // move camera position
-			}
-			MAPTILE *psTile = mapTile(gameWorld.map, map_coord(psObj->pos.x), map_coord(psObj->pos.y));
-			psTile->tileInfoBits |= BITS_MARKED;
-		}
-	}
-	else if (l.type == SCRIPT_GROUP)
-	{
-		bool cameraMoved = false;
-		for (ENGINEMAP::iterator i = groups.begin(); i != groups.end(); ++i)
-		{
-			const GROUPMAP *pGroupMap = i->second;
-			for (auto iter = pGroupMap->map().cbegin(); iter != pGroupMap->map().cend(); ++iter)
-			{
-				if (iter->second == l.id)
-				{
-					const BASE_OBJECT *psObj = iter->first;
-					if (!cameraMoved && jump_to)
-					{
-						setViewPos(map_coord(psObj->pos.x), map_coord(psObj->pos.y), false); // move camera position
-						cameraMoved = true;
-					}
-					MAPTILE *psTile = mapTile(gameWorld.map, map_coord(psObj->pos.x), map_coord(psObj->pos.y));
-					psTile->tileInfoBits |= BITS_MARKED;
-				}
-			}
-		}
-	}
-}
 
 // The bool return value is true when an object callback needs to be called.
 // The int return value holds group id when a group callback needs to be called, 0 otherwise.
@@ -2587,7 +2373,6 @@ std::pair<bool, int> scripting_engine::seenLabelCheck(wzapi::scripting_instance 
 	});
 	if (foundObj || foundGroup)
 	{
-		jsDebugUpdateLabels();
 	}
 	return std::make_pair(foundObj, foundGroup ? groupId : 0);
 }
@@ -2640,7 +2425,6 @@ bool scripting_engine::areaLabelCheck(DROID *psDroid)
 	}
 	if (activated)
 	{
-		jsDebugUpdateLabels();
 	}
 	return activated;
 }
@@ -3426,7 +3210,6 @@ wzapi::no_return_value scripting_engine::addLabel(WZAPI_PARAMS(generic_script_ob
 
 	// Store the label in the creating instance's own bucket (scoped to that script)
 	scripting_engine::instance().labelCreationBucket(context.currentInstance())[label] = value;
-	jsDebugUpdateLabels();
 	return {};
 }
 
@@ -3439,7 +3222,6 @@ int scripting_engine::removeLabel(WZAPI_PARAMS(std::string label))
 {
 	// own-first, then global (so a script can still remove a global/map label if it has no own one)
 	int result = static_cast<int>(scripting_engine::instance().eraseScopedLabel(context.currentInstance(), label));
-	jsDebugUpdateLabels();
 	return result;
 }
 
@@ -3795,7 +3577,6 @@ void scripting_engine::prepareLabels()
 		}
 		l.idlist.clear(); // consume the seed - the live membership now lives in the group maps
 	}
-	jsDebugUpdateLabels();
 }
 
 wzapi::no_return_value scripting_engine::hackMarkTiles_ByLabel(WZAPI_PARAMS(const std::string& label))
@@ -3861,27 +3642,4 @@ void scripting_engine::logFunctionPerformance(wzapi::scripting_instance *instanc
 	(*monitor)[function] = m;
 }
 
-// MARK: - DebugInterface
 
-std::unordered_map<wzapi::scripting_instance *, nlohmann::json> scripting_engine::DebugInterface::debug_GetGlobalsSnapshot() const
-{
-	return scripting_engine::instance().debug_GetGlobalsSnapshot();
-}
-std::vector<scripting_engine::timerNodeSnapshot> scripting_engine::DebugInterface::debug_GetTimersSnapshot() const
-{
-	return scripting_engine::instance().debug_GetTimersSnapshot();
-}
-std::vector<scripting_engine::LabelInfo> scripting_engine::DebugInterface::debug_GetLabelInfo() const
-{
-	return scripting_engine::instance().debug_GetLabelInfo();
-}
-/// Show all labels or all currently active labels
-void scripting_engine::DebugInterface::markAllLabels(bool only_active)
-{
-	return scripting_engine::instance().markAllLabels(only_active);
-}
-/// Mark and show label
-void scripting_engine::DebugInterface::showLabel(const std::string &key, bool clear_old /*= true*/, bool jump_to /*= true*/)
-{
-	return scripting_engine::instance().showLabel(key, clear_old, jump_to);
-}

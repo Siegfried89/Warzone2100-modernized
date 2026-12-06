@@ -44,6 +44,7 @@
 #include "world_object_state.h"
 #include "visibility.h"
 #include "structure.h"
+#include "moddebugmenu.h"
 #include "modbldfx.h"
 #include "modbridge.h"
 #include "modruin.h"
@@ -4102,6 +4103,10 @@ static void aiUpdateStructure(STRUCTURE *psStructure, GameWorld& world)
 					{
 						progress = 0;
 					}
+				}
+				if (progress > 0 && moddebugmenu::instantBuild(psStructure->player))   // MOD (05.12. Test-Leiste): Sofort bauen
+				{
+					progress = psFactory->buildPointsRemaining;
 				}
 				psFactory->buildPointsRemaining -= progress;
 			}

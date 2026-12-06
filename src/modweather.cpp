@@ -107,6 +107,7 @@ unsigned s_rng = 0xC0FFEE11u;
 std::string s_basePage;              // Himmel, den Karte/Skript gesetzt hat
 std::string s_curPage;               // aktuell aufgelegter Himmel
 bool s_night = false;
+unsigned s_debugShift = 0;   // (05.12.) Test-Leiste: Verschiebung des Tag/Nacht-Zyklus (nur Einzelspieler-Test)
 bool s_wasActive = false;
 bool s_layerOk = true;
 
@@ -319,6 +320,7 @@ void deactivate()
 
 void reset()
 {
+	s_debugShift = 0;
 	s_init = false;
 	s_mode = M_CLEAR;
 	s_phase = P_IDLE;
@@ -347,8 +349,17 @@ void onSkybox(const char *page)
 	if (!s_night) { applyLighting(s_level, 0.f); }
 }
 
+void debugSetTimeOfDay(int which)
+{
+	const unsigned dusk = DAY_CYCLE_MS - NIGHT_MS;
+	const unsigned target = which <= 0 ? dusk / 2 : (which == 1 ? dusk : dusk + NIGHT_MS / 2);   // Tagesmitte, Daemmerung, Mitternacht
+	const unsigned now = (gameTime + TWILIGHT_MS) % DAY_CYCLE_MS;
+	s_debugShift = (target + DAY_CYCLE_MS - now) % DAY_CYCLE_MS;
+}
+
 float nightFactor(unsigned t)
 {
+	t += s_debugShift;
 	// Ablauf je Zyklus: Tag (50 %), Abenddaemmerung, Nacht (50 %), Morgendaemmerung; das Spiel beginnt am Morgen
 	const unsigned ph = (t + TWILIGHT_MS) % DAY_CYCLE_MS;   // Spielbeginn: heller Morgen (Daemmerung gerade vorbei)
 	const unsigned dusk = DAY_CYCLE_MS - NIGHT_MS;
@@ -365,6 +376,7 @@ float visualNight()
 
 bool isNight(unsigned t)
 {
+	t += s_debugShift;
 	return (t + TWILIGHT_MS) % DAY_CYCLE_MS >= DAY_CYCLE_MS - NIGHT_MS;
 }
 

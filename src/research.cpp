@@ -1399,7 +1399,6 @@ static void applyResearchResult(UDWORD researchIndex, UBYTE player, bool bDispla
 			if (pMessage != nullptr)
 			{
 				pMessage->pViewData = pResearch->pViewData;
-				jsDebugMessageUpdate();
 			}
 		}
 	}
