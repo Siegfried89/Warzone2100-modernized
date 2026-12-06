@@ -1,0 +1,8 @@
+{
+    "A0CybPowerBox": {
+        "modInherit": "A0FenceBox",
+        "id": "A0CybPowerBox",
+        "name": "Cyborg Power Box",
+        "hitpoints": 200
+    }
+}

@@ -11,6 +11,7 @@
 
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
 #include <glm/fwd.hpp>
+#include <vector>
 
 struct STRUCTURE;
 struct STRUCTURE_STATS;
@@ -28,6 +29,8 @@ void shutdown();
 void connect(STRUCTURE *fence);
 /// Anzeige: steht dieses Zaunstueck unter Strom? (zusammenhaengender Zaun mit gespeistem Stromkasten)
 bool isElectrified(const STRUCTURE *fence);
+/// (06.12.) ein lose geschlungenes Bodenkabel von (ax, ay) nach (bx, by) als Bildschirm-Linien anhaengen (Saat = feste Form)
+void appendGroundCable(std::vector<glm::ivec4> &lines, int ax, int ay, int bx, int by, unsigned seed, const glm::mat4 &perspectiveViewMatrix);
 /// Kabel vom Stromkasten zur Quelle (nach dem 3D-Bild)
 void drawOverlay(const glm::mat4 &perspectiveViewMatrix);
 /// beim Spielende / Laden

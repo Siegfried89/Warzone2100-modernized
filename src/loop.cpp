@@ -162,6 +162,7 @@
 #include "modcompbody.h"
 #include "modtankguns.h"
 #include "modfuel.h"
+#include "modcybpower.h"
 
 #include <numeric>
 
@@ -641,6 +642,7 @@ static void gameStateUpdate()
 	modguard::run("modcover", [&] { modcover::tick(); });            // MOD (17.11.): Schussrichtung - Infanterie in Deckung blickt nach aussen / zum Gegner
 	modguard::run("modtankguns", [&] { modtankguns::tick(); });         // MOD (17.11.): Rumpf-MG der Panzer (Sudden Strike)
 	modguard::run("modfuel", [&] { modfuel::tick(gameWorld); });    // MOD: Treibstoff (Verbrauch, Tankstelle, Selbstversorgung)
+	modguard::run("modcybpower", [&] { modcybpower::tick(gameWorld); });   // MOD (06.12.): Strom der Cyborgs (Laden, Kaesten, Transporter)
 	modguard::run("modparts", [&] { modparts::tick(gameWorld); });   // MOD: Teile-Schaden (Turm / Laufwerk)
 	modguard::run("modmorale", [&] { modmorale::tick(); });
 	modguard::run("modincoming", [&] { modincoming::tick(); });         // MOD: Granate im Anflug - Verteilen und Eingraben

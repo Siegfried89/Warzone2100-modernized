@@ -16,5 +16,16 @@
         "id": "CO-Belz-Leopard-PulseLas",
         "name": "Belzaphar Leopard Pulse Laser",
         "body": "Body2BELZ"
+    },
+    "CybTransport-Trk": {
+        "id": "CybTransport-Trk",
+        "name": "Cyborg Transporter",
+        "body": "CybTransportBody",
+        "propulsion": "tracked01",
+        "type": "DROID",
+        "weapons": [
+            "MG2Mk1"
+        ],
+        "available": true
     }
 }

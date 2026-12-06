@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: Schuetzenpanzer (siehe modapc.h)
 #include "modapc.h"
+#include "modcybpower.h"
 
 #include <algorithm>
 #include <map>
@@ -48,6 +49,17 @@ bool isWagon(const DROID *d)
 /// Sitzplatz k im offenen Laderaum (hinten): zwei Reihen zu vier, quer leicht versetzt; Weltkoordinaten
 Vector3i seatPos(const DROID *apc, int k)
 {
+	if (modcybpower::isCybTransport(apc))
+	{
+		// (06.12.) Cyborgtransporter: geschlossene Transportbox - die Cyborgs sitzen unsichtbar im Kasten (zwei Reihen zu vier, eng)
+		const int side = (k % 2 == 0) ? -1 : 1;
+		const int row = k / 2;
+		const int right = side * 6;
+		const int back = -6 + row * 6;
+		const int fx = iSinR(apc->rot.direction, 1024), fy = iCosR(apc->rot.direction, 1024);
+		const int rx = fy, ry = -fx;
+		return Vector3i(apc->pos.x + (rx * right - fx * back) / 1024, apc->pos.y + (ry * right - fy * back) / 1024, apc->pos.z + 3);
+	}
 	if (isWagon(apc))
 	{
 		// (21.11.) Truppenwaggon: zwei Reihen zu fuenf entlang des Wagens auf den Laengsbaenken; (15:48) Wagen x1,8 und auf dem hoeheren
@@ -98,17 +110,24 @@ bool isApc(const DROID *d)
 {
 	if (d == nullptr) { return false; }
 	const BODY_STATS *b = d->getBodyStats();
-	return b != nullptr && (b->id.startsWith("ScavAPC") || b->id.startsWith("TrainWagonTroop"));
+	return b != nullptr && (b->id.startsWith("ScavAPC") || b->id.startsWith("TrainWagonTroop") || b->id.startsWith("CybTransport"));
 }
 
 int capacity(const DROID *d)
 {
-	return isWagon(d) ? 10 : CAPACITY;
+	return isWagon(d) ? 10 : CAPACITY;   // (06.12.) Cyborgtransporter: 8 wie der Schuetzenpanzer
 }
 
 bool aboard(const SIMPLE_OBJECT *o)
 {
 	return o != nullptr && !s_seat.empty() && s_seat.count(o->id) != 0;
+}
+
+uint32_t carrier(const SIMPLE_OBJECT *o)
+{
+	if (o == nullptr || s_seat.empty()) { return 0; }
+	const auto it = s_seat.find(o->id);
+	return it == s_seat.end() ? 0 : it->second;
 }
 
 int load(const DROID *apc)
@@ -151,6 +170,7 @@ void tick()
 				{
 					if (crew.size() >= cap) { break; }
 					if (d->died || aboard(d) || !modoil::isInfantry(d) || !modlayer::canInteract(d, apc)) { continue; }
+					if (modcybpower::isCybTransport(apc) != (d->droidType != DROID_PERSON)) { continue; }   // (06.12.) Cyborgtransporter: nur Cyborgs
 					if (iHypot(d->pos.xy() - apc->pos.xy()) > BOARD_R) { continue; }
 					// (21.11.) Zug: Infanterie auf die Lok geklickt -> steigt in einen Truppenwaggon dieses Zuges
 					const bool follow = d->order.type == DORDER_GUARD && (d->order.psObj == apc

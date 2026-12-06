@@ -49,5 +49,46 @@
             "pulse": 0.35,
             "hz": 0.35
         }
+    },
+    "CybTransportBody": {
+        "modInherit": "Body6SUPP",
+        "id": "CybTransportBody",
+        "name": "Cyborg Transporter",
+        "model": "modcybtransport.pie",
+        "hitpoints": 420,
+        "armourKinetic": 22,
+        "armourHeat": 12,
+        "buildPower": 140,
+        "buildPoints": 700,
+        "weight": 4200,
+        "powerOutput": 16000,
+        "size": "HEAVY",
+        "designable": 1,
+        "weaponSlots": 1,
+        "headlight": [
+            7.0,
+            15.0,
+            -24.5
+        ],
+        "propulsionExtraModels": {
+            "tracked01": {
+                "left": "modcybtransport_trk.pie"
+            },
+            "tracked01-Scav": {
+                "left": "modcybtransport_trk.pie"
+            },
+            "tracked02": {
+                "left": "modcybtransport_trk.pie"
+            },
+            "tracked02-Scav": {
+                "left": "modcybtransport_trk.pie"
+            },
+            "tracked03": {
+                "left": "modcybtransport_trk.pie"
+            },
+            "tracked03-Scav": {
+                "left": "modcybtransport_trk.pie"
+            }
+        }
     }
 }
