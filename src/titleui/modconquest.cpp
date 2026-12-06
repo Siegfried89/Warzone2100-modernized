@@ -67,6 +67,7 @@
 #include "../screens/researchtreescreen.h"
 
 #include <algorithm>
+#include <functional>
 #include <array>
 #include <cstring>
 #include <cctype>
@@ -292,6 +293,15 @@ int s_battleArmy = -1;         // Verband in der laufenden Schlacht
 bool s_armySpawned = false;
 bool s_kindPlaced = false;     // (04.12.) Basenart in der Schlacht/Besichtigung aufgebaut
 bool s_basePlaced = false;     // (04.12. 18:48) Stuetzpunkt-Vorlage (Festung / Bunkerring) aufgestellt
+// (Wunsch 06.12. "Sudden-Strike-Missionen: meist ohne Basisbau, nur mit der gesendeten Strike Force, keine Verstaerkung - ausser ein anderer
+// Verband ist auf der Kampagnenkarte unterwegs (Tage Verspaetung -> Spielminuten, erscheint am Kartenrand)"): Angriff mit einem Verband =
+// Sudden Strike. Der Spieler hat keine Basis und keine Lastwagen, nur den Verband; Verbaende, die auf der Karte zu diesem Sektor marschieren,
+// kommen nach (je Tag Restweg eine Spielminute) und erscheinen am Kartenrand auf der Seite des Spielers.
+bool s_sudden = false;
+bool s_suddenCleared = false;
+Vector2i s_suddenAt(-1, -1);   // Kachel: Sammelpunkt des Verbands (Startplatz des Spielers)
+struct Reinforcement { int army = -1; UDWORD due = 0; bool spawned = false; };
+std::vector<Reinforcement> s_reinf;
 
 int armyUnits(const Army &a)
 {
@@ -1979,6 +1989,23 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 		s_c.manpower -= s_c.crew;
 	}
 	s_battleArmy = army;
+	// (06.12.) Sudden Strike: Angriff mit einem Verband - nur der Verband, keine Basis; Nachschub von marschierenden Verbaenden
+	s_sudden = !defend && army >= 0 && !s_inspect && !s_research && !s_battleSpecial;
+	s_suddenCleared = !s_sudden;
+	s_suddenAt = Vector2i(-1, -1);
+	s_reinf.clear();
+	if (s_sudden)
+	{
+		for (size_t k = 0; k < s_armies.size(); ++k)
+		{
+			const Army &o = s_armies[k];
+			if (static_cast<int>(k) == army || o.target != idx || o.arrive <= s_c.day) { continue; }
+			Reinforcement r;
+			r.army = static_cast<int>(k);
+			r.due = 3000 + static_cast<UDWORD>(std::max(1, static_cast<int>(std::ceil(o.arrive - s_c.day)))) * 60000u;   // je Tag Restweg eine Spielminute
+			s_reinf.push_back(r);
+		}
+	}
 	s_armySpawned = s_research;    // Forschungs-Sitzung: keine Verbaende, keine Stuetzpunkte
 	s_kindPlaced = s_research;
 	s_basePlaced = s_research;
@@ -3063,11 +3090,11 @@ std::string latLon(float lat, float lon)
 }
 // Einheiten des Verbands in der Schlacht aufstellen: um das eigene Hauptquartier (sonst um den ersten eigenen Lastwagen), nur auf
 // befahrbaren freien Feldern
-void spawnArmyUnits(const Army &a, unsigned player)
+void spawnArmyUnits(const Army &a, unsigned player, Vector2i c = Vector2i(-1, -1))
 {
-	Vector2i c(-1, -1);
 	for (const STRUCTURE *st : gameWorld.objects.structures[player])
 	{
+		if (c.x >= 0) { break; }   // (06.12.) Sudden Strike / Nachschub: fester Sammelpunkt
 		if (st != nullptr && !st->died && st->pStructureType->type == REF_HQ) { c = map_coord(st->pos.xy()); break; }
 	}
 	if (c.x < 0)
@@ -4007,6 +4034,40 @@ void tick()
 		if (!s_inspect) { setPower(selectedPlayer, s_c.allot); }
 		s_powerSet = true;
 	}
+	// (06.12.) Sudden Strike: der Spieler hat keine Basis - Startaufbau und Lastwagen entfernen, Startplatz als Sammelpunkt merken
+	if (!s_suddenCleared && gameTime > 300)
+	{
+		s_suddenCleared = true;
+		for (const STRUCTURE *st : gameWorld.objects.structures[selectedPlayer])
+		{
+			if (st != nullptr && !st->died && st->pStructureType->type == REF_HQ) { s_suddenAt = map_coord(st->pos.xy()); break; }
+		}
+		if (s_suddenAt.x < 0)
+		{
+			for (const DROID *d : gameWorld.objects.droids[selectedPlayer]) { if (d != nullptr && !d->died) { s_suddenAt = map_coord(d->pos.xy()); break; } }
+		}
+		if (s_suddenAt.x < 0) { s_suddenAt = Vector2i(gameWorld.map.width / 4, gameWorld.map.height / 4); }
+		std::vector<STRUCTURE *> rmS;
+		for (STRUCTURE *st : gameWorld.objects.structures[selectedPlayer]) { if (st != nullptr && !st->died) { rmS.push_back(st); } }
+		for (STRUCTURE *st : rmS) { removeStruct(st, true, gameWorld); }
+		std::vector<DROID *> rmD;
+		for (DROID *d : gameWorld.objects.droids[selectedPlayer]) { if (d != nullptr && !d->died) { rmD.push_back(d); } }
+		for (DROID *d : rmD) { vanishDroid(d, gameWorld.objects); }
+		// sofort den Verband aufstellen (sonst zaehlt die Siegpruefung den Spieler ohne Einheiten als besiegt)
+		if (!s_armySpawned && s_battleArmy >= 0 && s_battleArmy < static_cast<int>(s_armies.size()))
+		{
+			s_armySpawned = true;
+			spawnArmyUnits(s_armies[static_cast<size_t>(s_battleArmy)], selectedPlayer, s_suddenAt);
+			setViewPos(static_cast<UDWORD>(world_coord(s_suddenAt.x)), static_cast<UDWORD>(world_coord(s_suddenAt.y)), true);
+		}
+		std::string txt = _("Sudden strike: only your strike force - no base, no reinforcements");
+		if (!s_reinf.empty())
+		{
+			txt = astringf(_("Sudden strike: only your strike force - %d more strike force(s) on the march, first in %u min"),
+			               static_cast<int>(s_reinf.size()), (s_reinf.front().due - 3000) / 60000u);
+		}
+		addConsoleMessage(txt.c_str(), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+	}
 	if (!s_armySpawned && gameTime > 2000)
 	{
 		s_armySpawned = true;
@@ -4015,7 +4076,25 @@ void tick()
 			// Besichtigung: alle Verbaende, die im Sektor stehen, aufstellen
 			for (const Army &a : s_armies) { if (a.sector == s_battle) { spawnArmyUnits(a, selectedPlayer); } }
 		}
-		else if (s_battleArmy >= 0 && s_battleArmy < static_cast<int>(s_armies.size())) { spawnArmyUnits(s_armies[static_cast<size_t>(s_battleArmy)], selectedPlayer); }
+		else if (s_battleArmy >= 0 && s_battleArmy < static_cast<int>(s_armies.size()))
+		{
+			spawnArmyUnits(s_armies[static_cast<size_t>(s_battleArmy)], selectedPlayer, s_sudden ? s_suddenAt : Vector2i(-1, -1));
+			if (s_sudden) { setViewPos(static_cast<UDWORD>(world_coord(s_suddenAt.x)), static_cast<UDWORD>(world_coord(s_suddenAt.y)), true); }
+		}
+	}
+	// (06.12.) Sudden Strike: Nachschub am Kartenrand auf der Seite des Spielers (naechster Rand zum Sammelpunkt, 3 Felder herein)
+	for (Reinforcement &r : s_reinf)
+	{
+		if (r.spawned || gameTime < r.due || r.army < 0 || r.army >= static_cast<int>(s_armies.size())) { continue; }
+		r.spawned = true;
+		const int W = gameWorld.map.width, H = gameWorld.map.height;
+		const int sx = std::clamp(s_suddenAt.x, 0, W - 1), sy = std::clamp(s_suddenAt.y, 0, H - 1);
+		const int dl = sx, dr = W - 1 - sx, dt = sy, db = H - 1 - sy;
+		Vector2i e(sx, sy);
+		const int m = std::min({dl, dr, dt, db});
+		if (m == dl) { e.x = 4; } else if (m == dr) { e.x = W - 5; } else if (m == dt) { e.y = 4; } else { e.y = H - 5; }
+		spawnArmyUnits(s_armies[static_cast<size_t>(r.army)], selectedPlayer, e);
+		addConsoleMessage(astringf(_("Reinforcements: %s has arrived at the map edge"), armyName(s_armies[static_cast<size_t>(r.army)]).c_str()).c_str(), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
 	}
 	if (!s_basePlaced && gameTime > 400)
 	{
@@ -4103,7 +4182,7 @@ bool titleReturn()
 		const int back = endPower <= s_c.allot ? endPower : s_c.allot + (endPower - s_c.allot) / 2;
 		s_c.power += back;
 		const std::string before = ownerName(s.owner);
-		const int army = s_battleArmy;
+		int army = s_battleArmy;
 		s_battleArmy = -1;
 		s_fight = -1;
 		if (s_battleSpecial)
@@ -4123,6 +4202,26 @@ bool titleReturn()
 			return true;
 		}
 		bool alive = true;
+		int armyIdx = army;
+		if (s_sudden && !s_reinf.empty())
+		{
+			// (06.12.) Sudden Strike: eingetroffene Nachschub-Verbaende haben mitgekaempft - gleiche Verluste, bei Sieg stehen sie im Sektor
+			std::vector<int> came;
+			for (const Reinforcement &r : s_reinf) { if (r.spawned && r.army >= 0 && r.army < static_cast<int>(s_armies.size()) && r.army != army) { came.push_back(r.army); } }
+			std::sort(came.begin(), came.end(), std::greater<int>());
+			for (int k : came)
+			{
+				s_armies[static_cast<size_t>(k)].target = -1;
+				bool ok = true;
+				if (s_result == 1) { ok = armyLosses(k, 30); if (ok && !s_c.defend) { s_armies[static_cast<size_t>(k)].sector = idx; } }
+				else if (s_result == 0) { ok = armyLosses(k, 70); }
+				else if (s_result == 2) { ok = armyLosses(k, 45); }
+				if (!ok && k < armyIdx) { --armyIdx; }
+			}
+		}
+		s_reinf.clear();
+		s_sudden = false;
+		army = armyIdx;
 		if (army >= 0 && army < static_cast<int>(s_armies.size()))
 		{
 			s_armies[static_cast<size_t>(army)].target = -1;
