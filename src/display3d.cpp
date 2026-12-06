@@ -2620,7 +2620,7 @@ void displayBlueprints(const glm::mat4 &viewMatrix, const glm::mat4 &perspective
 		};
 		for (const DROID *psDroid : gameWorld.objects.droids[selectedPlayer])
 		{
-			if (!psDroid->selected || psDroid->died) { continue; }
+			if (!psDroid->selected || psDroid->died || modlayer::layerOf(psDroid) != modlayer::current()) { continue; }   // (06.12.) nur Einheiten der angezeigten Ebene
 			addMark(psDroid->order);
 			for (unsigned n = psDroid->listPendingBegin; n < psDroid->asOrderList.size(); ++n) { addMark(psDroid->asOrderList[n]); }
 			if (marks.size() > 200) { break; }

@@ -298,7 +298,9 @@ void update()
 	if (p >= 0.5f && s_current != s_target)
 	{
 		s_current = s_target;
-		pie_SetFogSuppressed(s_current == UNDERGROUND);   // (Wunsch 30.11.) im Untergrund grundsaetzlich kein Nebel
+		// (Wunsch 30.11.) im Untergrund grundsaetzlich kein Nebel; (Nutzer 06.12. 21:29 "Grafikfehler im Hochorbit bei eingeschaltetem Nebel")
+		// auch im Orbit und Hochorbit nicht - der Bodennebel faerbte Inseln flach sandfarben und schnitt den Weltraum schwarz ab
+		pie_SetFogSuppressed(s_current != SURFACE);
 		modlayermap::setView(s_current);   // eigene Karte der Ebene anzeigen (Gelaende, Beleuchtung neu aufbauen)
 		initEffectsSystem();               // (18.11. 12:51) Rauch/Feuer/Funken der alten Ebene nicht in der neuen zeigen
 		deselectOtherLayers(s_current);

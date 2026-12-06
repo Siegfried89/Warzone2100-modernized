@@ -21,6 +21,7 @@
 
 #include "titleui.h"
 #include "modcqbrief.h"
+#include "modcqresearch.h"
 #include "lib/framework/frame.h"
 #include "lib/framework/input.h"
 #include "lib/framework/physfs_ext.h"
@@ -65,7 +66,6 @@
 #include "../feature.h"
 #include "../display3d.h"
 #include "multiplayer.h"
-#include "../screens/researchtreescreen.h"
 
 #include <algorithm>
 #include <functional>
@@ -330,11 +330,6 @@ int s_battle = -1;
 // Besichtigung - dieselbe Schlachtkarte mit der eigenen Basis und den Verbaenden im Sektor, ohne Gegner; kostet nichts, aendert nichts
 bool s_inspect = false;
 bool s_zoomInspect = false;
-// (Nutzer 04.12. 21:25 "den Forschungsbaum ... komplett in den Conquest-Modus verlegen"): Forschungs-Sitzung - dieselbe Schlachtkarte ohne
-// Gegner nur als Hintergrund fuer das normale Forschungsmenue (modcqunits::researchMode); schliesst man es, geht es zurueck auf die Karte
-bool s_research = false;
-bool s_researchOpened = false;
-bool s_researchQuit = false;
 bool s_gameApplied = false;    // Forschung/Entwuerfe in der laufenden Schlacht eingetragen
 UDWORD s_stripAt = 0;          // (05.12. M6) naechstes Nachziehen der Fraktions-Ausruestung des Gegners
 int s_result = -1;            // -1 nichts, 0 verloren, 1 gewonnen, 2 unentschieden (Waffenstillstand, 06.12.)
@@ -1310,7 +1305,7 @@ void advanceClock()
 	s_lastClock = now;
 	int oOil = 0, oOwned = 0;
 	otherRegionsOwned(oOil, oOwned);
-	if (s_c.speed <= 0 || s_c.alert >= 0 || s_fight >= 0 || (ownedBy(1) + oOwned == 0 && s_transit.empty()) || dt == 0) { return; }
+	if (s_c.speed <= 0 || s_c.alert >= 0 || s_fight >= 0 || modcqresearch::isOpen() || (ownedBy(1) + oOwned == 0 && s_transit.empty()) || dt == 0) { return; }
 	const int before = static_cast<int>(s_c.day);
 	s_c.day += static_cast<double>(dt) / static_cast<double>(DAY_MS[s_c.speed]);
 	const int after = static_cast<int>(s_c.day);
@@ -1901,8 +1896,8 @@ void autoResolve(int idx, bool defend, int army = -1)
 bool launchBattle(int idx, bool defend, int army, std::string &err)
 {
 	const Sector &s = s_d.sectors[static_cast<size_t>(idx)];
-	if (!s_inspect && !s_research && !defend && s_c.power < ATTACK_MIN) { err = astringf(_("Not enough energy for an attack (needs %d)"), ATTACK_MIN); return false; }
-	if (!s_inspect && !s_research && !defend && army < 0 && s_c.manpower < ATTACK_CREW) { err = astringf(_("Not enough manpower for an attack (needs %d)"), ATTACK_CREW); return false; }
+	if (!s_inspect && !defend && s_c.power < ATTACK_MIN) { err = astringf(_("Not enough energy for an attack (needs %d)"), ATTACK_MIN); return false; }
+	if (!s_inspect && !defend && army < 0 && s_c.manpower < ATTACK_CREW) { err = astringf(_("Not enough manpower for an attack (needs %d)"), ATTACK_CREW); return false; }
 	ingame.side = InGameSide::HOST_OR_SINGLEPLAYER;
 	rebuildSearchPath(mod_multiplay, true);
 	levShutDown();
@@ -1952,10 +1947,10 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	j["locked"] = {{"position", true}};
 	// (Wunsch 04.12. 14:15) Kanon-Farben: Project gruen (0), New Paradigm sanftes Kampagnen-Gelb (1), Scavenger grelles Gelb (8)
 	j["player_0"] = {{"team", 0}, {"position", 0}, {"colour", 0}};
-	if (s_inspect || s_research)
+	if (s_inspect)
 	{
 		// Besichtigung: Platz 2 bleibt geschlossen (kein Gegner, keine Scavenger) - die Partie endet erst, wenn der Spieler sie verlaesst
-		j["challenge"]["name"] = s_research ? std::string("Conquest: research") : astringf("Conquest: %s (inspection)", s.name.c_str());
+		j["challenge"]["name"] = astringf("Conquest: %s (inspection)", s.name.c_str());
 		j["challenge"]["description"] = astringf("Base at sector %c%d", 'A' + s.c, s.r + 1);
 		j["challenge"]["scavengers"] = 0;
 		j["challenge"]["bases"] = 2;
@@ -1981,7 +1976,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	s_result = -1;
 	s_autostart = true;
 	s_c.defend = defend;
-	if (s_inspect || s_research) { s_c.allot = 0; s_c.crew = 0; }   // Besichtigung/Forschung: keine Kasse, keine Mannschaft
+	if (s_inspect) { s_c.allot = 0; s_c.crew = 0; }   // Besichtigung: keine Kasse, keine Mannschaft
 	else
 	{
 		s_c.allot = defend ? std::max(ATTACK_ALLOT, std::min(s_c.power, ATTACK_ALLOT)) : std::min(s_c.power, ATTACK_ALLOT);   // Verteidigung: Mindestkasse
@@ -1991,7 +1986,7 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 	}
 	s_battleArmy = army;
 	// (06.12.) Sudden Strike: Angriff mit einem Verband - nur der Verband, keine Basis; Nachschub von marschierenden Verbaenden
-	s_sudden = !defend && army >= 0 && !s_inspect && !s_research && !s_battleSpecial;
+	s_sudden = !defend && army >= 0 && !s_inspect && !s_battleSpecial;
 	s_suddenCleared = !s_sudden;
 	s_suddenAt = Vector2i(-1, -1);
 	s_reinf.clear();
@@ -2007,15 +2002,12 @@ bool launchBattle(int idx, bool defend, int army, std::string &err)
 			s_reinf.push_back(r);
 		}
 	}
-	s_armySpawned = s_research;    // Forschungs-Sitzung: keine Verbaende, keine Stuetzpunkte
-	s_kindPlaced = s_research;
-	s_basePlaced = s_research;
+	s_armySpawned = false;
+	s_kindPlaced = false;
+	s_basePlaced = false;
 	s_gameApplied = false;
 	s_stripAt = 0;
-	s_researchOpened = false;
-	s_researchQuit = false;
-	modcqunits::setBattle(!s_research);
-	modcqunits::setSession(s_research);
+	modcqunits::setBattle(true);
 	s_lastPower = -1;
 	s_powerSet = false;
 	saveState();
@@ -2817,8 +2809,12 @@ std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 {
 	std::array<BtnRect, BTN_COUNT> b;
 	const float h = static_cast<float>(l.barH) * 0.62f, y0 = static_cast<float>(l.H - l.barH) + (static_cast<float>(l.barH) - h) / 2.f;
-	const float w = std::max(110.f, static_cast<float>(l.W) * 0.085f), gap = 8.f;
-	b[BTN_BACK] = {20.f, y0, 20.f + w, y0 + h};
+	const float backW = std::max(110.f, static_cast<float>(l.W) * 0.085f), gap = 8.f;
+	b[BTN_BACK] = {20.f, y0, 20.f + backW, y0 + h};
+	// (06.12.) die rechten Knoepfe duerfen nicht ueber die Zeitknoepfe neben "Zurueck" reichen (der vierte lag unter "Research" - ein
+	// Klick dort schaltete die Zeit um statt die Forschung zu oeffnen): Breite so, dass alle acht zwischen Zeitknoepfe und Rand passen
+	const float tw = std::max(46.f, h * 1.15f), timeEnd = 20.f + backW + 30.f + 4.f * (tw + 6.f) - 6.f;
+	const float w = std::min(backW, (static_cast<float>(l.W) - 20.f - timeEnd - 16.f - 7.f * gap) / 8.f);
 	float x = static_cast<float>(l.W) - 20.f;
 	for (int i : {BTN_NEW, BTN_SAVES, BTN_CLEAR, BTN_FRONTS, BTN_OWNERS, BTN_TOPO, BTN_FLEETS, BTN_RESEARCH}) { b[static_cast<size_t>(i)] = {x - w, y0, x, y0 + h}; x -= w + gap; }
 	return b;
@@ -3927,6 +3923,7 @@ void shutdown()
 {
 	freeTextures();
 	modcqbrief::shutdown();
+	modcqresearch::shutdown();
 }
 }
 
@@ -3976,7 +3973,7 @@ void stripFaction(unsigned player, int owner)
 // (Wunsch 06.12.) laufende Schlacht des Feldzugs (nicht Besichtigung/Forschung/Sondermission) - im Spielmenue gibt es dann "Waffenstillstand"
 bool battleActive()
 {
-	return s_battle >= 0 && challengeActive && !s_inspect && !s_research && !s_battleSpecial;
+	return s_battle >= 0 && challengeActive && !s_inspect && !s_battleSpecial;
 }
 
 // Waffenstillstand: Unentschieden; Anteil des Spielers = Kraefteverhaeltnis (Trefferpunkte der Einheiten und Bauwerke) in diesem Moment
@@ -4024,7 +4021,7 @@ void tick()
 		if (gameTime < 20000)
 		{
 			modcqunits::applyToGame(selectedPlayer);
-			if (!s_inspect && !s_research && s_battle < static_cast<int>(s_d.sectors.size()))
+			if (!s_inspect && s_battle < static_cast<int>(s_d.sectors.size()))
 			{
 				const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
 				const int opp = s_c.defend ? s_alertOwner : q.owner;
@@ -4033,26 +4030,11 @@ void tick()
 		}
 	}
 	// (M6) Fraktions-Ausruestung des Gegners: alle paar Sekunden nachziehen (seine Forschung schaltet weiter frei)
-	if (s_gameApplied && !s_inspect && !s_research && s_battle < static_cast<int>(s_d.sectors.size()) && gameTime >= s_stripAt)
+	if (s_gameApplied && !s_inspect && s_battle < static_cast<int>(s_d.sectors.size()) && gameTime >= s_stripAt)
 	{
 		s_stripAt = gameTime + 5000;
 		const Sector &q = s_d.sectors[static_cast<size_t>(s_battle)];
 		stripFaction(selectedPlayer == 0 ? 1u : 0u, s_c.defend ? s_alertOwner : q.owner);
-	}
-	// Forschungs-Sitzung: Menue oeffnen; ist es wieder zu, zurueck auf die Karte
-	if (s_research)
-	{
-		if (!s_researchOpened && gameTime > 700)
-		{
-			s_researchOpened = toggleResearchTreeScreen();
-			if (!s_researchOpened && gameTime > 6000) { s_researchOpened = true; }   // Menue laesst sich nicht oeffnen: nicht haengen bleiben
-		}
-		else if (s_researchOpened && !s_researchQuit && !researchTreeScreenIsUp())
-		{
-			s_researchQuit = true;
-			intRequestQuitToMainMenu();
-		}
-		return;
 	}
 	// Startkasse der Schlacht = zugeteilte Energie (L4); danach laufend merken, was der Spieler hat (Rueckbuchung beim Verlassen)
 	if (!s_powerSet && gameTime > 1500)
@@ -4178,19 +4160,6 @@ bool titleReturn()
 	challengeActive = false;
 	challengeFileName = "";
 	modcqunits::setBattle(false);
-	modcqunits::setSession(false);
-	if (s_research)
-	{
-		// Forschungs-Sitzung beendet: Auswahl (Plaetze, Ziel) ist im Feldzug-Stand
-		s_research = false;
-		s_battleArmy = -1;
-		s_result = -1;
-		loadData();
-		saveState();
-		showMsg(_("Research plan saved - research runs day by day on the map."));
-		s_textsDirty = true;
-		return true;
-	}
 	if (s_inspect)
 	{
 		// Besichtigung beendet: nichts wird verrechnet
@@ -4373,6 +4342,14 @@ TITLECODE WzConquestTitleUI::run()
 	{
 		// Gefechtsbericht: "Weiter" (oder Esc/Enter/Leertaste) schliesst ihn; bis dahin steht die Zeit
 		if (keyPressed(KEY_ESC) || keyPressed(KEY_RETURN) || keyPressed(KEY_SPACE) || (mouseReleased(MOUSE_LMB) && inBtn(reportPanel(l).ok, x, y))) { s_report.open = false; }
+		return TITLECODE_CONTINUE;
+	}
+	// (06.12.) Forschungsfenster auf der Karte: bekommt alle Eingaben, solange es offen ist (die Zeit steht dann)
+	if (modcqresearch::input(static_cast<float>(l.W), static_cast<float>(l.H)))
+	{
+		const char *m = modcqresearch::takeMessage();
+		if (m != nullptr && *m != '\0') { showMsg(m); saveState(); }
+		if (!modcqresearch::isOpen()) { saveState(); s_textsDirty = true; }
 		return TITLECODE_CONTINUE;
 	}
 	if (s_setupOpen && keyPressed(KEY_ESC)) { s_setupOpen = false; s_setupConfirm = false; return TITLECODE_CONTINUE; }
@@ -4800,12 +4777,9 @@ TITLECODE WzConquestTitleUI::run()
 		else if (hit == BTN_CLEAR) { s_d.strokes.clear(); saveState(); }
 		else if (hit == BTN_RESEARCH)
 		{
-			// Forschungsmenue (dasselbe wie in der Kampagne) in einer Sitzung ohne Gegner auf der Karte des Hauptquartiers
-			const int hq = s_d.hq[1] >= 0 ? s_d.hq[1] : 0;
-			std::string err;
-			saveState();
-			s_research = true;
-			if (hq >= static_cast<int>(s_d.sectors.size()) || !launchBattle(hq, false, -1, err)) { s_research = false; showMsg(err.empty() ? std::string(_("Research could not be opened.")) : err); }
+			// (Nutzer 06.12. 21:36 "soll ganz normal auf der Conquest-Map sein ... die 3D-Karten sind nur noch zum Kaempfen da"): Fenster auf der Karte
+			syncResearchSlots();
+			modcqresearch::open();
 			return TITLECODE_CONTINUE;
 		}
 		else if (hit == BTN_FLEETS)
@@ -6230,4 +6204,5 @@ void WzConquestTitleUI::render()
 		texts->saveClose.setText(_("Close"), font_regular_bold);
 		texts->saveClose.render((r.close.x0 + r.close.x1 - static_cast<float>(texts->saveClose.width())) / 2.f, (r.close.y0 + r.close.y1) / 2.f + static_cast<float>(iV_GetTextLineSize(font_regular_bold)) / 3.f, rgba(240, 255, 240, 255));
 	}
+	modcqresearch::draw(W, H);   // (06.12.) Forschungsfenster auf der Karte
 }

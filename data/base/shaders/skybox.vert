@@ -23,9 +23,11 @@ attribute vec4 vertexColor;
 #if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))
 out vec2 uv;
 out vec4 fog;
+out vec3 skyPos;
 #else
 varying vec2 uv;
 varying vec4 fog;
+varying vec3 skyPos;
 #endif
 
 void main()
@@ -34,6 +36,7 @@ void main()
 	uv = vertexTexCoord;
 
 	gl_Position = posMatrix * vertex;
+	skyPos = vertex.xyz;
 
 	if(fog_enabled > 0)
 	{

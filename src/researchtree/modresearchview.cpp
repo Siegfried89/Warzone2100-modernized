@@ -368,7 +368,7 @@ void resetGoalsIfNewGame()
 }
 
 // (Nutzer 04.12. 21:25 "die Forschung ... komplett in den Conquest-Modus verlegen - das gleiche Menue, keine Kopie"): in den Schlachten des
-// Feldzugs und in der Forschungs-Sitzung von der Karte arbeitet das Menue mit dem Feldzug-Stand (modcqunits): Forschungsplaetze statt
+// Feldzugs arbeitet das Menue mit dem Feldzug-Stand (modcqunits; auf der Karte: Forschungsfenster modcqresearch): Forschungsplaetze statt
 // Labore, Dauer in Tagen, Ziele im Feldzug; geforscht wird Tag fuer Tag auf der Karte.
 bool cq() { return modcqunits::researchMode(); }
 std::string rid(uint16_t i) { return i < asResearch.size() ? asResearch[i].id.toUtf8() : std::string(); }

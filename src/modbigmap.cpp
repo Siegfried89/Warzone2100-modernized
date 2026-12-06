@@ -159,6 +159,9 @@ void clampView()
 	s_wpp = std::clamp(s_wpp, s_fit * 0.06f, s_fit * 1.3f);
 	s_cx = std::clamp(s_cx, 0.f, worldW());
 	s_cy = std::clamp(s_cy, 0.f, worldH());
+	// (Nutzer 06.12. 21:26 "beim Herauszoomen soll die Map in der Mitte bleiben ... wie bei Supreme Commander 1"): sieht man die ganze
+	// Karte, steht sie in der Mitte (kein Verschieben an den Rand)
+	if (s_wpp >= s_fit) { s_cx = worldW() * 0.5f; s_cy = worldH() * 0.5f; }
 }
 
 // ---------------------------------------------------------------- Gelaendebild (Kachelfarben, Hoehenschattierung, Nebel)
@@ -707,6 +710,7 @@ void open(int mode)
 	{
 		fit();
 		s_texAt = 0;
+		s_fromZoom = false;   // (06.12.) per Minikarte/Knopf geoeffnet: die Kamera bleibt, wo sie ist (zoomOutFromCamera setzt es danach)
 		audio_PlayTrack(ID_SOUND_BUTTON_CLICK_5);
 	}
 	if (mode != 0 && was) { const float w = s_wpp; fit(); s_wpp = std::min(w, s_fit * 1.3f); }
@@ -932,6 +936,17 @@ bool zoom(int multiplier)
 	clampView();
 	const glm::vec2 after = toWorld(static_cast<float>(mouseX()), static_cast<float>(mouseY()));
 	s_cx += before.x - after.x; s_cy += before.y - after.y;
+	// (06.12.) wie Supreme Commander: beim Herauszoomen wandert die Mitte der Ansicht zur Kartenmitte (hineinzoomen bleibt an der Maus) -
+	// je weiter heraus, desto mehr; bei ganzer Karte genau in der Mitte
+	if (multiplier > 0)
+	{
+		const Rect a = mapArea();
+		const float wCam = std::min(s_fit * 0.5f, cameraViewWidth(static_cast<float>(MAXDISTANCE)) / std::max(1.f, a.x1 - a.x0));
+		const float t = std::clamp((std::log(s_wpp) - std::log(wCam)) / std::max(1e-3f, std::log(s_fit) - std::log(wCam)), 0.f, 1.f);
+		const float k = t * t;
+		s_cx += (worldW() * 0.5f - s_cx) * k;
+		s_cy += (worldH() * 0.5f - s_cy) * k;
+	}
 	clampView();
 	return true;
 }
@@ -1014,6 +1029,14 @@ void draw()
 {
 	if (s_mode == 0 || selectedPlayer >= MAX_PLAYERS || gameWorld.map.width <= 0) { return; }
 	animateZoom();
+	// (Nutzer 06.12. 21:26 "die Kamera soll sich mit dem Quadrat-Ausschnitt mitbewegen ... wie bei Supreme Commander 1"): per Herauszoomen
+	// geoeffnet ist die Karte die weit herausgezogene Kamera - die Kamera steht immer in der Mitte der Ansicht, ihr Sichtfenster wandert mit
+	if (s_mode == 1 && s_fromZoom)
+	{
+		const int fx = std::clamp(static_cast<int>(s_cx), world_coord(1), world_coord(gameWorld.map.width - 1) - 1);
+		const int fy = std::clamp(static_cast<int>(s_cy), world_coord(1), world_coord(gameWorld.map.height - 1) - 1);
+		setPlayerPos(gameWorld.map, fx, fy);
+	}
 	const float sc = modui::uiScale();
 	const Rect p = panel(), a = mapArea();
 	// Grund (Weltraum) und Gelaende mit leuchtendem Rand

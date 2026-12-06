@@ -654,7 +654,8 @@ void pie_DrawSkyboxHaze(float scale, const glm::mat4& projectionMatrix, const gl
 	if (skyboxGfx == nullptr) { return; }
 	const auto& modelViewProjectionMatrix = projectionMatrix * viewMatrix * glm::scale(glm::vec3(scale, scale / 2.f, scale));
 	gfx_api::SkyboxPSO::get().bind();
-	gfx_api::SkyboxPSO::get().bind_constants({ modelViewProjectionMatrix, glm::vec4(1.f), hazeColour, 1, gfx_api::context::get().linearLightingEnabled() ? 1 : 0 });
+	// (06.12.) Dunst-Modus 2: je Bildpunkt nach der Hoehe ueber dem Horizont (rund, weich) - Shader skybox.frag
+	gfx_api::SkyboxPSO::get().bind_constants({ modelViewProjectionMatrix, glm::vec4(1.f), hazeColour, 2, gfx_api::context::get().linearLightingEnabled() ? 1 : 0 });
 	skyboxGfx->draw<gfx_api::SkyboxPSO>(modelViewProjectionMatrix);
 }
 
