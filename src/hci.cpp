@@ -108,6 +108,7 @@
 #include "modunitbar.h"
 #include "modsat.h"
 #include "modmines.h"
+#include "modfxparticles.h"
 #include "modbigmap.h"
 #include "modglow.h"
 #include "modfuel.h"
@@ -804,6 +805,7 @@ void interfaceShutDown()
 	modimpostor::reset();    // MOD (17.11. 18:02): Einheiten-Sprites
 	modinertia::reset();     // MOD (17.11. 19:45): Anlassen der Panzer
 	modmines::reset();       // MOD (17.11. 18:13): Minen
+	modfxparticles::reset(); // MOD (06.12.): Partikel der Hull-Forge-Effekte
 	modfuel::reset();        // MOD
 	modai::reset();          // MOD
 	modpointdef::reset();    // MOD: Punktverteidigung

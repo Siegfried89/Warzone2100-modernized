@@ -25,6 +25,7 @@
 
 #include "modhullforge.h"
 #include "modcompbody.h"
+#include "modfxparticles.h"
 #include "modanimlib.h"
 #include "modpanel.h"
 #include "modlayer.h"
@@ -2216,11 +2217,32 @@ void drawBay(const Ctx &c)
 		const glm::mat4 pw = base * AW(static_cast<int>(i));
 		const iIMDShape *flipped = modcompbody::bakedShape(p);   // (27.11.) gespiegelt, umgefaerbt und/oder geschnitten
 		const int pteam = p.paint >= 0 ? p.paint : team;   // (05.12.) eigene Farbe des Teils
-		const bool fxOn = modcompbody::fxBegin(&p.fx, realTime);   // (06.12.) Leuchten/Pulsieren/Glas in der Vorschau
+		// (06.12.) Leuchten/Pulsieren/Glas in der Vorschau; ohne eigene Effekte die eingebauten des Rumpfes (Belzaphar)
+		const modcompbody::Fx *pf = p.fx.any() ? &p.fx : modcompbody::bodyFx(p.texFrom.empty() ? p.body : p.texFrom);
+		const bool fxOn = modcompbody::fxBegin(pf, realTime);
 		if (flipped != nullptr) { pie_Draw3DShape(flipped, 0, pteam, WZCOL_WHITE, pie_BUTTON, 0, pw * modcompbody::partMatrix(p, false), view); }
 		else { pie_Draw3DShape(b->model->displayModel(), 0, pteam, WZCOL_WHITE, pie_BUTTON, 0, pw * modcompbody::partMatrix(p), view); }
 		if (fxOn) { modcompbody::fxEnd(); }
+		if (pf != nullptr && pf->particles > 0)   // (06.12.) Partikel: im Bildschirm-Rechteck des Teils
+		{
+			glm::vec3 cr[8];
+			if (partCorners(p, cr))
+			{
+				int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
+				Vector2i sp[8];
+				bool ok = true;
+				for (int k = 0; k < 8 && ok; ++k)
+				{
+					ok = project(pw, cr[k], sp[k]);
+					x0 = std::min(x0, sp[k].x); y0 = std::min(y0, sp[k].y); x1 = std::max(x1, sp[k].x); y1 = std::max(y1, sp[k].y);
+				}
+				const float md = glm::length(cr[7] - cr[0]);
+				const float px = std::hypot(static_cast<float>(sp[7].x - sp[0].x), static_cast<float>(sp[7].y - sp[0].y));
+				if (ok && md > 0.1f) { modfxparticles::emitScreen(*pf, x0, y0, x1, y1, px / md); }
+			}
+		}
 	}
+	modfxparticles::drawScreen(bx + 4, by + 4, bx + bw - 4, by + bh - 4);   // (06.12.) Partikel der Vorschau
 	// gewaehltes Teil: Rahmen ((27.11.) alle gewaehlten; das aktive pulsiert)
 	for (int fsel : (partSelected() ? selSet() : std::vector<int>()))
 	{
@@ -2559,6 +2581,7 @@ void drawScreen(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 		}
 		wzText("Speed", c.X(SH_X + 6), c.Y(SH_Y + 72), WZCOL_TEXT_BRIGHT, TK_ROW, S);
 		wzText("Colour", c.X(SH_X + 6), c.Y(SH_Y + 114), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+		wzText("Particles", c.X(SH_X + 6), c.Y(SH_Y + 130), WZCOL_TEXT_BRIGHT, TK_ROW, S);
 	}
 
 	// ---- (24.11.) Form-Fenster (die Knoepfe zeichnen sich selbst darueber)
@@ -3100,6 +3123,23 @@ void buildScreen()
 			                 [cc](bool) { fxEdit([cc](Fx &f) { f.color = glm::vec3(cc.r, cc.g, cc.b); if (f.glow <= 0.f) { f.glow = 0.5f; } }, cc.name); }, nullptr,
 			                 fxSwatchDisplay);
 			bw->setTip(cc.name);
+		}
+		// (06.12.) Partikel: Art und Dichte
+		static const char *pTips[4] = { "No particles", "Glowing motes in the glow colour that drift slowly upwards",
+		                                "Short bright sparks", "Fine wisps of smoke (in the game; not shown in this preview)" };
+		for (int k = 0; k < modfxparticles::KIND_COUNT; ++k)
+		{
+			addBtn0(parent, SH_X + 60 + k * 47.f, SH_Y + 128, 45, 14, -1, modfxparticles::kindName(k), pTips[k],
+			        [k]() { fxEdit([k](Fx &f) { f.particles = k; }, "particles"); },
+			        [k]() { const std::vector<Fx *> t = fxTargets(); return !t.empty() && t[0]->particles == k; });
+		}
+		static const char *dL[3] = { "Few", "Normal", "Many" };
+		static const float dR[3] = { 0.5f, 1.f, 2.f };
+		for (int k = 0; k < 3; ++k)
+		{
+			const float rr = dR[k];
+			addBtn0(parent, SH_X + 68 + k * 39.f, SH_Y + 145, 37, 14, -1, dL[k], "Particle density", [rr]() { fxEdit([rr](Fx &f) { f.prate = rr; }, "particle density"); },
+			        [rr]() { const std::vector<Fx *> t = fxTargets(); return !t.empty() && std::fabs(t[0]->prate - rr) < 0.01f; });
 		}
 		addBtn0(parent, SH_X + 4, SH_Y + 144, 60, 15, -1, "Off", "Remove all effects from the selection", []() { fxEdit([](Fx &f) { f = Fx(); }, "effects off"); });
 		addBtn0(parent, SH_X + SH_W - 64, SH_Y + 144, 60, 15, -1, "Done", "Close the effects window", []() { fxShow(false); });

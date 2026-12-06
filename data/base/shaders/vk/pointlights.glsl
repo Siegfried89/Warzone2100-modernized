@@ -30,8 +30,20 @@ float pointLightConeFactor(vec3 toFragment, vec4 directionAndCos)
 	return t * t * (3.f - 2.f * t);
 }
 
+// MOD (06.12. "schwarze Raeder neben Minen"): Modelle mit entarteten Normalen (Laenge 0, z. B. an den Radnaben) ergaben beim
+// Normalisieren NaN - die ganze Lichtsumme wurde NaN und der Bildpunkt schwarz, sobald ein Punktlicht (Minen-Leuchten, Scheinwerfer)
+// in Reichweite war. Sicher normalisieren: Laenge 0 (oder NaN) -> nach oben.
+vec3 wzPLSafeNormalize(vec3 v)
+{
+	float l2 = dot(v, v);
+	return (l2 > 1e-12) ? v * inversesqrt(l2) : vec3(0.0, 1.0, 0.0);
+}
+
 vec4 processPointLight(vec3 WorldFragPos, vec3 fragNormal, vec3 surfaceNormal, vec3 viewVector, vec4 albedo, float gloss, vec3 pointLightWorldPosition, float pointLightEnergy, vec3 pointLightColor, float pointLightIntensity, vec4 pointLightDirectionAndCos)
 {
+	fragNormal = wzPLSafeNormalize(fragNormal);
+	surfaceNormal = wzPLSafeNormalize(surfaceNormal);
+	viewVector = wzPLSafeNormalize(viewVector);
 	vec3 pointLightVector = pointLightWorldPosition - WorldFragPos;
 
 	// Past the light's reach the attenuation below is zero, so return early before paying the cost for the calculations.
@@ -71,7 +83,7 @@ vec4 processPointLight(vec3 WorldFragPos, vec3 fragNormal, vec3 surfaceNormal, v
 	// above 30 degrees.
 	float lightElevation = dot(surfaceNormal, pointLightDir);
 	float grazing = 1.0 - smoothstep(0.0, 0.5, lightElevation);
-	vec3 shadingNormal = normalize(mix(fragNormal, surfaceNormal, grazing));
+	vec3 shadingNormal = wzPLSafeNormalize(mix(fragNormal, surfaceNormal, grazing));
 
 	// Flattening alone would take most of the light with it, because at this angle the only reason the ground
 	// was lit at all is texels tilting toward the light.
@@ -80,7 +92,7 @@ vec4 processPointLight(vec3 WorldFragPos, vec3 fragNormal, vec3 surfaceNormal, v
 	float flatLambert = dot(shadingNormal, pointLightDir);
 	float softenedLambert = max((flatLambert + grazingWrap) / (1.0 + grazingWrap), 0.0);
 	float pointLightLambert = mix(max(dot(fragNormal, pointLightDir), 0.0), softenedLambert, grazing);
-	vec3 pointLightHalfVec = normalize(pointLightDir + viewVector);
+	vec3 pointLightHalfVec = wzPLSafeNormalize(pointLightDir + viewVector);
 	// pow(..., 16.f) is four multiplies, and the base is already clamped into range
 	float specBase = max(dot(shadingNormal, pointLightHalfVec), 0.f);
 	float spec2 = specBase * specBase;
