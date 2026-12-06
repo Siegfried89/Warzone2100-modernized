@@ -13,6 +13,7 @@
 #include "effects.h"
 #include "group.h"
 #include "miscimd.h"
+#include "modbeam.h"
 #include "modglowlevel.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -78,17 +79,64 @@ int blinkAlpha(uint32_t id, unsigned &cycle)
 }
 
 std::unordered_map<uint32_t, unsigned> s_lastSpark;
+
+// (Wunsch 06.12. 14:44 "Sobald eine Gruppe einem Commander zugewiesen ist, soll eine kleine Antenne auf ihnen spawnen"): die Antenne faehrt
+// beim Zuteilen teleskopartig aus (0,7 s, leicht ueber das Ziel hinaus und zurueck), oben ein Funke
+struct Seen { unsigned since; unsigned last; bool sparked; };
+std::unordered_map<uint32_t, Seen> s_seen;
+
+float extendFactor(uint32_t id, bool &justDone)
+{
+	justDone = false;
+	auto it = s_seen.find(id);
+	if (it == s_seen.end() || graphicsTime - it->second.last > 2000u)
+	{
+		if (s_seen.size() > 4096) { s_seen.clear(); }
+		s_seen[id] = Seen { graphicsTime, graphicsTime, false };
+		return 0.02f;
+	}
+	it->second.last = graphicsTime;
+	const float t = static_cast<float>(graphicsTime - it->second.since) / 700.f;
+	if (t >= 1.f)
+	{
+		if (!it->second.sparked) { it->second.sparked = true; justDone = true; }
+		return 1.f;
+	}
+	// easeOutBack: schiesst ~10 % ueber und federt zurueck
+	const float c1 = 1.70158f, c3 = c1 + 1.f;
+	const float u = t - 1.f;
+	return std::max(0.02f, 1.f + c3 * u * u * u + c1 * u * u);
+}
 }
 
 bool draw(const DROID *d, const iIMDShape *body, const glm::mat4 &bodyMatrix, const glm::mat4 &view, UDWORD colour, PIELIGHT brightness,
           int pieFlag, int pieData, float heightAboveMap)
 {
 	if (d == nullptr || body == nullptr || d->psGroup == nullptr || d->psGroup->type != GT_COMMAND || d->psGroup->psCommander == d) { return false; }
-	if (d->droidType == DROID_PERSON || d->isCyborg() || d->isTransporter()) { return false; }
+	// (06.12.) auch Cyborgs (kleiner); Infanterie und Transporter weiterhin ohne
+	if (d->droidType == DROID_PERSON || d->isTransporter()) { return false; }
 	const iIMDShape *ant = antennaShape();
 	if (ant == nullptr) { return false; }
 	const Spot s = spotOn(body);
-	const glm::mat4 m = bodyMatrix * glm::translate(glm::mat4(1.f), glm::vec3(s.x, s.y, s.z)) * glm::scale(glm::mat4(1.f), glm::vec3(SCALE_XZ, SCALE_Y, SCALE_XZ));
+	const float small = d->isCyborg() ? 0.65f : 1.f;
+	bool justDone = false;
+	const float ext = (pieFlag & pie_BUTTON) ? 1.f : extendFactor(d->id, justDone);
+	const glm::mat4 m = bodyMatrix * glm::translate(glm::mat4(1.f), glm::vec3(s.x, s.y, s.z))
+	                    * glm::scale(glm::mat4(1.f), glm::vec3(SCALE_XZ * small, SCALE_Y * small * ext, SCALE_XZ * small));
+	const glm::vec3 tipNow = glm::vec3(bodyMatrix * glm::vec4(s.x, s.y + ANT_H * SCALE_Y * small * ext, s.z, 1.f));
+	if (!(pieFlag & pie_BUTTON))
+	{
+		modbeam::noteAntennaTip(d->id, tipNow);   // Ende des roten Verbindungslasers zum Kommandeur
+		if (justDone)
+		{
+			if (const iIMDShape *tesla = getDisplayImdFromIndex(MI_TESLA))
+			{
+				Vector3i p(static_cast<int>(tipNow.x), static_cast<int>(tipNow.y) + 1, static_cast<int>(-tipNow.z));
+				effectSetSize(26);
+				addEffect(&p, EFFECT_EXPLOSION, EXPLOSION_TYPE_SPECIFIED, true, tesla, 0, graphicsTime);
+			}
+		}
+	}
 	unsigned cycle = 0;
 	const int blink = blinkAlpha(d->id, cycle);
 	modglowlevel::setBlinkAlpha(blink);
@@ -96,7 +144,7 @@ bool draw(const DROID *d, const iIMDShape *body, const glm::mat4 &bodyMatrix, co
 	modglowlevel::setBlinkAlpha(-1);
 	if (blink == 255 && !(pieFlag & pie_BUTTON))
 	{
-		const glm::vec3 tip = glm::vec3(bodyMatrix * glm::vec4(s.x, s.y + ANT_H * SCALE_Y, s.z, 1.f));
+		const glm::vec3 tip = tipNow;
 		// schwaches rotes Licht beim Blinken
 		LIGHT l;
 		l.position = Vector3i(static_cast<int>(tip.x), static_cast<int>(tip.y), static_cast<int>(-tip.z));

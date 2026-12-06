@@ -28,6 +28,8 @@
 #include "statsdef.h"
 #include "droid.h"
 #include "orderdef.h"
+#include "ai.h"
+#include "group.h"
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
@@ -388,10 +390,134 @@ void draw(const glm::mat4 &viewMatrix)
 	}
 }
 
+// (Wunsch 06.12. 14:44 "das ist aus dem urspruenglichen WZ-Briefing"): der rote Ziellaser - haarduenn, ruhig (kein Flimmern), heller
+// Kern in schwachem roten Schein, am Ziel ein roter Leuchtfleck wie im Briefing-Film
+const PIELIGHT LASER_RED = { 255, 34, 22, 255 };
+
+/// halbe Breite in Welteinheiten fuer "px" Bildpunkte an der Mitte von a..z (haarduenne Linien bleiben in jeder Zoomstufe sichtbar)
+float pxWidth(const glm::vec3 &a, const glm::vec3 &z, float px, float minWorld)
+{
+	const float dist = glm::length(s_camPos - (a + z) * 0.5f);
+	return std::max(minWorld, px * dist * 0.00105f);
+}
+
+/// coreW/glowW: halbe Breite in Bildpunkten
+void drawRedLaser(const glm::vec3 &a, const glm::vec3 &z, float coreW, int coreA, float glowW, int glowA, const glm::mat4 &viewMatrix)
+{
+	drawRibbon(s_glow, a, z, pxWidth(a, z, glowW, 1.f), LASER_RED, glowA, viewMatrix, 0.f);
+	drawRibbon(s_core, a, z, pxWidth(a, z, coreW, 0.3f), mixWhite(LASER_RED, 0.2f), coreA, viewMatrix, 0.5f);
+}
+
+/// waagerechter Ring (Funksignal) aus kurzen Laser-Stuecken
+void drawRing(const glm::vec3 &c, float radius, float w, PIELIGHT colour, int alpha, const glm::mat4 &viewMatrix)
+{
+	if (alpha <= 0 || radius < 0.5f) { return; }
+	const int n = radius < 12.f ? 10 : 16;
+	glm::vec3 prev = c + glm::vec3(radius, 0.f, 0.f);
+	for (int i = 1; i <= n; ++i)
+	{
+		const float ang = 6.2831853f * static_cast<float>(i) / static_cast<float>(n);
+		const glm::vec3 cur = c + glm::vec3(std::cos(ang) * radius, 0.f, std::sin(ang) * radius);
+		drawRibbon(s_core, prev, cur, pxWidth(prev, cur, w, 0.3f), colour, alpha, viewMatrix, 0.5f);
+		prev = cur;
+	}
+}
+
+struct TipRec { glm::vec3 p; uint32_t time; };
+std::unordered_map<uint32_t, TipRec> s_tips;
+
+/// Ende des Verbindungslasers an einer Einheit: ihre Antennenspitze (falls im letzten Bild gezeichnet), sonst etwas ueber ihr
+glm::vec3 linkPoint(const DROID *d)
+{
+	auto it = s_tips.find(d->id);
+	if (it != s_tips.end() && graphicsTime - it->second.time <= 150u) { return it->second.p; }
+	return toRender(d->pos + Vector3i(0, 0, d->isCyborg() || d->droidType == DROID_PERSON ? 14 : 22));
+}
+
+void drawCommandLinks(const glm::mat4 &viewMatrix)
+{
+	// (Wunsch 06.12. 14:44 "die Verbindung eines Commanders mit seinen Einheiten mit einem superduennen schwachen roten Laser
+	// visualisieren ... und eine schwache, duenne, weniger sichtbare Version zwischen den einzelnen Einheiten ... von der Antenne leicht
+	// sichtbar Signale"): fuer eigene und verbuendete Kommandeure. Jede Verbindung traegt alle paar Sekunden ein Datenpaket (heller Punkt mit
+	// kurzem Schweif) vom Kommandeur zur Einheit; kommt es an, geht von ihrer Antenne ein kleiner roter Funkring aus. Der Kommandeur sendet
+	// langsame Ringe. Gewaehlt (Kommandeur oder ein Mitglied): kraeftiger. Nur Anzeige.
+	if (selectedPlayer >= MAX_PLAYERS) { return; }
+	const modlayer::Layer view = modlayer::current();
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		if (p != selectedPlayer && !aiCheckAlliances(p, selectedPlayer)) { continue; }
+		for (const DROID *c : gameWorld.objects.droids[p])
+		{
+			if (c->died || c->droidType != DROID_COMMAND || c->psGroup == nullptr || c->psGroup->type != GT_COMMAND || c->psGroup->psCommander != c) { continue; }
+			if (!c->visibleForLocalDisplay() || modlayer::layerOf(c) != view) { continue; }
+			std::vector<const DROID *> mem;
+			bool sel = c->selected;
+			for (const DROID *m : c->psGroup->psList)
+			{
+				if (m == nullptr || m == c || m->died || modlayer::layerOf(m) != view) { continue; }
+				if (iHypot((m->pos - c->pos).xy()) > 40 * TILE_UNITS) { continue; }
+				mem.push_back(m);
+				sel = sel || m->selected;
+				if (mem.size() >= 64) { break; }
+			}
+			const float boost = sel ? 1.9f : 1.f;
+			const glm::vec3 src = toRender(c->pos + Vector3i(0, 0, 40));
+			// Kommandeur: langsame Funkringe
+			{
+				const float u = static_cast<float>((graphicsTime + c->id * 331u) % 2600u) / 2600.f;
+				drawRing(src, 5.f + u * 40.f, 0.9f, LASER_RED, static_cast<int>(80.f * boost * (1.f - u)), viewMatrix);
+				drawSpark(src, 2.6f, mixWhite(LASER_RED, 0.3f), static_cast<int>(150.f * boost), viewMatrix);
+			}
+			for (const DROID *m : mem)
+			{
+				const glm::vec3 dst = linkPoint(m);
+				drawRedLaser(src, dst, 0.9f, static_cast<int>(85.f * boost), 3.5f, static_cast<int>(18.f * boost), viewMatrix);
+				// Datenpaket: Phase 0..0.6 unterwegs, 0.6..0.85 Funkring an der Antenne
+				const unsigned period = 3000u + (m->id * 2654435761u >> 20) % 1600u;
+				const float u = static_cast<float>((graphicsTime + m->id * 977u) % period) / static_cast<float>(period);
+				if (u < 0.6f)
+				{
+					const float t = u / 0.6f;
+					const glm::vec3 head = src + (dst - src) * t;
+					const glm::vec3 tail = src + (dst - src) * std::max(0.f, t - 0.07f);
+					drawRibbon(s_core, tail, head, pxWidth(tail, head, 1.4f, 0.5f), mixWhite(LASER_RED, 0.4f), static_cast<int>(170.f * boost), viewMatrix, 1.f);
+					drawSpark(head, 2.2f, mixWhite(LASER_RED, 0.5f), static_cast<int>(210.f * boost), viewMatrix);
+				}
+				else if (u < 0.85f)
+				{
+					const float k = (u - 0.6f) / 0.25f;
+					drawRing(dst, 2.f + k * 14.f, 0.9f, LASER_RED, static_cast<int>(150.f * boost * (1.f - k)), viewMatrix);
+					drawSpark(dst, 2.5f * (1.f - k) + 0.8f, mixWhite(LASER_RED, 0.4f), static_cast<int>(200.f * boost * (1.f - k)), viewMatrix);
+				}
+			}
+			// zwischen den Einheiten: jede mit ihrem naechsten Nachbarn, noch schwaecher und duenner
+			std::unordered_set<uint64_t> done;
+			for (size_t i = 0; i < mem.size(); ++i)
+			{
+				size_t best = i;
+				int64_t bestD = INT64_MAX;
+				for (size_t j = 0; j < mem.size(); ++j)
+				{
+					if (j == i) { continue; }
+					const Vector2i dd = (mem[j]->pos - mem[i]->pos).xy();
+					const int64_t d2 = int64_t(dd.x) * dd.x + int64_t(dd.y) * dd.y;
+					if (d2 < bestD) { bestD = d2; best = j; }
+				}
+				if (best == i || bestD > int64_t(12 * TILE_UNITS) * (12 * TILE_UNITS)) { continue; }
+				const uint32_t lo = std::min(mem[i]->id, mem[best]->id), hi = std::max(mem[i]->id, mem[best]->id);
+				if (!done.insert((uint64_t(lo) << 32) | hi).second) { continue; }
+				const glm::vec3 pa = linkPoint(mem[i]), pb = linkPoint(mem[best]);
+				drawRibbon(s_core, pa, pb, pxWidth(pa, pb, 0.7f, 0.25f), LASER_RED, static_cast<int>(34.f * boost), viewMatrix, 0.f);
+			}
+		}
+	}
+	if (s_tips.size() > 4096) { s_tips.clear(); }
+}
+
 void drawDesignators(const glm::mat4 &viewMatrix)
 {
-	// (Nutzer 03.12. 18:10 "der Commander soll so einen Ziellaser bekommen, der so flimmerig aussieht") - Kommandanten zeigen ihr Ziel
-	// mit einem duennen flimmernden gruenen Ziellaser (nur Anzeige)
+	// (Nutzer 03.12. 18:10) Kommandanten zeigen ihr Ziel mit einem Ziellaser - (06.12. 14:44 "den WZ-Strahl durch so einen roten Ziellaser
+	// ersetzen") jetzt rot wie im WZ-Briefing: haarduenner ruhiger Strahl, roter Leuchtfleck auf dem Ziel (nur Anzeige)
 	if (!beamReady()) { return; }
 	const modlayer::Layer view = modlayer::current();
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
@@ -403,15 +529,20 @@ void drawDesignators(const glm::mat4 &viewMatrix)
 			if (t == nullptr && (d->order.type == DORDER_ATTACK || d->order.type == DORDER_ATTACKTARGET)) { t = d->order.psObj; }
 			if (t == nullptr || t->died || modlayer::layerOf(t) != view) { continue; }
 			const Vector3i a = d->pos + Vector3i(0, 0, 34), z = t->pos + Vector3i(0, 0, 20);
-			drawFlickerBeam(toRender(a), toRender(z), 2.f, pal_RGBA(70, 255, 80, 255), 0.85f, d->id * 7u, viewMatrix, false);
+			const float pulse = 0.85f + 0.15f * std::sin(static_cast<float>(graphicsTime % 6283u) * 0.006f + static_cast<float>(d->id));
+			drawRedLaser(toRender(a), toRender(z), 1.2f, 220, 4.5f, static_cast<int>(48.f * pulse), viewMatrix);
+			drawSpark(toRender(a), 2.5f, mixWhite(LASER_RED, 0.3f), 170, viewMatrix);
+			drawSpark(toRender(z), 8.f * pulse, mixWhite(LASER_RED, 0.25f), 200, viewMatrix);   // Leuchtfleck auf dem Ziel
+			drawSpark(toRender(z), 20.f, LASER_RED, static_cast<int>(70.f * pulse), viewMatrix);
 			LIGHT lt;
 			lt.position = Vector3i(z.x, z.z + 10, z.y);
-			lt.range = 160;
-			lt.colour = pal_RGBA(70, 255, 80, 255);
-			lt.intensity = 1.4f;
+			lt.range = 150;
+			lt.colour = LASER_RED;
+			lt.intensity = 1.3f;
 			getCurrentLightingData().lights.push_back(lt);
 		}
 	}
+	drawCommandLinks(viewMatrix);
 }
 
 void drawTractor(const glm::vec3 &top, const glm::vec3 &bottom, float radius, float k, uint32_t key, const glm::mat4 &viewMatrix)
@@ -435,5 +566,11 @@ void drawTractor(const glm::vec3 &top, const glm::vec3 &bottom, float radius, fl
 void reset()
 {
 	s_beams.clear();
+	s_tips.clear();
+}
+
+void noteAntennaTip(uint32_t droidId, const glm::vec3 &renderPos)
+{
+	s_tips[droidId] = TipRec { renderPos, graphicsTime };
 }
 }
