@@ -1128,6 +1128,7 @@ namespace gfx_api
 		glm::vec4 bloomParams;       // xy = 1 / bloom level 0 size, z = tent radius, w = bloom strength (0 = no bloom)
 		glm::vec4 hazeParams;        // MOD (06.12.) Hitzeflimmern: x = Zeit s, y = Anzahl Stellen, z = Staerke, w = Seitenverhaeltnis
 		glm::vec4 hazeSources[16];   // u, v (wie texCoords), Radius (in v), Staerke
+		glm::vec4 gradeParams;       // MOD (06.12.) Farbabstimmung: Saettigung, Kontrast, Waerme, an
 	};
 
 	using SceneTonemapPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,

@@ -10,6 +10,7 @@ layout(std140, set = 0, binding = 0) uniform cbuffer {
 	vec4 bloomParams;       // xy = 1 / bloom level 0 size, z = tent radius, w = bloom strength (0 = no bloom)
 	vec4 hazeParams;        // MOD: Hitzeflimmern - x Zeit (s), y Anzahl, z Staerke, w Seitenverhaeltnis
 	vec4 hazeSources[16];   // u, v, Radius (in v), Staerke
+	vec4 gradeParams;       // MOD: Farbabstimmung - x Saettigung, y Kontrast, z Waerme (-1..1), w an
 };
 
 layout(set = 1, binding = 0) uniform sampler2D sceneTexture;
@@ -58,6 +59,20 @@ void main()
 	}
 
 	vec3 result = tonemapShoulder(scene.rgb, tonemapKnee);
+	// MOD (06.12., wie die C&C3-Farbtabellen): leichte Farbabstimmung je Gelaende - Saettigung, sanfte S-Kurve, Schatten/Lichter getoent
+	if (gradeParams.w > 0.5)
+	{
+		vec3 c = clamp(result, vec3(0.0), vec3(1.0));
+		float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+		c = mix(vec3(l), c, gradeParams.x);
+		vec3 s = c * c * (3.0 - 2.0 * c);
+		c = mix(c, s, gradeParams.y);
+		float warm = gradeParams.z;
+		vec3 shadowTint = vec3(1.0 - 0.025 * warm, 1.0, 1.0 + 0.035 * warm);
+		vec3 lightTint = vec3(1.0 + 0.035 * warm, 1.0 + 0.008 * warm, 1.0 - 0.035 * warm);
+		c *= mix(shadowTint, lightTint, smoothstep(0.15, 0.85, l));
+		result = mix(result, c, step(result, vec3(1.0)));   // Werte ueber 1 (HDR-Rest) unveraendert lassen
+	}
 	if (encodeOutput > 0.5)
 	{
 		// Linear lighting is on, so encode the scene for display
