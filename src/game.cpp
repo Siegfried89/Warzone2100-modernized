@@ -5875,6 +5875,8 @@ static bool loadSaveDroid(const char *pFileName, GameWorld& world, PerPlayerDroi
 		psDroid->kills = ini.value("kills", 0).toInt();
 		psDroid->secondaryOrder = ini.value("secondaryOrder", psDroid->secondaryOrder).toInt();
 		psDroid->secondaryOrderPending = psDroid->secondaryOrder;
+		psDroid->modGroupRetreat = static_cast<uint8_t>(std::clamp(ini.value("modGroupRetreat", 0).toInt(), 0, 3));   // MOD (06.12.)
+		psDroid->modGroupPeak = static_cast<uint16_t>(std::clamp(ini.value("modGroupPeak", 0).toInt(), 0, 65535));
 		const int action = ini.value("action", DACTION_NONE).toInt();
 		psDroid->action = validDroidAction(action) ? (DROID_ACTION)action : DACTION_NONE;
 		psDroid->actionPos = ini.vector2i("action/pos");
@@ -6156,6 +6158,8 @@ static nlohmann::json writeDroid(const DROID *psCurr, bool onMission, int &count
 		droidObj["timeLastHit"] = psCurr->timeLastHit;
 	}
 	droidObj["secondaryOrder"] = psCurr->secondaryOrder;
+	if (psCurr->modGroupRetreat != 0) { droidObj["modGroupRetreat"] = psCurr->modGroupRetreat; }   // MOD (06.12.)
+	if (psCurr->modGroupPeak != 0) { droidObj["modGroupPeak"] = psCurr->modGroupPeak; }
 	droidObj["action"] = psCurr->action;
 	droidObj["actionString"] = getDroidActionName(psCurr->action); // future-proofing
 	droidObj["action/pos"] = psCurr->actionPos;

@@ -48,6 +48,7 @@
 #include "../power.h"
 #include "../design.h"
 #include "../droid.h"
+#include "../cmddroid.h"   // MOD (06.12.): Commander der Strike Force
 #include "../fpath.h"
 #include "../game_world.h"
 #include "../map.h"
@@ -3113,6 +3114,7 @@ void spawnArmyUnits(const Army &a, unsigned player, Vector2i c = Vector2i(-1, -1
 	const int trucks = crewTruck != nullptr ? std::clamp(2 + a.size, 3, 6) : 0;
 	const int n = armyUnits(a) + trucks;
 	int placed = 0, ring = 3;
+	std::vector<DROID *> fighters;   // (06.12.) fuer den Commander
 	const bool oldMulti = bMultiMessages;
 	bMultiMessages = false;
 	for (int k = 0; placed < n && ring < 18; ++k)
@@ -3133,8 +3135,32 @@ void spawnArmyUnits(const Army &a, unsigned player, Vector2i c = Vector2i(-1, -1
 			if (!modcqunits::buildTemplate(dsg, tmpl) || !intValidTemplate(&tmpl, tmpl.name.toUtf8().c_str(), false, static_cast<int>(player))) { ++placed; continue; }
 		}
 		DROID *d = buildDroid(gameWorld, &tmpl, static_cast<UDWORD>(world_coord(tx) + TILE_UNITS / 2), static_cast<UDWORD>(world_coord(ty) + TILE_UNITS / 2), player, false, nullptr, Rotation(static_cast<uint16_t>(iAtan2(tx - c.x, ty - c.y)), 0, 0));
-		if (d != nullptr) { addDroid(d, gameWorld.objects.droids); }
+		if (d != nullptr) { addDroid(d, gameWorld.objects.droids); if (placed >= trucks) { fighters.push_back(d); } }
 		++placed;
+	}
+	// (Nutzer 06.12. 14:04 "jede Strikeforce soll einen Commander als Leader haben"): Commander-Turm auf dem Rumpf/Antrieb des ersten
+	// Entwurfs, die Kampfeinheiten in seiner Gruppe (so viele er fuehren kann); Gruppenrueckzug nach 50 % Verlusten (im Commander-Menue
+	// umstellbar: Sieg oder Tod, 75/50/25 %)
+	const int brain = getCompFromName(COMP_BRAIN, WzString::fromUtf8("CommandBrain01"));
+	DROID_TEMPLATE cmdT;
+	if (brain >= 0 && !fighters.empty() && modcqunits::buildTemplate(*list[0], cmdT))
+	{
+		cmdT.asParts[COMP_BRAIN] = static_cast<uint16_t>(brain);
+		cmdT.numWeaps = 0;
+		for (auto &w : cmdT.asWeaps) { w = 0; }
+		cmdT.asParts[COMP_SENSOR] = 0; cmdT.asParts[COMP_ECM] = 0; cmdT.asParts[COMP_REPAIRUNIT] = 0; cmdT.asParts[COMP_CONSTRUCT] = 0;
+		cmdT.modSlots = ModSlots();
+		cmdT.droidType = DROID_COMMAND;
+		cmdT.name = WzString::fromUtf8(_("Commander"));
+		const Vector2i at = map_coord(fighters.front()->pos.xy());
+		DROID *cmd = buildDroid(gameWorld, &cmdT, static_cast<UDWORD>(world_coord(at.x) + TILE_UNITS / 2), static_cast<UDWORD>(world_coord(at.y) + TILE_UNITS / 2) + TILE_UNITS,
+		                        player, false, nullptr, fighters.front()->rot);
+		if (cmd != nullptr)
+		{
+			addDroid(cmd, gameWorld.objects.droids);
+			cmd->modGroupRetreat = 2;   // 50 %
+			for (DROID *f : fighters) { if (!cmdDroidAddDroid(cmd, f)) { break; } }
+		}
 	}
 	bMultiMessages = oldMulti;
 	debug(LOG_INFO, "Eroberungskarte: %s mit %d Einheiten in der Schlacht aufgestellt", armyName(a).c_str(), n);

@@ -25,6 +25,8 @@
  */
 
 #include <string.h>
+#include <algorithm>
+#include <vector>
 #include "lib/framework/frame.h"
 #include "objects.h"
 #include "cmddroiddef.h"
@@ -74,6 +76,32 @@ void cmdDroidUpdate()
 		{
 			ASSERT(i->type == OBJ_DROID, "Bad droid pointer! type=%u", i->type);
 			i = nullptr;
+		}
+	}
+	// MOD (Nutzer 06.12. 14:04 "nach einem einstellbaren Prozentsatz an Verlusten soll sich die Gruppe zurueckziehen - wie die Sieg-oder-Tod-
+	// Knoepfe, aber fuer das Commander-Menue"): je Commander die groesste Gruppenstaerke merken; sind so viele Einheiten verloren, wie
+	// eingestellt, faehrt die ganze Gruppe samt Commander zur Basis zurueck (danach wird neu gezaehlt). Spielzustand, auf allen Rechnern gleich.
+	static const unsigned lossPct[4] = { 101, 75, 50, 25 };
+	for (unsigned player = 0; player < MAX_PLAYERS; ++player)
+	{
+		for (DROID *psCmd : gameWorld.objects.droids[player])
+		{
+			if (psCmd == nullptr || psCmd->died || psCmd->droidType != DROID_COMMAND || psCmd->psGroup == nullptr) { continue; }
+			unsigned members = 0;
+			for (const DROID *d : psCmd->psGroup->psList) { if (d != nullptr && !d->died && d != psCmd) { ++members; } }
+			psCmd->modGroupPeak = static_cast<uint16_t>(std::max<unsigned>(psCmd->modGroupPeak, members));
+			if (psCmd->modGroupRetreat == 0 || psCmd->modGroupPeak < 2) { continue; }
+			const unsigned lost = psCmd->modGroupPeak - members;
+			if (lost * 100u < lossPct[std::min<unsigned>(psCmd->modGroupRetreat, 3u)] * psCmd->modGroupPeak) { continue; }
+			std::vector<DROID *> group;   // Kopie: ein Befehl kann die Einheit aus der Gruppe nehmen
+			for (DROID *d : psCmd->psGroup->psList) { if (d != nullptr && !d->died && d != psCmd) { group.push_back(d); } }
+			for (DROID *d : group) { orderDroid(d, DORDER_RTB, ModeImmediate); }
+			orderDroid(psCmd, DORDER_RTB, ModeImmediate);
+			psCmd->modGroupPeak = 0;   // neu zaehlen (sonst Rueckzug in jedem Schritt)
+			if (player == selectedPlayer)
+			{
+				addConsoleMessage(_("Commander: heavy losses - the group is retreating."), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+			}
 		}
 	}
 }

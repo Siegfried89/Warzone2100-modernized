@@ -45,7 +45,7 @@
 
 #define MAX_DISPLAYABLE_ORDERS 11	// Max number of displayable orders.
 #define MAX_ORDER_BUTS 5		// Max number of buttons for a given order.
-#define NUM_ORDERS 14			// Number of orders in OrderButtons list. (MOD: +Artillerie-Modus)
+#define NUM_ORDERS 15			// Number of orders in OrderButtons list. (MOD: +Artillerie-Modus, +(06.12.) Commander-Gruppenrueckzug)
 
 #define IDORDER_ATTACK_RANGE				8010
 #define IDORDER_REPAIR_LEVEL				8020
@@ -61,6 +61,7 @@
 #define IDORDER_CIRCLE						8120
 #define IDORDER_ACCREP						8130
 #define IDORDER_ARTILLERY					8140   // MOD
+#define IDORDER_GROUP_RETREAT				8150   // MOD (06.12.)
 
 enum ORDBUTTONTYPE
 {
@@ -163,6 +164,10 @@ enum
 	STR_DORD_CIRCLE,
 	STR_DORD_ACCREP,
 	STR_DORD_ARTY,   // MOD
+	STR_DORD_GRET_DIE,   // MOD (06.12.): Commander-Gruppenrueckzug
+	STR_DORD_GRET_75,
+	STR_DORD_GRET_50,
+	STR_DORD_GRET_25,
 };
 
 // return translated text
@@ -195,6 +200,10 @@ static const char *getDORDDescription(int id)
 	case STR_DORD_CIRCLE         : return _("Circle");
 	case STR_DORD_ACCREP		 : return _("Accept Retreating Units");
 	case STR_DORD_ARTY           : return _("Artillery Mode: raise the gun and fire in an arc (longer range, slower, less accurate)");   // MOD
+	case STR_DORD_GRET_DIE       : return _("Commander group: Do or Die!");   // MOD (06.12.)
+	case STR_DORD_GRET_75        : return _("Commander group: retreat after 75% losses");
+	case STR_DORD_GRET_50        : return _("Commander group: retreat after 50% losses");
+	case STR_DORD_GRET_25        : return _("Commander group: retreat after 25% losses");
 
 	default : return "";  // make compiler shut up
 	}
@@ -230,6 +239,21 @@ static ORDERBUTTONS OrderButtons[NUM_ORDERS] =
 		{IMAGE_DES_HILIGHT,		IMAGE_DES_HILIGHT,	IMAGE_DES_HILIGHT},
 		{STR_DORD_REPAIR3,	STR_DORD_REPAIR2,	STR_DORD_REPAIR1},
 		{DSS_REPLEV_NEVER,	DSS_REPLEV_HIGH,	DSS_REPLEV_LOW}
+	},
+	{
+		// MOD (Nutzer 06.12. 14:04 "wie die Sieg-oder-Tod-Knoepfe, aber fuer das Commander-Menue"): Rueckzug der ganzen Gruppe nach Verlusten
+		ORDBUTCLASS_NORMAL,
+		DSO_GROUP_RETREAT,
+		DSS_GRET_MASK,
+		ORD_BTYPE_RADIO,
+		ORD_JUSTIFY_CENTER | ORD_JUSTIFY_NEWLINE,
+		IDORDER_GROUP_RETREAT,
+		4, 0,
+		{IMAGE_ORD_REPAIR3UP,	IMAGE_ORD_REPAIR2UP,	IMAGE_ORD_REPAIR1UP,	IMAGE_ORD_GOTOHQUP},
+		{IMAGE_ORD_REPAIR3UP,	IMAGE_ORD_REPAIR2UP,	IMAGE_ORD_REPAIR1UP,	IMAGE_ORD_GOTOHQUP},
+		{IMAGE_DES_HILIGHT,		IMAGE_DES_HILIGHT,	IMAGE_DES_HILIGHT,	IMAGE_DES_HILIGHT},
+		{STR_DORD_GRET_DIE,	STR_DORD_GRET_75,	STR_DORD_GRET_50,	STR_DORD_GRET_25},
+		{DSS_GRET_DIE,	DSS_GRET_75,	DSS_GRET_50,	DSS_GRET_25}
 	},
 	{
 		ORDBUTCLASS_NORMAL,
