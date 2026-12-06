@@ -10,7 +10,8 @@
 #pragma once
 
 #include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
-#include <glm/fwd.hpp>
+#include <glm/glm.hpp>
+#include <cstdint>
 
 struct PROJECTILE;
 struct WEAPON_STATS;
@@ -28,4 +29,6 @@ void draw(const glm::mat4 &viewMatrix);
 /// (03.12.) Traktorstrahl des Lufttransports von top nach bottom (k = Staerke 0..1)
 void drawTractor(const glm::vec3 &top, const glm::vec3 &bottom, float radius, float k, uint32_t key, const glm::mat4 &viewMatrix);
 void reset();
+/// (Wunsch 06.12. 14:44) Antennenspitze einer Einheit im Commander-Verband in diesem Bild (Zeichenkoordinaten) - Ende des Verbindungslasers
+void noteAntennaTip(uint32_t droidId, const glm::vec3 &renderPos);
 }

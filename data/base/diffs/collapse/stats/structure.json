@@ -4,5 +4,25 @@
         "id": "A0CybPowerBox",
         "name": "Cyborg Power Box",
         "hitpoints": 200
+    },
+    "A0PowerGenerator": {
+        "width": 2,
+        "breadth": 2,
+        "structureModel": [
+            "modscav_gen.pie",
+            "modscav_gen.pie",
+            "modscav_gen.pie"
+        ]
+    },
+    "A0LightFactory": {
+        "width": 3,
+        "breadth": 3,
+        "structureModel": [
+            "modscav_fac.pie",
+            "modscav_fac.pie",
+            "modscav_fac.pie",
+            "modscav_fac.pie",
+            "modscav_fac.pie"
+        ]
     }
 }

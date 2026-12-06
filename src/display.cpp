@@ -1216,14 +1216,16 @@ void processMouseClickInput()
 	}
 	if (!isGamepadActiveInput() && rotateMouseKey.has_value() && mouseDrag(rotateMouseKey.value(), (UDWORD *)&rotX, (UDWORD *)&rotY) && !rotActive && !isRadarDragging() && !getRadarTrackingStatus())
 	{
-		rotationVerticalTracker->startTracking((UWORD)playerPos.r.x);
-		rotationHorizontalTracker->startTracking((UWORD)playerPos.r.y); // negative values caused problems with float conversion
+		// MOD (Nutzer 06.12. 15:18 "die Kamera hat noch immer Traegheit, aber nur wenn man mit der mittleren Maustaste dreht"): die Drehung
+		// folgt der Maus sofort (vorher Glaettung mit Tempo 10 = spuerbares Nachziehen)
+		rotationVerticalTracker->startTracking((UWORD)playerPos.r.x)->setSpeed(1000);
+		rotationHorizontalTracker->startTracking((UWORD)playerPos.r.y)->setSpeed(1000); // negative values caused problems with float conversion
 		rotActive = true;
 	}
 	if (!isGamepadActiveInput() && panMouseKey.has_value() && mouseDrag(panMouseKey.value(), (UDWORD *)&panMouseX, (UDWORD *)&panMouseY) && !rotActive && !panActive && !isRadarDragging() && !getRadarTrackingStatus())
 	{
-		panXTracker->startTracking(playerPos.p.x);
-		panZTracker->startTracking(playerPos.p.z);
+		panXTracker->startTracking(playerPos.p.x)->setSpeed(1000);   // MOD (06.12.): Schieben mit der Maustaste ebenfalls ohne Nachziehen
+		panZTracker->startTracking(playerPos.p.z)->setSpeed(1000);
 		panActive = true;
 	}
 

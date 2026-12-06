@@ -846,8 +846,10 @@ bool loadBodyStats(WzConfig &ini)
 			}
 			if (numStats == asPropulsionStats.size())
 			{
-				debug(LOG_FATAL, "Invalid propulsion name %s", keys[j].toUtf8().c_str());
-				return false;
+				// MOD (06.12.): Zusatzmodelle fuer Antriebe, die es nur mit dem lokalen Mod-Paket gibt (Werte-Diffs in base.wz), werden ohne
+				// Paket uebersprungen - vorher brach das Laden ab (Mod-Test ohne Paket: "Invalid propulsion name tracked01-Scav")
+				debug(LOG_INFO, "Body %s: propulsion %s not loaded - extra models skipped", list[i].toUtf8().c_str(), keys[j].toUtf8().c_str());
+				continue;
 			}
 			//allocate the left and right propulsion IMDs + movement and standing still animations
 			// NOTE: New base stats files + IMDs use a single combined model (in the "left" key) for both sides...

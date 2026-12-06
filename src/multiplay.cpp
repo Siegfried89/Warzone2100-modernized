@@ -2100,6 +2100,9 @@ const char *getPlayerColourName(int player)
 		N_("Autumn"),
 		N_("Desert camo"),
 		N_("No colour"),
+		// MOD (06.12.): klassische WZ-Farben 18..32 (ohne Pink)
+		N_("Green"), N_("Orange"), N_("Grey"), N_("Black"), N_("Red"), N_("Blue"), N_("Cyan"), N_("Yellow"), N_("Purple"), N_("White"),
+		N_("Bright blue"), N_("Neon green"), N_("Infrared"), N_("Ultraviolet"), N_("Brown"),
 	};
 	STATIC_ASSERT(MAX_PLAYERS <= ARRAY_SIZE(playerColors));
 

@@ -107,6 +107,8 @@ nlohmann::json fxJson(const Fx &f)
 	if (f.pulse > 0.001f) { e["pulse"] = f.pulse; e["hz"] = f.pulseHz; }
 	if (f.glass > 0.001f) { e["glass"] = f.glass; }
 	if (f.particles > 0) { e["particles"] = f.particles; e["prate"] = f.prate; }
+	if (f.crystal) { e["crystal"] = true; e["color"] = vec3(f.color); }
+	if (f.clear) { e["clear"] = true; e["color"] = vec3(f.color); }
 	return e;
 }
 
@@ -121,6 +123,8 @@ Fx fxFrom(const nlohmann::json &e)
 	f.glass = std::clamp(e.value("glass", 0.f), 0.f, 1.f);
 	f.particles = std::clamp(e.value("particles", 0), 0, 3);
 	f.prate = std::clamp(e.value("prate", 1.f), 0.25f, 4.f);
+	f.crystal = e.value("crystal", false);
+	f.clear = !f.crystal && e.value("clear", false);
 	return f;
 }
 
@@ -1510,8 +1514,12 @@ bool fxBegin(const Fx *fx, uint32_t timeMs)
 	const float wave = 0.5f + 0.5f * std::sin(t * fx->pulseHz * 6.2831853f);
 	const float inten = fx->glow * (1.f - fx->pulse * (1.f - wave));
 	auto ch = [](float v) { return static_cast<UBYTE>(std::clamp(v, 0.f, 1.f) * 255.f); };
+	// Kristall/Klarglas: Durchsicht ueber den Glas-Regler (+/-, Nutzer 06.12. 16:57), immer durchscheinend gezeichnet
+	const bool glassy = fx->crystal || fx->clear;
+	int glassAlpha = static_cast<int>((1.f - fx->glass * 0.85f) * 255.f);
+	if (glassy) { glassAlpha = std::min(glassAlpha, 250); }
 	pie_SetModelFx(pal_RGBA(ch(fx->color.r), ch(fx->color.g), ch(fx->color.b), 255), static_cast<int>(inten * 200.f),
-	               static_cast<int>((1.f - fx->glass * 0.85f) * 255.f));
+	               glassAlpha, fx->crystal ? 1 : (fx->clear ? 2 : 0));
 	return true;
 }
 

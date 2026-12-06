@@ -42,7 +42,7 @@ namespace
 constexpr size_t DOUBLE_LIT = 40;    // so viele Fahrzeuge (die naechsten zur Kamera) werfen zwei Lichtkegel
 constexpr size_t SINGLE_LIT = 60;    // die naechsten danach einen gemeinsamen
 constexpr float TILT = 0.16f;        // Kegel leicht nach unten (ca. 9 Grad)
-constexpr float BEAM_TILT = 0.07f;   // sichtbarer Lichtkegel: flacher (ca. 4 Grad), damit er erst ein Stueck vor dem Fahrzeug im Boden versinkt
+constexpr float BEAM_TILT = 0.04f;   // sichtbarer Lichtkegel: fast waagerecht (ca. 2 Grad) - verblasst, bevor er im Boden versinkt
 
 /// MOD (03.12. 20:32): Cyborgs mit Armen tragen zwei Mini-Scheinwerfer auf der Brust (wie die Space Marines)
 bool armsCyborg(const DROID *d)
@@ -210,11 +210,19 @@ void draw3D(const glm::mat4 &viewMatrix)
 			if (beam != nullptr)
 			{
 				const float len = std::clamp(halfW * 7.f + 60.f, 90.f, 400.f);
+				// (Nutzer 06.12. 16:26 "Scheinwerfer ist manchmal nicht komplett") der flache Faecher dreht sich um die Kegelachse zur Kamera:
+				// nie mehr von der Kante gesehen (vorher zwei feste, gekreuzte Faecher - je nach Blickwinkel war nur ein schmaler Streifen da)
+				const glm::vec3 axis = glm::normalize(glm::mat3(M) * glm::vec3(0.f, -std::sin(BEAM_TILT), -std::cos(BEAM_TILT)));
 				for (int s = 0; s < 2; ++s)
 				{
 					const float sx = s == 0 ? L.x : -L.x;
-					const glm::mat4 bm = M * glm::translate(glm::vec3(sx, L.y, L.z - 1.f)) * glm::rotate(-BEAM_TILT, glm::vec3(1.f, 0.f, 0.f))
-					                     * glm::scale(glm::vec3(len, len, len));
+					const glm::vec3 origin = glm::vec3(M * glm::vec4(sx, L.y, L.z - 1.f, 1.f));
+					const glm::vec3 toCam = cam - (origin + axis * (0.5f * len));
+					glm::vec3 side = glm::cross(axis, toCam);
+					if (glm::dot(side, side) < 1e-6f) { side = glm::mat3(M) * glm::vec3(1.f, 0.f, 0.f); }
+					side = glm::normalize(side);
+					const glm::vec3 up = glm::cross(side, axis);   // Faecher-Normale (zur Kamera)
+					const glm::mat4 bm = glm::translate(origin) * glm::mat4(glm::mat3(side, up * 0.05f, -axis)) * glm::scale(glm::vec3(len, len, len));
 					pie_Draw3DShape(beam, 0, 0, WZCOL_WHITE, pie_ADDITIVE, beamAlpha, bm, viewMatrix, 0.f, true);
 				}
 			}

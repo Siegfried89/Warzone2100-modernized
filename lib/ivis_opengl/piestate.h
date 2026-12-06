@@ -89,6 +89,7 @@ float pie_GetAdditiveCoreBoost();
 //render states
 RENDER_STATE getCurrentRenderState();
 const Vector3f& getDefaultSunPosition();
+const Vector3f& getUiSunPosition();   ///< MOD (06.12.): Licht fuer Knoepfe/Vorschauen (von vorn, wie WZ)
 
 int pie_GetMaxAntialiasing();
 

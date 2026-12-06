@@ -59,7 +59,7 @@ void pie_SetGlowLevelHook(PieGlowLevelHook hook);
 void pie_Draw3DButton(const iIMDShape *shape, PIELIGHT teamcolour, const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix);
 /// MOD (06.12., Hull-Forge-Effekte): folgende Modelle mit innerem Leuchten (glowAlpha 0..255 in glowColour) und/oder Durchsicht
 /// (glassAlpha 255 = undurchsichtig) zeichnen, bis pie_ClearModelFx
-void pie_SetModelFx(PIELIGHT glowColour, int glowAlpha, int glassAlpha);
+void pie_SetModelFx(PIELIGHT glowColour, int glowAlpha, int glassAlpha, int glassMode = 0);   ///< glassMode: 0 normal, 1 Kristall, 2 Klarglas
 void pie_ClearModelFx();
 
 void pie_GetResetCounts(size_t *pPieCount, size_t *pPolyCount);
