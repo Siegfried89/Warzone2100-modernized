@@ -39,13 +39,9 @@
         "modDisplayScale": 0.75
     },
     "A0PowerGenerator": {
-        "modDisplayScale": 0.75,
-        "width": 1,
-        "breadth": 1
+        "modDisplayScale": 0.75
     },
     "A0LightFactory": {
-        "modDisplayScale": 0.75,
-        "width": 2,
-        "breadth": 2
+        "modDisplayScale": 0.75
     }
 }

@@ -524,13 +524,229 @@ def antenna(h):
     return union(cyl(1.6, 0, 2.0, seg=12), revolve([(1.0, 2.0), (0.35, h)], seg=12))
 
 
+# ---------------------------------------------------------------- Spezialteile (Nutzer 06.12. 18:47 "auch solche Formen wie der
+# Ueberrollschutz vom Cockpit, die Satellitenschuessel, die ausgefallenen Komplettformen, der Bohrkopf mit Rillen")
+def transform(m, R, t=(0.0, 0.0, 0.0)):
+    """Netz drehen (3x3) und verschieben; Dreiecke behalten die Aussenseite (bei Spiegelung umdrehen)"""
+    R = np.asarray(R, float)
+    flip = np.linalg.det(R) < 0
+    out = Mesh()
+    for a, b, c, uv, ns in m.T:
+        pa, pb, pc = (tuple(R @ np.array(m.P[i]) + np.array(t)) for i in (a, b, c))
+        na, nb, nc = (tuple(R @ np.array(n)) for n in ns)
+        if flip:
+            out.tri(pa, pc, pb, (uv[0], uv[2], uv[1]), (na, nc, nb))
+        else:
+            out.tri(pa, pb, pc, uv, (na, nb, nc))
+    return out
+
+
+ROT_Y_TO_FRONT = [[1, 0, 0], [0, 0, 1], [0, -1, 0]]   # Achse y -> vorn (-z)
+
+
+def strut(p0, p1, r=0.8, sides=8):
+    """Strebe (Rohr) zwischen zwei Punkten, glatte Seiten, flache Enden"""
+    p0, p1 = np.asarray(p0, float), np.asarray(p1, float)
+    ax = p1 - p0
+    L = np.linalg.norm(ax)
+    if L < 1e-6:
+        return Mesh()
+    ax = ax / L
+    helper = np.array([0, 1, 0]) if abs(ax[1]) < 0.9 else np.array([1, 0, 0])
+    u = unit(np.cross(ax, helper))
+    v = np.cross(ax, u)
+    m = Mesh()
+    ring = [u * math.cos(2 * math.pi * k / sides) + v * math.sin(2 * math.pi * k / sides) for k in range(sides)]
+    for k in range(sides):
+        n0, n1 = ring[k], ring[(k + 1) % sides]
+        A, B = p0 + r * n0, p0 + r * n1
+        C, D = p1 + r * n1, p1 + r * n0
+        u0, u1 = 0.25 + 0.5 * k / sides, 0.25 + 0.5 * (k + 1) / sides
+        for tri, uvs, ns in (((A, B, C), ((u0, 0), (u1, 0), (u1, 1)), (n0, n1, n1)), ((A, C, D), ((u0, 0), (u1, 1), (u0, 1)), (n0, n1, n0))):
+            a_, b_, c_ = tri
+            if np.dot(np.cross(b_ - a_, c_ - a_), ns[0]) < 0:
+                b_, c_ = c_, b_
+                uvs = (uvs[0], uvs[2], uvs[1])
+                ns = (ns[0], ns[2], ns[1])
+            m.tri(a_, b_, c_, uvs, tuple(tuple(n) for n in ns))
+    flat_face(m, [p0 + r * n for n in ring], -ax)
+    flat_face(m, [p1 + r * n for n in ring], ax)
+    return m
+
+
+def roll_cage(w, d, h, arch=True):
+    """Ueberrollkaefig: Rahmen aus Rohren ueber w x d Noppen - Ecksaeulen, oberer Rahmen, X-Streben an den Seiten, Boegen oben"""
+    a, b = w * P / 2 - 0.8, d * P / 2 - 0.8
+    ti = 0.55   # oben eingezogen
+    top = [(-a * ti, h, -b * 0.7), (a * ti, h, -b * 0.7), (a * ti, h, b * 0.85), (-a * ti, h, b * 0.85)]
+    base = [(-a, 0.8, -b), (a, 0.8, -b), (a, 0.8, b), (-a, 0.8, b)]
+    mid = [((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2) for (x0, y0, z0), (x1, y1, z1) in zip(base, top)]
+    parts = []
+    for k in range(4):
+        parts.append(strut(base[k], top[k]))
+        parts.append(strut(base[k], base[(k + 1) % 4]))
+        parts.append(strut(top[k], top[(k + 1) % 4]))
+        # X-Streben je Seite
+        parts.append(strut(base[k], top[(k + 1) % 4], 0.6))
+        parts.append(strut(base[(k + 1) % 4], top[k], 0.6))
+    if arch:
+        N = 6
+        for z in (-b * 0.2, b * 0.4):
+            pts = [(a * ti * math.cos(math.pi * i / N), h + (h * 0.18) * math.sin(math.pi * i / N), z) for i in range(N + 1)]
+            for i in range(N):
+                parts.append(strut(pts[i], pts[i + 1], 0.6))
+    for q in mid:
+        parts.append(revolve([(1.2, q[1] - 0.8), (1.2, q[1] + 0.8)], seg=8, cx=q[0], cz=q[2]))   # Gelenk-Muffen
+    return union(*parts)
+
+
+def sat_dish(n, stand=True):
+    """Satellitenschuessel: hohle Schale (Innenseite gewoelbt nach oben), Mittelstab mit Empfaenger, kurzer Fuss"""
+    R = n * P / 2
+    D = R * 0.32
+    th = 0.9
+    N = 8
+    outer = [(R * k / N, D * (k / N) ** 2) for k in range(N + 1)]
+    inner = [(R * k / N, D * (k / N) ** 2 + th) for k in range(N, -1, -1)]
+    prof = [(0.0, 0.0)] + outer[1:] + [(R, D + th)] + inner[1:]
+    base = 3.2 if stand else 0.0
+    m = revolve([(r, y + base) for r, y in prof], seg=SEG, caps=False)
+    parts = [m, strut((0, base + th, 0), (0, base + D * 1.7, 0), 0.6, 8), revolve([(1.6, base + D * 1.7), (1.0, base + D * 1.7 + 2.0), (0.0, base + D * 1.7 + 2.2)], seg=12)]
+    if stand:
+        parts.append(revolve([(2.0, 0.0), (2.0, 1.2), (1.2, 1.6), (1.2, base)], seg=16))
+    return union(*parts)
+
+
+def drill(rb, L, grooves=3, turns=1.6):
+    """Bohrkopf mit Rillen: Kegel mit schraubenfoermigen Rillen, Spitze nach vorn (-z), hinten flacher Anschluss"""
+    rows, cols = 26, 36
+    m = Mesh()
+    def radius(y, th):
+        f = y / L
+        r0 = rb * (1 - f) ** 0.85 + 0.25 * (1 - f)
+        g = 0.5 + 0.5 * math.cos(grooves * th - 2 * math.pi * turns * f)
+        return max(0.05, r0 * (1 - 0.22 * g ** 3))
+    def pt(i, j):
+        y = L * i / rows
+        th = 2 * math.pi * j / cols
+        r = radius(y, th) if i < rows else 0.0
+        return np.array((r * math.cos(th), y, r * math.sin(th)))
+    G = [[pt(i, j) for j in range(cols + 1)] for i in range(rows + 1)]
+    def nrm(i, j):
+        i0, i1 = max(0, i - 1), min(rows, i + 1)
+        j0, j1 = (j - 1) % cols, (j + 1) % cols
+        du = G[i][j1] - G[i][j0]
+        dv = G[i1][j] - G[i0][j]
+        n = unit(np.cross(du, dv))
+        radial = np.array((G[i][j][0], 0, G[i][j][2]))
+        if np.dot(n, radial) + n[1] * 0.0 < 0:
+            n = -n
+        return tuple(n)
+    for i in range(rows):
+        for j in range(cols):
+            A, B, C, D = G[i][j], G[i][j + 1], G[i + 1][j + 1], G[i + 1][j]
+            nA, nB, nC, nD = nrm(i, j), nrm(i, (j + 1) % cols), nrm(i + 1, (j + 1) % cols), nrm(i + 1, j)
+            u0, u1, v0, v1 = 0.25 + 0.5 * j / cols, 0.25 + 0.5 * (j + 1) / cols, i / rows, (i + 1) / rows
+            for tri, uvs, ns in (((A, B, C), ((u0, v0), (u1, v0), (u1, v1)), (nA, nB, nC)), ((A, C, D), ((u0, v0), (u1, v1), (u0, v1)), (nA, nC, nD))):
+                a_, b_, c_ = tri
+                if np.linalg.norm(np.cross(b_ - a_, c_ - a_)) < 1e-9:
+                    continue
+                if np.dot(np.cross(b_ - a_, c_ - a_), ns[0]) < 0:
+                    b_, c_ = c_, b_
+                    uvs = (uvs[0], uvs[2], uvs[1])
+                    ns = (ns[0], ns[2], ns[1])
+                m.tri(a_, b_, c_, uvs, ns)
+    flat_face(m, [G[0][j] for j in range(cols)], (0, -1, 0))
+    m = union(m, revolve([(rb * 0.55, -3.2), (rb * 0.55, 0.0)], seg=16))   # Anschluss hinten
+    return transform(m, ROT_Y_TO_FRONT, (0, rb, 0))
+
+
+def hose(n, r=1.6, ribs=True):
+    """Schlauch/Wellrohr gerade (Laenge n Noppen, quer entlang x)"""
+    L = n * P
+    k = int(L / 1.6)
+    prof = []
+    for i in range(k * 2 + 1):
+        y = L * i / (k * 2)
+        prof.append(((r if i % 2 == 0 else r * 0.82) if ribs else r, y))
+    m = revolve(prof, seg=12)
+    return transform(m, [[0, 1, 0], [1, 0, 0], [0, 0, 1]], (-L / 2, r, 0))
+
+
+def gear(teeth, thick=3.6):
+    """Zahnrad: Grundscheibe + Zaehne (je ein konvexes Prisma)"""
+    R = teeth * 0.5   # Teilkreis wie bei Technik-Zahnraedern (8 Zaehne ~ 1 Noppe)
+    root = R - 0.6
+    parts = [revolve([(root, 0), (root, thick)], seg=max(16, teeth * 2))]
+    for k in range(teeth):
+        a = 2 * math.pi * k / teeth
+        da = math.pi / teeth * 0.55
+        pts = []
+        for rr, aa in ((root - 0.2, a - da), (root - 0.2, a + da), (R + 0.6, a + da * 0.55), (R + 0.6, a - da * 0.55)):
+            for y in (0, thick):
+                pts.append((rr * math.cos(aa), y, rr * math.sin(aa)))
+        parts.append(hull(pts))
+    m = union(*parts)
+    return transform(m, [[0, 1, 0], [1, 0, 0], [0, 0, 1]], (-thick / 2, R + 0.6, 0))   # steht hochkant (Achse x)
+
+
+def headlight():
+    """Scheinwerfer-Stein 1x1: Wuerfel mit runder Linse vorn"""
+    return union(brick(1, 1, H), transform(revolve([(2.6, 0.0), (2.6, 0.9), (2.0, 1.4)], seg=16), ROT_Y_TO_FRONT, (0, H / 2, -P / 2)))
+
+
+def exhaust(h):
+    """Auspuffrohr senkrecht mit Trichter oben"""
+    return revolve([(1.6, 0.0), (1.6, h - 3.0), (2.4, h), (1.9, h), (1.2, h - 2.0)], seg=12, caps=True)
+
+
+def canopy(w, d, h):
+    """Cockpit-Haube: halbe Kapsel (fuer Glas/Kristall), vorn rund"""
+    a, b = w * P / 2, d * P / 2
+    # Kapsel: hinten senkrecht (z = +b), nach vorn gerundet (Viertelellipse ueber die Tiefe)
+    pts = []
+    for i in range(10):
+        t = math.pi / 2 * i / 9
+        z = b - 2 * b * math.sin(t)
+        s = math.cos(t * 0.999) ** 0.5
+        for j in range(13):
+            u = math.pi * j / 12
+            pts.append((a * math.cos(u) * s, h * math.sin(u) * s, z))
+            pts.append((a * math.cos(u) * s, 0.0, z))
+    return hull(pts)
+
+
+def propeller(n, blades=3):
+    """Propeller: Nabe + flache, verdrehte Blaetter (Achse vorn)"""
+    R = n * P / 2
+    parts = [revolve([(1.4, 0.0), (1.4, 2.4), (0.6, 3.2), (0.0, 3.3)], seg=12)]
+    for k in range(blades):
+        a = 2 * math.pi * k / blades
+        ca, sa = math.cos(a), math.sin(a)
+        pts = []
+        for rr, wd, tw in ((1.0, 2.2, 0.5), (R, 1.2, 0.15)):
+            for side in (-1, 1):
+                for th in (0.0, 0.7):
+                    lx = rr
+                    lz = side * wd / 2
+                    ly = 1.2 + th + side * tw * wd
+                    pts.append((lx * ca - lz * sa, ly, lx * sa + lz * ca))
+        parts.append(hull(pts))
+    m = union(*parts)
+    return transform(m, ROT_Y_TO_FRONT, (0, R, 0))
+
+
+def turntable(n):
+    return union(revolve([(n * P / 2, 0), (n * P / 2, PL)], seg=SEG), revolve([(n * P / 2 - 1.0, PL), (n * P / 2 - 1.0, 2 * PL)], seg=SEG))
+
+
 # ---------------------------------------------------------------- Katalog
 CATS = [
     # Kennung, Gruppe (Anzeige)
     ("St", "Steine"), ("Ho", "Hohe Steine"), ("Pl", "Platten"), ("Gr", "Grundplatten"), ("Sc", "Schraegen"), ("Si", "Steile Schraegen"),
     ("Um", "Umgekehrte Schraegen"), ("Fi", "Firste und Ecken"), ("Gb", "Gebogene Schraegen"), ("Ke", "Keile"), ("Bo", "Boegen"),
     ("Ru", "Runde Teile"), ("Ko", "Kegel und Kuppeln"), ("Pa", "Paneele"), ("Fe", "Fenster und Tueren"), ("Za", "Zaeune und Gitter"),
-    ("Sa", "Saeulen und Stangen"), ("Te", "Technik-Balken"), ("Wi", "Winkel und Ecken"), ("Ra", "Raeder"),
+    ("Sa", "Saeulen und Stangen"), ("Te", "Technik-Balken"), ("Wi", "Winkel und Ecken"), ("Ra", "Raeder"), ("Sp", "Spezialteile"),
 ]
 ITEMS = []
 
@@ -659,6 +875,31 @@ def catalog():
     add("Wi", "Eckstein 4x4", corner_l(4, H), "wies4")
     for rad, wd, name in [(1.0, 1.0, "klein"), (1.6, 1.5, "mittel"), (2.4, 2.0, "groß"), (3.4, 2.5, "sehr groß"), (5.0, 3.0, "Traktor")]:
         add("Ra", "Rad %s" % name, tyre(rad, wd), "rara_%d" % int(rad * 10))
+    for t in (8, 16, 24, 40):
+        add("Ra", "Zahnrad %d Zähne" % t, gear(t), "razr%d" % t)
+    add("Ra", "Drehkranz 4x4", turntable(4), "radk4")
+    add("Ra", "Drehkranz 6x6", turntable(6), "radk6")
+    # Spezialteile (Nutzer 06.12. 18:47)
+    add("Sp", "Überrollkäfig 4x4", roll_cage(4, 4, 3 * H), "spuk4x4")
+    add("Sp", "Überrollkäfig 4x6", roll_cage(4, 6, 3 * H), "spuk4x6")
+    add("Sp", "Überrollkäfig 6x6", roll_cage(6, 6, 4 * H), "spuk6x6")
+    add("Sp", "Überrollbügel 4x2", roll_cage(4, 2, 2 * H, arch=False), "spub4x2")
+    for n in (4, 6, 8):
+        add("Sp", "Satellitenschüssel %dx%d" % (n, n), sat_dish(n), "spsat%d" % n)
+    add("Sp", "Radarschüssel 10x10", sat_dish(10, stand=False), "spsat10")
+    for rb, L, name in [(1.0 * P, 3 * H, "2x2"), (1.5 * P, 4 * H, "3x3"), (2.0 * P, 6 * H, "4x4")]:
+        add("Sp", "Bohrkopf %s" % name, drill(rb, L), "spbk%s" % name.replace("x", "_"))
+    for n in (4, 8, 12):
+        add("Sp", "Wellschlauch %d" % n, hose(n), "spws%d" % n)
+    add("Sp", "Rohr 8", hose(8, ribs=False), "sprr8")
+    add("Sp", "Scheinwerfer 1x1", headlight(), "spsw1")
+    add("Sp", "Auspuff 1x1x3", exhaust(3 * H), "spap3")
+    add("Sp", "Auspuff 1x1x5", exhaust(5 * H), "spap5")
+    add("Sp", "Cockpit-Haube 4x4", canopy(4, 4, 2 * H), "spch4x4")
+    add("Sp", "Cockpit-Haube 4x6", canopy(4, 6, 2 * H), "spch4x6")
+    add("Sp", "Cockpit-Haube 6x8", canopy(6, 8, 3 * H), "spch6x8")
+    add("Sp", "Propeller 6", propeller(6), "sppr6")
+    add("Sp", "Propeller 10", propeller(10), "sppr10")
 
 
 # ---------------------------------------------------------------- Ausgabe

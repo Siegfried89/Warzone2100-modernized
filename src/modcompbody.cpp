@@ -482,7 +482,7 @@ void classify(BodyInfo &b, const std::string &cls, const std::string &model)
 			{ "Si", "Steile Schr\xC3\xA4gen" }, { "Um", "Umgekehrte Schr\xC3\xA4gen" }, { "Fi", "Firste und Ecken" }, { "Gb", "Gebogene Schr\xC3\xA4gen" },
 			{ "Ke", "Keile" }, { "Bo", "B\xC3\xB6gen" }, { "Ru", "Runde Teile" }, { "Ko", "Kegel und Kuppeln" }, { "Pa", "Paneele" },
 			{ "Fe", "Fenster und T\xC3\xBCren" }, { "Za", "Z\xC3\xA4une und Gitter" }, { "Sa", "S\xC3\xA4ulen und Stangen" }, { "Te", "Technik-Balken" },
-			{ "Wi", "Winkel und Ecken" }, { "Ra", "R\xC3\xA4" "der" },
+			{ "Wi", "Winkel und Ecken" }, { "Ra", "R\xC3\xA4" "der" }, { "Sp", "Spezialteile" },
 		};
 		b.source = "Bausteine"; b.sourceRank = 1; b.group = "Bausteine"; b.groupRank = 99;
 		const std::string code = id.substr(8, 2);
