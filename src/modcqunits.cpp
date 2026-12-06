@@ -125,6 +125,9 @@ const char *const PROPOSALS[] = {
 	"Cyb-Hvy-HPV", "Cyb-Rocket-GROUND", "Cyb-Hvy-RailGunner", "Cyb-Hvy-PulseLsr", "MP-Cyb-Needle-GRD", "Cyb-Laser1-GROUND", "MP-Cyb-ATmiss-GRD",
 	"Cyb-Hvy-TK",
 	// Schuetzenpanzer / Transportpanzer / Panzer
+	// (Wunsch 06.12. "halbwegs realistisch: Underbody-Ketten/Raeder, Zwillings-MG -> BMP/BTR/APC; Python + Underbody-Kette + leichte/mittlere
+	// Kanone = Schuetzenpanzer"): eigene Vorlagen in data/base/diffs/collapse/stats/templates.json (mit Unterboden-Antrieb, siehe loadDesigns)
+	"CQ-APC-TwinMG-Trk", "CQ-BTR-TwinMG-Whl", "CQ-BTR-HMG-Whl", "CQ-BMP-LtCan-Trk", "CQ-BMP-MedCan-Trk",
 	"CobraHMGHalfTrack", "P6-M-QMG1-HT", "CobraMedCnTrks", "CobraHvyCnTrks", "CobraTrkLancer", "PythonHvyCnTrks", "PythonTKTracks",
 	"P0cam3PyHPVcanTrk", "PythonMedCnTrks", "PhytonHTrackAssGun", "A-Veng-Trk-Rail", "A-Veng-Trk-Scourge", "A-Tiger-Trk-HC",
 	"SK-Retre-Track-RailGun", "SK-Retre-Track-PulseLsr",

@@ -27,5 +27,55 @@
             "MG2Mk1"
         ],
         "available": true
+    },
+    "CQ-APC-TwinMG-Trk": {
+        "id": "CQ-APC-TwinMG-Trk",
+        "name": "APC Twin MG",
+        "body": "Body4ABT",
+        "propulsion": "tracked01",
+        "type": "DROID",
+        "weapons": [
+            "MG2Mk1"
+        ]
+    },
+    "CQ-BTR-TwinMG-Whl": {
+        "id": "CQ-BTR-TwinMG-Whl",
+        "name": "BTR Twin MG",
+        "body": "Body5REC",
+        "propulsion": "wheeled01",
+        "type": "DROID",
+        "weapons": [
+            "MG2Mk1"
+        ]
+    },
+    "CQ-BTR-HMG-Whl": {
+        "id": "CQ-BTR-HMG-Whl",
+        "name": "BTR Heavy MG",
+        "body": "Body5REC",
+        "propulsion": "wheeled01",
+        "type": "DROID",
+        "weapons": [
+            "MG3Mk1"
+        ]
+    },
+    "CQ-BMP-LtCan-Trk": {
+        "id": "CQ-BMP-LtCan-Trk",
+        "name": "IFV Light Cannon",
+        "body": "Body11ABT",
+        "propulsion": "tracked01",
+        "type": "DROID",
+        "weapons": [
+            "Cannon1Mk1"
+        ]
+    },
+    "CQ-BMP-MedCan-Trk": {
+        "id": "CQ-BMP-MedCan-Trk",
+        "name": "IFV Medium Cannon",
+        "body": "Body11ABT",
+        "propulsion": "tracked01",
+        "type": "DROID",
+        "weapons": [
+            "Cannon2A-TMk1"
+        ]
     }
 }
