@@ -229,11 +229,13 @@ void PowerBar::display(int xOffset, int yOffset)
 
 	pie_SetFogStatus(false);
 
-	// MOD (Gesamtliste D "Oel & Strom-Leiste im eigenen Design"): Energiebalken im Flotten-Stil - dunkler Glaskoerper mit leuchtendem
-	// Rahmen und Eckwinkeln; verfuegbare Energie als goldener Verlauf, fuer die Bauliste gebundene Energie gruen bzw. rot (fehlt)
+	// MOD (Gesamtliste D "Oel & Strom-Leiste im eigenen Design"): Energiebalken im Standard-Stil - dunkler Koerper mit stahlblauer
+	// Kante und Akzentlinie; verfuegbare Energie als goldener Verlauf, fuer die Bauliste gebundene Energie gruen bzw. rot (fehlt)
 	{
 		const int bx0 = x0, by0 = y0, bx1 = x0 + this->width(), by1 = y0 + this->height();
-		modfleet::gradientBox(bx0, by0, bx1, by1, modfleet::rgba(20, 30, 58, 230), modfleet::rgba(8, 12, 28, 238), 4);
+		// (06.12. "Es soll jetzt alles high quality werden"): Koerper und Kante im neuen Standard-Stil (abgeschraegte Ecken, Akzentlinie)
+		const int bc = std::clamp((by1 - by0) / 4, 2, 5);
+		modfleet::chamferFill(bx0, by0, bx1, by1, bc, modfleet::rgba(16, 23, 36, 236), modfleet::rgba(6, 9, 15, 242));
 		const int fx0 = bx0 + textWidth + 8, fy0 = by0 + 3, fy1 = by1 - 3, fxMax = bx1 - 3;
 		const int scaleW = std::max(1, BarWidth), roomW = std::max(1, fxMax - fx0);   // Balkenlaenge auf den Platz hinter der Zahl
 		ManPow = ManPow * roomW / scaleW; Avail = Avail * roomW / scaleW;
@@ -254,10 +256,11 @@ void PowerBar::display(int xOffset, int yOffset)
 			fx += Avail - ManPow;
 		}
 		modfleet::fillBox(fx0, fy0, fx > fx0 ? fx : fx0, fy0 + 1, modfleet::rgba(255, 255, 255, 70));   // Glanzkante
-		modfleet::fillBox(bx0 + 1, by0 + 1, bx1 - 1, by0 + 2, modfleet::rgba(140, 215, 255, 70));
-		iV_Box(bx0 - 1, by0 - 1, bx1, by1, modfleet::rgba(70, 150, 220, 70));
-		iV_Box(bx0, by0, bx1 - 1, by1 - 1, modfleet::rgba(78, 150, 214, 235));
-		modfleet::cornerAccents(bx0, by0, bx1, by1, 6, modfleet::COL_ACCENT);
+		modfleet::fillBox(bx0 + bc + 1, by0 + 1, bx1 - 1, by0 + 2, modfleet::rgba(150, 205, 255, 40));
+		modfleet::chamferEdge(bx0, by0, bx1, by1, bc, modfleet::COL_EDGE);
+		const int al = std::clamp((bx1 - bx0) / 5, 10, 90);
+		modfleet::fillBox(bx0 + bc + 3, by0 - 1, bx0 + bc + 3 + al, by0 + 1, modfleet::COL_GLOW);
+		modfleet::fillBox(bx1 - bc - 3 - al / 3, by1 - 1, bx1 - bc - 3, by1 + 1, modfleet::withAlpha(modfleet::COL_GLOW, 190));
 		(void)Empty;
 	}
 	iX = x0 + 5;

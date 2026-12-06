@@ -96,21 +96,6 @@ inline void glowFrame(int x0, int y0, int x1, int y1, PIELIGHT col, int glow, fl
 	iV_Box(x0, y0, x1, y1, c);
 }
 
-/// Leuchtende Eckwinkel wie am Flotten-Designer
-inline void cornerAccents(int x0, int y0, int x1, int y1, int len, PIELIGHT col)
-{
-	const PIELIGHT glow = withAlpha(col, 70);
-	for (int t = 0; t < 4; ++t)
-	{
-		const PIELIGHT c = (t < 3) ? col : glow;
-		const int o = t - 2;
-		fillBox(x0 + o, y0 + o, x0 + len, y0 + o + 1, c); fillBox(x0 + o, y0 + o, x0 + o + 1, y0 + len, c);
-		fillBox(x1 - len, y0 + o, x1 - o, y0 + o + 1, c); fillBox(x1 - o - 1, y0 + o, x1 - o, y0 + len, c);
-		fillBox(x0 + o, y1 - o - 1, x0 + len, y1 - o, c); fillBox(x0 + o, y1 - len, x0 + o + 1, y1 - o, c);
-		fillBox(x1 - len, y1 - o - 1, x1 - o, y1 - o, c); fillBox(x1 - o - 1, y1 - len, x1 - o, y1 - o, c);
-	}
-}
-
 /// MOD (Wunsch 01.12. 14:01 "alle UIs ... auf dieses Design - es gilt als Standard"; 05.12. 23:40 "guck ob das neue sogar noch mehr
 /// verschoenert werden kann, und professioneller aussieht ... Es soll jetzt alles high quality werden"): Standard-Fenster aller
 /// Mod- und WZ-Fenster (RenderWindowFrame). Dunkler Marine-Graphit-Verlauf, abgeschraegte Ecken oben links und unten rechts,
