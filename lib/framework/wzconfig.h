@@ -95,6 +95,9 @@ private:
 	nlohmann::json mObj;
 };
 
+/// MOD: mischt diffs/<Ordner>/<name> in ein geladenes JSON-Dokument und loest "modInherit" auf (siehe wzconfig.cpp)
+void wzApplyJsonDiffs(const std::string &name, nlohmann::json &root, bool resolveInherit = true);
+
 class WzConfig
 {
 public:

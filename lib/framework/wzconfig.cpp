@@ -68,6 +68,85 @@ static nlohmann::json jsonMerge(nlohmann::json original, const nlohmann::json& o
 	return original;
 }
 
+// Zusatz-Werte (WZ "diffs"): jede Datei diffs/<Ordner>/<name> wird in das Dokument gemischt (Objekte tief, sonst ersetzt, null loescht).
+// MOD (06.12. neue Ruempfe ohne das grosse Mod-Paket neu zu schreiben): ein Eintrag mit "modInherit": "<anderer Eintrag>" uebernimmt alle
+// Werte des anderen Eintrags, die er nicht selbst setzt (z. B. ein umgefaerbter Rumpf: nur id, Name, Modell und Leuchten neu).
+static void wzResolveJsonInherit(nlohmann::json &root, const std::string &name)
+{
+	if (!root.is_object()) { return; }
+	for (int pass = 0; pass < 8; ++pass)
+	{
+		bool pending = false;
+		std::vector<std::string> drop;
+		for (auto it = root.begin(); it != root.end(); ++it)
+		{
+			nlohmann::json &v = it.value();
+			if (!v.is_object()) { continue; }
+			auto inh = v.find("modInherit");
+			if (inh == v.end()) { continue; }
+			if (!inh->is_string()) { v.erase("modInherit"); continue; }
+			const std::string srcKey = inh->get<std::string>();
+			auto src = root.find(srcKey);
+			if (src == root.end() || !src->is_object() || srcKey == it.key())
+			{
+				debug(LOG_ERROR, "%s: \"%s\" erbt von unbekanntem Eintrag \"%s\" - weggelassen", name.c_str(), it.key().c_str(), srcKey.c_str());
+				drop.push_back(it.key());
+				continue;
+			}
+			if (src->contains("modInherit")) { pending = true; continue; }   // erst die Quelle aufloesen
+			nlohmann::json merged = jsonMerge(*src, v);
+			merged.erase("modInherit");
+			auto id = src->find("id");
+			if (!v.contains("id") && id != src->end() && id->is_string() && id->get<std::string>() == srcKey) { merged["id"] = it.key(); }
+			v = std::move(merged);
+		}
+		for (const std::string &k : drop) { root.erase(k); }
+		if (!pending) { break; }
+	}
+}
+
+void wzApplyJsonDiffs(const std::string &name, nlohmann::json &mRoot, bool resolveInherit)
+{
+	if (!mRoot.is_object()) { return; }
+	WZ_PHYSFS_enumerateFolders("diffs", [&](const char *i) -> bool {
+		std::string str(std::string("diffs/") + i + std::string("/") + name);
+		if (!PHYSFS_exists(str.c_str()))
+		{
+			return true; // continue;
+		}
+		UDWORD size = 0;
+		char *data = nullptr;
+		if (!loadFile(str.c_str(), &data, &size) || data == nullptr)
+		{
+			debug(LOG_ERROR, "jsondiff file \"%s\" could not be opened!", str.c_str());
+			return true; // continue
+		}
+		nlohmann::json tmpJson;
+		try {
+			tmpJson = nlohmann::json::parse(data, data + size);
+		}
+		catch (const std::exception &e) {
+			ASSERT(false, "JSON diff from %s is invalid: %s", name.c_str(), e.what());
+		}
+		catch (...) {
+			debug(LOG_FATAL, "Unexpected exception parsing JSON diff from %s", name.c_str());
+		}
+		ASSERT(!tmpJson.is_null(), "JSON diff from %s is null", name.c_str());
+		if (tmpJson.is_object())
+		{
+			mRoot = jsonMerge(mRoot, tmpJson);
+		}
+		else
+		{
+			ASSERT(tmpJson.is_object(), "JSON diff from %s is not an object. Read: \n%s", name.c_str(), data);
+		}
+		free(data);
+		debug(LOG_INFO, "jsondiff \"%s\" loaded and merged", str.c_str());
+		return true; // continue
+	});
+	if (resolveInherit) { wzResolveJsonInherit(mRoot, name); }
+}
+
 WzConfig::WzConfig(const WzString &name, WzConfig::warning warning)
 : mArray(nlohmann::json::array())
 {
@@ -124,41 +203,7 @@ WzConfig::WzConfig(const WzString &name, WzConfig::warning warning)
 		return;
 	}
 	free(data);
-	WZ_PHYSFS_enumerateFolders("diffs", [&](const char *i) -> bool {
-		std::string str(std::string("diffs/") + i + std::string("/") + name.toUtf8().c_str());
-		if (!PHYSFS_exists(str.c_str()))
-		{
-			return true; // continue;
-		}
-		UDWORD size = 0;
-		char *data = nullptr;
-		if (!loadFile(str.c_str(), &data, &size))
-		{
-			debug(LOG_FATAL, "jsondiff file \"%s\" could not be opened!", name.toUtf8().c_str());
-		}
-		nlohmann::json tmpJson;
-		try {
-			tmpJson = nlohmann::json::parse(data, data + size);
-		}
-		catch (const std::exception &e) {
-			ASSERT(false, "JSON diff from %s is invalid: %s", name.toUtf8().c_str(), e.what());
-		}
-		catch (...) {
-			debug(LOG_FATAL, "Unexpected exception parsing JSON diff from %s", name.toUtf8().c_str());
-		}
-		ASSERT(!tmpJson.is_null(), "JSON diff from %s is null", name.toUtf8().c_str());
-		if (tmpJson.is_object())
-		{
-			mRoot = jsonMerge(mRoot, tmpJson);
-		}
-		else
-		{
-			ASSERT(tmpJson.is_object(), "JSON diff from %s is not an object. Read: \n%s", name.toUtf8().c_str(), data);
-		}
-		free(data);
-		debug(LOG_INFO, "jsondiff \"%s\" loaded and merged", str.c_str());
-		return true; // continue
-	});
+	wzApplyJsonDiffs(name.toStdString(), mRoot, warning != ReadAndWrite);
 	debug(LOG_SAVE, "Opening %s", name.toUtf8().c_str());
 	pCurrentObj = &mRoot;
 }

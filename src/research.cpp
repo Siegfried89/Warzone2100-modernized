@@ -1352,6 +1352,17 @@ static void applyResearchResult(UDWORD researchIndex, UBYTE player, bool bDispla
 		//set the component state to AVAILABLE
 		int compInc = componentResult->index;
 		makeComponentAvailable(apCompLists[player][type][compInc]);
+		if (type == COMP_BODY)   // MOD (06.12.): umgefaerbte Fassungen (body.json "variantOf") kommen mit dem Original
+		{
+			const WzString &srcId = asBodyStats[compInc].id;
+			for (size_t v = 0; v < asBodyStats.size(); ++v)
+			{
+				if (!asBodyStats[v].modVariantOf.isEmpty() && asBodyStats[v].modVariantOf == srcId)
+				{
+					makeComponentAvailable(apCompLists[player][COMP_BODY][v]);
+				}
+			}
+		}
 		//check for default sensor
 		if (type == COMP_SENSOR && asSensorStats[compInc].location == LOC_DEFAULT)
 		{

@@ -10,6 +10,7 @@
 #include "lib/framework/vector.h"
 #include "lib/framework/wzstring.h"
 #include <glm/mat4x4.hpp>
+#include <nlohmann/json_fwd.hpp>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -311,6 +312,10 @@ int levelPaint(size_t bodyIdx, size_t level);
 const Fx *levelFx(size_t bodyIdx, size_t level);
 const Fx *mountFx(size_t bodyIdx, size_t connector);
 const Fx *driveFx(size_t bodyIdx, size_t i);
+/// (06.12.) eingebaute Effekte eines Rumpfes (body.json "modFx"; beim Laden der Werte gesetzt) - nullptr = keine
+void setBodyFx(size_t bodyIdx, const nlohmann::json &fx);
+const Fx *bodyFx(size_t bodyIdx);
+const Fx *bodyFx(const std::string &bodyId);
 /// (06.12.) Effekte fuer die folgenden Modell-Zeichnungen einschalten (Pulsieren nach timeMs); false = keine Effekte. fxEnd schaltet sie aus.
 bool fxBegin(const Fx *fx, uint32_t timeMs);
 void fxEnd();

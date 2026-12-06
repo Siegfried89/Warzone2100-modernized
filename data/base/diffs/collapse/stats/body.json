@@ -1,0 +1,53 @@
+{
+    "Body9BELZ": {
+        "modInherit": "Body9REC",
+        "variantOf": "Body9REC",
+        "id": "Body9BELZ",
+        "name": "Belzaphar Tiger",
+        "model": "drhbod09~belz.pie",
+        "modFx": {
+            "glow": 0.32,
+            "color": [
+                0.063,
+                0.996,
+                0.514
+            ],
+            "pulse": 0.35,
+            "hz": 0.35
+        }
+    },
+    "Body6BELZ": {
+        "modInherit": "Body6SUPP",
+        "variantOf": "Body6SUPP",
+        "id": "Body6BELZ",
+        "name": "Belzaphar Panther",
+        "model": "drmbod06~belz.pie",
+        "modFx": {
+            "glow": 0.32,
+            "color": [
+                0.063,
+                0.996,
+                0.514
+            ],
+            "pulse": 0.35,
+            "hz": 0.35
+        }
+    },
+    "Body2BELZ": {
+        "modInherit": "Body2SUP",
+        "variantOf": "Body2SUP",
+        "id": "Body2BELZ",
+        "name": "Belzaphar Leopard",
+        "model": "drlbod02~belz.pie",
+        "modFx": {
+            "glow": 0.32,
+            "color": [
+                0.063,
+                0.996,
+                0.514
+            ],
+            "pulse": 0.35,
+            "hz": 0.35
+        }
+    }
+}

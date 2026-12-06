@@ -746,6 +746,8 @@ bool loadBodyStats(WzConfig &ini)
 		psStats->drawScale = std::clamp(static_cast<float>(ini.value("drawScale", 1.0).toDouble()), 0.25f, 4.f);   // MOD (03.12.)
 		psStats->transportSlots = std::clamp(ini.value("transportSlots", 0).toInt(), 0, 64);   // MOD (03.12.): Lufttransport-Plaetze
 		psStats->hiddenWeapons = ini.value("hiddenWeapons", false).toBool();   // MOD (27.11.): eingebaute Waffe, kein Waffenmodell zeichnen
+		psStats->modVariantOf = ini.value("variantOf", "").toWzString();   // MOD (06.12.): umgefaerbter Rumpf (Belzaphar-Gruen usw.)
+		modcompbody::setBodyFx(i, ini.contains("modFx") ? ini.json("modFx") : nlohmann::json());   // MOD (06.12.): eingebautes Leuchten/Pulsieren/Glas
 		if (ini.contains("headlight"))   // MOD (18.11.): Scheinwerfer (modheadlights)
 		{
 			const nlohmann::json hl = ini.json("headlight");
