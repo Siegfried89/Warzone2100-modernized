@@ -46,6 +46,7 @@
 #include "modcombot.h"
 #include "modcompbody.h"
 #include "droid.h"
+#include "moddebugmenu.h"
 #include "modbldfx.h"
 #include "modsettle.h"
 #include "modupgrade.h"
@@ -1445,6 +1446,10 @@ bool droidUpdateBuild(DROID *psDroid)
 
 	unsigned pointsToAdd = constructPoints * (gameTime - psDroid->actionStarted) / GAME_TICKS_PER_SEC;
 	int buildPointsToAdd = pointsToAdd - psDroid->actionPoints;
+	if (moddebugmenu::instantBuild(psDroid->player))   // MOD (05.12. Test-Leiste): Sofort bauen
+	{
+		buildPointsToAdd = std::max(buildPointsToAdd, static_cast<int>(structureBuildPointsToCompletion(*psStruct)));
+	}
 
 	structureBuild(gameWorld, psStruct, psDroid, std::max(1, buildPointsToAdd), constructPoints);
 
@@ -4220,7 +4225,6 @@ void SelectDroid(DROID *psDroid, bool programmaticSelection)
 	if (!programmaticSelection)
 	{
 		triggerEventSelected();
-		jsDebugSelected(psDroid);
 	}
 }
 

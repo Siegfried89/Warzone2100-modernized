@@ -47,7 +47,6 @@ void BaseObjectsController::selectObject(BASE_OBJECT *object, bool jumpToHighlig
 	ASSERT_NOT_NULLPTR_OR_RETURN(, object);
 	object->selected = true;
 	triggerEventSelected();
-	jsDebugSelected(object);
 	setHighlightedObject(object, jumpToHighlightedStatsObject);
 	refresh();
 }

@@ -1119,7 +1119,6 @@ void processVisibility()
 	visClearFeaturesSeen();
 	if (addedMessage)
 	{
-		jsDebugMessageUpdate();
 	}
 }
 

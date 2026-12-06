@@ -40,7 +40,7 @@
 #include "mission.h" //for TIMER_Y
 #include "challenge.h" //for challengeActive
 #include "display.h"         // MOD: gInputManager (Debug-Modus)
-#include "wzscriptdebug.h"   // MOD: Debug-Fenster schliessen
+#include "moddebugmenu.h"   // MOD: Test-Leiste schliessen
 #include <algorithm>
 #include <string>
 #include <sstream>
@@ -339,7 +339,7 @@ void	updateConsoleMessages()
 			auto isDebug = [](const CONSOLE_MESSAGE &m) { return m.modDebug; };
 			ActiveMessages.erase(std::remove_if(ActiveMessages.begin(), ActiveMessages.end(), isDebug), ActiveMessages.end());
 			InfoMessages.erase(std::remove_if(InfoMessages.begin(), InfoMessages.end(), isDebug), InfoMessages.end());
-			jsDebugShutdown();
+			moddebugmenu::close();
 		}
 		s_wasDebug = dbg;
 	}

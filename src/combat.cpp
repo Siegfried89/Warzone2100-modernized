@@ -38,6 +38,7 @@
 #include "action.h"
 #include "modtankguns.h"   // MOD
 #include "combat.h"
+#include "moddebugmenu.h"
 #include "modbldfx.h"
 #include "difficulty.h"
 #include "geometry.h"
@@ -519,6 +520,10 @@ int objArmour(const BASE_OBJECT *psObj, WEAPON_CLASS weaponClass)
  */
 int32_t objDamage(BASE_OBJECT *psObj, PROJECTILE *psProjectile, unsigned damage, unsigned originalhp, WEAPON_CLASS weaponClass, WEAPON_SUBCLASS weaponSubClass, bool isDamagePerSecond, int minDamage, bool empRadiusHit)
 {
+	if (moddebugmenu::invincible(psObj->player))   // MOD (05.12. Test-Leiste): Unverwundbar
+	{
+		return 0;
+	}
 	int level = 0;
 	int armour = objArmour(psObj, weaponClass);
 	const int lastHit = psObj->timeLastHit;

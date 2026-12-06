@@ -4978,7 +4978,6 @@ static void readMessages(const nlohmann::ordered_json &j, uint32_t version)
 			}
 		}
 	}
-	jsDebugMessageUpdate();
 }
 
 void applyGameStateMessages(const nlohmann::ordered_json &gameStateDoc)

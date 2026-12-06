@@ -104,7 +104,6 @@
 #include "multimenu.h"
 #include "console.h"
 #include "multigifts.h"
-#include "wzscriptdebug.h"
 #include "gamehistorylogger.h"
 #include "wzapi.h"
 #include "keybind.h"
@@ -8148,7 +8147,6 @@ bool loadSaveMessage(const char* pFileName, LEVEL_TYPE levelType)
 		}
 		ini.endGroup();
 	}
-	jsDebugMessageUpdate();
 	return true;
 }
 

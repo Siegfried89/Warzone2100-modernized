@@ -931,7 +931,6 @@ static void intCleanUpIntelMap()
 	}
 	if (removedAMessage)
 	{
-		jsDebugMessageUpdate();
 	}
 	resetIntelligencePauseState();
 	immediateMessage = false;

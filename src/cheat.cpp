@@ -51,7 +51,6 @@ bool Cheated = false;
 static CHEAT_ENTRY cheatCodes[] =
 {
 	{"templates", listTemplates}, // print templates
-	{"jsdebug", jsShowDebug}, // show scripting states
 	{"gamestate check", gamestate::runGameStateLiveWriteCheck}, // serialize live match-state (non-destructive)
 	{"teach us", kf_TeachSelected}, // give experience to selected units
 	{"makemehero", kf_MakeMeHero}, // make selected units Heros

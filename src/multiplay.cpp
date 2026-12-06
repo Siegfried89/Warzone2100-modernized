@@ -1973,7 +1973,6 @@ bool addBeaconBlip(SDWORD locX, SDWORD locY, SDWORD forPlayer, SDWORD sender, co
 		ASSERT_OR_RETURN(false, pTempData != nullptr, "Empty help data for radar beacon");
 		psMessage->pViewData = pTempData;
 		debug(LOG_MSG, "blip added, pViewData=%p", static_cast<void *>(psMessage->pViewData));
-		jsDebugMessageUpdate();
 	}
 	else
 	{
@@ -2013,7 +2012,6 @@ bool sendBeaconToPlayer(SDWORD locX, SDWORD locY, SDWORD forPlayer, SDWORD sende
 		debug(LOG_WZ, "sending beacon to player %d (remote player) from %d", forPlayer, sender);
 		retval = sendBeacon(locX, locY, forPlayer, sender, beaconMsg);
 	}
-	jsDebugMessageUpdate();
 	return retval;
 }
 

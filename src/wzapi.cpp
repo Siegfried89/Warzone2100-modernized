@@ -931,7 +931,6 @@ wzapi::no_return_value wzapi::hackAddMessage(WZAPI_PARAMS(std::string message, i
 			displayImmediateMessage(psMessage);
 		}
 	}
-//	jsDebugMessageUpdate();
 	return {};
 }
 
@@ -956,7 +955,6 @@ wzapi::no_return_value wzapi::hackRemoveMessage(WZAPI_PARAMS(std::string message
 	{
 		debug(LOG_ERROR, "cannot find message - %s", psViewData->name.toUtf8().c_str());
 	}
-//	jsDebugMessageUpdate();
 	return {};
 }
 
@@ -2435,7 +2433,6 @@ bool wzapi::removeBeacon(WZAPI_PARAMS(int playerFilter))
 			}
 		}
 	}
-//	jsDebugMessageUpdate();
 	return true;
 }
 
@@ -2792,7 +2789,6 @@ bool wzapi::gameOverMessage(WZAPI_PARAMS(bool gameWon, optional<bool> _showBackD
 			stopReticuleButtonFlash(IDRET_INTEL_MAP);
 		}
 	}
-//	jsDebugMessageUpdate();
 	displayGameOver(gameWon, showBackDrop);
 	if (challengeActive)
 	{

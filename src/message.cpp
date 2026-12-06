@@ -329,7 +329,6 @@ void freeMessages()
 {
 	releaseAllProxDisp();
 	releaseAllMessages(apsMessages);
-	jsDebugMessageUpdate();
 }
 
 /* removes all the proximity displays */
@@ -353,7 +352,6 @@ void releaseAllProxDisp()
 	currentNumProxDisplays = 0;
 	if (removedAMessage)
 	{
-		jsDebugMessageUpdate();
 	}
 }
 
@@ -1025,7 +1023,6 @@ static void checkMessages(VIEWDATA *psViewData)
 
 	if (removedAMessage)
 	{
-		jsDebugMessageUpdate();
 	}
 }
 
@@ -1192,7 +1189,6 @@ void cleanupOldBeaconMessages()
 	}
 	if (removedAMessage)
 	{
-		jsDebugMessageUpdate();
 	}
 }
 

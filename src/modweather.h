@@ -27,6 +27,8 @@ void reset();
 float nightFactor(unsigned gameTimeMs);
 /// ist es Nacht? (Spiellogik: Solarpaneele an der Oberflaeche liefern nachts nichts)
 bool isNight(unsigned gameTimeMs);
+/// (05.12. Test-Leiste) Tageszeit zum Ansehen der Modelle springen: 0 Tag, 1 Abenddaemmerung, 2 Nacht (verschiebt den Tag/Nacht-Zyklus)
+void debugSetTimeOfDay(int which);
 /// wie dunkel ist es gerade sichtbar (0 Tag .. 1 Nacht, mit Daemmerung; Nachtkarten = 1) - fuer Nachtlichter
 float visualNight();
 }

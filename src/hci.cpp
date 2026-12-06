@@ -57,6 +57,7 @@
 #include "game.h"
 #include "gamestate_capture.h"
 #include "hci.h"
+#include "moddebugmenu.h"
 #include "modguard.h"
 #include "modlayerdig.h"
 #include "modcombot.h"
@@ -273,9 +274,6 @@ static enum _edit_pos_mode
 OBJECT_MODE objMode;
 std::shared_ptr<BaseObjectsController> interfaceController = nullptr;
 
-/* The current stats list being used by the stats screen */
-static BASE_STATS		**ppsStatsList;
-
 /* The selected builder on the object screen when the build screen is displayed */
 static DROID *psSelectedBuilder;
 
@@ -285,15 +283,9 @@ static UDWORD			statID;
 /* The stats for the current getStructPos */
 static BASE_STATS		*psPositionStats;
 
-/* Store a list of stats pointers from the main structure stats */
-static STRUCTURE_STATS	**apsStructStatsList;
-
 /* Store a list of Template pointers for Droids that can be built */
 std::vector<DROID_TEMPLATE *>   apsTemplateList;
 std::list<DROID_TEMPLATE>       localTemplates;
-
-/* Store a list of Feature pointers for features to be placed on the map */
-static FEATURE_STATS	**apsFeatureStatsList;
 
 /* Store a list of component stats pointers for the design screen */
 UDWORD			numComponent;
@@ -339,10 +331,6 @@ static std::vector<IntUpdateFunc> intUpdateFuncs;
 /***************************************************************************************/
 /*              Function Prototypes                                                    */
 
-/* Add the stats widgets to the widget screen */
-/* If psSelected != NULL it specifies which stat should be hilited */
-static bool intAddDebugStatsForm(BASE_STATS **ppsStatsList, UDWORD numStats);
-
 /* Add the build widgets to the widget screen */
 static bool intAddBuild();
 /* Add the manufacture widgets to the widget screen */
@@ -356,9 +344,6 @@ static bool intAddCommand();
 static void intStopStructPosition();
 
 /******************Power Bar Stuff!**************/
-
-/* Set the shadow for the PowerBar */
-static void intRunPower();
 
 //proximity display stuff
 static void processProximityButtons(UDWORD id);
@@ -698,14 +683,8 @@ bool intInitialise()
 
 	WidgSetAudio(WidgetAudioCallback, ID_SOUND_BUTTON_CLICK_3, ID_SOUND_SELECT, ID_SOUND_BUILD_FAIL);
 
-	/* Create storage for Structures that can be built */
-	apsStructStatsList = (STRUCTURE_STATS **)malloc(sizeof(STRUCTURE_STATS *) * MAXSTRUCTURES);
-
 	/* Create storage for Templates that can be built */
 	apsTemplateList.clear();
-
-	/* Create storage for the feature list */
-	apsFeatureStatsList = (FEATURE_STATS **)malloc(sizeof(FEATURE_STATS *) * MAXFEATURES);
 
 	/* Create storage for the component list */
 	apsComponentList = (COMPONENT_STATS **)malloc(sizeof(COMPONENT_STATS *) * MAXCOMPONENT);
@@ -867,16 +846,12 @@ void interfaceShutDown()
 
 	psWScreen = nullptr;
 
-	free(apsStructStatsList);
 	apsTemplateList.clear();
-	free(apsFeatureStatsList);
 	free(apsComponentList);
 	free(apsExtraSysList);
 	psSelectedBuilder = nullptr;
 
 	psWScreen = nullptr;
-	apsStructStatsList = nullptr;
-	apsFeatureStatsList = nullptr;
 	apsComponentList = nullptr;
 	apsExtraSysList = nullptr;
 
@@ -1163,68 +1138,6 @@ void intResetScreen(bool NoAnim, bool skipMissionResultScreen /*= false*/)
 	IntRefreshPending = false;
 }
 
-void intOpenDebugMenu(OBJECT_TYPE id)
-{
-	if (gamePaused())
-	{
-		// All menu tabs will not work if they are opened, and the forms will fail to cleanup properly, if the game is paused.
-		return;
-	}
-
-	intResetScreen(true);
-	switch (id)
-	{
-	case OBJ_DROID:
-		apsTemplateList.clear();
-		for (auto &localTemplate : localTemplates)
-		{
-			if (localTemplate.hidden)
-			{
-				continue;
-			}
-			// MOD (Wunsch 17.11.): keine vorgefertigten Combots (MFP_*) im Cheat-Menue - Combots werden aus Teilen zusammengesetzt.
-			// (Wunsch 20.11. 16:02 "Die drei fertigen Combots sind nicht im Spiel per Cheat platzierbar ... Bitte platzierbar machen."):
-			// die drei fertigen Konzern-Combots (Rimtech, Mil-Agro, Neuropa Hedoth) stehen wieder im Cheat-Menue
-			const std::string modTid = localTemplate.id.toUtf8();
-			if (modTid.rfind("MFP_", 0) == 0 && modTid != "MFP_Rimtech" && modTid != "MFP_MilAgro" && modTid != "MFP_Neuropa")
-			{
-				continue;
-			}
-			apsTemplateList.push_back(&localTemplate);
-		}
-		ppsStatsList = (BASE_STATS **)apsTemplateList.data(); // FIXME Ugly cast, and is undefined behaviour (strict-aliasing violation) in C/C++.
-		objMode = IOBJ_DEBUG_DROID;
-		intAddDebugStatsForm(ppsStatsList, apsTemplateList.size());
-		intMode = INT_EDITSTAT;
-		editPosMode = IED_NOPOS;
-		break;
-	case OBJ_STRUCTURE:
-		for (unsigned i = 0; i < std::min<unsigned>(numStructureStats, MAXSTRUCTURES); ++i)
-		{
-			apsStructStatsList[i] = asStructureStats + i;
-		}
-		ppsStatsList = (BASE_STATS **)apsStructStatsList;
-		objMode = IOBJ_DEBUG_STRUCTURE;
-		intAddDebugStatsForm(ppsStatsList, std::min<unsigned>(numStructureStats, MAXSTRUCTURES));
-		intMode = INT_EDITSTAT;
-		editPosMode = IED_NOPOS;
-		break;
-	case OBJ_FEATURE:
-		for (unsigned i = 0, end = std::min<unsigned>(asFeatureStats.size(), MAXFEATURES); i < end; ++i)
-		{
-			apsFeatureStatsList[i] = &asFeatureStats[i];
-		}
-		ppsStatsList = (BASE_STATS **)apsFeatureStatsList;
-		intAddDebugStatsForm(ppsStatsList, std::min<unsigned>(asFeatureStats.size(), MAXFEATURES));
-		intMode = INT_EDITSTAT;
-		editPosMode = IED_NOPOS;
-		break;
-	default:
-		ASSERT(false, "Unknown debug menu code");
-		break;
-	}
-}
-
 // Placing a droid from the debug menu: set up the flag. (This would probably be safe to do, even if we're placing something else.)
 static void intStartDebugDroidPlacement()
 {
@@ -1236,30 +1149,57 @@ static void intStartDebugDroidPlacement()
 	startDeliveryPosition(&debugMenuDroidDeliveryPoint);
 }
 
-/* Process return codes from the object placement stats screen */
-static void intProcessEditStats(UDWORD id)
+// MOD (05.12. 23:40 Test-Leiste: "dass das Einheiten- und Gebaeude-Menue nach dem Setzen nicht wieder zurueckspringt"): Platzieren direkt
+// aus der Spawn-Liste der Test-Leiste (ohne die alte blaue WZ-Liste); das Setzen bleibt aktiv, bis Rechtsklick/Escape es beendet
+static bool s_modDebugPlacing = false;
+
+void intModDebugPlace(BASE_STATS *psStats)
 {
-	if (id >= IDSTAT_START && id <= IDSTAT_END)
+	if (psStats == nullptr || gamePaused())
 	{
-		/* Clicked on a stat button - need to look for a location for it */
-		psPositionStats = ppsStatsList[id - IDSTAT_START];
-		if (psPositionStats->hasType(STAT_TEMPLATE))
-		{
-			intStartDebugDroidPlacement();
-		}
-		else
-		{
-			intStartStructPosition(psPositionStats);
-		}
-		editPosMode = IED_POS;
+		return;
 	}
-	else if (id == IDSTAT_CLOSE)
+	intStopStructPosition();
+	cancelDeliveryRepos();
+	if (widgGetFromID(psWScreen, IDSTAT_FORM) != nullptr)
 	{
-		intRemoveStats();
-		intStopStructPosition();
-		intMode = INT_NORMAL;
-		objMode = IOBJ_NONE;
+		intRemoveStatsNoAnim();
 	}
+	psPositionStats = psStats;
+	intMode = INT_EDITSTAT;
+	if (psStats->hasType(STAT_TEMPLATE))
+	{
+		objMode = IOBJ_DEBUG_DROID;
+		intStartDebugDroidPlacement();
+	}
+	else
+	{
+		objMode = psStats->hasType(STAT_STRUCTURE) ? IOBJ_DEBUG_STRUCTURE : IOBJ_NONE;
+		intStartStructPosition(psStats);
+	}
+	editPosMode = IED_POS;
+	s_modDebugPlacing = true;
+}
+
+const BASE_STATS *intModDebugPlacing()
+{
+	if (!s_modDebugPlacing)
+	{
+		return nullptr;
+	}
+	const bool active = intMode == INT_EDITSTAT && editPosMode == IED_POS && (buildState != BUILD3D_NONE || deliveryReposActive());
+	if (!active)
+	{
+		s_modDebugPlacing = false;
+		if (intMode == INT_EDITSTAT && widgGetFromID(psWScreen, IDSTAT_FORM) == nullptr)
+		{
+			intMode = INT_NORMAL;
+			objMode = IOBJ_NONE;
+			editPosMode = IED_NOPOS;
+		}
+		return nullptr;
+	}
+	return psPositionStats;
 }
 
 static void reticuleCallback(int retbut)
@@ -1301,6 +1241,7 @@ INT_RETVAL intRunWidgets()
 	modguard::run("modoilui", [&] { modoilui::tick(); });
 	modguard::run("modunitbar", [&] { modunitbar::tick(); });   // MOD (04.12.): Auswahl-Leiste mit Drahtgitter-Einheiten (StarCraft 1)      // MOD (20.11.): Oel-Fenster (Oelkreislauf)
 	modguard::run("modfencepower", [&] { modfencepower::tick(); });   // MOD (05.12.): Knopf am gewaehlten Maschendrahtzaun
+	modguard::run("moddebugmenu", [&] { moddebugmenu::tick(); });   // MOD (05.12.): Test-Leiste (Setz-Modus der Spawn-Liste)
 	modguard::run("modpipelink", [&] { modpipelink::tick(); });   // MOD (23.11. 19:57): Knopf "Mit naechstem Kraftwerk verbinden" am gewaehlten Oelturm
 	modguard::run("modtutorial", [&] { modtutorial::tick(); });   // MOD (22.11.): Tutorial (nur Herausforderung auf Wuestenland)
 	modguard::run("modunittest", [&] { modunittest::tick(); });   // MOD (28.11.): Testgelaende (Test-Knopf im Einheiten-Designer)
@@ -1386,12 +1327,6 @@ INT_RETVAL intRunWidgets()
 
 		/* Clear it so it doesn't trigger next time around */
 		keyButtonMapping = 0;
-	}
-
-	/* Extra code for the power bars to deal with the shadow */
-	if (powerBarUp)
-	{
-		intRunPower();
 	}
 
 	if (OrderUp)
@@ -1536,9 +1471,6 @@ INT_RETVAL intRunWidgets()
 		default:
 			switch (intMode)
 			{
-			case INT_EDITSTAT:
-				intProcessEditStats(retID);
-				break;
 			case INT_CMDORDER:
 				if (objMode == IOBJ_COMMAND && retID != IDOBJ_TABFORM)
 				{
@@ -1778,7 +1710,11 @@ INT_RETVAL intRunWidgets()
 							keepDroidPlacing = true;
 						}
 					}
-					if (!quickQueueMode && !keepDroidPlacing)
+					if (s_modDebugPlacing && psPositionStats != nullptr && psPositionStats->hasType(STAT_TEMPLATE))
+					{
+						keepDroidPlacing = true;   // MOD (05.12.): Test-Leiste - weiter setzen
+					}
+					if (!quickQueueMode && !keepDroidPlacing && !s_modDebugPlacing)
 					{
 						editPosMode = IED_NOPOS;
 					}
@@ -1786,6 +1722,10 @@ INT_RETVAL intRunWidgets()
 				if (keepDroidPlacing && psPositionStats != nullptr && psPositionStats->hasType(STAT_TEMPLATE))
 				{
 					intStartDebugDroidPlacement();
+				}
+				else if (s_modDebugPlacing && psPositionStats != nullptr && !quickQueueMode)
+				{
+					intStartStructPosition(psPositionStats);   // MOD (05.12.): Test-Leiste - Gebaeude/Objekt weiter setzen
 				}
 			}
 		}
@@ -1809,35 +1749,6 @@ INT_RETVAL intRunWidgets()
 		retCode = INT_QUIT;
 	}
 	return retCode;
-}
-
-/* Set the shadow for the PowerBar */
-static void intRunPower()
-{
-	UDWORD				highlightedStatID;
-	BASE_STATS			*psStat;
-	UDWORD				quantity = 0;
-
-	/* Find out which button was hilited */
-	highlightedStatID = widgGetMouseOver(psWScreen);
-	if (highlightedStatID >= IDSTAT_START && highlightedStatID <= IDSTAT_END)
-	{
-		psStat = ppsStatsList[highlightedStatID - IDSTAT_START];
-		if (psStat->hasType(STAT_STRUCTURE))
-		{
-			//get the structure build points
-			quantity = ((STRUCTURE_STATS *)apsStructStatsList[highlightedStatID -
-			            IDSTAT_START])->powerToBuild;
-		}
-		else if (psStat->hasType(STAT_TEMPLATE))
-		{
-			//get the template build points
-			quantity = calcTemplatePower(apsTemplateList[highlightedStatID - IDSTAT_START]);
-		}
-
-		//update the power bars
-		intSetShadowPower(quantity);
-	}
 }
 
 /* Set the map view point to the world coordinates x,y */
@@ -2548,139 +2459,6 @@ void makeObsoleteButton(const std::shared_ptr<WIDGET> &parent)
 	obsoleteButton->setImages(true,  MultipleChoiceButton::Images(AtlasImage(IntImages, IMAGE_OBSOLETE_SHOW_UP), AtlasImage(IntImages, IMAGE_OBSOLETE_SHOW_UP), AtlasImage(IntImages, IMAGE_OBSOLETE_SHOW_HI)));
 	obsoleteButton->setTip(true, _("Showing Obsolete Tech"));
 	obsoleteButton->move(4 + AtlasImage(IntImages, IMAGE_FDP_UP).width() + 4, STAT_SLDY);
-}
-
-/* Add the stats widgets to the widget screen */
-/* If psSelected != NULL it specifies which stat should be hilited
-   psOwner specifies which object is hilighted on the object bar for this stat*/
-static bool intAddDebugStatsForm(BASE_STATS **_ppsStatsList, UDWORD numStats)
-{
-	// should this ever be called with psOwner == NULL?
-
-	// Is the form already up?
-	if (widgGetFromID(psWScreen, IDSTAT_FORM) != nullptr)
-	{
-		intRemoveStatsNoAnim();
-	}
-
-	// is the order form already up ?
-	if (widgGetFromID(psWScreen, IDORDER_FORM) != nullptr)
-	{
-		intRemoveOrderNoAnim();
-	}
-
-	setSecondaryWindowUp(true);
-
-	auto const &parent = psWScreen->psForm;
-
-	/* Create the basic form */
-	auto statForm = std::make_shared<IntFormAnimated>(false);
-	parent->attach(statForm);
-	statForm->id = IDSTAT_FORM;
-	statForm->setCalcLayout(LAMBDA_CALCLAYOUT_SIMPLE({
-		psWidget->setGeometry(STAT_X, STAT_Y, STAT_WIDTH, STAT_HEIGHT);
-	}));
-
-	/* Add the close button */
-	W_BUTINIT sButInit;
-	sButInit.formID = IDSTAT_FORM;
-	sButInit.id = IDSTAT_CLOSE;
-	sButInit.x = STAT_WIDTH - CLOSE_WIDTH;
-	sButInit.y = 0;
-	sButInit.width = CLOSE_WIDTH;
-	sButInit.height = CLOSE_HEIGHT;
-	sButInit.pTip = _("Close");
-	sButInit.pDisplay = intDisplayImageHilight;
-	sButInit.UserData = PACKDWORD_TRI(0, IMAGE_CLOSEHILIGHT , IMAGE_CLOSE);
-	if (!widgAddButton(psWScreen, &sButInit))
-	{
-		return false;
-	}
-
-	// Add the tabbed form
-	auto statList = IntListTabWidget::make();
-	statForm->attach(statList);
-	statList->id = IDSTAT_TABFORM;
-	statList->setChildSize(STAT_BUTWIDTH, STAT_BUTHEIGHT);
-	statList->setChildSpacing(STAT_GAP, STAT_GAP);
-	int statListWidth = STAT_BUTWIDTH * 2 + STAT_GAP;
-	statList->setGeometry((STAT_WIDTH - statListWidth) / 2, STAT_TABFORMY, statListWidth, STAT_HEIGHT - STAT_TABFORMY);
-
-	/* Add the stat buttons */
-	int nextButtonId = IDSTAT_START;
-
-	W_BARINIT sBarInit;
-	sBarInit.id = IDSTAT_TIMEBARSTART;
-	sBarInit.x = STAT_TIMEBARX;
-	sBarInit.width = STAT_PROGBARWIDTH;
-	sBarInit.height = STAT_PROGBARHEIGHT;
-	sBarInit.size = 50;
-	sBarInit.sCol = WZCOL_ACTION_PROGRESS_BAR_MAJOR;
-	sBarInit.sMinorCol = WZCOL_ACTION_PROGRESS_BAR_MINOR;
-
-	statID = 0;
-	for (unsigned i = 0; i < numStats; i++)
-	{
-		sBarInit.y = STAT_TIMEBARY;
-
-		if (nextButtonId > IDSTAT_END)
-		{
-			//can't fit any more on the screen!
-			debug(LOG_WARNING, "This is just a Warning! Max buttons have been allocated");
-			break;
-		}
-
-		auto button = std::make_shared<IntStatsButton>();
-		statList->attach(button);
-		button->id = nextButtonId;
-		button->style |= WFORM_SECONDARY;
-		button->setStats(_ppsStatsList[i]);
-		statList->addWidgetToLayout(button);
-
-		BASE_STATS *Stat = _ppsStatsList[i];
-		WzString tipString = getLocalizedStatsName(_ppsStatsList[i]);
-		unsigned powerCost = 0;
-		W_BARGRAPH *bar;
-		if (Stat->hasType(STAT_STRUCTURE))  // It's a structure.
-		{
-			powerCost = ((STRUCTURE_STATS *)Stat)->powerToBuild;
-			sBarInit.size = powerCost / POWERPOINTS_DROIDDIV;
-			if (sBarInit.size > 100)
-			{
-				sBarInit.size = 100;
-			}
-
-			sBarInit.formID = nextButtonId;
-			sBarInit.iRange = GAME_TICKS_PER_SEC;
-			bar = widgAddBarGraph(psWScreen, &sBarInit);
-			bar->setBackgroundColour(WZCOL_BLACK);
-		}
-		else if (Stat->hasType(STAT_TEMPLATE))  // It's a droid.
-		{
-			powerCost = calcTemplatePower((DROID_TEMPLATE *)Stat);
-			sBarInit.size = powerCost / POWERPOINTS_DROIDDIV;
-			if (sBarInit.size > 100)
-			{
-				sBarInit.size = 100;
-			}
-
-			sBarInit.formID = nextButtonId;
-			sBarInit.iRange = GAME_TICKS_PER_SEC;
-			bar = widgAddBarGraph(psWScreen, &sBarInit);
-			bar->setBackgroundColour(WZCOL_BLACK);
-		}
-		WzString costString = WzString::format(_("Cost: %u"), powerCost);
-		tipString.append("\n");
-		tipString.append(costString);
-		button->setTip(tipString.toUtf8().c_str());
-
-		/* Update the init struct for the next button */
-		++nextButtonId;
-
-		sBarInit.id += 1;
-	}
-
-	return true;
 }
 
 /* Return the stats for a research facility */

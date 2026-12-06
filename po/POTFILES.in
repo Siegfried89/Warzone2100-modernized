@@ -549,4 +549,3 @@ src/wzjsonhelpers.cpp
 src/wzjsonlocalizedstring.cpp
 src/wzphysfszipioprovider.cpp
 src/wzpropertyproviders.cpp
-src/wzscriptdebug.cpp

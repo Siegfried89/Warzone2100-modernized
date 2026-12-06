@@ -214,7 +214,6 @@ enum  				  // Reticule button indecies.
 /* maximum array sizes */
 #define	MAXSTRUCTURES	65535	//bumped up from 80.  NOTE: was used for max # in build menus.
 #define	MAXRESEARCH		65535	//was 80 topic displayed   "           "
-#define	MAXFEATURES		200		//was 80.
 #define	MAXCOMPONENT	200
 #define	MAXEXTRASYS		80
 
@@ -458,7 +457,6 @@ bool isChatUp();
 bool isSecondaryWindowUp();
 void setSecondaryWindowUp(bool value);
 
-void intOpenDebugMenu(OBJECT_TYPE id);
 
 void intStartConstructionPosition(DROID *builder, STRUCTURE_STATS *structure);
 void intSetShouldShowRedundantDesign(bool value);
@@ -466,6 +464,9 @@ bool intGetShouldShowRedundantDesign();
 
 /* Start looking for a structure location */
 void intStartStructPosition(BASE_STATS *psStats);
+/// MOD (05.12.): Test-Leiste - Objekt direkt platzieren (bleibt aktiv bis Rechtsklick) bzw. was gerade gesetzt wird (nullptr = nichts)
+void intModDebugPlace(BASE_STATS *psStats);
+const BASE_STATS *intModDebugPlacing();
 
 /* Remove the object widgets from the widget screen */
 void intRemoveObject();
