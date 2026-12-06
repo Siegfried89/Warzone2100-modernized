@@ -12,6 +12,7 @@
 #include "lib/ivis_opengl/ivisdef.h"
 #include "lib/ivis_opengl/piedef.h"
 #include "lib/ivis_opengl/piematrix.h"
+#include "lib/ivis_opengl/piepalette.h"
 
 #include "feature.h"
 #include "game_world.h"
@@ -222,6 +223,107 @@ bool drawBridge(const STRUCTURE *s, PIELIGHT brightness, const glm::mat4 &viewMa
 		}
 	}
 	return true;
+}
+
+namespace
+{
+struct MapDam { int tx, ty, n; bool alongX; bool wide; };   // Lauf: Start, Laenge, Richtung, 2 Felder breit
+std::vector<MapDam> s_dams;
+const MAPTILE *s_damTiles = nullptr;
+int s_damW = -1, s_damH = -1;
+
+/// Landstreifen quer durch Wasser: Wasser direkt daneben (1 Feld breit) oder hinter dem Nachbar-Dammfeld (2 Felder breit)
+bool damAcross(int tx, int ty, int dx, int dy)
+{
+	const bool a1 = waterTile(tx - dx, ty - dy), b1 = waterTile(tx + dx, ty + dy);
+	if (a1 && b1) { return true; }
+	if (a1 && !b1 && waterTile(tx + 2 * dx, ty + 2 * dy)) { return true; }
+	if (b1 && !a1 && waterTile(tx - 2 * dx, ty - 2 * dy)) { return true; }
+	return false;
+}
+
+void scanDams()
+{
+	const WorldMapState &m = gameWorld.map;
+	s_dams.clear();
+	s_damTiles = m.tiles.get();
+	s_damW = m.width;
+	s_damH = m.height;
+	// Laeufe von Dammfeldern quer zum Fluss: 2-9 Felder lang (Flussbreite), an beiden Enden Ufer (Land, kein Dammfeld) - schmale
+	// Landzungen im See (Ende im Wasser) bekommen keine Bruecke. Zwei Felder breite Daemme (Zufallskarten) = eine breite Bruecke.
+	for (int dir = 0; dir < 2; ++dir)
+	{
+		const int ax = dir == 0 ? 1 : 0, ay = dir == 0 ? 0 : 1;   // Laufrichtung (Fahrbahn); Wasser liegt quer dazu
+		auto cand = [&](int x, int y) { return tileOnMap(m, x, y) && !waterTile(x, y) && damAcross(x, y, ay, ax); };
+		auto runLen = [&](int x, int y) {
+			int n = 0;
+			while (n < 12 && cand(x + n * ax, y + n * ay)) { ++n; }
+			return n;
+		};
+		std::vector<uint8_t> taken(static_cast<size_t>(m.width) * static_cast<size_t>(m.height), 0);
+		for (int ty = 2; ty < m.height - 2; ++ty)
+		{
+			for (int tx = 2; tx < m.width - 2; ++tx)
+			{
+				if (taken[static_cast<size_t>(ty * m.width + tx)] || !cand(tx, ty) || cand(tx - ax, ty - ay)) { continue; }   // Anfang eines Laufs
+				const int n = runLen(tx, ty);
+				const int ex = tx + n * ax, ey = ty + n * ay;
+				const bool banks = tileOnMap(m, tx - ax, ty - ay) && !waterTile(tx - ax, ty - ay) && tileOnMap(m, ex, ey) && !waterTile(ex, ey);
+				if (n < 2 || n > 9 || !banks) { continue; }
+				// Nachbarlauf quer daneben (gleicher Anfang, gleiche Laenge) = 2 Felder breiter Damm
+				const int qx = tx + ay, qy = ty + ax;
+				const bool wide = cand(qx, qy) && !cand(qx - ax, qy - ay) && runLen(qx, qy) == n;
+				if (wide)
+				{
+					for (int k = 0; k < n; ++k) { taken[static_cast<size_t>((qy + k * ay) * m.width + qx + k * ax)] = 1; }
+				}
+				s_dams.push_back({tx, ty, n, dir == 0, wide});
+			}
+		}
+	}
+	if (!s_dams.empty()) { debug(LOG_INFO, "modbridge: %zu Kartenbruecken (erste bei %d,%d)", s_dams.size(), s_dams[0].tx, s_dams[0].ty); }
+}
+}
+
+void drawMapBridges(const glm::mat4 &viewMatrix)
+{
+	if (!surfaceResident()) { return; }
+	const WorldMapState &m = gameWorld.map;
+	if (m.width <= 4 || m.height <= 4 || m.tiles == nullptr) { return; }
+	if (s_damTiles != m.tiles.get() || s_damW != m.width || s_damH != m.height) { scanDams(); }
+	if (s_dams.empty()) { return; }
+	static const iIMDShape *shape = nullptr;
+	static unsigned s_gen = 0;
+	if (modelCacheStale(s_gen))
+	{
+		const iIMDBaseShape *b = modelGet(WzString::fromUtf8("mibridge.pie"));
+		shape = b ? b->displayModel() : nullptr;
+	}
+	if (shape == nullptr) { return; }
+	constexpr float MID_DECK = 97.f;
+	for (const MapDam &d : s_dams)
+	{
+		const int ax = d.alongX ? 1 : 0, ay = d.alongX ? 0 : 1;
+		MAPTILE *t0 = mapTile(gameWorld.map, d.tx, d.ty);
+		MAPTILE *t1 = mapTile(gameWorld.map, d.tx + (d.n - 1) * ax, d.ty + (d.n - 1) * ay);
+		if (!TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t0) && !TEST_TILE_VISIBLE_TO_SELECTEDPLAYER(t1)) { continue; }
+		// Mitte quer zum Lauf (breiter Damm: zwischen den beiden Reihen)
+		const float across = d.wide ? TILE_UNITS : TILE_UNITS / 2;
+		auto centre = [&](float along) {
+			return glm::vec2(static_cast<float>(world_coord(d.tx)) + (d.alongX ? along : across), static_cast<float>(world_coord(d.ty)) + (d.alongX ? across : along));
+		};
+		const float yaw = d.alongX ? 1.5707963f : 0.f;
+		const glm::vec3 scale(d.wide ? 2.f : 1.f, 1.f, 1.15f);   // Modell: Breite entlang x, Laenge entlang z (etwas laenger: keine Fugen)
+		for (int k = 0; k < d.n; ++k)
+		{
+			if (TileHasStructure(mapTile(gameWorld.map, d.tx + k * ax, d.ty + k * ay))) { continue; }
+			const glm::vec2 c = centre(TILE_UNITS * (k + 0.5f));
+			// Fahrbahn auf dem Damm (Mitte = hoechste Linie, das Flussbett senkt nur die Raender) - Einheiten fahren obenauf
+			const float deck = static_cast<float>(map_Height(m, static_cast<int>(c.x), static_cast<int>(c.y))) - 1.f;
+			const glm::mat4 mm = glm::scale(glm::rotate(glm::translate(glm::mat4(1.f), glm::vec3(c.x, deck - MID_DECK, -c.y)), yaw, glm::vec3(0.f, 1.f, 0.f)), scale);
+			pie_Draw3DShape(shape, 0, 0, WZCOL_WHITE, 0, 0, mm, viewMatrix);
+		}
+	}
 }
 
 void onDestroyed(const STRUCTURE *s, GameWorld &world)

@@ -272,6 +272,85 @@ doSmooth(.25);
 doSmooth(.5);
 doSmooth(1);
 doSmooth(2);
+var RIVER_CHANCE = 65;  // Prozent der Karten mit Fluss
+
+// MOD (Nutzer 06.12. 16:34 "haeufiger Wassermaps, mehr Fluesse ueber die ganzen Maps mit Bruecken"): Fluss von Rand zu Rand, 3-4 Felder
+// breit, geschwungen; Wasserstand entlang des Laufs geglaettet (tiefstes Ufer), Ufer weich auf Wasserhoehe gezogen (keine Klippe am
+// Wasser). Querungen: 2-4 Daemme, 2 Felder breit, in Uferhoehe - die Engine zeichnet darauf Bruecken (modbridge::mapBridge...).
+var isRiver = [];
+(function () {
+	if (gameRand(100) >= RIVER_CHANCE) { return; }
+	var nRivers = (mapWidth >= 150 && gameRand(100) < 45) ? 2 : 1;
+	var firstVertical = gameRand(2) === 1;
+	for (var r = 0; r < nRivers; ++r) {
+		var vertical = r === 0 ? firstVertical : !firstVertical;   // zweiter Fluss quer zum ersten
+		var L = vertical ? mapHeight : mapWidth, Wd = vertical ? mapWidth : mapHeight;
+		var a0 = Wd * (0.25 + gameRand(50) / 100), a1 = Wd * (0.25 + gameRand(50) / 100);
+		var amp1 = Wd * (0.04 + gameRand(60) / 1000), amp2 = Wd * (0.015 + gameRand(30) / 1000);
+		var ph1 = gameRand(628) / 100, ph2 = gameRand(628) / 100, f1 = 1 + gameRand(2), f2 = 3 + gameRand(3);
+		var half = 1.2 + gameRand(8) / 10;
+		var BANK = 4;
+		var centre = [];
+		for (var s = 0; s < L; ++s) {
+			var t = s / (L - 1);
+			centre[s] = a0 + (a1 - a0) * t + amp1 * Math.sin(t * Math.PI * f1 + ph1) + amp2 * Math.sin(t * Math.PI * f2 + ph2);
+		}
+		var lvl = [];
+		for (var s = 0; s < L; ++s) {
+			var c = Math.round(centre[s]), m = 1e9;
+			for (var k = -4; k <= 4; ++k) {
+				var q = c + k;
+				if (q < 0 || q >= Wd) { continue; }
+				m = Math.min(m, height[vertical ? mapWidth * s + q : mapWidth * q + s]);
+			}
+			lvl[s] = m;
+		}
+		for (var pass = 0; pass < 8; ++pass) {
+			var nl = [];
+			for (var s = 0; s < L; ++s) { nl[s] = (lvl[Math.max(0, s - 1)] + lvl[s] * 2 + lvl[Math.min(L - 1, s + 1)]) / 4; }
+			lvl = nl;
+		}
+		var nCross = 2 + (L >= 120 ? 1 : 0) + (L >= 170 ? 1 : 0);
+		var crossAt = [];
+		for (var k = 0; k < nCross; ++k) { crossAt.push(Math.round(L * (k + 0.5) / nCross) + gameRand(9) - 4); }
+		var isCross = function (s) {
+			for (var k = 0; k < crossAt.length; ++k) { if (s === crossAt[k] || s === crossAt[k] + 1) { return true; } }
+			return false;
+		};
+		for (var s = 0; s < L; ++s) {
+			var c = centre[s];
+			var deck = lvl[s] + 24;
+			for (var q = Math.floor(c - half - BANK); q <= Math.ceil(c + half + BANK); ++q) {
+				if (q < 1 || q >= Wd - 1) { continue; }
+				var i = vertical ? mapWidth * s + q : mapWidth * q + s;
+				var d = Math.abs(q + 0.5 - c);
+				if (d <= half) {
+					if (isCross(s)) {
+						height[i] = deck;
+						texture[i] = sampleTexture(TERRAIN5);
+						isCliffOrWater[i] = false;
+						isRiver[i] = 2;
+					} else {
+						height[i] = lvl[s];
+						texture[i] = sampleTexture(WATER);
+						isCliffOrWater[i] = true;
+						isRiver[i] = 1;
+					}
+				} else if (!isRiver[i]) {
+					var w = 1 - (d - half) / BANK;
+					w = w * w * (3 - 2 * w);
+					if (height[i] > deck) { height[i] = height[i] * (1 - w * 0.85) + deck * w * 0.85; }
+					if (w > 0.5 && texture[i] !== undefined && isCliffOrWater[i] && !isRiver[i]) {
+						// Klippen am Ufer werden zu Boden (der Hang ist jetzt sanft)
+						var reg = regions[fields.region[i]];
+						texture[i] = sampleTexture(reg.texture.isWater || reg.texture.isCliff ? TERRAIN1 : reg.texture);
+						isCliffOrWater[i] = !!reg.texture.isWater;
+					}
+				}
+			}
+		}
+	}
+})();
 
 // Mark tiles occupied, if structures shouldn't be placed on them.
 function makeOccupied() {
@@ -572,6 +651,7 @@ var FLAT_R = 15, FLAT_BLEND = 8;   // (05.12.) die erzeugten Stuetzpunkte sind k
 				var w = d <= FLAT_R ? 1 : 1 - (d - FLAT_R) / FLAT_BLEND;
 				w = w * w * (3 - 2 * w);
 				var i = mapWidth * y + x;
+				if (isRiver[i]) { continue; }   // (06.12.) Fluss und Bruecken bleiben
 				height[i] = height[i] * (1 - w) + base * w;
 				if (w > 0.35 && isCliffOrWater[i]) {
 					var reg = regions[fields.region[i]];

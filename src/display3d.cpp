@@ -1633,6 +1633,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	if (modspacemap::active()) { modguard::run("modspacemap", [&] { modspacemap::drawGrates(viewMatrix); }); }   // MOD (02.12.): Gitter-Stege im Weltraum
 	displayCraters(viewMatrix);          // MOD (04.12.): Mars-Krater als Bodenbild (modcraterdecal) und Schuetzenloecher
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
+	modguard::run("modbridge", [&] { modbridge::drawMapBridges(viewMatrix); });   // MOD (06.12.): Bruecken auf den Daemmen der Zufallskarten
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	if (doWeDrawProximitys())
 	{
