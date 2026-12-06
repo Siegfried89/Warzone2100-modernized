@@ -279,7 +279,7 @@ bool loadAnimSet(const std::string &path, Def &out);
 bool deleteAnimSet(const std::string &path);
 /// (Wunsch 27.11. 19:16 "das Modell in der Hull Forge sollte am Ende zentriert werden, dass es fuer den Unit Designer passt"): Grundriss
 /// der Teile in die Mitte schieben (Teile, Waffen- und Antriebsplaetze gemeinsam, nur waagerecht); true = verschoben
-bool centerDef(Def &d);
+bool centerDef(Def &d, bool resetHeight = false);   ///< (06.12.) resetHeight: Fahrgestell (Teil 1) wieder auf Hoehe 0, der Rest mit
 /// Standard-Waffenplaetze aus den Anschluessen des Fahrgestells
 std::vector<Mount> defaultMounts(const Part &chassis);
 

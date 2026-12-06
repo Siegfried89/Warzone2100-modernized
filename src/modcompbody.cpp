@@ -482,7 +482,7 @@ void classify(BodyInfo &b, const std::string &cls, const std::string &model)
 			{ "Si", "Steile Schr\xC3\xA4gen" }, { "Um", "Umgekehrte Schr\xC3\xA4gen" }, { "Fi", "Firste und Ecken" }, { "Gb", "Gebogene Schr\xC3\xA4gen" },
 			{ "Ke", "Keile" }, { "Bo", "B\xC3\xB6gen" }, { "Ru", "Runde Teile" }, { "Ko", "Kegel und Kuppeln" }, { "Pa", "Paneele" },
 			{ "Fe", "Fenster und T\xC3\xBCren" }, { "Za", "Z\xC3\xA4une und Gitter" }, { "Sa", "S\xC3\xA4ulen und Stangen" }, { "Te", "Technik-Balken" },
-			{ "Wi", "Winkel und Ecken" }, { "Ra", "R\xC3\xA4" "der" },
+			{ "Wi", "Winkel und Ecken" }, { "Ra", "R\xC3\xA4" "der" }, { "Sp", "Spezialteile" },
 		};
 		b.source = "Bausteine"; b.sourceRank = 1; b.group = "Bausteine"; b.groupRank = 99;
 		const std::string code = id.substr(8, 2);
@@ -1711,7 +1711,7 @@ glm::mat4 driveMatrix(const Drive &dr)
 	     * glm::scale(glm::mat4(1.f), glm::vec3(std::clamp(dr.scale, 0.25f, 4.f)));
 }
 
-bool centerDef(Def &d)
+bool centerDef(Def &d, bool resetHeight)
 {
 	float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
 	for (const Part &p : d.parts)
@@ -1728,8 +1728,10 @@ bool centerDef(Def &d)
 	}
 	if (x1 < x0 || z1 < z0) { return false; }
 	const float cx = std::round((x0 + x1) * 0.5f * 2.f) / 2.f, cz = std::round((z0 + z1) * 0.5f * 2.f) / 2.f;   // halbe Einheiten
-	if (std::fabs(cx) < 0.5f && std::fabs(cz) < 0.5f) { return false; }
-	const glm::vec3 sh(cx, 0.f, cz);
+	// (Nutzer 06.12. 19:52 "Zentrieren soll auch wieder die Hoehe des Rumpfes zuruecksetzen"): das Fahrgestell (Teil 1) wieder auf 0
+	const float cy = (resetHeight && !d.parts.empty()) ? d.parts[0].pos.y : 0.f;
+	if (std::fabs(cx) < 0.5f && std::fabs(cz) < 0.5f && std::fabs(cy) < 0.05f) { return false; }
+	const glm::vec3 sh(cx, cy, cz);
 	for (Part &p : d.parts) { p.pos -= sh; }
 	for (Mount &m : d.mounts) { m.pos -= sh; }
 	for (Drive &dr : d.drives) { dr.pos -= sh; }

@@ -104,9 +104,11 @@ void toggle(bool inGame)
 	war_setArtRevolution(on);
 	saveConfig();
 	if (on) { mountNow(); } else { unmountNow(); }
+	// (Nutzer 06.12. 19:56 "auch fuer die Hull Forge und den Unit Editor sofort umstellen"): auch im Menue die schon geladenen Anzeige-Modelle
+	// tauschen - sonst zeigten Hull Forge / Designer bis zum Neustart noch die alte Grafik (Texturen laden beim ersten Zeichnen)
+	debugReloadAllDisplayModels();
 	if (inGame)
 	{
-		debugReloadAllDisplayModels();   // Anzeige-Modelle tauschen (Texturen laden beim ersten Zeichnen)
 		addConsoleMessage(on ? _("Graphics: Art Revolution") : _("Graphics: Standard"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
 	}
 	debug(LOG_INFO, "AR-Grafik %s", on ? "an" : "aus");
