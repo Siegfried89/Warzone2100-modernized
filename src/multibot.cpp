@@ -556,6 +556,11 @@ void sendDroidInfo(DROID *psDroid, DroidOrder const &order, bool add, const Orde
 	{
 		info.pos2 = order.pos2;
 	}
+	if (order.type == DORDER_MOVE || order.type == DORDER_SCOUT)
+	{
+		info.pos2 = order.pos2;            // MOD (06.12.): Verbands-Anker (0,0 = kein Verband)
+		info.direction = order.direction;  // MOD (06.12.): Front-Richtung des Verbands
+	}
 	if (order.type == DORDER_BUILDMODULE)
 	{
 		info.index = order.index;

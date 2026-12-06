@@ -56,6 +56,9 @@ void formationLeave(FORMATION *psFormation, const DROID* psDroid);
 void formationReset(FORMATION *psFormation);
 
 // get a target position to move into a formation
+/// MOD (06.12.): Tempo in Prozent des Verbandstempos, damit der Verband als Block faehrt (Vorauseilende warten, Nachzuegler holen auf)
+int formationModCohesion(FORMATION *psFormation, const DROID *psDroid);
+
 bool formationGetPos(FORMATION *psFormation, DROID* psDroid,
 					 SDWORD *pX, SDWORD *pY, bool bCheckLOS);
 

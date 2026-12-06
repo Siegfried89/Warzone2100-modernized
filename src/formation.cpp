@@ -28,6 +28,12 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/fixedpoint.h"
+#include "lib/framework/math_ext.h"
+#include <algorithm>
+#include <unordered_map>
+#include "lib/gamelib/gtime.h"
+#include "game_world.h"
+#include "droid.h"
 #include "lib/ivis_opengl/ivisdef.h"
 #include "objects.h"
 #include "map.h"
@@ -37,9 +43,51 @@
 
 #include "formationdef.h"
 #include "formation.h"
+#include "move.h"
 #include "objmem.h"
 
 // radius for the different body sizes
+namespace
+{
+// MOD (06.12.): mittlerer Restweg der fahrenden Verbandsmitglieder, je Spielschritt einmal berechnet (beim ersten Mitglied, das in diesem
+// Schritt sein Tempo braucht - auf allen Rechnern dieselbe Einheit, derselbe Zustand). Nur Laufzeit; ein geladener Stand rechnet im
+// ersten Schritt ebenso neu.
+struct ModCohesionCache { uint32_t tick = UINT32_MAX; int avg = 0; int cnt = 0; };
+std::unordered_map<const FORMATION *, ModCohesionCache> s_modCohesion;
+
+int modRemainingPath(const DROID *d)
+{
+	int64_t len = 0;
+	Vector2i p = d->pos.xy();
+	const auto &path = d->sMove.asPath;
+	for (size_t i = std::max(0, d->sMove.pathIndex); i < path.size(); ++i)
+	{
+		len += iHypot(path[i] - p);
+		p = path[i];
+	}
+	if (path.empty())
+	{
+		len = iHypot(d->sMove.destination - p);
+	}
+	return static_cast<int>(std::min<int64_t>(len, INT32_MAX / 2));
+}
+
+bool modMovingMember(const DROID *d, const FORMATION *f)
+{
+	if (d->sMove.psFormation != f || d->isVtol()) { return false; }
+	switch (d->sMove.Status)
+	{
+	case MOVENAVIGATE: case MOVEPOINTTOPOINT: case MOVEPAUSE: case MOVESHUFFLE: return true;
+	default: return false;
+	}
+}
+}
+
+static void modCohesionForget(const FORMATION *psFormation)
+{
+	s_modCohesion.erase(psFormation);
+}
+
 static SDWORD	fmLtRad = 40, fmMedRad = 50, fmHvyRad = 55;  // MOD: halbe Einheitengroesse -> halber Formationsabstand
 
 // default length of a formation line
@@ -85,6 +133,7 @@ void formationShutDown()
 		for (const auto& psCurr : psFormationList)
 		{
 			debug(LOG_NEVER, "formation with %d units still attached", psCurr->refCount);
+			modCohesionForget(psCurr);
 			delete psCurr;
 		}
 		psFormationList.clear();
@@ -199,6 +248,34 @@ FORMATION* formationFind(uint32_t player, int x, int y)
 	}
 
 	return nullptr;
+}
+
+int formationModCohesion(FORMATION *psFormation, const DROID *psDroid)
+{
+	if (psFormation == nullptr || psDroid == nullptr || psFormation->refCount < 2 || !modMovingMember(psDroid, psFormation)) { return 100; }
+	ModCohesionCache &c = s_modCohesion[psFormation];
+	if (c.tick != gameTime)
+	{
+		c.tick = gameTime;
+		int64_t sum = 0;
+		int cnt = 0;
+		if (psFormation->player < MAX_PLAYERS)
+		{
+			for (const DROID *m : gameWorld.objects.droids[psFormation->player])
+			{
+				if (m != nullptr && modMovingMember(m, psFormation))
+				{
+					sum += modRemainingPath(m);
+					cnt++;
+				}
+			}
+		}
+		c.cnt = cnt;
+		c.avg = cnt > 0 ? static_cast<int>(sum / cnt) : 0;
+	}
+	if (c.cnt < 2 || c.avg < 3 * TILE_UNITS) { return 100; }   // allein oder fast angekommen: jeder sucht in Ruhe seinen Platz
+	const int behind = modRemainingPath(psDroid) - c.avg;       // positiv: hinter dem Verband
+	return std::clamp(100 + behind * 40 / (4 * TILE_UNITS), 55, 135);
 }
 
 /** Find formation speed.
@@ -325,6 +402,7 @@ void formationLeave(FORMATION *psFormation, const DROID* psDroid)
 		{
 			ASSERT(psFormation->player < MAX_PLAYERS, "Formation->player is invalid?: %d", psFormation->player);
 		}
+		modCohesionForget(psFormation);
 		delete psFormation;
 	}
 }

@@ -133,7 +133,7 @@
 #define EXTRA_BITS                              8
 #define EXTRA_PRECISION                         (1 << EXTRA_BITS)
 
-static std::vector<bool> playerFormationSpeedLimiting = std::vector<bool>(MAX_PLAYERS, false);
+static std::vector<bool> playerFormationSpeedLimiting = std::vector<bool>(MAX_PLAYERS, true);   // MOD (06.12.): Verband faehrt im Tempo des Langsamsten - Voreinstellung an
 
 static steering::SteeringManager& moveSteeringManager()
 {
@@ -159,7 +159,7 @@ void moveInit()
 	playerFormationSpeedLimiting.resize(MAX_PLAYERS);
 	for (size_t i = 0; i < playerFormationSpeedLimiting.size(); ++i)
 	{
-		playerFormationSpeedLimiting[i] = false;
+		playerFormationSpeedLimiting[i] = true;   // MOD (06.12.): Voreinstellung an (Verband bleibt zusammen)
 	}
 }
 
@@ -351,14 +351,26 @@ static bool moveDroidToBase(DROID *psDroid, UDWORD x, UDWORD y, bool bFormation,
 
 		if (bFormation)
 		{
+			// MOD (Wunsch 06.12. "Formationen viel besser"): Verbandsbefehl (orderSelectedLoc) - jede Einheit hat ihren eigenen Zielplatz,
+			// die Formation haengt am gemeinsamen Anker (Klickpunkt) und traegt die Front-Richtung des Befehls
+			const bool modGroup = psDroid->action == DACTION_MOVE && (psDroid->order.type == DORDER_MOVE || psDroid->order.type == DORDER_SCOUT)
+			                      && psDroid->order.pos2 != Vector2i(0, 0);
+			const Vector2i modKey = modGroup ? psDroid->order.pos2 : Vector2i(static_cast<int>(x), static_cast<int>(y));
 			// join a formation if it exists at the destination
-			FORMATION* psFormation = formationFind(psDroid->player, x, y);
+			FORMATION* psFormation = formationFind(psDroid->player, modKey.x, modKey.y);
 			SDWORD	fmx1, fmy1, fmx2, fmy2;
 
 			if (psFormation)
 			{
 				psDroid->sMove.psFormation = psFormation;
 				formationJoin(psFormation, psDroid);
+			}
+			else if (modGroup)
+			{
+				if (formationNew(&psDroid->sMove.psFormation, psDroid->player, FT_LINE, modKey.x, modKey.y, psDroid->order.direction))
+				{
+					formationJoin(psDroid->sMove.psFormation, psDroid);
+				}
 			}
 			else
 			{
@@ -1952,6 +1964,8 @@ SDWORD moveCalcDroidSpeed(DROID *psDroid)
 		&& !psDroid->isRetreatingForRepair() && !psDroid->isReturningToBase())
 	{
 		SDWORD FrmSpeed = (SDWORD)psDroid->sMove.psFormation->iSpeed;
+		// MOD (06.12.): als Block fahren - Vorauseilende nehmen Tempo heraus, Nachzuegler duerfen schneller als der Verband (bis zum eigenen Hoechsttempo)
+		FrmSpeed = FrmSpeed * formationModCohesion(psDroid->sMove.psFormation, psDroid) / 100;
 
 		if ( speed > FrmSpeed )
 		{
@@ -3274,7 +3288,14 @@ void moveUpdateDroid(DROID *psDroid)
 		break;
 	case MOVETURN:
 		// Turn the droid to it's final facing
-		if (psDroid->sMove.psFormation
+		// MOD (06.12.): Verbandsbefehl - Front-Richtung aus dem Befehl (auch fuer eine einzelne Einheit, Rechtsklick-Ziehen)
+		if ((psDroid->order.type == DORDER_MOVE || psDroid->order.type == DORDER_SCOUT) && psDroid->order.pos2 != Vector2i(0, 0)
+		    && psDroid->rot.direction != psDroid->order.direction)
+		{
+			moveSpeed = 0;
+			moveDir = psDroid->order.direction;
+		}
+		else if (psDroid->sMove.psFormation
 					&& psDroid->sMove.psFormation->refCount > 1
 					&& psDroid->rot.direction != psDroid->sMove.psFormation->direction)
 		{

@@ -108,6 +108,21 @@ struct QueuedDroidInfo
 					return direction < z.direction ? -1 : 1;
 				}
 			}
+			if (order == DORDER_MOVE || order == DORDER_SCOUT)   // MOD (06.12.): Verband - Anker und Front-Richtung
+			{
+				if (pos2.x != z.pos2.x)
+				{
+					return pos2.x < z.pos2.x ? -1 : 1;
+				}
+				if (pos2.y != z.pos2.y)
+				{
+					return pos2.y < z.pos2.y ? -1 : 1;
+				}
+				if (direction != z.direction)
+				{
+					return direction < z.direction ? -1 : 1;
+				}
+			}
 			if (order == DORDER_LINEBUILD)
 			{
 				if (pos2.x != z.pos2.x)
@@ -210,6 +225,11 @@ inline void NETQueuedDroidInfo(SerdeContext& c, typename SerdeFnArgT<SerdeContex
 		if (info.order == DORDER_LINEBUILD)
 		{
 			NETVector2i(c, info.pos2);
+		}
+		if (info.order == DORDER_MOVE || info.order == DORDER_SCOUT)   // MOD (06.12.): Verbands-Anker und Front-Richtung
+		{
+			NETVector2i(c, info.pos2);
+			NETuint16_t(c, info.direction);
 		}
 		if (info.order == DORDER_BUILDMODULE || info.order == DORDER_FORTIFY)   // MOD: Befestigungsbau traegt die Groesse im Index
 		{
