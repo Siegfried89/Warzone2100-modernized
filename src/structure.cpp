@@ -704,6 +704,8 @@ bool loadStructureStats(WzConfig &ini)
 		}
 		psStats->strength = structStrength[strength];
 
+		// MOD (06.12.): Anzeige-Groesse der Original-Modelle (nicht der Scav-Optik), "modDisplayScale" in structure.json
+		psStats->modDisplayScale = std::clamp(static_cast<float>(ini.value("modDisplayScale", 1.0).toDouble()), 0.2f, 4.f);
 		// set baseWidth
 		psStats->baseWidth = ini.value("width", 0).toUInt();
 		if (psStats->baseWidth > 100)

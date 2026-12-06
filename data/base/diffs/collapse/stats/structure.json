@@ -5,24 +5,47 @@
         "name": "Cyborg Power Box",
         "hitpoints": 200
     },
+    "A0CommandCentre": {
+        "modDisplayScale": 0.75
+    },
+    "A0CommandCentreCO": {
+        "modDisplayScale": 0.75
+    },
+    "A0CommandCentreNE": {
+        "modDisplayScale": 0.75
+    },
+    "A0CommandCentreNP": {
+        "modDisplayScale": 0.75
+    },
+    "A0ResearchFacility": {
+        "modDisplayScale": 0.75
+    },
+    "A0CyborgFactory": {
+        "modDisplayScale": 0.75
+    },
+    "A0VTolFactory1": {
+        "modDisplayScale": 0.75
+    },
+    "A0ComDroidControl": {
+        "modDisplayScale": 0.75
+    },
+    "A0RepairCentre3": {
+        "modDisplayScale": 0.75
+    },
+    "A0Sat-linkCentre": {
+        "modDisplayScale": 0.75
+    },
+    "A0LasSatCommand": {
+        "modDisplayScale": 0.75
+    },
     "A0PowerGenerator": {
-        "width": 2,
-        "breadth": 2,
-        "structureModel": [
-            "modscav_gen.pie",
-            "modscav_gen.pie",
-            "modscav_gen.pie"
-        ]
+        "modDisplayScale": 0.75,
+        "width": 1,
+        "breadth": 1
     },
     "A0LightFactory": {
-        "width": 3,
-        "breadth": 3,
-        "structureModel": [
-            "modscav_fac.pie",
-            "modscav_fac.pie",
-            "modscav_fac.pie",
-            "modscav_fac.pie",
-            "modscav_fac.pie"
-        ]
+        "modDisplayScale": 0.75,
+        "width": 2,
+        "breadth": 2
     }
 }

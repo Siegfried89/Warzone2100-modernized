@@ -22,9 +22,16 @@ S = [
     ("Multi-terrain",    1, 0.80, (158, 145, 110), (107, 112, 77), (115, 87, 61), (199, 189, 158)),
     ("Autumn",           1, 1.00, (115, 84, 56),  (71, 51, 36),   (158, 138, 97), (31, 28, 23)),
     ("Desert camo",      0, 1.00, (205, 187, 149), (171, 149, 113), (128, 106, 77), (225, 214, 184)),
+    # (Nutzer 06.12. 17:06 "solche Alien-Camo-Patterns als Farben hinzufuegen - passt perfekt fuer das Kollektiv"): Tuerkis/Schwarz.
+    # Tabelle 17..20 = Spielerfarben 33..36 (18..32 sind die klassischen WZ-Farben, 17 = keine Spielerfarbe)
+    ("Alien splinter",   1, 0.85, (24, 26, 28),   (0, 214, 232),  (64, 68, 72),   (128, 134, 138)),
+    ("Teal camo",        1, 1.15, (18, 150, 148), (10, 12, 13),   (12, 84, 90),   (96, 196, 190)),
+    ("Alien hex",        7, 1.00, (26, 32, 34),   (62, 196, 186), (18, 82, 84),   (6, 7, 8)),
+    ("Teal digital",     0, 1.00, (0, 132, 132),  (232, 238, 236), (8, 10, 10),   (0, 86, 88)),
 ]
+ALIEN_FIRST = 33   # Spielerfarbe der ersten Tabellenzeile nach "Desert camo" (Tabelle 17)
 WEIGHT = {0: (0.52, 0.26, 0.20, 0.02), 1: (0.45, 0.25, 0.12, 0.18), 2: (0.55, 0.20, 0.17, 0.08), 3: (0.60, 0.18, 0.14, 0.08),
-          4: (0.50, 0.25, 0.20, 0.05), 5: (0.62, 0.22, 0.12, 0.04), 6: (0.55, 0.22, 0.15, 0.08)}
+          4: (0.50, 0.25, 0.20, 0.05), 5: (0.62, 0.22, 0.12, 0.04), 6: (0.55, 0.22, 0.15, 0.08), 7: (0.50, 0.20, 0.18, 0.12)}
 
 def f(c): return "vec3(%.3f, %.3f, %.3f)" % tuple(x / 255.0 for x in c)
 
@@ -35,7 +42,8 @@ glsl.append('''// MOD: Tarnmuster als Spielerfarben.
 // Woodland, Tiger stripes"; 11:41 Daenisches Punktmuster M/84): JEDE Spielerfarbe 0..16 ist ein Tarnmuster (Tabelle: gen_camo.py).
 // Die Engine meldet es mit Teamfarbe-Alpha 1/255, die Nummer des Musters steht im Rotanteil (iIMDShape::getTeamColourForModel).
 // Das Muster haengt am Modell (Punkt vor der Modell-Matrix): es faehrt mit, flimmert nicht und hat auf allen Fahrzeugen und Gebaeuden
-// dieselbe Groesse. Arten: 0 digital, 1 Flecken (Woodland), 2 Tigerstreifen, 3 Flecktarn, 4 Splitter, 5 Schokoladenflecken, 6 Punkte.
+// dieselbe Groesse. Arten: 0 digital, 1 Flecken (Woodland), 2 Tigerstreifen, 3 Flecktarn, 4 Splitter, 5 Schokoladenflecken, 6 Punkte,
+// 7 Waben (Chamaeleon-Schuppen). (06.12.) Spielerfarben 33..36 = Alien-Muster (Tabelle 17..20).
 // ERZEUGT von gen_camo.py - nicht von Hand aendern.
 
 float modCamoHash(vec3 q)
@@ -69,7 +77,8 @@ bool modCamoStructure(vec4 teamColour)
 
 // Palette (4 Toene), Musterart und Massstab je Spielerfarbe
 void modCamoScheme(float s, out vec3 c0, out vec3 c1, out vec3 c2, out vec3 c3, out float style, out float scale)
-{''')
+{
+	if (s > 32.5) { s -= %d.0; }   // (06.12.) Alien-Muster: Spielerfarben 33.. = Tabelle 17..''' % (ALIEN_FIRST - 17))
 for i, (n, st, sc, a, b, c, d) in enumerate(S):
     kw = "if" if i == 0 else "else if"
     cond = "(s < %.1f)" % (i + 0.5) if i < len(S) - 1 else None
@@ -154,6 +163,22 @@ float modCamoIndex(vec3 p, float style, float scale)
 		float rain = fract(p.x / (1.1 * scale) + 0.31 * floor(p.z / (1.1 * scale)));
 		if (rain < 0.10 && modCamoNoise(vec3(p.x, p.y * 0.4, p.z) / (3.0 * scale) + 9.0) > 0.62) { idx = 3.0; }
 	}
+	else if (style > 6.5)
+	{
+		// Waben (Chamaeleon, Nutzer 06.12. 17:06): Sechseck-Schuppen mit schwarzen Fugen, Zellen gruppenweise in Aqua/Dunkeltuerkis
+		vec2 h = vec2(rp.x + 0.35 * rp.y, rp.z - 0.25 * rp.y) / (2.4 * scale);
+		vec2 hr = vec2(1.0, 1.7320508);
+		vec2 ha = mod(h, hr) - 0.5 * hr;
+		vec2 hb = mod(h - 0.5 * hr, hr) - 0.5 * hr;
+		vec2 g = dot(ha, ha) < dot(hb, hb) ? ha : hb;
+		vec2 cell = h - g;
+		float d = max(abs(g.x), dot(abs(g), vec2(0.5, 0.8660254)));
+		float n = 0.65 * modCamoNoise(vec3(cell * 0.32, 3.7)) + 0.35 * modCamoHash(vec3(floor(cell * 4.0 + 0.5), 1.3));
+		float m = modCamoNoise(rp / (10.0 * scale) + 13.0);
+		if (n > 0.66 - 0.18 * m) { idx = 1.0; }
+		else if (n > 0.46) { idx = 2.0; }
+		if (d > 0.43) { idx = 3.0; }
+	}
 	else
 	{
 		// Punkte (daenisches M/84): dichte kleine Punkte in Dunkelgruen und Schwarz auf hellem Gruen, leicht gehaeuft
@@ -204,7 +229,7 @@ vec4 modCamoColour(vec3 p, vec4 teamColour)
 	return vec4(c, 0.25 * (dot(c0, W) + dot(c1, W) + dot(c2, W) + dot(c3, W)));
 }
 ''')
-out = "\n".join(glsl)
+out = "\n".join(glsl) + "\n" + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "glass.glsl")).read()   # (06.12.) Kristall/Klarglas
 for path in ("data/base/shaders/modcamo.glsl", "data/base/shaders/vk/modcamo.glsl"):
     open(os.path.join(ROOT, path), "w").write(out)
 
@@ -227,7 +252,7 @@ inline int sampleIndex(int scheme, float x, float y, float z = 0.f)   // (x, y, 
 	const float sc = SCHEMES[scheme].scale;
 	int idx = 0;
 	const float ox = x, oy = y, oz = z;
-	if (style == 1 || style == 3 || style == 5 || style == 6)
+	if (style == 1 || style == 3 || style == 5 || style == 6 || style == 7)
 	{
 		x = 0.732f * ox - 0.358f * oy + 0.58f * oz; y = 0.62f * ox + 0.702f * oy - 0.349f * oz; z = -0.282f * ox + 0.616f * oy + 0.736f * oz;
 	}
@@ -286,6 +311,21 @@ inline int sampleIndex(int scheme, float x, float y, float z = 0.f)   // (x, y, 
 		float rain = x / (1.1f * sc) + 0.31f * std::floor(z / (1.1f * sc)); rain -= std::floor(rain);
 		if (rain < 0.10f && noise3(x / (3.f * sc) + 9.f, y * 0.4f / (3.f * sc) + 9.f, z / (3.f * sc) + 9.f) > 0.62f) { idx = 3; }
 	}
+	else if (style == 7)
+	{
+		auto md = [](float a, float b) { return a - b * std::floor(a / b); };
+		const float hx = (x + 0.35f * y) / (2.4f * sc), hy = (z - 0.25f * y) / (2.4f * sc);
+		const float ax = md(hx, 1.f) - 0.5f, ay = md(hy, 1.7320508f) - 0.8660254f;
+		const float bx = md(hx - 0.5f, 1.f) - 0.5f, by = md(hy - 0.8660254f, 1.7320508f) - 0.8660254f;
+		const bool useA = ax * ax + ay * ay < bx * bx + by * by;
+		const float gx = useA ? ax : bx, gy = useA ? ay : by;
+		const float cx = hx - gx, cy = hy - gy;
+		const float d = std::max(std::fabs(gx), 0.5f * std::fabs(gx) + 0.8660254f * std::fabs(gy));
+		const float n = 0.65f * noise3(cx * 0.32f, cy * 0.32f, 3.7f) + 0.35f * hash3(std::floor(cx * 4.f + 0.5f), std::floor(cy * 4.f + 0.5f), 1.3f);
+		const float m = noise3(x / (10.f * sc) + 13.f, y / (10.f * sc) + 13.f, z / (10.f * sc) + 13.f);
+		if (n > 0.66f - 0.18f * m) { idx = 1; } else if (n > 0.46f) { idx = 2; }
+		if (d > 0.43f) { idx = 3; }
+	}
 	else
 	{
 		const float m = noise3(x / (6.f * sc) + 4.f, y / (6.f * sc) + 4.f, z / (6.f * sc) + 4.f);
@@ -307,6 +347,9 @@ for n, st, sc, a, b, c, d in S:
     w = WEIGHT[st]
     mid = tuple(int(round(w[0] * a[k] + w[1] * b[k] + w[2] * c[k] + w[3] * d[k])) for k in range(3))
     cpp.append('\t{ "%s", %d, %.2ff, { { %d, %d, %d }, { %d, %d, %d }, { %d, %d, %d }, { %d, %d, %d } }, { %d, %d, %d } },' % ((n, st, sc) + a + b + c + d + mid))
-cpp += ["};", "", CPU, "}"]
+cpp += ["};", "",
+        "/// Tabellenzeile zu einer Spielerfarbe (0..16 Tarnmuster, %d.. Alien-Muster); -1 = kein Tarnmuster" % ALIEN_FIRST,
+        "inline int schemeOf(int colour) { return (colour >= 0 && colour < 17) ? colour : ((colour >= %d && colour < %d) ? colour - %d : -1); }" % (ALIEN_FIRST, ALIEN_FIRST + len(S) - 17, ALIEN_FIRST - 17),
+        "", CPU, "}"]
 open(os.path.join(ROOT, "lib/ivis_opengl/modcamotable.h"), "w").write("\n".join(cpp) + "\n")
 print("ok", len(S))

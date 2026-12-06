@@ -4,7 +4,8 @@
 // Woodland, Tiger stripes"; 11:41 Daenisches Punktmuster M/84): JEDE Spielerfarbe 0..16 ist ein Tarnmuster (Tabelle: gen_camo.py).
 // Die Engine meldet es mit Teamfarbe-Alpha 1/255, die Nummer des Musters steht im Rotanteil (iIMDShape::getTeamColourForModel).
 // Das Muster haengt am Modell (Punkt vor der Modell-Matrix): es faehrt mit, flimmert nicht und hat auf allen Fahrzeugen und Gebaeuden
-// dieselbe Groesse. Arten: 0 digital, 1 Flecken (Woodland), 2 Tigerstreifen, 3 Flecktarn, 4 Splitter, 5 Schokoladenflecken, 6 Punkte.
+// dieselbe Groesse. Arten: 0 digital, 1 Flecken (Woodland), 2 Tigerstreifen, 3 Flecktarn, 4 Splitter, 5 Schokoladenflecken, 6 Punkte,
+// 7 Waben (Chamaeleon-Schuppen). (06.12.) Spielerfarben 33..36 = Alien-Muster (Tabelle 17..20).
 // ERZEUGT von gen_camo.py - nicht von Hand aendern.
 
 float modCamoHash(vec3 q)
@@ -39,6 +40,7 @@ bool modCamoStructure(vec4 teamColour)
 // Palette (4 Toene), Musterart und Massstab je Spielerfarbe
 void modCamoScheme(float s, out vec3 c0, out vec3 c1, out vec3 c2, out vec3 c3, out float style, out float scale)
 {
+	if (s > 32.5) { s -= 16.0; }   // (06.12.) Alien-Muster: Spielerfarben 33.. = Tabelle 17..
 	if (s < 0.5)   // 0 Woodland
 	{
 		c0 = vec3(0.361, 0.420, 0.251); c1 = vec3(0.400, 0.302, 0.200); c2 = vec3(0.118, 0.118, 0.102); c3 = vec3(0.600, 0.561, 0.400); style = 1.0; scale = 1.00;
@@ -103,9 +105,25 @@ void modCamoScheme(float s, out vec3 c0, out vec3 c1, out vec3 c2, out vec3 c3, 
 	{
 		c0 = vec3(0.451, 0.329, 0.220); c1 = vec3(0.278, 0.200, 0.141); c2 = vec3(0.620, 0.541, 0.380); c3 = vec3(0.122, 0.110, 0.090); style = 1.0; scale = 1.00;
 	}
-	else   // 16 Desert camo
+	else if (s < 16.5)   // 16 Desert camo
 	{
 		c0 = vec3(0.804, 0.733, 0.584); c1 = vec3(0.671, 0.584, 0.443); c2 = vec3(0.502, 0.416, 0.302); c3 = vec3(0.882, 0.839, 0.722); style = 0.0; scale = 1.00;
+	}
+	else if (s < 17.5)   // 17 Alien splinter
+	{
+		c0 = vec3(0.094, 0.102, 0.110); c1 = vec3(0.000, 0.839, 0.910); c2 = vec3(0.251, 0.267, 0.282); c3 = vec3(0.502, 0.525, 0.541); style = 1.0; scale = 0.85;
+	}
+	else if (s < 18.5)   // 18 Teal camo
+	{
+		c0 = vec3(0.071, 0.588, 0.580); c1 = vec3(0.039, 0.047, 0.051); c2 = vec3(0.047, 0.329, 0.353); c3 = vec3(0.376, 0.769, 0.745); style = 1.0; scale = 1.15;
+	}
+	else if (s < 19.5)   // 19 Alien hex
+	{
+		c0 = vec3(0.102, 0.125, 0.133); c1 = vec3(0.243, 0.769, 0.729); c2 = vec3(0.071, 0.322, 0.329); c3 = vec3(0.024, 0.027, 0.031); style = 7.0; scale = 1.00;
+	}
+	else   // 20 Teal digital
+	{
+		c0 = vec3(0.000, 0.518, 0.518); c1 = vec3(0.910, 0.933, 0.925); c2 = vec3(0.031, 0.039, 0.039); c3 = vec3(0.000, 0.337, 0.345); style = 0.0; scale = 1.00;
 	}
 }
 
@@ -180,6 +198,22 @@ float modCamoIndex(vec3 p, float style, float scale)
 		else if (v < 0.32) { idx = 2.0; }
 		float rain = fract(p.x / (1.1 * scale) + 0.31 * floor(p.z / (1.1 * scale)));
 		if (rain < 0.10 && modCamoNoise(vec3(p.x, p.y * 0.4, p.z) / (3.0 * scale) + 9.0) > 0.62) { idx = 3.0; }
+	}
+	else if (style > 6.5)
+	{
+		// Waben (Chamaeleon, Nutzer 06.12. 17:06): Sechseck-Schuppen mit schwarzen Fugen, Zellen gruppenweise in Aqua/Dunkeltuerkis
+		vec2 h = vec2(rp.x + 0.35 * rp.y, rp.z - 0.25 * rp.y) / (2.4 * scale);
+		vec2 hr = vec2(1.0, 1.7320508);
+		vec2 ha = mod(h, hr) - 0.5 * hr;
+		vec2 hb = mod(h - 0.5 * hr, hr) - 0.5 * hr;
+		vec2 g = dot(ha, ha) < dot(hb, hb) ? ha : hb;
+		vec2 cell = h - g;
+		float d = max(abs(g.x), dot(abs(g), vec2(0.5, 0.8660254)));
+		float n = 0.65 * modCamoNoise(vec3(cell * 0.32, 3.7)) + 0.35 * modCamoHash(vec3(floor(cell * 4.0 + 0.5), 1.3));
+		float m = modCamoNoise(rp / (10.0 * scale) + 13.0);
+		if (n > 0.66 - 0.18 * m) { idx = 1.0; }
+		else if (n > 0.46) { idx = 2.0; }
+		if (d > 0.43) { idx = 3.0; }
 	}
 	else
 	{

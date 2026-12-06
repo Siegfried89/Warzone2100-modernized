@@ -86,9 +86,9 @@ void pal_ShutDown()
 PIELIGHT pal_GetTeamColour(int team)
 {
 	// MOD (05.12.): Spielerfarben 0..16 sind Tarnmuster - Oberflaeche, Karte und Minikarte zeigen ihren Mittelton (modcamotable.h)
-	if (team >= 0 && team < modcamo::NUM_SCHEMES)
+	if (modcamo::schemeOf(team) >= 0)
 	{
-		const uint8_t *m = modcamo::SCHEMES[team].mid;
+		const uint8_t *m = modcamo::SCHEMES[modcamo::schemeOf(team)].mid;
 		return PIELIGHT{ m[0], m[1], m[2], 255 };
 	}
 	PIELIGHT tcolour;

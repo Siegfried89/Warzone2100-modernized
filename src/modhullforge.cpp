@@ -102,8 +102,8 @@ constexpr float SUB_Y = 3, SUB_H = 12, SUB_X0 = 58, SUB_W0 = 46, SUB_X1 = 106, S
 constexpr float PARTS_Y = 20, SLOTS_HEAD_Y = 134, SLOTS_Y = 148, VALUES_Y = 282;
 constexpr float ROW_A = 350, ROW_B = 418;
 // Rumpf-Liste links
-constexpr float TAB_X = 6, TAB_Y = 16, TAB_W = 37, TAB_H = 30, TAB_STEP_X = 39, TAB_STEP_Y = 32;
-constexpr int TAB_COLS = 4, TAB_MAX = 12;   // (23.11. 23:24) drei Reihen: WZ-Fraktionen, Transporter, Scavs, Mods ...
+constexpr float TAB_X = 6, TAB_Y = 16, TAB_W = 29, TAB_H = 30, TAB_STEP_X = 31, TAB_STEP_Y = 32;
+constexpr int TAB_COLS = 5, TAB_MAX = 15;   // (23.11. 23:24) drei Reihen; (06.12.) fuenf je Reihe - Platz fuer die Bausteine
 constexpr float LIST_X = 6, LIST_Y = 114, LIST_W = 154, LIST_H = 200;
 constexpr float CELL_W = 76, CELL_H = 50, HEAD_H = 13;
 
@@ -1521,20 +1521,44 @@ void setPaint(int c)
 	setStatus(what + ": " + paintName(c));
 }
 
-/// Farbfeld-Knopf: Tarnmuster als 8x8 Ausschnitt (wie die Spielerfarben-Auswahl); Wert steht in der Beschriftung
+/// (Nutzer 06.12. 18:22, Bausteine) Farbleiste umschaltbar: Tarnmuster (Standard) oder klassische Vollfarben (Spielerfarben 18..32)
+bool s_paintClassic = false;
+constexpr int PAINT_SLOTS = 23;   // Farbfelder (der 24. Platz ist der Umschalter)
+/// Farbe eines Farbfelds (Platz k): -1 Spielerfarbe, -3 leer
+int paintSlotValue(int k)
+{
+	if (!s_paintClassic)
+	{
+		if (k < modcamo::NUM_SCHEMES) { return k < MOD_COLOUR_NONE ? k : MOD_COLOUR_ALIEN_FIRST + (k - MOD_COLOUR_NONE); }
+		return k == modcamo::NUM_SCHEMES ? MOD_COLOUR_NONE : (k == modcamo::NUM_SCHEMES + 1 ? -1 : -3);
+	}
+	if (k < MOD_COLOUR_LEGACY_COUNT) { return MOD_COLOUR_LEGACY_FIRST + k; }
+	return k == MOD_COLOUR_LEGACY_COUNT ? MOD_COLOUR_NONE : (k == MOD_COLOUR_LEGACY_COUNT + 1 ? -1 : -3);
+}
+
+/// Farbfeld-Knopf: Tarnmuster als 8x8 Ausschnitt (wie die Spielerfarben-Auswahl), Vollfarbe als Flaeche; Platz steht in der Beschriftung
 void paintSwatchDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 {
 	const W_BUTTON *b = static_cast<const W_BUTTON *>(psWidget);
 	const size_t bi = static_cast<size_t>(b->UserData);
 	if (bi >= s_btns.size()) { return; }
-	const int val = std::atoi(s_btns[bi].label.c_str());
+	const int val = paintSlotValue(std::atoi(s_btns[bi].label.c_str()));
+	if (val == -3) { return; }
 	const int x0 = static_cast<int>(xOffset) + psWidget->x(), y0 = static_cast<int>(yOffset) + psWidget->y();
 	const int x1 = x0 + psWidget->width() - 1, y1 = y0 + psWidget->height() - 1;
 	const bool chosen = paintOfTarget() == val;
 	if (chosen) { pie_UniTransBoxFill(x0 - 2, y0 - 2, x1 + 2, y1 + 2, pal_RGBA(64, 220, 255, 90)); }
 	pie_BoxFill(x0, y0, x1, y1, pal_RGBA(8, 16, 26, 255));
-	const int scheme = val >= 0 ? val : teamColour();
-	if (scheme >= 0 && scheme < modcamo::NUM_SCHEMES)
+	const int scheme = modcamo::schemeOf(val >= 0 ? val : teamColour());   // (06.12.) Spielerfarbe -> Tabellenzeile (Alien-Muster 33..)
+	const int shown = val >= 0 ? val : teamColour();
+	if (modLegacyTeam(shown) >= 0)
+	{
+		// (06.12.) klassische Vollfarbe
+		PIELIGHT pc = pal_GetTeamColour(shown);
+		pc.byte.a = 255;
+		pie_BoxFill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, pc);
+	}
+	else if (scheme >= 0)
 	{
 		const int w = std::max(1, x1 - x0 - 2), h = std::max(1, y1 - y0 - 2);
 		const int n = 6;
@@ -3189,15 +3213,26 @@ void buildScreen()
 			setStatus(s_texPick ? std::string("Click a hull on the left - its colours go onto ") + (s_texAll ? "all parts" : "part " + std::to_string(s_sel + 1)) + " (Esc cancels)" : "Cancelled.");
 		}, []() { return s_texPick; });
 		addBtn0(parent, PM_X + 104, PM_Y + 52, 60, 16, -1, "Own", "Back to the part's own colours", []() { s_texPick = false; setTexFrom(std::string(), std::string()); });
-		// (05.12.) Farbfelder: 17 Tarnmuster, keine Farbe, Spielerfarbe
-		for (int k = 0; k < modcamo::NUM_SCHEMES + 2; ++k)
+		// (05.12.) Farbfelder: Tarnmuster (17 + (06.12.) 4 Alien-Muster = Spielerfarben 33..36), keine Farbe, Spielerfarbe - 12 je Zeile;
+		// (06.12.) der letzte Platz schaltet auf die klassischen Vollfarben um (fuer die Bausteine)
+		static std::vector<std::shared_ptr<W_BUTTON>> s_swatches;
+		s_swatches.clear();
+		auto swatchTip = [](int k) {
+			const int val = paintSlotValue(k);
+			return val == -1 ? std::string("Player colour (as chosen in the menu)") : (val == -3 ? std::string() : std::string(modcolour::name(val)));
+		};
+		for (int k = 0; k < PAINT_SLOTS; ++k)
 		{
-			const int val = k < modcamo::NUM_SCHEMES ? k : (k == modcamo::NUM_SCHEMES ? MOD_COLOUR_NONE : -1);
-			const int col = k % 10, row = k / 10;
-			auto bw = addBtn(parent, PM_X + 5 + static_cast<float>(col) * 19.8f, PM_Y + 96 + static_cast<float>(row) * 15.f, 18, 13, -1, std::to_string(val), nullptr,
-			                 [val](bool) { setPaint(val); }, nullptr, paintSwatchDisplay);
-			bw->setTip(val == -1 ? std::string("Player colour (as chosen in the menu)") : std::string(modcolour::name(val)));
+			const int col = k % 12, row = k / 12;
+			auto bw = addBtn(parent, PM_X + 5 + static_cast<float>(col) * 16.6f, PM_Y + 96 + static_cast<float>(row) * 15.f, 15, 13, -1, std::to_string(k), nullptr,
+			                 [k](bool) { const int val = paintSlotValue(k); if (val != -3) { setPaint(val); } }, nullptr, paintSwatchDisplay);
+			bw->setTip(swatchTip(k));
+			s_swatches.push_back(bw);
 		}
+		addBtn0(parent, PM_X + 5 + 11 * 16.6f, PM_Y + 96 + 15.f, 15, 13, -1, "C", "Switch the colour fields: camouflage patterns / classic solid colours (bricks)", [swatchTip]() {
+			s_paintClassic = !s_paintClassic;
+			for (size_t k = 0; k < s_swatches.size(); ++k) { s_swatches[k]->setTip(swatchTip(static_cast<int>(k))); }
+		}, []() { return s_paintClassic; });
 		// (Wunsch 27.11. 19:16) Antriebsplaetze: anfuegen, Groesse von einem Rumpf, kleiner/groesser
 		addBtn0(parent, PM_X + 4, PM_Y + PM_DY + 106, 54, 16, -1, "+ Drive", "Add a drive slot (up to 8; with drives the hull stands on them instead of one drive under the chassis)", []() { addDrive(); });
 		addBtn0(parent, PM_X + 60, PM_Y + PM_DY + 106, 84, 16, -1, "Size from hull...", "Then click a hull on the left: the selected drive gets its drive size (Esc cancels)", []() {

@@ -317,7 +317,7 @@ PIELIGHT iIMDShape::getTeamColourForModel(int team) const
 	{
 		// MOD (05.12.): Gebaeude - Alpha 2/255 (Shader modCamoStructure: Muster nur als Farbton, die Textur bleibt hell und farbig)
 		const int t = team - MOD_TEAM_STRUCTURE;
-		if (t >= 0 && t < MOD_COLOUR_NONE)
+		if (modIsCamoColour(t))
 		{
 			PIELIGHT c = pal_GetTeamColour(t);
 			c.byte.r = static_cast<uint8_t>(t);
@@ -326,7 +326,7 @@ PIELIGHT iIMDShape::getTeamColourForModel(int team) const
 		}
 		return pal_GetTeamColour(t);
 	}
-	if (team >= 0 && team < MOD_COLOUR_NONE)
+	if (modIsCamoColour(team))
 	{
 		// MOD (18.11./05.12.): jede Spielerfarbe ausser "keine Farbe" ist ein Tarnmuster - Alpha 1/255 meldet dem Shader "Tarnmuster statt
 		// fester Farbe", der Rotanteil die Nummer des Musters (modcamo.glsl / modcamotable.h)
