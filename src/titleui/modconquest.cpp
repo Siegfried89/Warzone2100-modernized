@@ -4035,9 +4035,13 @@ void tick()
 		s_powerSet = true;
 	}
 	// (06.12.) Sudden Strike: der Spieler hat keine Basis - Startaufbau und Lastwagen entfernen, Startplatz als Sammelpunkt merken
-	if (!s_suddenCleared && gameTime > 300)
+	if (s_sudden && !s_suddenCleared && gameTime > 300)
 	{
 		s_suddenCleared = true;
+		if (gameTime > 20000) { s_reinf.clear(); }   // geladener Spielstand: der Aufbau steht schon (nichts entfernen, kein Nachschub)
+	}
+	if (s_sudden && s_suddenCleared && s_suddenAt.x < 0 && gameTime > 300 && gameTime <= 20000)
+	{
 		for (const STRUCTURE *st : gameWorld.objects.structures[selectedPlayer])
 		{
 			if (st != nullptr && !st->died && st->pStructureType->type == REF_HQ) { s_suddenAt = map_coord(st->pos.xy()); break; }
