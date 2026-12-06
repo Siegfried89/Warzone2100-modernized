@@ -100,11 +100,23 @@ bool wants(const STRUCTURE *psStruct)
 	case REF_COMMAND_CONTROL:
 	case REF_SAT_UPLINK:
 	case REF_LASSAT:
+	case REF_REARM_PAD:           // (Wunsch 06.12. 02:56 "die hellen Scav-Fabriken ... jetzt haben sie eine schoene Praesenz - mit den
+	case REF_RESOURCE_EXTRACTOR:  //  anderen bitte auch"): auch Landeplaetze, Bohrtuerme und die uebrigen Basis-Gebaeude (unten)
 		return true;
 	default:
 		break;
 	}
 	const WzString &id = psStruct->pStructureType->id;
+	if (psStruct->pStructureType->type == REF_GENERIC)
+	{
+		// Basis-Gebaeude aller Fraktionen (Lager, Labore, Energie, Metal-Fatigue-Anlagen); nicht: Siedlungen/Ruinen, Masten, Zaunkasten, Schacht
+		static const char *const kBase[] = {"A0BaBaHut", "A0BaBaOilStore", "A0BaBaWarehouse", "A0OldFactory", "A0OilTowerV", "A0Lab", "A0EnergyBank",
+		                                    "A0UraniumStore", "A0SatelliteModule", "A0LaserSatellite", "A0MaydaySolar", "A0SolarPanel", "MFS_"};
+		for (const char *pre : kBase)
+		{
+			if (id.startsWith(pre)) { return true; }
+		}
+	}
 	return id.compare("A0BaBaATC") == 0 || id.compare("A0BaBaCrane") == 0 || id.compare("A0BaBaRefinery") == 0
 	       || id.startsWith("A0NuclearPlant") || id.startsWith("A0RocketSilo") || id.startsWith("A0Substation");   // (Wunsch 17.11. 21:34) Atomkraftwerk auf Beton mit weich auslaufendem Rand
 }
