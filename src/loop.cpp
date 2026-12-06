@@ -345,7 +345,7 @@ static GAMECODE renderLoop()
 				unsigned widgval = triggers.empty() ? 0 : triggers.front().widget->id; // Just use first click here, since the next click could be on another menu.
 
 				intProcessInGameOptions(widgval);
-				if (widgval == INTINGAMEOP_QUIT)
+				if (widgval == INTINGAMEOP_QUIT || widgval == INTINGAMEOP_CQ_DRAW)   // MOD (06.12.): Waffenstillstand verlaesst die Schlacht wie "Beenden"
 				{
 					if (gamePaused())
 					{
