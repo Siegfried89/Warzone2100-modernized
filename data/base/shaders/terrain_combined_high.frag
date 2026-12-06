@@ -274,9 +274,32 @@ vec3 blendAddEffectLighting(vec3 a, vec3 b) {
 	return a + b;
 }
 
+// MOD (06.12., Engine-Plan wie C&C3 "wandernde Wolkenschatten"): grosse, weiche Wolkenschatten ziehen langsam ueber die Karte - sie
+// daempfen nur das Sonnenlicht (hoechstens um ein Viertel), bei Regen dichter. Zeit kommt aus modWet.z.
+float modCloudHash(vec2 p)
+{
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float modCloudNoise(vec2 p)
+{
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(modCloudHash(i), modCloudHash(i + vec2(1.0, 0.0)), f.x), mix(modCloudHash(i + vec2(0.0, 1.0)), modCloudHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float modCloudShade(vec3 worldPos)
+{
+	vec2 p = worldPos.xz / 2400.0 + modWet.z * vec2(0.0065, 0.0035);
+	float n = modCloudNoise(p) * 0.55 + modCloudNoise(p * 2.13 + vec2(17.3, 9.1)) * 0.3 + modCloudNoise(p * 4.37 + vec2(3.7, 41.2)) * 0.15;
+	float cover = 0.62 - 0.18 * clamp(modWet.w, 0.0, 1.0);
+	float cloud = smoothstep(cover, cover + 0.16, n);
+	return 1.0 - 0.24 * cloud;
+}
+
 vec4 doBumpMapping(BumpData b, vec3 groundLightDir, vec3 groundHalfVec) {
 	vec3 L = normalize(groundLightDir);
 	float diffuseFactor = lambertTerm(b.N, L); // diffuse lighting
+	diffuseFactor *= modCloudShade(posModelSpace);   // MOD (06.12.): Wolkenschatten
 	float visibility = getShadowVisibility(posModelSpace, posViewSpace, diffuseFactor, 0.001f);
 	diffuseFactor = min(diffuseFactor, visibility*diffuseFactor);
 

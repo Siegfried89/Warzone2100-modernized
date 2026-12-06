@@ -278,7 +278,7 @@ void tick(const WorldMapState &mapState)
 
 glm::vec4 uniform()
 {
-	const float t = static_cast<float>(graphicsTime % 600000u) / 1000.f;
+	const float t = static_cast<float>(graphicsTime % 3600000u) / 1000.f;
 	if (modlayer::current() == modlayer::UNDERGROUND)
 	{
 		return glm::vec4(0.f, 0.f, t, 0.f);   // unter der Erde regnet es nicht
