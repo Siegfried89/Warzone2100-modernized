@@ -22,6 +22,7 @@
 #include "lib/framework/frame.h"
 #include "lib/framework/math_ext.h"
 #include "chatscreen.h"
+#include "../modui.h"
 #include "lib/widget/widgint.h"
 #include "lib/widget/label.h"
 #include "lib/widget/button.h"
@@ -103,12 +104,11 @@ public:
 		bool isHighlight = !isDisabled && ((getState() & WBUT_HIGHLIGHT) != 0);
 
 		// Display the button.
-		auto border_color = !isDisabled ? pal_RGBA(100, 100, 255, 120) : WZCOL_FORM_DARK;
-		auto fill_color = isDown || isDisabled ? pal_RGBA(0, 0, 45, 250) : pal_RGBA(0, 0, 67, 220);
-		iV_ShadowBox(x0, y0, x1, y1, 0, border_color, border_color, fill_color);
-		if (isHighlight)
+		// MOD (05.12. 23:40 "Durchkaemme das ganze Spiel nach diesen blauen WZ uis"): Mod-Knopf statt des blauen WZ-Kastens
+		modui::wzButton(x0, y0, width(), height(), std::string(), false, isHighlight, isDown && !isDisabled, 0);
+		if (isDisabled)
 		{
-			iV_Box(x0 + 2, y0 + 2, x1 - 2, y1 - 2, WZCOL_FORM_HILITE);
+			pie_UniTransBoxFill(x0, y0, x1, y1, pal_RGBA(6, 9, 14, 150));
 		}
 
 		if (haveText)

@@ -29,6 +29,7 @@
 #include "lib/widget/form.h"
 
 #include "display.h"
+#include "modfleetstyle.h"
 #include "droid.h"
 #include "game_world.h"
 #include "hci.h"
@@ -190,7 +191,7 @@ int healthPct(const DROID *d)
 
 // ---------------------------------------------------------------- Supreme-Commander-Bilder (nur im lokalen Mod-Paket)
 // Reihenfolge = w/scui.py (images/scui.img)
-enum Img { I_STRIP, I_STRIPLINE, I_CORNER_L, I_CORNER_R, I_MFD, I_UNITS_L, I_UNITS_M, I_UNITS_R, I_ORDERS, I_EMPTY, I_BTNGLOW, I_UNITGLOW, I_ORDER0 };
+enum Img { I_STRIP, I_STRIPLINE, I_CORNER_L, I_CORNER_R, I_MFD, I_UNITS_L, I_UNITS_M, I_UNITS_R, I_ORDERS, I_EMPTY, I_BTNGLOW, I_UNITGLOW, I_ORDER0 };   // Reihenfolge in images/scui.img (die Leistenbilder I_STRIP..I_EMPTY werden seit 06.12. nicht mehr gezeichnet)
 enum Ord { O_STOP, O_PATROL, O_REPAIR, O_FERRY, O_RECLAIM, O_ATTACK, O_RETURNFIRE, O_RETALIATE, O_HOLDFIRE, O_MOVE, O_GUARD, O_STAND, O_COUNT };
 enum Var { V_UP, V_OVER, V_DOWN, V_SEL };
 
@@ -280,28 +281,22 @@ public:
 	void display(int, int) override
 	{
 		const Layout L = layout();
-		if (!art())
-		{
-			// ohne Mod-Paket: schlichter dunkler Balken
-			box(0, L.y0, L.W, L.H, pal_RGBA(6, 9, 11, 235));
-			box(0, L.y0, L.W, L.y0 + 1, pal_RGBA(70, 110, 115, 255));
-			return;
-		}
-		img(I_STRIP, 0, L.y0 - 1, L.W, HS + 1);
-		const int cs = 33;   // Ecken 48 SupCom-Punkte
-		img(I_STRIPLINE, cs, L.y0 - 6, L.W - 2 * cs, 8);
-		img(I_CORNER_L, 0, L.y0 - cs, cs, cs);
-		img(I_CORNER_R, L.W - cs, L.y0 - cs, cs, cs);
-		img(I_MFD, L.mfdX, L.mfdY, L.mfdS, L.mfdS);
-		// Einheitenfeld: Kappen links/rechts, Mitte gestreckt
-		const int ph = L.panY1 - L.panY0, cw = static_cast<int>(std::lround(80.0 * ph / 132.0));
-		if (L.panX1 - L.panX0 > 2 * cw)
-		{
-			img(I_UNITS_L, L.panX0, L.panY0, cw, ph);
-			img(I_UNITS_M, L.panX0 + cw, L.panY0, L.panX1 - L.panX0 - 2 * cw, ph);
-			img(I_UNITS_R, L.panX1 - cw, L.panY0, cw, ph);
-		}
-		img(I_ORDERS, L.ordX, L.ordY, L.ordW, L.ordH);
+		// MOD (05.12. 23:40 "der Balken unten ... sieht noch so cartoonartig aus ... Es soll jetzt alles high quality werden"): eigene
+		// Leiste im Standard-Fensterstil statt der gestreckten Bilder - Graphit-Verlauf, stahlblaue Oberkante mit Akzentlinie,
+		// vertiefte Felder fuer Einheiten und Befehle (die Sechseck-Knoepfe haben ihr eigenes Fenster)
+		const int y0 = L.y0;
+		modfleet::gradientBox(0, y0, L.W, L.H, pal_RGBA(21, 30, 46, 246), pal_RGBA(6, 9, 15, 250), 8);
+		box(0, y0 - 2, L.W, y0, pal_RGBA(0, 0, 0, 110));                       // Fuge zur Welt
+		box(0, y0, L.W, y0 + 1, modfleet::COL_EDGE);                             // Oberkante
+		box(0, y0 + 1, L.W, y0 + 2, pal_RGBA(150, 205, 255, 34));               // Glaslicht
+		// Akzentlinie ueber dem Einheitenfeld (wie an jedem Fenster oben links) und Gegenstrich ueber dem Befehlsfeld
+		const int ax0 = L.panX0 + 18, ax1 = ax0 + std::clamp((L.panX1 - L.panX0) / 4, 40, 260);
+		box(ax0, y0 - 1, ax1, y0 + 1, modfleet::COL_GLOW);
+		box(ax0, y0 + 1, ax1, y0 + 2, modfleet::withAlpha(modfleet::COL_GLOW, 70));
+		box(ax1, y0 - 1, ax1 + 18, y0, modfleet::withAlpha(modfleet::COL_GLOW, 110));
+		box(L.ordX + L.ordW - 40, y0 - 1, L.ordX + L.ordW - 6, y0 + 1, modfleet::withAlpha(modfleet::COL_GLOW, 190));
+		modfleet::well(L.panX0, L.panY0, L.panX1, L.panY1);
+		modfleet::well(L.ordX, L.ordY, L.ordX + L.ordW, L.ordY + L.ordH);
 		drawClock(L);
 	}
 
@@ -487,7 +482,10 @@ public:
 		const int x0 = xOffset + x(), y0 = yOffset + y(), w = width(), h = height();
 		if (!anySelected())
 		{
-			img(I_EMPTY, x0, y0, w, h);
+			// (06.12.) leerer Platz im Standard-Stil statt des Bildes
+			box(x0 + 1, y0 + 1, x0 + w - 1, y0 + h - 1, pal_RGBA(10, 15, 24, 230));
+			box(x0 + 2, y0 + 2, x0 + w - 2, y0 + 3, pal_RGBA(0, 0, 0, 120));
+			iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, pal_RGBA(40, 62, 88, 220));
 			return;
 		}
 		const Ord o = SLOTS[m_slot].ord;

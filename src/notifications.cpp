@@ -28,6 +28,7 @@ using json = nlohmann::json;
 
 #include "lib/framework/frame.h"
 #include "notifications.h"
+#include "modfleetstyle.h"
 #include "lib/gamelib/gtime.h"
 #include "lib/widget/form.h"
 #include "lib/widget/button.h"
@@ -1122,12 +1123,8 @@ void W_NOTIFICATION::display(int xOffset, int yOffset)
 		return;
 	}
 
-	pie_UniTransBoxFill(x0, y0, x1, y1, pal_RGBA(255, 255, 255, 50));
-	pie_UniTransBoxFill(x0, y0, x1, y1, pal_RGBA(0, 0, 0, 50));
-
-	pie_UniTransBoxFill(x0, y0, x1, y1, WZCOL_NOTIFICATION_BOX);
-	iV_Box2(x0, y0, x1, y1, WZCOL_FORM_DARK, WZCOL_FORM_DARK);
-	iV_Box2(x0 - 1, y0 - 1, x1 + 1, y1 + 1, pal_RGBA(255, 255, 255, 50), pal_RGBA(255, 255, 255, 50));
+	// MOD (05.12. 23:40 "Durchkaemme das ganze Spiel nach diesen blauen WZ uis"): Benachrichtigung im Standard-Fensterstil
+	modfleet::panel(x0, y0, x1, y1);
 
 	// Display the image, if present
 	int imageLeft = x1 - WZ_NOTIFICATION_PADDING - WZ_NOTIFICATION_IMAGE_SIZE;

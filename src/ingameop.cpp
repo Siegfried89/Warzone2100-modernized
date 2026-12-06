@@ -44,6 +44,7 @@
 #include "multiplay.h"
 #include "musicmanager.h"
 #include "modcolour.h"
+#include "modui.h"
 #include "ingameop.h"
 #include "mission.h"
 #include "notifications.h"
@@ -70,6 +71,23 @@ static bool		isInGameConfirmQuitUp = false;
 
 // ////////////////////////////////////////////////////////////////////////////
 
+// MOD (05.12. 23:40 "mach das Menue das noch im WZ Stil ist alles auf das neue ... professionell"): die Knoepfe des Spielmenues als
+// Mod-Knoepfe (modui::wzButton) statt der nackten Textzeilen
+static void displayIGButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
+{
+	auto *psBut = static_cast<W_BUTTON *>(psWidget);
+	const int x0 = psWidget->x() + static_cast<int>(xOffset), y0 = psWidget->y() + static_cast<int>(yOffset);
+	const unsigned state = psBut->getState();
+	const bool disabled = psWidget->UserData != 0 || (state & WBUT_DISABLE) != 0;
+	const bool hover = !disabled && (state & WBUT_HIGHLIGHT) != 0;
+	const bool down = !disabled && (state & (WBUT_DOWN | WBUT_CLICKLOCK)) != 0;
+	modui::wzButton(x0, y0, psWidget->width(), psWidget->height(), psBut->pText.toUtf8(), false, hover, down, 0);
+	if (disabled)
+	{
+		pie_UniTransBoxFill(static_cast<float>(x0), static_cast<float>(y0), static_cast<float>(x0 + psWidget->width()), static_cast<float>(y0 + psWidget->height()), pal_RGBA(6, 9, 14, 150));
+	}
+}
+
 static bool addIGTextButton(UDWORD id, UWORD x, UWORD y, UWORD width, const char *string, UDWORD Style)
 {
 	W_BUTINIT sButInit;
@@ -85,14 +103,8 @@ static bool addIGTextButton(UDWORD id, UWORD x, UWORD y, UWORD width, const char
 	sButInit.width		= width;
 	sButInit.height		= INTINGAMEOP_OP_H;
 
-	sButInit.pDisplay	= displayTextOption;
+	sButInit.pDisplay	= displayIGButton;
 	sButInit.pText		= string;
-	sButInit.pUserData = new DisplayTextOptionCache();
-	sButInit.onDelete = [](WIDGET *psWidget) {
-		assert(psWidget->pUserData != nullptr);
-		delete static_cast<DisplayTextOptionCache *>(psWidget->pUserData);
-		psWidget->pUserData = nullptr;
-	};
 	widgAddButton(psWScreen, &sButInit);
 
 	return true;
