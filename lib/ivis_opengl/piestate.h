@@ -85,6 +85,9 @@ void pie_SetAdditiveCoreBoost(float boost);
 /// MOD (01.12.): Naesse der Modelle 0..1 bei Regen (nasser Glanz, Spiegelung des Himmels)
 void pie_SetModelWetness(float wet);
 float pie_GetModelWetness();
+void pie_SetModelCloud(float time, float cover);
+float pie_GetModelCloudTime();
+float pie_GetModelCloudCover();
 float pie_GetAdditiveCoreBoost();
 //render states
 RENDER_STATE getCurrentRenderState();

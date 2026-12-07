@@ -1359,6 +1359,11 @@ namespace gfx_api
 		float additiveCoreBoost = 0.f;
 		/// MOD (01.12.): Naesse der Modelle 0..1 (Regen, src/modwet.cpp)
 		float modWet = 0.f;
+		/// MOD (07.12.): Wolkenschatten auf Modellen - Zeit wie im Gelaende, Regen (dichtere Wolken), < 0 = keine Wolken
+		float modCloudTime = 0.f;
+		float modCloudCover = -1.f;
+		float modPad2 = 0.f;
+		float modPad3 = 0.f;
 		// The bucket table is last because its length follows the grid dimension, which may become variable.
 		// (Anything placed after it would shift whenever that changed.)
 		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;
