@@ -103,6 +103,7 @@
 #include "qtscript.h"
 #include "campaigninfo.h"
 #include "perfcounters.h"
+#include "modextparts.h"   // MOD (07.12. E11)
 
 #define DEFAULT_RECOIL_TIME	(GAME_TICKS_PER_SEC/4)
 #define	DROID_DAMAGE_SPREAD	(16 - rand()%32)
@@ -1122,6 +1123,7 @@ void droidUpdate(DROID *psDroid)
 	{
 		droidUpdateDroidSelfRepair(psDroid);
 	}
+	modextparts::updateRepair(psDroid);   // MOD (07.12. E11): Ersatzteiltraeger
 
 	if (bMultiPlayer)
 	{
@@ -1825,6 +1827,8 @@ static unsigned calcSum(const uint16_t (&asParts)[DROID_MAXCOMP], int numWeaps, 
 		else if (comp == COMP_CONSTRUCT && stat < asConstructStats.size()) { sum += func(asConstructStats[stat]); }
 		else if (comp == COMP_REPAIRUNIT && stat < asRepairStats.size()) { sum += func(asRepairStats[stat]); }
 	});
+	// MOD (07.12. E11): Anbauteile und Kosmetik (Gewicht, Kosten, Bauzeit)
+	modextparts::forEach(modSlots, [&](const modextparts::Part &part, int) { sum += func(part.stats); });
 	// MOD (27.11.): weitere Antriebsplaetze - nur der Anteil des Antriebs (ohne den Rumpf)
 	modForEachExtraDrive(asParts, modSlots, [&](size_t p) {
 		const BODY_STATS &b = asBodyStats[asParts[COMP_BODY]];
@@ -1864,6 +1868,8 @@ static unsigned calcUpgradeSum(const uint16_t (&asParts)[DROID_MAXCOMP], int num
 		else if (comp == COMP_CONSTRUCT && stat < asConstructStats.size()) { sum += func(asConstructStats[stat].upgrade[player]); }
 		else if (comp == COMP_REPAIRUNIT && stat < asRepairStats.size()) { sum += func(asRepairStats[stat].upgrade[player]); }
 	});
+	// MOD (07.12. E11): Anbauteile (Lebenspunkte)
+	modextparts::forEach(modSlots, [&](const modextparts::Part &part, int) { sum += func(part.stats.base); });
 	// MOD (27.11.): weitere Antriebsplaetze - nur der Anteil des Antriebs (ohne den Rumpf)
 	modForEachExtraDrive(asParts, modSlots, [&](size_t p) {
 		const auto &bu = asBodyStats[asParts[COMP_BODY]].upgrade[player];

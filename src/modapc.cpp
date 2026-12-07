@@ -29,6 +29,7 @@
 #include "order.h"
 #include "orderdef.h"
 #include "stats.h"
+#include "modextparts.h"
 
 namespace modapc
 {
@@ -142,12 +143,16 @@ bool isApc(const DROID *d)
 {
 	if (d == nullptr) { return false; }
 	const BODY_STATS *b = d->getBodyStats();
-	return b != nullptr && (b->id.startsWith("ScavAPC") || b->id.startsWith("TrainWagonTroop") || b->id.startsWith("CybTransport"));
+	if (b != nullptr && (b->id.startsWith("ScavAPC") || b->id.startsWith("TrainWagonTroop") || b->id.startsWith("CybTransport"))) { return true; }
+	return modextparts::troopSeats(d) > 0;   // (07.12. E11) Truppenabteil als Anbauteil
 }
 
 int capacity(const DROID *d)
 {
-	return isWagon(d) ? 10 : CAPACITY;   // (06.12.) Cyborgtransporter: 8 wie der Schuetzenpanzer
+	if (isWagon(d)) { return 10; }
+	const BODY_STATS *b = d != nullptr ? d->getBodyStats() : nullptr;
+	if (b != nullptr && (b->id.startsWith("ScavAPC") || b->id.startsWith("CybTransport"))) { return CAPACITY; }   // (06.12.) Cyborgtransporter: 8 wie der Schuetzenpanzer
+	return std::min(CAPACITY, modextparts::troopSeats(d));   // (07.12. E11) je Truppenabteil 4 Mann, hoechstens 8
 }
 
 bool aboard(const SIMPLE_OBJECT *o)

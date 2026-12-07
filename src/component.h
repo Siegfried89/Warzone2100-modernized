@@ -70,6 +70,8 @@ void displayIMDButton(const iIMDShape *IMDShape, const Vector3i *Rotation, const
 void displayStructureButton(const STRUCTURE *psStructure, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayStructureStatButton(const STRUCTURE_STATS *Stats, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayComponentButton(const BASE_STATS *Stat, const Vector3i *Rotation, const Vector3i *Position, int scale);
+/// MOD (07.12. E11): Anbauteil/Kosmetik (Index im Katalog modextparts) als Knopf-Bild
+void displayExtPartButton(unsigned part, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayResearchButton(const BASE_STATS *Stat, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayComponentButtonTemplate(const DROID_TEMPLATE *psTemplate, const Vector3i *Rotation, const Vector3i *Position, int scale);
 void displayComponentButtonObject(const DROID *psDroid, const Vector3i *Rotation, const Vector3i *Position, int scale);

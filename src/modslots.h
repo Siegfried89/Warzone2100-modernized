@@ -22,6 +22,9 @@ constexpr unsigned MOD_MAX_SYS = 16;  ///< Systemtuerme neben Waffen je Fahrzeug
 /// MOD (Wunsch 27.11. 19:16 "um so eine Einheit wie den Fatboy zu machen, braeuchten wir mehrere Propulsion-Slots ... bis zu 8 ... gemischte
 /// Antriebe"): Antriebsplaetze eines Hull-Forge-Rumpfes; je Platz ein eigener Antrieb
 constexpr unsigned MOD_MAX_DRIVES = 8;
+/// MOD (Wunsch 01.12. 19:08 E11): Anbauteile (z. B. Truppenabteil, Seitenschuerzen, Halbketten-Heck) und Kosmetik (Banner, Standarte,
+/// Statue, Fluegel, Stacheln, Antennen) auf einem Turm-Platz - je Fahrzeug hoechstens so viele
+constexpr unsigned MOD_MAX_EXT = 8;
 
 struct ModSlots
 {
@@ -32,6 +35,9 @@ struct ModSlots
 	int8_t sysConn[MOD_MAX_SYS];      ///< Anschluss
 	uint8_t numDrive = 0;             ///< (27.11.) belegte Antriebsplaetze (0 = Antrieb aus asParts an allen Plaetzen des Rumpfes)
 	uint16_t driveProp[MOD_MAX_DRIVES]; ///< (27.11.) Antrieb je Antriebsplatz (Index in asPropulsionStats)
+	uint8_t numExt = 0;               ///< (07.12. E11) Anbauteile/Kosmetik in der Belegung
+	uint16_t extPart[MOD_MAX_EXT];    ///< Index im Katalog modextparts
+	int8_t extConn[MOD_MAX_EXT];      ///< Anschluss
 
 	ModSlots() { reset(); }
 	void reset()
@@ -46,10 +52,12 @@ struct ModSlots
 		for (unsigned i = 0; i < MAX_WEAPONS; ++i) { weapConn[i] = -1; }
 		numSys = 0;
 		for (unsigned i = 0; i < MOD_MAX_SYS; ++i) { sysComp[i] = 0; sysStat[i] = 0; sysConn[i] = -1; }
+		numExt = 0;
+		for (unsigned i = 0; i < MOD_MAX_EXT; ++i) { extPart[i] = 0; extConn[i] = -1; }
 	}
 	bool isDefault() const
 	{
-		if (numSys != 0 || numDrive != 0) { return false; }
+		if (numSys != 0 || numDrive != 0 || numExt != 0) { return false; }
 		for (unsigned i = 0; i < MAX_WEAPONS; ++i) { if (weapConn[i] >= 0 && weapConn[i] != static_cast<int>(i)) { return false; } }
 		return true;
 	}
@@ -57,7 +65,8 @@ struct ModSlots
 	int conn(int weapon) const { return (weapon >= 0 && weapon < static_cast<int>(MAX_WEAPONS) && weapConn[weapon] >= 0) ? weapConn[weapon] : weapon; }
 	bool operator==(const ModSlots &o) const
 	{
-		if (numSys != o.numSys || numDrive != o.numDrive) { return false; }
+		if (numSys != o.numSys || numDrive != o.numDrive || numExt != o.numExt) { return false; }
+		for (unsigned i = 0; i < numExt && i < MOD_MAX_EXT; ++i) { if (extPart[i] != o.extPart[i] || extConn[i] != o.extConn[i]) { return false; } }
 		for (unsigned i = 0; i < numDrive && i < MOD_MAX_DRIVES; ++i) { if (driveProp[i] != o.driveProp[i]) { return false; } }
 		for (unsigned i = 0; i < MAX_WEAPONS; ++i) { if (conn(static_cast<int>(i)) != o.conn(static_cast<int>(i))) { return false; } }
 		for (unsigned i = 0; i < numSys; ++i)
@@ -78,6 +87,7 @@ enum Kind
 	SLOT_WEAPON,      ///< index = Waffe
 	SLOT_SYSTEM,      ///< index = Eintrag in sys (Sensor/Stoersender/Bau/Reparatur neben anderen Tuermen)
 	SLOT_SOLE,        ///< Fahrzeug wie bisher mit einem einzigen Systemturm (Sensor, Stoersender, Bau, Reparatur, Kommando) auf Platz 1
+	SLOT_EXT,         ///< (07.12. E11) Anbauteil oder Kosmetik, index = Eintrag in ext, stat = Katalog-Index
 };
 
 struct Occupant
@@ -96,6 +106,8 @@ bool usable(const DROID_TEMPLATE &t);
 Occupant occupant(const DROID_TEMPLATE &t, int slot);
 /// Platz belegen: comp = COMP_WEAPON, COMP_SENSOR, COMP_ECM, COMP_CONSTRUCT oder COMP_REPAIRUNIT (Kommandoturm geht den bisherigen Weg)
 void assign(DROID_TEMPLATE &t, int slot, int comp, unsigned stat, unsigned player);
+/// (07.12. E11) Anbauteil/Kosmetik part (Katalog modextparts) auf Platz slot setzen; ersetzt, was dort sitzt
+void assignExt(DROID_TEMPLATE &t, int slot, unsigned part, unsigned player);
 /// Platz leeren
 void clearSlot(DROID_TEMPLATE &t, int slot, unsigned player);
 /// nach einem Rumpf-Wechsel: was auf Plaetzen jenseits des neuen Rumpfes sitzt, faellt weg (ohne freie Belegung: Standardform)

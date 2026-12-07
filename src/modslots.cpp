@@ -11,6 +11,7 @@
 
 #include "droid.h"
 #include "modcompbody.h"   // (27.11.) Antriebsplaetze
+#include "modextparts.h"   // (07.12. E11) Anbauteile/Kosmetik
 #include "research.h"
 #include "stats.h"
 
@@ -143,6 +144,18 @@ void toSlotForm(DROID_TEMPLATE &t)
 	pinWeapons(t);
 }
 
+/// (07.12. E11) Anbauteil/Kosmetik an diesem Platz entfernen
+void removeExtAt(ModSlots &s, int slot)
+{
+	for (int i = static_cast<int>(s.numExt) - 1; i >= 0; --i)
+	{
+		if (s.extConn[i] != slot) { continue; }
+		for (unsigned k = static_cast<unsigned>(i); k + 1 < s.numExt; ++k) { s.extPart[k] = s.extPart[k + 1]; s.extConn[k] = s.extConn[k + 1]; }
+		s.numExt = static_cast<uint8_t>(s.numExt - 1);
+		s.extPart[s.numExt] = 0; s.extConn[s.numExt] = -1;
+	}
+}
+
 /// was an diesem Platz sitzt entfernen (in der Belegungs-Form)
 void removeAt(DROID_TEMPLATE &t, int slot)
 {
@@ -154,6 +167,7 @@ void removeAt(DROID_TEMPLATE &t, int slot)
 	{
 		if (t.modSlots.sysConn[i] == slot) { removeSysT(t, static_cast<unsigned>(i)); }
 	}
+	removeExtAt(t.modSlots, slot);
 }
 
 }
@@ -201,6 +215,10 @@ Occupant occupant(const DROID_TEMPLATE &t, int slot)
 	for (unsigned i = 0; i < t.modSlots.numSys && i < MOD_MAX_SYS; ++i)
 	{
 		if (t.modSlots.sysConn[i] == slot) { o.kind = SLOT_SYSTEM; o.index = static_cast<int>(i); o.comp = t.modSlots.sysComp[i]; o.stat = t.modSlots.sysStat[i]; return o; }
+	}
+	for (unsigned i = 0; i < t.modSlots.numExt && i < MOD_MAX_EXT; ++i)
+	{
+		if (t.modSlots.extConn[i] == slot) { o.kind = SLOT_EXT; o.index = static_cast<int>(i); o.stat = t.modSlots.extPart[i]; return o; }
 	}
 	if (slot == 0 && t.modSlots.numSys == 0 && t.numWeaps == 0)
 	{
@@ -250,6 +268,21 @@ void assign(DROID_TEMPLATE &t, int slot, int comp, unsigned stat, unsigned playe
 	normalize(t, player);
 }
 
+void assignExt(DROID_TEMPLATE &t, int slot, unsigned part, unsigned player)
+{
+	if (slot < 0 || slot >= static_cast<int>(MAX_WEAPONS) || part >= modextparts::count()) { return; }
+	toSlotForm(t);
+	removeAt(t, slot);
+	if (t.modSlots.numExt < MOD_MAX_EXT)
+	{
+		const unsigned n = t.modSlots.numExt;
+		t.modSlots.extPart[n] = static_cast<uint16_t>(part);
+		t.modSlots.extConn[n] = static_cast<int8_t>(slot);
+		t.modSlots.numExt = static_cast<uint8_t>(n + 1);
+	}
+	normalize(t, player);
+}
+
 void clearSlot(DROID_TEMPLATE &t, int slot, unsigned player)
 {
 	const Occupant o = occupant(t, slot);
@@ -257,6 +290,9 @@ void clearSlot(DROID_TEMPLATE &t, int slot, unsigned player)
 	{
 	case SLOT_EMPTY:
 		return;
+	case SLOT_EXT:
+		removeExtAt(t.modSlots, slot);
+		break;
 	case SLOT_SOLE:
 		if (o.comp == COMP_BRAIN)
 		{
@@ -335,6 +371,7 @@ void fitToBody(DROID_TEMPLATE &t, unsigned player)
 		{
 			if (t.modSlots.sysConn[i] >= static_cast<int>(n)) { removeSysT(t, static_cast<unsigned>(i)); }
 		}
+		for (unsigned c = n; c < MAX_WEAPONS; ++c) { removeExtAt(t.modSlots, static_cast<int>(c)); }   // (07.12. E11)
 	}
 	if (hadSys && t.modSlots.numSys == 0)
 	{
@@ -347,6 +384,17 @@ void fitToBody(DROID_TEMPLATE &t, unsigned player)
 void normalize(DROID_TEMPLATE &t, unsigned player)
 {
 	ModSlots &s = t.modSlots;
+	// (07.12. E11) unbekannte Anbauteile verwerfen
+	{
+		unsigned w = 0;
+		for (unsigned i = 0; i < s.numExt && i < MOD_MAX_EXT; ++i)
+		{
+			if (s.extPart[i] >= modextparts::count() || s.extConn[i] < 0) { continue; }
+			s.extPart[w] = s.extPart[i]; s.extConn[w] = s.extConn[i]; ++w;
+		}
+		for (unsigned i = w; i < MOD_MAX_EXT; ++i) { s.extPart[i] = 0; s.extConn[i] = -1; }
+		s.numExt = static_cast<uint8_t>(w);
+	}
 	// ungueltige Systemtuerme verwerfen
 	for (int i = static_cast<int>(s.numSys) - 1; i >= 0; --i)
 	{
@@ -460,6 +508,11 @@ bool valid(const DROID_TEMPLATE &t, std::string *why)
 		if (!take(s.sysConn[i])) { return fail("system turret on an invalid or doubly used slot"); }
 		if (!sysStatOk(s.sysComp[i], s.sysStat[i])) { return fail("invalid system turret"); }
 	}
+	for (unsigned i = 0; i < s.numExt && i < MOD_MAX_EXT; ++i)
+	{
+		if (!take(s.extConn[i])) { return fail("add-on part on an invalid or doubly used slot"); }
+		if (s.extPart[i] >= modextparts::count()) { return fail("unknown add-on part"); }
+	}
 	return true;
 }
 
@@ -529,6 +582,15 @@ nlohmann::json toJson(const ModSlots &s)
 		drv.push_back(st < asPropulsionStats.size() ? asPropulsionStats[st].id.toUtf8() : std::string());
 	}
 	if (!drv.empty()) { j["drives"] = drv; }
+	// (07.12. E11) Anbauteile/Kosmetik (als ID)
+	nlohmann::json ext = nlohmann::json::array();
+	for (unsigned i = 0; i < s.numExt && i < MOD_MAX_EXT; ++i)
+	{
+		const modextparts::Part *p = modextparts::get(s.extPart[i]);
+		if (p == nullptr) { continue; }
+		ext.push_back({{"id", p->id}, {"slot", static_cast<int>(s.extConn[i])}});
+	}
+	if (!ext.empty()) { j["ext"] = ext; }
 	return j;
 }
 
@@ -572,6 +634,20 @@ bool fromJson(const nlohmann::json &j, ModSlots &s)
 			if (idx < 0) { idx = 0; }   // unbekannter Antrieb: Platz nimmt den Hauptantrieb (beim Zeichnen/Rechnen)
 			s.driveProp[s.numDrive] = static_cast<uint16_t>(idx);
 			s.numDrive = static_cast<uint8_t>(s.numDrive + 1);
+		}
+	}
+	const auto ext = j.find("ext");
+	if (ext != j.end() && ext->is_array())
+	{
+		for (const auto &e : *ext)
+		{
+			if (s.numExt >= MOD_MAX_EXT || !e.is_object()) { break; }
+			const int idx = modextparts::find(e.value("id", std::string()));
+			const int slot = e.value("slot", -1);
+			if (idx < 0 || slot < 0 || slot >= static_cast<int>(MAX_WEAPONS)) { continue; }   // unbekanntes Teil: faellt weg
+			s.extPart[s.numExt] = static_cast<uint16_t>(idx);
+			s.extConn[s.numExt] = static_cast<int8_t>(slot);
+			s.numExt = static_cast<uint8_t>(s.numExt + 1);
 		}
 	}
 	return true;
