@@ -970,6 +970,7 @@ namespace gfx_api
 	inline constexpr char kSampler_reflectionTexture[] = "reflectionTexture";
 	inline constexpr char kSampler_reflectionDepth[] = "reflectionDepth";
 	inline constexpr char kSampler_bedHeight[] = "bedHeight";
+	inline constexpr char kSampler_modMacroTex[] = "modMacroTex";
 
 	template<std::size_t texture_unit, sampler_type sampler, const char* glsl_name,
 		pixel_format_target target = pixel_format_target::texture_2d,
@@ -1493,6 +1494,7 @@ namespace gfx_api
 		/// MOD (01.12.): Naesse (x Naesse 0..1, y Pfuetzen 0..1, z Zeit in s, w Regenstaerke 0..1.5) und Himmelsfarbe fuer Spiegelungen (rgb, a Staerke)
 		glm::vec4 modWet = glm::vec4(0.f);
 		glm::vec4 modWetSky = glm::vec4(0.f);
+		glm::vec4 modMacro = glm::vec4(0.f);   // MOD (07.12.): Makrokarte des Gelaendes (x/y = 1/Kartenbreite/-hoehe, z = vorhanden)
 		// The bucket table is last because its length follows the grid dimension, which may become variable.
 		// (Anything placed after it would shift whenever that changed.)
 		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;

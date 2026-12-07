@@ -85,6 +85,7 @@
 #include "profiling.h"
 
 #include "game_world.h"
+#include "modterrainmacro.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -2110,6 +2111,7 @@ void shutdownTerrain()
 	bedHeightTex = nullptr;
 	bedHeightW = bedHeightH = 0;
 	bedHeightDirty = true;
+	modterrainmacro::reset();
 	terrainBake::shutdown();
 	terrainSurface::clearSurfaceCaches();
 
@@ -2376,12 +2378,14 @@ static void cullTerrain(WorldMapState& mapState)
 					sectors[x * ySectors + y].dirty = false;
 					sectors[x * ySectors + y].boundsValid = false;
 					bedHeightDirty = true;   // MOD (07.12.): Bodenhoehe fuer das Wasser neu
+					modterrainmacro::markDirty(x * sectorSize, y * sectorSize, (x + 1) * sectorSize, (y + 1) * sectorSize);
 				}
 				if (!sectors[x * ySectors + y].boundsValid) { sectorBounds(mapState, x, y); }
 			}
 		}
 	}
 	updateBedHeightTexture(mapState);
+	modterrainmacro::update(mapState);   // MOD (07.12.): Makrokarte (Upper Albedo + Gelaendenormale)
 }
 
 /// Near-camera tessellation level for the Terrain Detail setting
@@ -2531,7 +2535,9 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 		groundTexArr, groundNormalArr, groundSpecularArr, groundHeightArr,
 		decalTexArr, decalNormalArr, decalSpecularArr, decalHeightArr,
 		shadowMap,
-		modwet::texture() ? modwet::texture() : lightmap_texture);   // MOD (01.12.): Pfuetzenkarte
+		modwet::texture() ? modwet::texture() : lightmap_texture,   // MOD (01.12.): Pfuetzenkarte
+		lightmap_texture, lightmap_texture,   // Platzhalter (Bindungen 11/12)
+		modterrainmacro::texture() ? modterrainmacro::texture() : lightmap_texture);   // MOD (07.12.): Makrokarte
 	PSO::get().bind_vertex_buffers(terrainDecalVBO);
 	gfx_api::context::get().bind_index_buffer(*terrainDecalIndexVBO, gfx_api::index_type::u32);
 	glm::mat4 groundScale = glm::mat4(0);
@@ -2548,7 +2554,7 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 		terrainShaderQuality, static_cast<int>(dimension.first), static_cast<int>(dimension.second), 0.f, gfx_api::context::get().getSceneMipLodBias(),
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0,
-		modwet::uniform(), modwet::sky(),
+		modwet::uniform(), modwet::sky(), modterrainmacro::params(),
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::TerrainCombinedUniforms>());
@@ -2585,7 +2591,8 @@ static void drawTerrainCombinedTessImpl(const glm::mat4 &ModelViewProjection, co
 		groundTexArr, groundNormalArr, groundSpecularArr, groundHeightArr,
 		decalTexArr, decalNormalArr, decalSpecularArr, decalHeightArr,
 		shadowMap,
-		terrainBake::heightTexture(), terrainBake::offsetTexture(), terrainBake::normalTexture());
+		terrainBake::heightTexture(), terrainBake::offsetTexture(), terrainBake::normalTexture(),
+		modterrainmacro::texture() ? modterrainmacro::texture() : lightmap_texture);   // MOD (07.12.): Makrokarte
 	PSO::get().bind_vertex_buffers(terrainDecalVBO);
 	gfx_api::context::get().bind_index_buffer(*terrainPatchIndexVBO, gfx_api::index_type::u32);
 	glm::mat4 groundScale = glm::mat4(0);
@@ -2602,7 +2609,7 @@ static void drawTerrainCombinedTessImpl(const glm::mat4 &ModelViewProjection, co
 		terrainShaderQuality, static_cast<int>(dimension.first), static_cast<int>(dimension.second), terrainTessMaxLevel(), gfx_api::context::get().getSceneMipLodBias(),
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0,
-		modwet::uniform(), modwet::sky(),
+		modwet::uniform(), modwet::sky(), modterrainmacro::params(),
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::TerrainCombinedUniforms>());
