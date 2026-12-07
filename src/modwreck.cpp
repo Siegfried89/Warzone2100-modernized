@@ -63,6 +63,7 @@ struct Wreck
 	// nur Anzeige (beeinflusst den Spielzustand nicht)
 	bool startFx = false;
 	bool crashPlayed = false;
+	uint8_t bounceFx = 0;     // (07.12.) Abpraller mit Staub/Klang schon gezeigt (LAUNCH)
 	bool endFx = false;
 	// (23.11. 03:05) hochgeschleuderter Rumpf
 	bool hull = false;     // zeigt das Rumpf-Modell (verkohlt)
@@ -203,30 +204,50 @@ int liftFor(int halfH, int halfW, int rollAngle)
 Pose launchPose(const Wreck &w, unsigned t)
 {
 	// Drehpunkt = Modellmitte (das Rumpf-Wrack wird beim Zeichnen auf seine Mitte gesetzt)
+	// MOD (07.12., C&C3 PhysicsBehavior "Bounces 2, TumbleRandomly"): Flug, dann zwei immer flachere Abpraller mit nachlassendem
+	// Ueberschlag, zuletzt kurzes Nachwippen - statt eines einzigen Aufpralls
 	Pose p;
 	const float u = w.dur > 0 ? std::min(1.f, static_cast<float>(t) / static_cast<float>(w.dur)) : 1.f;
-	constexpr float F = 0.84f;   // Anteil der Flugzeit, danach Aufprall und Nachfedern
-	float rollDeg, pitchDeg, ground, air;
-	if (u < F)
+	constexpr float T1 = 0.60f, T2 = 0.78f, T3 = 0.89f;     // Ende Flug / 1. Abpraller / 2. Abpraller (Anteil der Dauer)
+	constexpr float D1 = 0.72f, D2 = 0.92f;                  // zurueckgelegter Weg an diesen Stellen
+	constexpr float R1 = 0.74f, R2 = 0.93f;                  // Anteil der Drehung
+	float s, rot, air;
+	if (u < T1)
 	{
-		const float s = u / F;
-		p.x = w.x0 + static_cast<int>(static_cast<float>(w.xe - w.x0) * s);
-		p.y = w.y0 + static_cast<int>(static_cast<float>(w.ye - w.y0) * s);
-		rollDeg = static_cast<float>(w.rollTotal) * s;
-		pitchDeg = static_cast<float>(w.pitchTotal) * s;
-		ground = static_cast<float>(w.h0) + static_cast<float>(w.hE - w.h0) * s;
-		air = static_cast<float>(w.height) * 4.f * s * (1.f - s);
+		const float k = u / T1;
+		s = D1 * k; rot = R1 * k;
+		air = static_cast<float>(w.height) * 4.f * k * (1.f - k);
+	}
+	else if (u < T2)
+	{
+		const float k = (u - T1) / (T2 - T1);
+		s = D1 + (D2 - D1) * k; rot = R1 + (R2 - R1) * (1.f - (1.f - k) * (1.f - k));
+		air = static_cast<float>(w.height) * 0.26f * 4.f * k * (1.f - k);
+	}
+	else if (u < T3)
+	{
+		const float k = (u - T2) / (T3 - T2);
+		s = D2 + (1.f - D2) * k; rot = R2 + (1.f - R2) * (1.f - (1.f - k) * (1.f - k));
+		air = static_cast<float>(w.height) * 0.07f * 4.f * k * (1.f - k);
 	}
 	else
 	{
-		const float b = (u - F) / (1.f - F);
-		p.x = w.xe; p.y = w.ye;
-		const float wob = std::sin(b * 9.4248f) * (1.f - b);
-		rollDeg = static_cast<float>(w.rollTotal) + 9.f * wob;
-		pitchDeg = static_cast<float>(w.pitchTotal) - 6.f * wob;
-		ground = static_cast<float>(w.hE);
-		air = 16.f * std::fabs(std::sin(b * 3.14159f)) * (1.f - b);
+		s = 1.f; rot = 1.f;
+		air = 0.f;
 	}
+	p.x = w.x0 + static_cast<int>(static_cast<float>(w.xe - w.x0) * s);
+	p.y = w.y0 + static_cast<int>(static_cast<float>(w.ye - w.y0) * s);
+	float rollDeg = static_cast<float>(w.rollTotal) * rot;
+	float pitchDeg = static_cast<float>(w.pitchTotal) * rot;
+	if (u >= T3)
+	{
+		const float b = (u - T3) / (1.f - T3);
+		const float wob = std::sin(b * 9.4248f) * (1.f - b);
+		rollDeg += 6.f * wob;
+		pitchDeg -= 4.f * wob;
+	}
+	const float ground = std::max(static_cast<float>(map_Height(gameWorld.map, p.x, p.y)),
+		static_cast<float>(w.h0) + static_cast<float>(w.hE - w.h0) * s);   // nie durch eine Kuppe auf dem Weg
 	p.roll = static_cast<int>(rollDeg * 65536.f / 360.f) & 0xFFFF;
 	p.pitch = static_cast<int>(pitchDeg * 65536.f / 360.f) & 0xFFFF;
 	const float lift = static_cast<float>(liftFor(w.halfH, w.halfW, p.roll)) + std::fabs(std::sin(pitchDeg * 0.01745329f)) * static_cast<float>(w.halfL);
@@ -894,13 +915,29 @@ void tick(GameWorld &world)
 					addEffect(&ep, EFFECT_EXPLOSION, EXPLOSION_TYPE_SMALL, false, nullptr, 0, it);
 				}
 			}
+			// (07.12., C&C3 PhysicsBehavior) Aufschlag und erster Abpraller: Staub und Klang; der zweite (letzte) Aufschlag unten
+			if (w->variant == LAUNCH && w->bounceFx < 2 && age >= (w->bounceFx == 0 ? w->dur * 60 / 100 : w->dur * 78 / 100))
+			{
+				const unsigned b = w->bounceFx++;
+				if (seen)
+				{
+					Vector3i dp(p.x, map_Height(gameWorld.map, p.x, p.y) + 4, p.y);
+					addEffect(&dp, EFFECT_EXPLOSION, EXPLOSION_TYPE_KICKUP, false, nullptr, 0, it);
+					if (b == 0)
+					{
+						addEffect(&dp, EFFECT_EXPLOSION, EXPLOSION_TYPE_SMALL, false, nullptr, 0, it);
+						playNamed("wreckcrash_c.ogg", s_trackCrash[2], p.x, p.y);
+					}
+					else { playNamed("wreckcrash_b.ogg", s_trackCrash[1], p.x, p.y); }
+				}
+			}
 			// Aufprall-/Schleifgeraeusch (kurz nach Beginn des Kippens; laenger bei Ueberschlaegen)
-			if (!w->crashPlayed && age >= (w->variant == LAUNCH ? w->dur * 84 / 100 : w->dur / 4))
+			if (!w->crashPlayed && age >= (w->variant == LAUNCH ? w->dur * 89 / 100 : w->dur / 4))
 			{
 				w->crashPlayed = true;
 				if (seen)
 				{
-					const int vi = std::min(w->variant, 2);   // LAUNCH: der schwere Aufprall
+					const int vi = (w->variant == LAUNCH) ? TIP : std::min(w->variant, 2);   // LAUNCH: zuletzt nur noch ein leichtes Aufsetzen
 					const char *snd = vi == TIP ? "wreckcrash_a.ogg" : (vi == FLIP ? "wreckcrash_b.ogg" : "wreckcrash_c.ogg");
 					playNamed(snd, s_trackCrash[vi], p.x, p.y);
 					if (w->variant == LAUNCH)

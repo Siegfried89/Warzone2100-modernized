@@ -86,6 +86,7 @@ namespace
 {
 const char *const FILE_DATA = "stats/modconquest.json";
 const char *const FILE_STATE = "userdata/conquest.json";
+const char *const FILE_UI = "userdata/conquest_ui.json";   // MOD (07.12.): Fensterlagen, Sperren, Bildschirm-Aufteilung
 const int LEVELS = 4;                              // Mosaik-Stufen: 3 grobe + die fertige Karte
 const UDWORD BUILD_MS[LEVELS] = {0, 650, 1250, 1850};
 const UDWORD BUILD_END_MS = 2500;
@@ -197,7 +198,7 @@ MiniMap s_mini;
 struct MapView { float zoom = 1.f, px = 0.f, py = 0.f; };   // (05.12. M4) Karte zoomen (Mausrad) und schieben (mittlere Maustaste, Pfeiltasten)
 MapView s_view;
 bool s_freshRegion = false;    // die angezeigte Region wird zum ersten Mal besucht
-const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "fleets", "enemy", "alertSize", "alertOwner", "special", "hq", "fronts"};
+const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "fleets", "enemy", "alertSize", "alertOwner", "special", "hq", "fronts", "tunnels"};
 const std::string &regionId() { static const std::string none = "westus"; return s_regions.empty() ? none : s_regions[static_cast<size_t>(s_region)].id; }
 
 // (Konzept Feldzug-Modus, Bauabschnitt 3, 04.12.): durchgehende Zeit in Tagen (L1) mit Zeitknopf, gemeinsame Kasse aus gehaltenen
@@ -256,6 +257,21 @@ struct Army
 	bool air = false;          // per Luftbruecke unterwegs
 };
 std::vector<Army> s_armies;
+// MOD (Nutzer 07.12. 01:18/01:42 "In der Untergrundkartenansicht eine zweite Basis im Untergrund bauen - Tiefenbasis; Strikeforce (eher
+// Infanterie und Cyborgs) wie ein Nydus-Kanal ... dauert ... alte Minen- und Metrotunnel, manche Abschnitte stehen noch, andere sind
+// eingestuerzt (durchgestrichener Marker) und lassen sich freigraben; das bestehende Tunnelnetz nicht entfernen; kleine Scavenger-Basen
+// blockieren den Weg - Tunnel warfare"): Tunnelnetz je Region (Sektoren mit Zugang, Abschnitte offen / verschuettet / gesperrt)
+enum TunnelState { TUN_OPEN = 0, TUN_COLLAPSED, TUN_SCAV, TUN_DIGGING };
+struct Tunnel { int a = -1, b = -1, state = TUN_OPEN; double until = 0.0; };
+std::vector<Tunnel> s_tunnels;
+std::set<int> s_tunnelNodes;                 // Sektoren mit Tunnelzugang
+struct DeepBase { int sector = -1; double ready = 0.0; };   // ready > Tag: im Bau
+std::vector<DeepBase> s_deep;                // Tiefenbasen des Spielers
+std::set<int> s_tunnelArmies;                // Verbaende, die gerade durch die Tunnel ziehen (nur Anzeige)
+const int DEEP_COST = 650, DIG_COST = 300, CLEAR_LOSS = 25;
+const double DEEP_DAYS = 4.0, DIG_DAYS = 3.0, CLEAR_DAYS = 1.0, TUNNEL_DAYS_PER_LEG = 0.75;
+void ensureTunnels();
+void showMsg(const std::string &m);
 // (05.12.) Flotten: an einer Marinebasis aufgestellt, fahren nur auf See (Sektoren mit wenig Land) und in eigene Marinebasen.
 // Schlachtschiffe beschiessen Feindsektoren an der Kueste, Traeger geben Luftdeckung, U-Boote feuern alle paar Tage eine Rakete.
 enum FleetKind { FK_BATTLESHIP = 0, FK_CARRIER, FK_SUB, FK_COUNT };
@@ -417,6 +433,17 @@ void saveState()
 	for (const Fleet &f : s_fleets) { fl.push_back({{"s", f.sector}, {"k", f.kind}, {"st", f.strength}, {"t", f.target}, {"a", f.arrive}, {"ls", f.lastShot}}); }
 	j["armies"] = ar;
 	j["fleets"] = fl;
+	{
+		// (07.12.) Tunnelnetz und Tiefenbasen
+		nlohmann::json tn = nlohmann::json::object();
+		nlohmann::json nodes = nlohmann::json::array(), edges = nlohmann::json::array(), deep = nlohmann::json::array(), via = nlohmann::json::array();
+		for (int n : s_tunnelNodes) { nodes.push_back(n); }
+		for (const Tunnel &t : s_tunnels) { edges.push_back({t.a, t.b, t.state, t.until}); }
+		for (const DeepBase &d : s_deep) { deep.push_back({d.sector, d.ready}); }
+		for (int a : s_tunnelArmies) { via.push_back(a); }
+		tn["nodes"] = nodes; tn["edges"] = edges; tn["deep"] = deep; tn["via"] = via;
+		j["tunnels"] = tn;
+	}
 	nlohmann::json en = nlohmann::json::array();
 	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}, {"strength", e.strength}, {"owner", e.owner}}); }
 	j["enemy"] = en;
@@ -537,6 +564,26 @@ void loadState()
 		if (i >= 0 && i < static_cast<int>(s_d.sectors.size())) { s_d.sectors[static_cast<size_t>(i)].shelled = std::clamp(e[1].get<int>(), 0, 60); }
 	}
 	for (Sector &q : s_d.sectors) { q.front = -1; q.frontOwner = -1; q.frontFoe = -1; }
+	s_tunnels.clear(); s_tunnelNodes.clear(); s_deep.clear(); s_tunnelArmies.clear();
+	if (j->contains("tunnels") && (*j)["tunnels"].is_object())   // (07.12.) Tunnelnetz und Tiefenbasen
+	{
+		const auto &tn = (*j)["tunnels"];
+		const int n = static_cast<int>(s_d.sectors.size());
+		for (const auto &e : tn.value("nodes", nlohmann::json::array())) { const int k = e.get<int>(); if (k >= 0 && k < n) { s_tunnelNodes.insert(k); } }
+		for (const auto &e : tn.value("edges", nlohmann::json::array()))
+		{
+			if (!e.is_array() || e.size() < 4) { continue; }
+			Tunnel t; t.a = e[0].get<int>(); t.b = e[1].get<int>(); t.state = e[2].get<int>(); t.until = e[3].get<double>();
+			if (t.a >= 0 && t.a < n && t.b >= 0 && t.b < n) { s_tunnels.push_back(t); }
+		}
+		for (const auto &e : tn.value("deep", nlohmann::json::array()))
+		{
+			if (!e.is_array() || e.size() < 2) { continue; }
+			DeepBase d; d.sector = e[0].get<int>(); d.ready = e[1].get<double>();
+			if (d.sector >= 0 && d.sector < n) { s_deep.push_back(d); }
+		}
+		for (const auto &e : tn.value("via", nlohmann::json::array())) { s_tunnelArmies.insert(e.get<int>()); }
+	}
 	for (const auto &e : j->value("fronts", nlohmann::json::array()))   // (06.12.) Frontlinien
 	{
 		if (!e.is_array() || e.size() < 3 || !e[0].is_number_integer()) { continue; }
@@ -645,6 +692,7 @@ bool loadData()
 	}
 	modcqbrief::setHeightImage(s_d.imgHeight, s_d.cols, s_d.rows);
 	loadState();
+	ensureTunnels();   // (07.12.) Tunnelnetz der Region (beim ersten Besuch anlegen)
 	s_d.loaded = true;
 	return true;
 }
@@ -798,6 +846,105 @@ int chebDist(int a, int b)
 {
 	const Sector &x = s_d.sectors[static_cast<size_t>(a)], &y = s_d.sectors[static_cast<size_t>(b)];
 	return std::max(std::abs(x.c - y.c), std::abs(x.r - y.r));
+}
+
+// --- (07.12.) Tunnelnetz und Tiefenbasen
+uint32_t tunHash(uint32_t a, uint32_t b)
+{
+	uint32_t h = a * 2654435761u ^ (b + 0x9e3779b9u + (a << 6) + (a >> 2));
+	h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15;
+	return h;
+}
+bool isTunnelNode(int s) { return s_tunnelNodes.count(s) > 0; }
+DeepBase *deepAt(int s)
+{
+	for (DeepBase &d : s_deep) { if (d.sector == s) { return &d; } }
+	return nullptr;
+}
+bool deepReady(int s) { const DeepBase *d = deepAt(s); return d != nullptr && d->ready <= s_c.day && s_d.sectors[static_cast<size_t>(s)].owner == 1; }
+/// Abschnitte zwischen zwei Zugaengen ueber offene Tunnel (Breitensuche), -1 = kein Weg
+int tunnelLegs(int from, int to)
+{
+	if (from == to) { return 0; }
+	std::map<int, int> dist;
+	std::vector<int> queue{from};
+	dist[from] = 0;
+	for (size_t qi = 0; qi < queue.size(); ++qi)
+	{
+		const int cur = queue[qi];
+		for (const Tunnel &t : s_tunnels)
+		{
+			if (t.state != TUN_OPEN || (t.a != cur && t.b != cur)) { continue; }
+			const int nx = (t.a == cur) ? t.b : t.a;
+			if (dist.count(nx)) { continue; }
+			dist[nx] = dist[cur] + 1;
+			if (nx == to) { return dist[nx]; }
+			queue.push_back(nx);
+		}
+	}
+	return -1;
+}
+/// Tunnelnetz einer Region beim ersten Besuch anlegen (fest je Region): Zugaenge an Basen und verstreut im Land, jeder mit den zwei
+/// naechsten verbunden; etwa ein Viertel der Abschnitte ist eingestuerzt, jeder achte von Scavengern gesperrt
+void ensureTunnels()
+{
+	if (!s_tunnels.empty() || s_d.sectors.empty()) { return; }
+	uint32_t seed = 2166136261u;
+	for (char ch : regionId()) { seed = (seed ^ static_cast<uint8_t>(ch)) * 16777619u; }
+	s_tunnelNodes.clear();
+	for (size_t i = 0; i < s_d.sectors.size(); ++i)
+	{
+		const Sector &q = s_d.sectors[i];
+		if (q.land < 0.35f) { continue; }
+		const bool hq = static_cast<int>(i) == s_d.hq[1] || static_cast<int>(i) == s_d.hq[2];
+		if (q.base || hq || tunHash(seed, static_cast<uint32_t>(i)) % 6u == 0u) { s_tunnelNodes.insert(static_cast<int>(i)); }
+	}
+	const std::vector<int> nodes(s_tunnelNodes.begin(), s_tunnelNodes.end());
+	std::set<std::pair<int, int>> made;
+	for (int a : nodes)
+	{
+		int best[2] = {-1, -1}, bd[2] = {1 << 20, 1 << 20};
+		for (int b : nodes)
+		{
+			if (b == a) { continue; }
+			const int d = chebDist(a, b);
+			if (d > 6) { continue; }
+			if (d < bd[0]) { bd[1] = bd[0]; best[1] = best[0]; bd[0] = d; best[0] = b; }
+			else if (d < bd[1]) { bd[1] = d; best[1] = b; }
+		}
+		for (int k = 0; k < 2; ++k)
+		{
+			if (best[k] < 0) { continue; }
+			const std::pair<int, int> key(std::min(a, best[k]), std::max(a, best[k]));
+			if (!made.insert(key).second) { continue; }
+			Tunnel t; t.a = key.first; t.b = key.second;
+			const uint32_t r = tunHash(seed ^ static_cast<uint32_t>(key.first * 7919), static_cast<uint32_t>(key.second)) % 100u;
+			t.state = r < 25u ? TUN_COLLAPSED : (r < 37u ? TUN_SCAV : TUN_OPEN);
+			s_tunnels.push_back(t);
+		}
+	}
+}
+/// taeglich: Freigraben/Raeumen fertig, Tiefenbasen fertig
+void tunnelDaily()
+{
+	for (Tunnel &t : s_tunnels)
+	{
+		if (t.state == TUN_DIGGING && s_c.day >= t.until)
+		{
+			t.state = TUN_OPEN;
+			showMsg(astringf(_("Tunnel %s - %s is open again."), s_d.sectors[static_cast<size_t>(t.a)].name.c_str(), s_d.sectors[static_cast<size_t>(t.b)].name.c_str()));
+		}
+	}
+	for (DeepBase &d : s_deep)
+	{
+		if (d.ready > 0.0 && s_c.day >= d.ready)
+		{
+			d.ready = 0.0;
+			showMsg(astringf(_("Deep base in %s is ready - infantry and cyborgs can travel through the tunnels."), s_d.sectors[static_cast<size_t>(d.sector)].name.c_str()));
+		}
+	}
+	// eigene Tiefenbasen in verlorenen Sektoren sind verloren
+	s_deep.erase(std::remove_if(s_deep.begin(), s_deep.end(), [](const DeepBase &d) { return s_d.sectors[static_cast<size_t>(d.sector)].owner != 1; }), s_deep.end());
 }
 
 /// Technikstufe: Spieler = erforschte Stufe, New Paradigm waechst mit der Zeit
@@ -1309,13 +1456,14 @@ void advanceClock()
 	const int before = static_cast<int>(s_c.day);
 	s_c.day += static_cast<double>(dt) / static_cast<double>(DAY_MS[s_c.speed]);
 	const int after = static_cast<int>(s_c.day);
+	tunnelDaily();   // (07.12.) Tunnel freigegraben, Tiefenbasen fertig
 	// Maersche: angekommen in eigenem Gebiet -> weiterziehen; vor feindlichem Sektor -> Entscheidung (die Zeit steht)
 	for (int i = 0; i < static_cast<int>(s_armies.size()); ++i)
 	{
 		Army &a = s_armies[static_cast<size_t>(i)];
 		if (a.target < 0 || s_c.day < a.arrive) { continue; }
 		const Sector &t = s_d.sectors[static_cast<size_t>(a.target)];
-		if (t.owner == 1) { a.sector = a.target; a.target = -1; a.air = false; s_textsDirty = true; saveState(); }
+		if (t.owner == 1) { a.sector = a.target; a.target = -1; a.air = false; s_tunnelArmies.erase(i); s_textsDirty = true; saveState(); }
 		else
 		{
 			s_fight = i;
@@ -2024,27 +2172,55 @@ struct Layout
 	float mx = 0, my = 0, mw = 0, mh = 0;   // Kartenbild auf dem Bildschirm (gezoomt/verschoben)
 	float fx = 0, fw = 0;                    // ungezoomtes Kartenbild bei "passt in die Hoehe" (linke Kante, Breite) - Platz der linken Leiste
 	float vx0 = 0, vy0 = 0, vx1 = 0, vy1 = 0;   // (05.12. M4) Sichtfenster der Karte (ohne linke Leiste und Balken)
+	float cx = 0, cy = 0;                    // (07.12.) Mitte des Kartenbereichs
+	int screens = 1;                         // (07.12.) Bildschirm-Aufteilung 1 / 2 (nebeneinander) / 4 (2 x 2)
 };
+
+// MOD (Nutzer 07.12. 01:18 "2 oder 4 Screen UI im Conquest-Modus, voll bewegbares UI mit der Maus ziehbar, nicht vergroesser- oder
+// verkleinerbar, kleine Knoepfe am dicken Rand: Reset und Save/Lock; jede UI eine Kategorie, die sich automatisch in 'ihren' Platz setzt";
+// Vorbild Supreme Commander 1, maui/window.lua: am Rahmen ziehen, beim Loslassen die Lage speichern, beim Laden und bei geaenderter
+// Fenstergroesse in den Bildschirm klemmen; multihead.lua: zweiter Bildschirm bekommt eine eigene Flaeche)
+enum UiPanel { UIP_INFO, UIP_CARDS, UIP_MINI, UIP_COUNT };
+struct UiPanelState { float dx = 0.f, dy = 0.f; bool locked = false; };
+std::array<UiPanelState, UIP_COUNT> s_uiPanels;
+int s_uiScreenMode = 0;                      // 0 = automatisch (nach Seitenverhaeltnis), sonst 1 / 2 / 4
+struct UiFrame { bool valid = false; float x0 = 0, y0 = 0, x1 = 0, y1 = 0, rx0 = 0, ry0 = 0, rx1 = 0, ry1 = 0, lx0 = 0, ly0 = 0, lx1 = 0, ly1 = 0; };
+std::array<UiFrame, UIP_COUNT> s_uiFrames;   // zuletzt gezeichnete Rahmen (Ziehen, Knoepfe)
+int s_uiDragPanel = -1, s_uiDragX = 0, s_uiDragY = 0;
+bool s_uiLoaded = false;
+constexpr float UI_BORDER = 7.f;             // dicker Rand
+
+int uiScreens(int W, int H)
+{
+	if (s_uiScreenMode == 1 || s_uiScreenMode == 2 || s_uiScreenMode == 4) { return s_uiScreenMode; }
+	return (H > 0 && static_cast<float>(W) / static_cast<float>(H) >= 3.f) ? 2 : 1;   // 3840 x 1080 usw.: zwei Bildschirme nebeneinander
+}
 
 Layout layout()
 {
 	Layout l;
 	l.W = static_cast<int>(pie_GetVideoBufferWidth()); l.H = static_cast<int>(pie_GetVideoBufferHeight());
 	l.barH = std::max(28, l.H * 7 / 100);
-	const float aw = static_cast<float>(l.W) - 40.f, ah = static_cast<float>(l.H - 2 * l.barH) - 24.f;
+	l.screens = uiScreens(l.W, l.H);
+	// (07.12.) Kartenbereich: ganzer Bildschirm, bei 2 Bildschirmen der linke, bei 4 der obere linke - die Fenster haben dann ihre Plaetze
+	// auf den anderen Bildschirmen
+	const float regW = (l.screens >= 2) ? static_cast<float>(l.W) / 2.f : static_cast<float>(l.W);
+	const float regBottom = (l.screens == 4) ? static_cast<float>(l.H) / 2.f + static_cast<float>(l.barH) : static_cast<float>(l.H);
+	const float aw = regW - 40.f, ah = regBottom - static_cast<float>(2 * l.barH) - 24.f;
 	// (05.12. M4) Seitenverhaeltnis der Region (Sektoren sind quadratisch); breite Regionen (Kanada) passen in die Hoehe und werden
 	// seitlich geschoben; Zoom mit dem Mausrad
 	const float aspect = (s_d.cols > 0 && s_d.rows > 0) ? static_cast<float>(s_d.cols) / static_cast<float>(s_d.rows) : 1664.f / 1280.f;
 	const float westAspect = 1664.f / 1280.f;
 	l.fw = std::min(aw, ah * westAspect);
-	l.fx = (static_cast<float>(l.W) - l.fw) / 2.f;
-	l.vx0 = std::max(20.f, std::min(l.fx, 10.f + 340.f + 10.f)); l.vx1 = static_cast<float>(l.W) - 20.f;
-	l.vy0 = static_cast<float>(l.barH) + 12.f; l.vy1 = static_cast<float>(l.H - l.barH) - 12.f;
+	l.fx = (regW - l.fw) / 2.f;
+	l.vx0 = std::max(20.f, std::min(l.fx, 10.f + 340.f + 10.f)); l.vx1 = regW - 20.f;
+	l.vy0 = static_cast<float>(l.barH) + 12.f; l.vy1 = regBottom - static_cast<float>(l.barH) - 12.f;
 	float mh = ah, mw = ah * aspect;
 	if (mw < aw && aspect >= westAspect - 0.01f) { mw = std::min(aw, ah * aspect); mh = mw / aspect; }
 	const float z = std::clamp(s_view.zoom, 1.f, 4.f);
 	l.mw = mw * z; l.mh = mh * z;
-	const float cx = static_cast<float>(l.W) / 2.f, cy = static_cast<float>(l.barH) + (static_cast<float>(l.H - 2 * l.barH)) / 2.f;
+	const float cx = regW / 2.f, cy = static_cast<float>(l.barH) + (regBottom - static_cast<float>(2 * l.barH)) / 2.f;
+	l.cx = cx; l.cy = cy;
 	l.mx = cx - l.mw / 2.f + s_view.px; l.my = cy - l.mh / 2.f + s_view.py;
 	// nicht aus dem Sichtfenster schieben: groesser als das Fenster -> Raender buendig, sonst mittig
 	const float vw = l.vx1 - l.vx0, vh = l.vy1 - l.vy0;
@@ -2058,9 +2234,8 @@ Layout layout()
 void clampView()
 {
 	const Layout l = layout();
-	const float cx = static_cast<float>(l.W) / 2.f, cy = static_cast<float>(l.barH) + (static_cast<float>(l.H - 2 * l.barH)) / 2.f;
-	s_view.px = l.mx - (cx - l.mw / 2.f);
-	s_view.py = l.my - (cy - l.mh / 2.f);
+	s_view.px = l.mx - (l.cx - l.mw / 2.f);
+	s_view.py = l.my - (l.cy - l.mh / 2.f);
 }
 
 int sectorAt(const Layout &l, int x, int y)
@@ -2805,6 +2980,34 @@ void drawRadarMap(const Layout &l, int selectedSector)
 }
 enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_FLEETS, BTN_SAVES, BTN_FRONTS, BTN_COUNT };
 struct BtnRect { float x0, y0, x1, y1; };
+
+/// (07.12.) Platz einer Fenster-Kategorie: bei 2 / 4 Bildschirmen ihr fester Platz auf den Fenster-Bildschirmen, dazu die vom Spieler
+/// gezogene Verschiebung; immer ganz im Bild (auch nach einer Aenderung der Fenstergroesse). Ergebnis: Verschiebung der Ein-Bildschirm-Lage.
+Vector2f uiPlace(const Layout &l, int id, float x0, float y0, float x1, float y1)
+{
+	const float W = static_cast<float>(l.W), H = static_cast<float>(l.H), bar = static_cast<float>(l.barH);
+	const float w = x1 - x0, h = y1 - y0;
+	float bx = 0.f, by = 0.f;
+	if (l.screens >= 2 && id != UIP_CARDS)   // die Einheiten-Leiste setzt sich selbst (cardsPanel)
+	{
+		float tx = x0, ty = y0;
+		if (id == UIP_INFO) { tx = W / 2.f + 20.f; ty = bar + 12.f; }
+		else if (id == UIP_MINI)
+		{
+			tx = (l.screens == 4) ? 20.f : W / 2.f + 20.f;
+			ty = (l.screens == 4) ? H / 2.f + bar + 12.f : H - bar - 12.f - h;
+		}
+		bx = tx - x0; by = ty - y0;
+	}
+	UiPanelState &st = s_uiPanels[static_cast<size_t>(id)];
+	const float lo = 4.f + UI_BORDER;
+	const float dx = std::clamp(bx + st.dx, lo - x0, std::max(lo - x0, W - lo - x0 - w));
+	const float dy = std::clamp(by + st.dy, lo - y0, std::max(lo - y0, H - lo - y0 - h));
+	st.dx = dx - bx; st.dy = dy - by;   // geklemmt zurueckschreiben, sonst "klebt" das Fenster nach dem Ziehen ueber den Rand
+	return Vector2f(dx, dy);
+}
+bool uiMoved(int id) { const UiPanelState &st = s_uiPanels[static_cast<size_t>(id)]; return st.dx != 0.f || st.dy != 0.f; }
+
 std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 {
 	std::array<BtnRect, BTN_COUNT> b;
@@ -2850,6 +3053,107 @@ AlertRect alertPanel(const Layout &l)
 }
 
 bool inBtn(const BtnRect &r, int x, int y) { return x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1; }
+
+// --- (07.12.) ziehbare Fenster: Lagen speichern/laden, Rahmen mit Knoepfen "Reset" und "Sperren", Ziehen am Rahmen
+void uiSave()
+{
+	nlohmann::json j = nlohmann::json::object();
+	nlohmann::json ps = nlohmann::json::array();
+	for (const UiPanelState &st : s_uiPanels) { ps.push_back({{"dx", st.dx}, {"dy", st.dy}, {"lock", st.locked}}); }
+	j["panels"] = ps;
+	j["screens"] = s_uiScreenMode;
+	saveJSONToFile(j, FILE_UI);
+}
+void uiLoad()
+{
+	if (s_uiLoaded) { return; }
+	s_uiLoaded = true;
+	if (!PHYSFS_exists(FILE_UI)) { return; }
+	auto j = parseJsonFile(FILE_UI);
+	if (!j.has_value() || !j->is_object()) { return; }
+	const nlohmann::json ps = j->value("panels", nlohmann::json::array());
+	for (size_t i = 0; i < s_uiPanels.size() && i < ps.size(); ++i)
+	{
+		s_uiPanels[i].dx = ps[i].value("dx", 0.f);
+		s_uiPanels[i].dy = ps[i].value("dy", 0.f);
+		s_uiPanels[i].locked = ps[i].value("lock", false);
+	}
+	s_uiScreenMode = j->value("screens", 0);
+}
+/// dicker Rand um ein Fenster mit zwei kleinen Knoepfen (Reset, Sperren) oben rechts; merkt sich den Rahmen fuer Ziehen und Knoepfe
+void uiDrawFrame(int id, float x0, float y0, float x1, float y1, int mxp, int myp)
+{
+	UiFrame &f = s_uiFrames[static_cast<size_t>(id)];
+	const UiPanelState &st = s_uiPanels[static_cast<size_t>(id)];
+	const float b = UI_BORDER;
+	f.valid = true;
+	f.x0 = x0 - b; f.y0 = y0 - b; f.x1 = x1 + b; f.y1 = y1 + b;
+	const float s = 13.f;
+	f.lx1 = f.x1 - 4.f; f.lx0 = f.lx1 - s; f.ly0 = f.y0 - 4.f; f.ly1 = f.ly0 + s;
+	f.rx1 = f.lx0 - 4.f; f.rx0 = f.rx1 - s; f.ry0 = f.ly0; f.ry1 = f.ly1;
+	const bool overFrame = mxp >= f.x0 && mxp < f.x1 && myp >= f.y0 && myp < f.y1 && !(mxp >= x0 && mxp < x1 && myp >= y0 && myp < y1);
+	const bool dragging = s_uiDragPanel == id;
+	const PIELIGHT band = dragging ? rgba(150, 210, 180, 215) : (overFrame && !st.locked ? rgba(105, 165, 145, 200) : (st.locked ? rgba(92, 84, 52, 185) : rgba(52, 84, 76, 185)));
+	pie_UniTransBoxFill(f.x0, f.y0, f.x1, y0, band);
+	pie_UniTransBoxFill(f.x0, y1, f.x1, f.y1, band);
+	pie_UniTransBoxFill(f.x0, y0, x0, y1, band);
+	pie_UniTransBoxFill(x1, y0, f.x1, y1, band);
+	pie_DrawRoundedBox(f.x0, f.y0, f.x1, f.y1, rgba(0, 0, 0, 0), 3.f, st.locked ? rgba(230, 200, 120, 200) : rgba(140, 210, 185, 170), 1.f);
+	// Reset: Kreispfeil angedeutet; Sperren: Schloss (gefuellt = gesperrt)
+	const bool overR = mxp >= f.rx0 && mxp < f.rx1 && myp >= f.ry0 && myp < f.ry1;
+	const bool overL = mxp >= f.lx0 && mxp < f.lx1 && myp >= f.ly0 && myp < f.ly1;
+	pie_DrawRoundedBox(f.rx0, f.ry0, f.rx1, f.ry1, overR ? rgba(60, 110, 100, 245) : rgba(20, 44, 42, 240), 2.f, rgba(160, 230, 200, 230), 1.f);
+	pie_DrawRoundedBox(f.rx0 + 3.5f, f.ry0 + 3.5f, f.rx1 - 3.5f, f.ry1 - 3.5f, rgba(0, 0, 0, 0), 3.f, rgba(200, 245, 220, 240), 1.2f);
+	pie_UniTransBoxFill(f.rx1 - 5.f, f.ry0 + 2.f, f.rx1 - 2.f, f.ry0 + 5.f, rgba(200, 245, 220, 240));
+	pie_DrawRoundedBox(f.lx0, f.ly0, f.lx1, f.ly1, overL ? rgba(60, 110, 100, 245) : rgba(20, 44, 42, 240), 2.f, st.locked ? rgba(255, 210, 110, 240) : rgba(160, 230, 200, 230), 1.f);
+	pie_DrawRoundedBox(f.lx0 + 3.f, f.ly0 + 6.f, f.lx1 - 3.f, f.ly1 - 2.5f, st.locked ? rgba(255, 210, 110, 240) : rgba(0, 0, 0, 0), 1.f, st.locked ? rgba(255, 210, 110, 240) : rgba(200, 245, 220, 240), 1.f);
+	pie_DrawRoundedBox(f.lx0 + 4.5f, f.ly0 + 2.f, f.lx1 - 4.5f, f.ly0 + 7.f, rgba(0, 0, 0, 0), 2.f, st.locked ? rgba(255, 210, 110, 240) : rgba(200, 245, 220, 240), 1.f);
+}
+/// Eingaben der Fensterrahmen; true = die Eingabe gehoerte einem Rahmen
+bool uiHandleInput(int x, int y)
+{
+	if (s_uiDragPanel >= 0)
+	{
+		UiPanelState &st = s_uiPanels[static_cast<size_t>(s_uiDragPanel)];
+		if (mouseDown(MOUSE_LMB))
+		{
+			st.dx += static_cast<float>(x - s_uiDragX);
+			st.dy += static_cast<float>(y - s_uiDragY);
+			s_uiDragX = x; s_uiDragY = y;
+			return true;
+		}
+		s_uiDragPanel = -1;
+		uiSave();
+		return true;
+	}
+	for (int id = 0; id < UIP_COUNT; ++id)
+	{
+		const UiFrame &f = s_uiFrames[static_cast<size_t>(id)];
+		if (!f.valid) { continue; }
+		UiPanelState &st = s_uiPanels[static_cast<size_t>(id)];
+		const bool onReset = x >= f.rx0 && x < f.rx1 && y >= f.ry0 && y < f.ry1;
+		const bool onLock = x >= f.lx0 && x < f.lx1 && y >= f.ly0 && y < f.ly1;
+		if (onReset || onLock)
+		{
+			if (mouseReleased(MOUSE_LMB))
+			{
+				if (onReset) { st.dx = 0.f; st.dy = 0.f; st.locked = false; }   // zurueck an den Platz der Kategorie
+				else { st.locked = !st.locked; }                                 // Lage festhalten (gespeichert)
+				uiSave();
+			}
+			if (mousePressed(MOUSE_LMB) || mouseReleased(MOUSE_LMB)) { return true; }
+		}
+		const float b = UI_BORDER;
+		const bool inFrame = x >= f.x0 && x < f.x1 && y >= f.y0 && y < f.y1;
+		const bool inContent = x >= f.x0 + b && x < f.x1 - b && y >= f.y0 + b && y < f.y1 - b;
+		if (inFrame && !inContent)
+		{
+			if (mousePressed(MOUSE_LMB) && !st.locked) { s_uiDragPanel = id; s_uiDragX = x; s_uiDragY = y; }
+			if (mousePressed(MOUSE_LMB) || mouseReleased(MOUSE_LMB)) { return true; }
+		}
+	}
+	return false;
+}
 
 // (Wunsch 04.12. 14:15 "Gegner zuschaltbar, reiner Kartenmodus"): Fenster "Neuer Feldzug" - Gegner an/aus, nur Karte, Start/Abbrechen
 bool s_setupOpen = false;
@@ -2904,8 +3208,17 @@ CardsRect cardsPanel(const Layout &l)
 	const float right = static_cast<float>(l.W) - (l.mx + l.mw);
 	r.ok = right >= 200.f;
 	r.x0 = l.mx + l.mw + 10.f; r.x1 = static_cast<float>(l.W) - 8.f; r.y0 = static_cast<float>(l.barH) + 12.f;
+	float yEnd = static_cast<float>(l.H - l.barH) - 12.f;
+	if (l.screens >= 2)
+	{
+		// (07.12.) eigener Platz am rechten Rand des Fenster-Bildschirms (bei 4 Bildschirmen unten rechts)
+		r.x0 = std::max(r.x0, r.x1 - 460.f);
+		if (l.screens == 4) { r.y0 = static_cast<float>(l.H) / 2.f + static_cast<float>(l.barH) + 12.f; }
+	}
+	r.y1 = s_cardsOpen ? yEnd : r.y0 + 30.f;
+	const Vector2f d = uiPlace(l, UIP_CARDS, r.x0, r.y0, r.x1, r.y1);
+	r.x0 += d.x; r.x1 += d.x; r.y0 += d.y; r.y1 += d.y;
 	r.toggle = {r.x0, r.y0, r.x1, r.y0 + 30.f};
-	r.y1 = s_cardsOpen ? static_cast<float>(l.H - l.barH) - 12.f : r.y0 + 30.f;
 	return r;
 }
 
@@ -2955,7 +3268,9 @@ PanelRect infoPanel(const Layout &l, bool withButton, bool demolishRow = false)
 	r.bx0 = r.x0 + 22.f; r.bx1 = r.x1 - 14.f; r.by1 = r.y1 - dh - 10.f; r.by0 = r.by1 - (lh + 8.f);
 	r.ax1 = r.bx1; r.ax0 = r.bx0 + (r.bx1 - r.bx0) * 0.56f; r.bx1 = r.ax0 - 8.f;   // links selbst spielen, rechts abstrakt rechnen
 	const float phMax = static_cast<float>(iV_GetTextLineSize(font_large)) + 5.f * lh + 30.f + lh + 22.f + dh;
-	const Vector2f d = avoidFocus(l, r.x0, r.y0, r.x1, r.y0 + phMax, focusSectors(true));
+	// (07.12.) vom Spieler gezogen oder auf einem eigenen Bildschirm: kein Ausweichen vor den gewaehlten Sektoren
+	Vector2f d = (uiMoved(UIP_INFO) || l.screens >= 2) ? Vector2f(0.f, 0.f) : avoidFocus(l, r.x0, r.y0, r.x1, r.y0 + phMax, focusSectors(true));
+	d += uiPlace(l, UIP_INFO, r.x0 + d.x, r.y0 + d.y, r.x1 + d.x, r.y0 + d.y + phMax);
 	r.x0 += d.x; r.x1 += d.x; r.bx0 += d.x; r.bx1 += d.x; r.ax0 += d.x; r.ax1 += d.x;
 	r.y0 += d.y; r.y1 += d.y; r.by0 += d.y; r.by1 += d.y;
 	return r;
@@ -3769,7 +4084,7 @@ struct MiniRect { bool ok = false; float x0 = 0, y0 = 0, x1 = 0, y1 = 0, mx0 = 0
 MiniRect miniRect(const Layout &l)
 {
 	MiniRect r;
-	const float x0 = 10.f, x1 = std::min(l.fx - 10.f, 10.f + 340.f);
+	const float x0 = 10.f, x1 = (l.screens >= 2) ? 10.f + 340.f : std::min(l.fx - 10.f, 10.f + 340.f);   // (07.12.) eigener Platz bei 2/4 Bildschirmen
 	if (x1 - x0 < 150.f || s_regions.size() < 2) { return r; }
 	const float by0 = static_cast<float>(l.barH) + 10.f;
 	const float by1 = std::min(by0 + (x1 - x0) * 0.92f, static_cast<float>(l.H - l.barH) - 10.f);
@@ -3779,6 +4094,9 @@ MiniRect miniRect(const Layout &l)
 	if (r.y1 > static_cast<float>(l.H - l.barH) - 6.f) { return r; }
 	r.mx0 = x0 + 6.f; r.mx1 = r.mx0 + mw; r.my0 = r.y0 + title; r.my1 = r.my0 + mh;
 	r.ok = true;
+	const Vector2f d = uiPlace(l, UIP_MINI, r.x0, r.y0, r.x1, r.y1);   // (07.12.) ziehbar / eigener Platz
+	r.x0 += d.x; r.x1 += d.x; r.mx0 += d.x; r.mx1 += d.x;
+	r.y0 += d.y; r.y1 += d.y; r.my0 += d.y; r.my1 += d.y;
 	return r;
 }
 
@@ -3796,6 +4114,101 @@ int miniRegionAt(const MiniRect &r, int x, int y)
 	return -1;
 }
 
+// (07.12.) Tunnelnetz in der Untergrund-Ansicht: offene Abschnitte bernsteinfarben leuchtend, verschuettete grau gestrichelt mit Kreuz,
+// Scavenger-Sperren rot, Freigraben gestrichelt mit Fortschritt; Zugaenge als kleine Schaechte, Tiefenbasen als grosse Symbole
+struct TunnelMark { float x0, y0, x1, y1; int tunnel; };
+std::vector<TunnelMark> s_tunnelMarks;
+BtnRect s_deepBtn{0, 0, 0, 0};
+bool s_deepBtnValid = false;
+Vector2f sectorCentreXY(const Layout &l, int idx)
+{
+	float x0, y0, x1, y1; sectorRect(l, idx, x0, y0, x1, y1);
+	return Vector2f((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
+}
+void drawTunnels(const Layout &l, int mxp, int myp, int sel)
+{
+	s_tunnelMarks.clear();
+	s_deepBtnValid = false;
+	std::vector<glm::ivec4> open, dig, coll, scav;
+	auto dashed = [](std::vector<glm::ivec4> &out, Vector2f a, Vector2f b, float on, float off) {
+		const Vector2f d = b - a;
+		const float len = glm::length(d);
+		if (len < 1.f) { return; }
+		const Vector2f u = d / len;
+		for (float t = 0.f; t < len; t += on + off)
+		{
+			const Vector2f p0 = a + u * t, p1 = a + u * std::min(len, t + on);
+			out.emplace_back(static_cast<int>(p0.x), static_cast<int>(p0.y), static_cast<int>(p1.x), static_cast<int>(p1.y));
+		}
+	};
+	for (size_t i = 0; i < s_tunnels.size(); ++i)
+	{
+		const Tunnel &t = s_tunnels[i];
+		const Vector2f a = sectorCentreXY(l, t.a), b = sectorCentreXY(l, t.b), m = (a + b) * 0.5f;
+		if (t.state == TUN_OPEN) { open.emplace_back(static_cast<int>(a.x), static_cast<int>(a.y), static_cast<int>(b.x), static_cast<int>(b.y)); continue; }
+		if (t.state == TUN_DIGGING) { dashed(dig, a, b, 9.f, 5.f); }
+		else if (t.state == TUN_COLLAPSED) { dashed(coll, a, b, 6.f, 6.f); }
+		else { scav.emplace_back(static_cast<int>(a.x), static_cast<int>(a.y), static_cast<int>(b.x), static_cast<int>(b.y)); }
+		s_tunnelMarks.push_back({m.x - 9.f, m.y - 9.f, m.x + 9.f, m.y + 9.f, static_cast<int>(i)});
+	}
+	neonLines(open, rgba(240, 175, 70, 225));
+	neonLines(dig, rgba(240, 210, 120, 200));
+	iV_Lines(coll, rgba(150, 150, 150, 210));
+	neonLines(scav, rgba(255, 70, 50, 220));
+	for (const TunnelMark &mk : s_tunnelMarks)
+	{
+		const Tunnel &t = s_tunnels[static_cast<size_t>(mk.tunnel)];
+		const bool over = mxp >= mk.x0 && mxp < mk.x1 && myp >= mk.y0 && myp < mk.y1;
+		if (t.state == TUN_COLLAPSED)
+		{
+			// durchgestrichener Marker: eingestuerzt - Klick: freigraben
+			pie_DrawRoundedBox(mk.x0, mk.y0, mk.x1, mk.y1, over ? rgba(70, 70, 70, 240) : rgba(30, 30, 30, 230), 3.f, rgba(200, 200, 200, 230), 1.f);
+			std::vector<glm::ivec4> x{{static_cast<int>(mk.x0 + 4), static_cast<int>(mk.y0 + 4), static_cast<int>(mk.x1 - 4), static_cast<int>(mk.y1 - 4)},
+			                          {static_cast<int>(mk.x1 - 4), static_cast<int>(mk.y0 + 4), static_cast<int>(mk.x0 + 4), static_cast<int>(mk.y1 - 4)}};
+			iV_Lines(x, rgba(255, 120, 90, 255));
+		}
+		else if (t.state == TUN_SCAV)
+		{
+			pie_DrawRoundedBox(mk.x0, mk.y0, mk.x1, mk.y1, over ? rgba(140, 30, 20, 245) : rgba(90, 16, 12, 235), 3.f, rgba(255, 110, 80, 240), 1.f);
+			pie_UniTransBoxFill(mk.x0 + 6.f, mk.y0 + 5.f, mk.x1 - 6.f, mk.y1 - 5.f, rgba(255, 220, 60, 230));
+		}
+		else
+		{
+			const float f = std::clamp(1.f - static_cast<float>((t.until - s_c.day) / std::max(DIG_DAYS, 0.01)), 0.f, 1.f);
+			pie_DrawRoundedBox(mk.x0, mk.y0, mk.x1, mk.y1, rgba(40, 34, 20, 235), 3.f, rgba(240, 210, 120, 230), 1.f);
+			pie_UniTransBoxFill(mk.x0 + 3.f, mk.y1 - 6.f, mk.x0 + 3.f + (mk.x1 - mk.x0 - 6.f) * f, mk.y1 - 3.f, rgba(240, 210, 120, 255));
+		}
+	}
+	for (int n : s_tunnelNodes)
+	{
+		const Vector2f c = sectorCentreXY(l, n);
+		const DeepBase *d = deepAt(n);
+		if (d != nullptr)
+		{
+			const bool ready = d->ready <= s_c.day;
+			pie_DrawRoundedBox(c.x - 9.f, c.y - 9.f, c.x + 9.f, c.y + 9.f, ready ? rgba(10, 60, 70, 245) : rgba(30, 40, 44, 235), 4.f, rgba(90, 230, 255, ready ? 255 : 150), 2.f);
+			pie_UniTransBoxFill(c.x - 3.f, c.y - 6.f, c.x + 3.f, c.y + 6.f, rgba(90, 230, 255, ready ? 255 : 140));
+		}
+		else
+		{
+			pie_DrawRoundedBox(c.x - 4.f, c.y - 4.f, c.x + 4.f, c.y + 4.f, rgba(20, 16, 8, 235), 2.f, rgba(240, 175, 70, 230), 1.f);
+		}
+	}
+	// Knopf "Tiefenbasis bauen" am gewaehlten eigenen Sektor mit Basis und Tunnelzugang
+	if (sel >= 0 && isTunnelNode(sel) && deepAt(sel) == nullptr && s_d.sectors[static_cast<size_t>(sel)].owner == 1 && s_d.sectors[static_cast<size_t>(sel)].base)
+	{
+		const Vector2f c = sectorCentreXY(l, sel);
+		static WzText label;
+		label.setText(WzString::fromUtf8(astringf(_("Build deep base (%d)"), DEEP_COST)), font_small);
+		const float w = static_cast<float>(label.width()) + 16.f, h = static_cast<float>(iV_GetTextLineSize(font_small)) + 8.f;
+		s_deepBtn = {c.x + 14.f, c.y - h / 2.f, c.x + 14.f + w, c.y + h / 2.f};
+		s_deepBtnValid = true;
+		const bool over = inBtn(s_deepBtn, mxp, myp);
+		pie_DrawRoundedBox(s_deepBtn.x0, s_deepBtn.y0, s_deepBtn.x1, s_deepBtn.y1, over ? rgba(20, 90, 100, 245) : rgba(10, 40, 46, 240), 3.f, rgba(90, 230, 255, 240), 1.f);
+		label.render(s_deepBtn.x0 + 8.f, s_deepBtn.y1 - 5.f, rgba(200, 245, 255, 255));
+	}
+}
+
 void drawRegionMap(const Layout &l, int mxp, int myp)
 {
 	const MiniRect r = miniRect(l);
@@ -3806,6 +4219,7 @@ void drawRegionMap(const Layout &l, int mxp, int myp)
 		if (!s_mini.image.empty() && PHYSFS_exists(s_mini.image.c_str())) { s_mini.tex = gfx_api::context::get().loadTextureFromFile(s_mini.image.c_str(), gfx_api::texture_type::user_interface, -1, -1, true); }
 	}
 	static WzText title, name;
+	uiDrawFrame(UIP_MINI, r.x0, r.y0, r.x1, r.y1, mxp, myp);   // (07.12.) ziehbarer Rahmen
 	pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, rgba(2, 12, 6, 238), 4.f, rgba(70, 200, 100, 190), 1.5f);
 	title.setText(_("Regions"), font_small);
 	title.render(r.x0 + 8.f, r.y0 + static_cast<float>(iV_GetTextLineSize(font_small)) * 0.85f, rgba(110, 255, 130, 255));
@@ -3855,7 +4269,7 @@ namespace
 void drawBriefing(const Layout &l, int idx)
 {
 	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size())) { return; }
-	const float x0 = 10.f, x1 = std::min(l.fx - 10.f, 10.f + 340.f);   // (05.12. M4) feste Breite der linken Leiste (die Karte kann darunter liegen)
+	const float x0 = 10.f, x1 = (l.screens >= 2) ? 10.f + 340.f : std::min(l.fx - 10.f, 10.f + 340.f);   // (05.12. M4) feste Breite der linken Leiste (die Karte kann darunter liegen); (07.12.) bei 2/4 Bildschirmen immer
 	if (x1 - x0 < 150.f) { return; }
 	const float y0 = static_cast<float>(l.barH) + 10.f;
 	const float y1 = std::min(y0 + (x1 - x0) * 0.92f, static_cast<float>(l.H - l.barH) - 10.f);
@@ -4340,6 +4754,7 @@ WzConquestTitleUI::~WzConquestTitleUI() = default;
 void WzConquestTitleUI::start()
 {
 	widgDelete(psWScreen, FRONTEND_BACKDROP);
+	uiLoad();   // MOD (07.12.): Fensterlagen
 	modcqunits::reloadDesigns();   // eigene Entwuerfe koennen sich im Einheiten-Designer geaendert haben
 	if (loadData())
 	{
@@ -4566,6 +4981,67 @@ TITLECODE WzConquestTitleUI::run()
 		if (keyDown(KEY_RIGHTARROW)) { s_view.px -= step; clampView(); }
 		if (keyDown(KEY_UPARROW)) { s_view.py += step; clampView(); }
 		if (keyDown(KEY_DOWNARROW)) { s_view.py -= step; clampView(); }
+	}
+	// (07.12.) Fensterrahmen: ziehen, Reset, Sperren; F9 schaltet die Bildschirm-Aufteilung (automatisch / 1 / 2 / 4)
+	if (uiHandleInput(x, y)) { return TITLECODE_CONTINUE; }
+	// (07.12.) Untergrund: Tiefenbasis bauen, verschuettete Tunnel freigraben, Scavenger-Sperren raeumen
+	if (topoMode == TOPO_UNDER && mouseReleased(MOUSE_LMB))
+	{
+		if (s_deepBtnValid && inBtn(s_deepBtn, x, y) && selected >= 0)
+		{
+			if (s_c.power < DEEP_COST) { showMsg(astringf(_("Not enough energy for a deep base (%d needed)."), DEEP_COST)); }
+			else
+			{
+				s_c.power -= DEEP_COST;
+				s_deep.push_back({selected, s_c.day + DEEP_DAYS});
+				showMsg(astringf(_("Deep base in %s under construction - ready on day %d."), s_d.sectors[static_cast<size_t>(selected)].name.c_str(), static_cast<int>(s_c.day + DEEP_DAYS)));
+				saveState();
+			}
+			return TITLECODE_CONTINUE;
+		}
+		for (const TunnelMark &mk : s_tunnelMarks)
+		{
+			if (x < mk.x0 || x >= mk.x1 || y < mk.y0 || y >= mk.y1) { continue; }
+			Tunnel &t = s_tunnels[static_cast<size_t>(mk.tunnel)];
+			const bool ownEnd = s_d.sectors[static_cast<size_t>(t.a)].owner == 1 || s_d.sectors[static_cast<size_t>(t.b)].owner == 1;
+			if (t.state == TUN_COLLAPSED)
+			{
+				if (!ownEnd) { showMsg(_("To dig out a collapsed tunnel you need one of its two entrances.")); }
+				else if (s_c.power < DIG_COST) { showMsg(astringf(_("Not enough energy to dig (%d needed)."), DIG_COST)); }
+				else
+				{
+					s_c.power -= DIG_COST;
+					t.state = TUN_DIGGING; t.until = s_c.day + DIG_DAYS;
+					showMsg(astringf(_("Digging out the tunnel - open on day %d."), static_cast<int>(t.until)));
+					saveState();
+				}
+			}
+			else if (t.state == TUN_SCAV)
+			{
+				const bool armyThere = s_selArmy >= 0 && s_selArmy < static_cast<int>(s_armies.size()) && s_armies[static_cast<size_t>(s_selArmy)].type == AT_INF
+					&& s_armies[static_cast<size_t>(s_selArmy)].target < 0
+					&& (s_armies[static_cast<size_t>(s_selArmy)].sector == t.a || s_armies[static_cast<size_t>(s_selArmy)].sector == t.b);
+				if (!armyThere) { showMsg(_("A scavenger outpost blocks this tunnel - select an infantry strike force at one of its entrances to clear it.")); }
+				else
+				{
+					Army &sa = s_armies[static_cast<size_t>(s_selArmy)];
+					sa.strength = std::max(1, sa.strength - CLEAR_LOSS);
+					t.state = TUN_DIGGING; t.until = s_c.day + CLEAR_DAYS;
+					showMsg(astringf(_("%s storms the scavenger outpost in the tunnel - cleared on day %d."), armyName(sa).c_str(), static_cast<int>(t.until)));
+					saveState();
+					textsFor = -2;
+				}
+			}
+			return TITLECODE_CONTINUE;
+		}
+	}
+	if (keyPressed(KEY_F9))
+	{
+		s_uiScreenMode = (s_uiScreenMode == 0) ? 1 : (s_uiScreenMode == 1 ? 2 : (s_uiScreenMode == 2 ? 4 : 0));
+		uiSave();
+		clampView();
+		showMsg(s_uiScreenMode == 0 ? std::string(_("Screens: automatic")) : astringf(_("Screens: %d"), s_uiScreenMode));
+		return TITLECODE_CONTINUE;
 	}
 	// (05.12. M4) Gebietskarte: Klick zeigt die Region - mit gewaehltem Verband: Marsch ueber die Grenze
 	if (mouseReleased(MOUSE_LMB))
@@ -4939,6 +5415,21 @@ TITLECODE WzConquestTitleUI::run()
 				{
 					if (sa.target >= 0) { sa.target = -1; saveState(); textsFor = -2; showMsg(astringf(_("%s stops."), armyName(sa).c_str())); }
 				}
+				else if (topoMode == TOPO_UNDER && sa.type == AT_INF && deepReady(sa.sector) && isTunnelNode(s))
+				{
+					// (07.12.) durch die Tunnel wie ein Nydus-Kanal: je Abschnitt drei Viertel Tag, taucht im Ziel auf (feindlich: Schlacht)
+					const int legs = tunnelLegs(sa.sector, s);
+					if (legs < 0) { showMsg(_("No open tunnel route there (collapsed or blocked by scavengers).")); }
+					else
+					{
+						sa.target = s;
+						sa.arrive = s_c.day + 0.5 + TUNNEL_DAYS_PER_LEG * static_cast<double>(legs);
+						s_tunnelArmies.insert(s_selArmy);
+						saveState();
+						textsFor = -2;
+						showMsg(astringf(_("%s moves through the tunnels to %s (%d sections, arrives on day %d)."), armyName(sa).c_str(), to.name.c_str(), legs, static_cast<int>(sa.arrive)));
+					}
+				}
 				else if (std::abs(from.c - to.c) <= 1 && std::abs(from.r - to.r) <= 1)
 				{
 					// Marschbefehl in den Nachbarsektor: 2 Tage, ins Gebirge 3
@@ -5007,6 +5498,7 @@ void WzConquestTitleUI::render()
 {
 	if (s_textsDirty) { s_textsDirty = false; textsFor = -2; }
 	s_uiSelected = selected;
+	for (UiFrame &f : s_uiFrames) { f.valid = false; }   // (07.12.) Rahmen werden beim Zeichnen neu gemerkt
 	const Layout l = layout();
 	const float W = static_cast<float>(l.W), H = static_cast<float>(l.H), bar = static_cast<float>(l.barH);
 	pie_UniTransBoxFill(0, 0, W, H, rgba(10, 20, 22, 255));
@@ -5099,6 +5591,8 @@ void WzConquestTitleUI::render()
 		}
 	}
 	const bool built = age >= BUILD_MS[LEVELS - 1];
+	if (built && topoMode == TOPO_UNDER) { drawTunnels(l, mouseX(), mouseY(), selected); }   // (07.12.) Tunnelnetz und Tiefenbasen
+	else { s_tunnelMarks.clear(); s_deepBtnValid = false; }
 	// --- Besitz der Sektoren (leicht eingefaerbt) und Grenzen zwischen verschiedenen Besitzern
 	if (showOwners && built)
 	{
@@ -5807,6 +6301,7 @@ void WzConquestTitleUI::render()
 		}
 		const PanelRect pr = infoPanel(l, true);
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
+		uiDrawFrame(UIP_INFO, pr.x0, pr.y0, pr.x1, pr.y1, mxp, myp);   // (07.12.) ziehbarer Rahmen
 		pie_DrawRoundedBox(pr.x0, pr.y0, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(240, 210, 110, 230), 1.5f);
 		pie_UniTransBoxFill(pr.x0 + 6.f, pr.y0 + 6.f, pr.x0 + 12.f, pr.y1 - 6.f, rgba(240, 200, 90, 220));
 		float ty = pr.y0 + 10.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f;
@@ -5845,6 +6340,7 @@ void WzConquestTitleUI::render()
 		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || canUpTown || canFleet || (special && info == selected), info == selected && canDemolish(info));
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 		const float px = pr.x0, py = pr.y0, ph = pr.y1 - pr.y0;
+		uiDrawFrame(UIP_INFO, pr.x0, pr.y0, pr.x1, pr.y1, mxp, myp);   // (07.12.) ziehbarer Rahmen
 		pie_DrawRoundedBox(px, py, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
 		pie_UniTransBoxFill(px + 6.f, py + 6.f, px + 12.f, py + ph - 6.f, rgba(90, 230, 130, 200));
 		float ty = py + 10.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f;
@@ -5956,6 +6452,7 @@ void WzConquestTitleUI::render()
 		if (cr.ok && zoomSector < 0)
 		{
 			const bool over = inBtn(cr.toggle, mxp, myp);
+			uiDrawFrame(UIP_CARDS, cr.x0, cr.y0, cr.x1, cr.y1, mxp, myp);   // (07.12.) ziehbarer Rahmen
 			pie_DrawRoundedBox(cr.x0, cr.y0, cr.x1, cr.y1, rgba(10, 26, 28, 225), 3.f, rgba(120, 200, 170, 200), 1.f);
 			pie_DrawRoundedBox(cr.toggle.x0, cr.toggle.y0, cr.toggle.x1, cr.toggle.y1, over ? rgba(40, 90, 80, 240) : rgba(20, 50, 48, 235), 3.f, rgba(150, 230, 190, 220), 1.f);
 			const int army = (s_selArmy >= 0 && s_selArmy < static_cast<int>(s_armies.size())) ? s_selArmy : (selected >= 0 ? armyAt(selected) : -1);
