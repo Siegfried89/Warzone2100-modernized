@@ -37,15 +37,19 @@ float modCloudCoverage(vec2 xz, float tw, float te)
 {
 	vec2 q = xz / 2400.0 + tw * vec2(0.0065, 0.0035);
 	float e = te * 0.010;
+	// (Test 07.12.) Gebietsverzerrung und gedrehte Oktaven: keine Gitterkanten (Wertrauschen zeigte eckige Wolken)
+	vec2 w = vec2(modCloudNoise3(vec3(q * 0.7 + vec2(5.1, 1.7), e * 0.7)), modCloudNoise3(vec3(q * 0.7 + vec2(-3.3, 8.2), e * 0.7 + 4.0))) - 0.5;
+	q += w * 0.9;
+	const mat2 ROT = mat2(0.8, 0.6, -0.6, 0.8);
 	return modCloudNoise3(vec3(q, e)) * 0.55
-	     + modCloudNoise3(vec3(q * 2.13 + vec2(17.3, 9.1), e * 1.6 + 3.1)) * 0.3
-	     + modCloudNoise3(vec3(q * 4.37 + vec2(3.7, 41.2), e * 2.7 + 7.9)) * 0.15;
+	     + modCloudNoise3(vec3(ROT * q * 2.13 + vec2(17.3, 9.1), e * 1.6 + 3.1)) * 0.3
+	     + modCloudNoise3(vec3(ROT * ROT * q * 4.37 + vec2(3.7, 41.2), e * 2.7 + 7.9)) * 0.15;
 }
 // Dichte an p (Welt-Anzeige: x, Hoehe, -y); h = Hoehe in der Schicht 0..1
 float modCloudDensity(vec3 p, float h, float tw, float te, float cover, bool detail)
 {
 	float n = modCloudCoverage(p.xz, tw, te);
-	float body = smoothstep(cover - 0.05, cover + 0.22, n);
+	float body = smoothstep(cover - 0.02, cover + 0.15, n);   // klarere Raender
 	if (body <= 0.0)
 	{
 		return 0.0;
@@ -66,9 +70,10 @@ float modCloudDensity(vec3 p, float h, float tw, float te, float cover, bool det
 	vec3 w = vec3(modCloudNoise3(q / 900.0 + vec3(0.0, te * 0.015, 0.0)), modCloudNoise3(q / 900.0 + vec3(5.2, 1.3 - te * 0.012, 7.7)), 0.0) - 0.5;
 	q += vec3(w.x, 0.0, w.y) * 520.0;
 	// Aufquellen: drei Lagen steigen mit der Entstehungszeit
+	const mat3 ROT3 = mat3(0.8, 0.0, 0.6, 0.36, 0.8, -0.48, -0.48, 0.6, 0.64);   // gedrehte Lagen gegen Gitterkanten
 	float billow = modCloudNoise3(q / 340.0 + vec3(0.0, te * 0.034, te * 0.013)) * 0.5
-	             + modCloudNoise3(q / 130.0 + vec3(te * 0.05, te * 0.07, 0.0)) * 0.32
-	             + modCloudNoise3(q / 48.0 + vec3(0.0, te * 0.11, te * 0.04)) * 0.18;
+	             + modCloudNoise3(ROT3 * q / 130.0 + vec3(te * 0.05, te * 0.07, 0.0)) * 0.32
+	             + modCloudNoise3(ROT3 * ROT3 * q / 48.0 + vec3(0.0, te * 0.11, te * 0.04)) * 0.18;
 	// Erosion: Raender ausfransen (oben und unten), Kern bleibt dicht
 	float er = (1.0 - billow) * (0.48 + 0.4 * abs(h - 0.5) * 2.0);
 	return clamp((d - er) / max(1.0 - er, 0.08), 0.0, 1.0) * 1.4;
@@ -152,7 +157,7 @@ vec3 modApplyClouds(vec3 color, vec2 texCoords, float depth, bool sky, mat4 invP
 		float h = clamp((p.y - base) / shape.x, 0.0, 1.0);
 		float dens = modCloudDensity(p, h, tw, te, cover, true);
 		if (dens <= 0.001) { continue; }
-		float sigma = dens * 0.0078;
+		float sigma = dens * 0.011;   // dichtere Kerne (Kuppen hell, Baeuche dunkel)
 		// Selbstschatten: drei wachsende Schritte zur Sonne
 		float sh = 0.0;
 		float sl = 0.0;
@@ -164,9 +169,9 @@ vec3 modApplyClouds(vec3 color, vec2 texCoords, float depth, bool sky, mat4 invP
 			float hs = clamp((ps.y - base) / shape.x, 0.0, 1.0);
 			sh += modCloudDensity(ps, hs, tw, te, cover, k == 1) * stepL;
 		}
-		float lightT = exp(-sh * 0.0078 * 1.8);   // kraeftiger Selbstschatten: dunkle Baeuche
+		float lightT = exp(-sh * 0.011 * 1.6);   // kraeftiger Selbstschatten: dunkle Baeuche
 		float powder = 1.0 - exp(-dens * 2.5);
-		vec3 lit = sunCol * lightT * (0.35 + 2.4 * phase) * mix(0.6, 1.0, powder) + mix(skyLow, skyTop, smoothstep(0.0, 0.8, h));
+		vec3 lit = sunCol * lightT * (0.75 + 2.4 * phase) * mix(0.6, 1.0, powder) + mix(skyLow, skyTop, smoothstep(0.0, 0.8, h)) * 0.8;   // Kuppen in der Sonne weiss
 		float a = 1.0 - exp(-sigma * dt);
 		C += T * a * lit;
 		T *= 1.0 - a;

@@ -83,9 +83,13 @@ float modCloudCoverage(vec2 xz, float tw, float te)
 {
 	vec2 q = xz / 2400.0 + tw * vec2(0.0065, 0.0035);
 	float e = te * 0.010;
+	// (Test 07.12.) Gebietsverzerrung und gedrehte Oktaven: keine Gitterkanten (Wertrauschen zeigte eckige Wolken)
+	vec2 w = vec2(modCloudNoise3(vec3(q * 0.7 + vec2(5.1, 1.7), e * 0.7)), modCloudNoise3(vec3(q * 0.7 + vec2(-3.3, 8.2), e * 0.7 + 4.0))) - 0.5;
+	q += w * 0.9;
+	const mat2 ROT = mat2(0.8, 0.6, -0.6, 0.8);
 	return modCloudNoise3(vec3(q, e)) * 0.55
-	     + modCloudNoise3(vec3(q * 2.13 + vec2(17.3, 9.1), e * 1.6 + 3.1)) * 0.3
-	     + modCloudNoise3(vec3(q * 4.37 + vec2(3.7, 41.2), e * 2.7 + 7.9)) * 0.15;
+	     + modCloudNoise3(vec3(ROT * q * 2.13 + vec2(17.3, 9.1), e * 1.6 + 3.1)) * 0.3
+	     + modCloudNoise3(vec3(ROT * ROT * q * 4.37 + vec2(3.7, 41.2), e * 2.7 + 7.9)) * 0.15;
 }
 float modCloudAmount(vec3 worldPos)
 {
