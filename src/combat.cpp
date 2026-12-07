@@ -59,6 +59,7 @@
 #include "modlayermap.h"
 #include "modammo.h"
 #include "modrecoil.h"
+#include "modextparts.h"
 
 #define DROID_SHIELD_DAMAGE_SPREAD	(16 - rand()%32)
 #define DROID_SHIELD_PARTICLES		(6 + rand()%8)
@@ -494,6 +495,7 @@ int objArmour(const BASE_OBJECT *psObj, WEAPON_CLASS weaponClass)
 	{
 		armour = bodyArmour(*((const DROID*)psObj)->getBodyStats(), psObj->player, weaponClass);
 		armour = modbldfx::coverArmour(psObj, armour);   // MOD (04.12.): Infanterie neben einer Ruine +25 %
+		armour += modextparts::armourBonus((const DROID *)psObj, weaponClass == WC_HEAT);   // MOD (07.12. E11): Reaktivpanzerung
 	}
 	else if (psObj->type == OBJ_STRUCTURE && weaponClass == WC_KINETIC && ((const STRUCTURE *)psObj)->status != SS_BEING_BUILT)
 	{

@@ -66,6 +66,7 @@
 #include "modhullforge.h" // MOD (23.11.): Rumpf-Baukasten
 #include "modcompbody.h" // MOD (23.11.)
 #include "modslots.h" // MOD (23.11. 02:16)
+#include "modextparts.h" // MOD (07.12. E11): Anbauteile/Kosmetik
 #include <memory>
 #include "component.h"
 #include "main.h"
@@ -126,6 +127,7 @@ enum DES_COMPMODE
 	IDES_NOCOMPONENT,	// No system has been selected
 	IDES_TURRET_A,		// The 2nd turret
 	IDES_TURRET_B,		// The 3rd turret
+	IDES_EXTPART,		// MOD (07.12. E11): Anbauteile oder Kosmetik fuer den gewaehlten Turm-Platz
 };
 static DES_COMPMODE desCompMode;
 
@@ -134,6 +136,15 @@ static DES_COMPMODE desCompMode;
 #define IDDES_SLOTFIRST  5961
 #define IDDES_SLOTLAST   (IDDES_SLOTFIRST + MAX_WEAPONS - 1)
 #define IDDES_SLOTLABEL  5995
+#define IDDES_EXTADDON   5996   ///< (07.12. E11) Knopf "Anbauteile" in der Platz-Leiste
+#define IDDES_EXTCOSM    5997   ///< (07.12. E11) Knopf "Kosmetik"
+#define IDDES_EXTPARTFIRST 5930 ///< (07.12. E11) Teile-Knoepfe in der Liste rechts
+#define IDDES_EXTPARTLAST  5959
+static int modExtCat = 0;               ///< (07.12. E11) gezeigte Gruppe: 0 = Anbauteile, 1 = Kosmetik
+static unsigned modExtList[IDDES_EXTPARTLAST - IDDES_EXTPARTFIRST + 1];   ///< Knopf -> Katalog-Index
+static void modExtOpen(int cat);
+static void modExtPicked(unsigned button);
+static void modExtAddButtons(ListTabWidget *compList);
 static int modSlotSel = -1;            ///< gewaehlter Platz (0-basiert), -1 = keiner
 static unsigned modSlotBarCount = 0;   ///< Knoepfe in der Leiste
 static int modCurSlot();
@@ -1341,6 +1352,10 @@ static void intSetDesignMode(DES_COMPMODE newCompMode, bool forceRefresh)
 		intSetSystemForm(sCurrDesign.getWeaponStats(1)); // in case previous was a different slot
 		// Stop the button flashing
 		intSetButtonFlash(IDDES_WPABUTTON,   false);
+		break;
+	case IDES_EXTPART:   // MOD (07.12. E11)
+		compList = intAddComponentForm();
+		modExtAddButtons(compList);
 		break;
 	case IDES_TURRET_B:
 		compList = intAddComponentForm();
@@ -3060,7 +3075,7 @@ bool intValidTemplate(DROID_TEMPLATE *psTempl, const char *newName, bool complai
 	}
 
 	// Check number of weapon slots
-	if ((unsigned)psTempl->numWeaps + psTempl->modSlots.numSys > psTempl->getBodyStats()->weaponSlots)
+	if ((unsigned)psTempl->numWeaps + psTempl->modSlots.numSys + psTempl->modSlots.numExt > psTempl->getBodyStats()->weaponSlots)
 	{
 		debug(level, "Too many weapon turrets");
 		return false;
@@ -3236,6 +3251,19 @@ void intProcessDesign(UDWORD id)
 		modSlotBarRefresh();
 		return;
 	}
+	// MOD (07.12. E11): Anbauteile/Kosmetik - Gruppe oeffnen bzw. Teil auf den gewaehlten Platz setzen
+	if (id == IDDES_EXTADDON || id == IDDES_EXTCOSM)
+	{
+		modExtOpen(id == IDDES_EXTADDON ? 0 : 1);
+		modSlotBarRefresh();
+		return;
+	}
+	if (id >= IDDES_EXTPARTFIRST && id <= IDDES_EXTPARTLAST)
+	{
+		modExtPicked(id - IDDES_EXTPARTFIRST);
+		modSlotBarRefresh();
+		return;
+	}
 	/* check template button pressed */
 	if (id >= IDDES_TEMPLSTART && id <= IDDES_TEMPLEND)
 	{
@@ -3376,6 +3404,9 @@ void intProcessDesign(UDWORD id)
 		case IDES_SYSTEM:
 			//0 weapon for utility droid
 			sCurrDesign.numWeaps = 0;
+			break;
+		case IDES_EXTPART:      // MOD (07.12. E11): eigene Knoepfe, kommen hier nicht vorbei
+		case IDES_NOCOMPONENT:
 			break;
 		case IDES_TURRET:
 			setTemplateStat(&sCurrDesign, apsComponentList[id - IDDES_COMPSTART]);
@@ -4363,14 +4394,29 @@ static void modSlotButtonDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffse
 	if (o.kind != modslots::SLOT_EMPTY)
 	{
 		PIELIGHT c = pal_RGBA(230, 70, 50, 220);
-		if (o.comp == COMP_SENSOR) { c = pal_RGBA(70, 220, 110, 220); }
+		if (o.kind == modslots::SLOT_EXT)   // (07.12. E11) Anbauteil blau, Kosmetik rosa
+		{
+			const modextparts::Part *ep = modextparts::get(o.stat);
+			c = (ep != nullptr && ep->cat == modextparts::COSMETIC) ? pal_RGBA(240, 120, 200, 220) : pal_RGBA(80, 160, 255, 220);
+		}
+		else if (o.comp == COMP_SENSOR) { c = pal_RGBA(70, 220, 110, 220); }
 		else if (o.comp == COMP_ECM) { c = pal_RGBA(190, 100, 240, 220); }
 		else if (o.comp != COMP_WEAPON) { c = pal_RGBA(240, 210, 60, 220); }
 		pie_BoxFill(x0 + 3, y0 + h - 4, x0 + w - 3, y0 + h - 2, c);
 	}
 
 	const COMPONENT_STATS *cs = modSlotStats(o);
-	if (cs != nullptr)
+	if (o.kind == modslots::SLOT_EXT && modextparts::shape(o.stat) != nullptr)   // (07.12. E11)
+	{
+		static int s_extSpin = 45;
+		if (sel) { s_extSpin = (s_extSpin + static_cast<int>(realTimeAdjustedAverage(BUTTONOBJ_ROTSPEED / 2))) % 360; }
+		Vector3i rot(-30, sel ? s_extSpin : 45, 0), pos(0, 0, BUTTON_DEPTH);
+		const int radius = std::max<int>(1, modextparts::shape(o.stat)->radius);
+		const int scale = rescaleButtonObject(radius, 50 * w / MODSLOT_SZ, COMPONENT_RADIUS);
+		pie_SetGeometricOffset(x0 + w / 2, y0 + h / 2 + 5 * h / MODSLOT_SZ);
+		displayExtPartButton(o.stat, &rot, &pos, scale);
+	}
+	else if (cs != nullptr)
 	{
 		static int s_spin = 45;
 		if (sel) { s_spin = (s_spin + static_cast<int>(realTimeAdjustedAverage(BUTTONOBJ_ROTSPEED / 2))) % 360; }
@@ -4398,13 +4444,127 @@ static void modSlotButtonDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffse
 	else if (hl) { iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, pal_RGBA(150, 220, 255, 255)); }
 }
 
+// (Wunsch 01.12. 19:08 E11) Anbauteile und Kosmetik -------------------------------------------------------------------------------
+#define MODEXT_BTN_W 66
+
+/// Knopf "Anbauteile"/"Kosmetik" in der Platz-Leiste
+static void modExtCatButtonDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
+{
+	W_BUTTON *b = static_cast<W_BUTTON *>(psWidget);
+	const int cat = static_cast<int>(psWidget->UserData);
+	const int x0 = static_cast<int>(xOffset) + b->x(), y0 = static_cast<int>(yOffset) + b->y(), w = b->width(), h = b->height();
+	const bool on = desCompMode == IDES_EXTPART && modExtCat == cat;
+	const bool hl = (b->getState() & WBUT_HIGHLIGHT) != 0;
+	pie_UniTransBoxFill(x0, y0, x0 + w, y0 + h, on ? pal_RGBA(255, 200, 60, 70) : pal_RGBA(20, 40, 70, 150));
+	const PIELIGHT edge = on ? pal_RGBA(255, 210, 70, 255) : hl ? pal_RGBA(150, 220, 255, 255) : (cat == 0 ? pal_RGBA(80, 160, 255, 200) : pal_RGBA(240, 120, 200, 200));
+	iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, edge);
+	static std::unique_ptr<WzText> s_txt[2];
+	if (!s_txt[cat]) { s_txt[cat] = std::make_unique<WzText>(WzString::fromUtf8(cat == 0 ? "Anbauteile" : "Kosmetik"), font_small); }
+	const int tw = s_txt[cat]->width();
+	s_txt[cat]->render(static_cast<float>(x0 + (w - tw) / 2), static_cast<float>(y0 + 10), on ? WZCOL_YELLOW : WZCOL_TEXT_BRIGHT);
+}
+
+/// Teil in der Liste rechts: drehendes Modell wie bei den anderen Bauteilen
+class ModExtPartButton : public IntFancyButton
+{
+public:
+	unsigned part = 0;
+	void display(int xOffset, int yOffset) override
+	{
+		initDisplay();
+		displayClear(xOffset, yOffset);
+		const iIMDShape *shape = modextparts::shape(part);
+		if (shape != nullptr)
+		{
+			const int bx = xOffset + x(), by = yOffset + y();
+			const int down = isDown() ? 2 : 0;
+			pie_SetGeometricOffset(bx + width() / 2 + down, by + height() / 2 + 8 + down);
+			model.scale = rescaleButtonObject(std::max(1, shape->radius), COMP_BUT_SCALE, COMPONENT_RADIUS);
+			displayExtPartButton(part, &model.rotation, &model.position, model.scale);
+		}
+		displayIfHighlight(xOffset, yOffset);
+	}
+};
+
+static void modExtAddButtons(ListTabWidget *compList)
+{
+	const modslots::Occupant o = modslots::occupant(sCurrDesign, modCurSlot());
+	unsigned k = 0;
+	for (unsigned i = 0; i < modextparts::count() && k < sizeof(modExtList) / sizeof(modExtList[0]); ++i)
+	{
+		const modextparts::Part *p = modextparts::get(i);
+		if (p == nullptr || static_cast<int>(p->cat) != modExtCat) { continue; }
+		auto button = std::make_shared<ModExtPartButton>();
+		compList->attach(button);
+		button->id = IDDES_EXTPARTFIRST + k;
+		button->part = i;
+		std::string tip = p->name;
+		tip += "\n";
+		tip += p->tip;
+		tip += astringf("\nGewicht %u - Kosten %u", p->stats.weight, p->stats.buildPower);
+		button->setTip(tip);
+		compList->addWidgetToLayout(button);
+		if (o.kind == modslots::SLOT_EXT && o.stat == i) { button->setState(WBUT_LOCK); }
+		modExtList[k++] = i;
+	}
+}
+
+static void modExtOpen(int cat)
+{
+	if (!modslots::usable(sCurrDesign)) { return; }
+	modExtCat = cat == 1 ? 1 : 0;
+	const int n = static_cast<int>(modslots::slotCount(sCurrDesign));
+	if (modSlotSel < 0 || modSlotSel >= n)
+	{
+		// erster freier Platz, sonst der erste
+		modSlotSel = 0;
+		for (int k = 0; k < n; ++k)
+		{
+			if (modslots::occupant(sCurrDesign, k).kind == modslots::SLOT_EMPTY) { modSlotSel = k; break; }
+		}
+	}
+	desCompID = 0;
+	intSetDesignMode(IDES_EXTPART, true);
+	widgReveal(psWScreen, IDDES_STATSFORM);
+	widgHide(psWScreen, IDDES_BODYFORM);
+	widgHide(psWScreen, IDDES_PROPFORM);
+	widgHide(psWScreen, IDDES_SYSTEMFORM);
+}
+
+static void modExtPicked(unsigned button)
+{
+	if (!modslots::usable(sCurrDesign) || button >= sizeof(modExtList) / sizeof(modExtList[0])) { return; }
+	const int slot = modCurSlot();
+	if (slot < 0 || slot >= static_cast<int>(modslots::slotCount(sCurrDesign))) { return; }
+	const bool bTemplateNameCustomised = desTemplateNameCustomised(&sCurrDesign);
+	const unsigned part = modExtList[button];
+	const modslots::Occupant o = modslots::occupant(sCurrDesign, slot);
+	if (o.kind == modslots::SLOT_EXT && o.stat == part) { modslots::clearSlot(sCurrDesign, slot, selectedPlayer); }   // nochmal: abnehmen
+	else { modslots::assignExt(sCurrDesign, slot, part, selectedPlayer); }
+	intSetPropulsionStats(sCurrDesign.getPropulsionStats());
+	intSetDesignPower(&sCurrDesign);
+	intSetBodyPoints(&sCurrDesign);
+	if (!bTemplateNameCustomised)
+	{
+		sCurrDesign.name = WzString::fromUtf8(GetDefaultTemplateName(&sCurrDesign));
+	}
+	intSetEditBoxTextFromTemplate(&sCurrDesign);
+	if (saveTemplate())
+	{
+		triggerEventDesignCreated(&sCurrDesign);
+	}
+	intSetDesignMode(IDES_EXTPART, true);   // Markierung neu
+	widgHide(psWScreen, IDDES_SYSTEMFORM);
+}
+
 static std::string modSlotTip(int slot)
 {
 	const modslots::Occupant o = modslots::occupant(sCurrDesign, slot);
 	const COMPONENT_STATS *cs = modSlotStats(o);
 	std::string t = astringf(_("Turret slot %d"), slot + 1);
 	t += ": ";
-	t += cs != nullptr ? getLocalizedStatsName(cs) : _("empty");
+	const modextparts::Part *ep = o.kind == modslots::SLOT_EXT ? modextparts::get(o.stat) : nullptr;   // (07.12. E11)
+	t += ep != nullptr ? std::string(ep->name) : cs != nullptr ? getLocalizedStatsName(cs) : _("empty");
 	t += "\n";
 	t += _("Click: fill slot - Right-click: empty");
 	return t;
@@ -4440,9 +4600,26 @@ static void modSlotBarBuild(unsigned n)
 	auto label = std::make_shared<W_LABEL>();
 	label->id = IDDES_SLOTLABEL;
 	bar->attach(label);
-	label->setGeometry(8, 3, DES_CENTERFORMWIDTH - 16, 12);
+	label->setGeometry(8, 3, DES_CENTERFORMWIDTH - 16 - 2 * MODEXT_BTN_W - 8, 12);
 	label->setFont(font_small, WZCOL_TEXT_BRIGHT);
-	label->setString(WzString::fromUtf8(astringf(_("TURRET SLOTS (%u) - weapons and systems together"), n)));
+	label->setString(WzString::fromUtf8(astringf(_("TURRET SLOTS (%u)"), n)));
+	// (Wunsch 01.12. 19:08 E11) eigene Knoepfe fuer Anbauteile und Kosmetik - das Teil kommt auf den gewaehlten Platz
+	for (int k = 0; k < 2; ++k)
+	{
+		W_BUTINIT eb;
+		eb.formID = IDDES_SLOTBAR;
+		eb.id = k == 0 ? IDDES_EXTADDON : IDDES_EXTCOSM;
+		eb.style = WBUT_PLAIN;
+		eb.x = static_cast<int16_t>(DES_CENTERFORMWIDTH - 6 - (2 - k) * (MODEXT_BTN_W + 3));
+		eb.y = 2;
+		eb.width = MODEXT_BTN_W;
+		eb.height = 13;
+		eb.pDisplay = modExtCatButtonDisplay;
+		eb.UserData = static_cast<UDWORD>(k);
+		eb.pTip = k == 0 ? "Anbauteile mit Wirkung (Truppenabteil, Reaktivpanzerung, Ersatzteile) auf den gew\xC3\xA4hlten Platz setzen"
+		                 : "Kosmetik ohne Wirkung (Standarte, Banner, Statue, Fl\xC3\xBCgel, Stacheln, Antennen) auf den gew\xC3\xA4hlten Platz setzen";
+		widgAddButton(psWScreen, &eb);
+	}
 
 	const int cols = std::min<int>(perRow, static_cast<int>(n));
 	const int rowW = cols * sz + (cols - 1) * MODSLOT_GAP;
@@ -4490,13 +4667,19 @@ static void modSlotBarRefresh()
 	{
 		widgSetTip(psWScreen, IDDES_SLOTFIRST + k, modSlotTip(static_cast<int>(k)));
 	}
-	if (modSlotSel < 0 && (desCompMode == IDES_TURRET || desCompMode == IDES_SYSTEM)) { modSlotSel = 0; }
+	if (modSlotSel < 0 && (desCompMode == IDES_TURRET || desCompMode == IDES_SYSTEM || desCompMode == IDES_EXTPART)) { modSlotSel = 0; }
 }
 
 static void modSlotOpenFor(int slot)
 {
 	modSlotSel = slot;
 	const modslots::Occupant o = modslots::occupant(sCurrDesign, slot);
+	if (o.kind == modslots::SLOT_EXT || desCompMode == IDES_EXTPART)   // (07.12. E11) Anbauteil/Kosmetik: deren Liste
+	{
+		const modextparts::Part *ep = o.kind == modslots::SLOT_EXT ? modextparts::get(o.stat) : nullptr;
+		modExtOpen(ep != nullptr ? static_cast<int>(ep->cat) : modExtCat);
+		return;
+	}
 	const bool system = o.kind == modslots::SLOT_SYSTEM || o.kind == modslots::SLOT_SOLE;
 	desCompID = 0;
 	intSetDesignMode(system ? IDES_SYSTEM : IDES_TURRET, true);
@@ -4534,7 +4717,7 @@ static void modSlotClicked(int slot, bool secondary)
 	{
 		triggerEventDesignCreated(&sCurrDesign);
 	}
-	if (desCompMode == IDES_TURRET || desCompMode == IDES_SYSTEM)
+	if (desCompMode == IDES_TURRET || desCompMode == IDES_SYSTEM || desCompMode == IDES_EXTPART)
 	{
 		modSlotOpenFor(modSlotSel >= 0 ? modSlotSel : slot);
 	}

@@ -75,6 +75,7 @@
 #include "modfort.h"      // MOD (21.11.): Schuss-Animation in Stellungen
 #include "modterrain.h"   // MOD (21.11.): Krater als Deckung
 #include "modcmdantenna.h"   // MOD (23.11.): Antennen der Kommandeurs-Gruppen
+#include "modextparts.h"   // MOD (07.12. E11): Anbauteile/Kosmetik
 #include "featuredef.h"
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
@@ -1228,6 +1229,38 @@ static bool modDrawSysTurrets(const DROID *psDroid, const iIMDShape *connBody, c
 	return drew;
 }
 
+// MOD (Wunsch 01.12. 19:08 E11): Anbauteile und Kosmetik (modextparts) an ihren Anschluessen - drehen nicht mit dem Turm
+static bool modDrawExtParts(const DROID *psDroid, const iIMDShape *connBody, const glm::mat4 &bodyMatrix, const glm::mat4 &viewMatrix, float heightAboveMap,
+                            UDWORD colour, PIELIGHT brightness, int pieFlag, int iPieData, int shieldPieFlag, int iShieldPieData, bool bButton)
+{
+	bool drew = false;
+	const ModSlots &ms = psDroid->modSlots;
+	for (unsigned k = 0; k < ms.numExt && k < MOD_MAX_EXT; ++k)
+	{
+		const iIMDShape *shape = modextparts::shape(ms.extPart[k]);
+		const int c = ms.extConn[k];
+		if (shape == nullptr || connBody == nullptr || c < 0 || static_cast<size_t>(c) >= connBody->connectors.size()) { continue; }
+		const glm::mat4 m = bodyMatrix * glm::translate(glm::vec3(connBody->connectors[c].xzy()));
+		const float h = heightAboveMap + static_cast<float>(connBody->connectors[c].z);
+		if (pie_Draw3DShape(shape, 0, colour, brightness, pieFlag, iPieData, m, viewMatrix, -h)) { drew = true; }
+		if (!bButton && psDroid->shieldPoints > 0)
+		{
+			if (pie_Draw3DShape(shape, 0, colour, brightness, shieldPieFlag, iShieldPieData, m, viewMatrix, -h)) { drew = true; }
+		}
+	}
+	return drew;
+}
+
+/// MOD (07.12. E11): Anbauteil/Kosmetik als Knopf-Bild (Designer)
+void displayExtPartButton(unsigned part, const Vector3i *Rotation, const Vector3i *Position, int scale)
+{
+	const iIMDShape *shape = modextparts::shape(part);
+	if (shape == nullptr) { return; }
+	glm::mat4 matrix = setMatrix(Position, Rotation, scale);
+	matrix *= glm::translate(glm::vec3(0.f, -static_cast<float>(shape->min.y + shape->max.y) * 0.5f, 0.f));
+	draw_player_3d_shape(selectedPlayer, shape, matrix);
+}
+
 // MOD (Wunsch 06.12. Hull-Forge-Effekte): Leuchten/Pulsieren/Glas eines Teils, Turms oder Laufwerks fuer die Dauer eines Blocks
 // MOD (06.12.): Partikel der Hull-Forge-Effekte (Glimmen/Funken/Dampf) - nur in der Welt, nicht in Knoepfen/Vorschauen
 static void modEmitFx(const modcompbody::Fx *fx, const DROID *psDroid, bool bButton, float radius, int zOff)
@@ -2032,6 +2065,12 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 		default:
 			ASSERT(!"invalid droid type", "Whoa! Weirdy type of droid found in drawComponentObject!!!");
 			break;
+		}
+		// MOD (07.12. E11): Anbauteile und Kosmetik an ihren Plaetzen (fest am Rumpf)
+		if (psDroid->modSlots.numExt > 0 && modDrawExtParts(psDroid, connBody, modifiedModelMatrix, viewMatrix, psDroid->heightAboveMap, colour, brightness,
+		                                                    pieFlag, iPieData, shieldPieFlag, iShieldPieData, bButton))
+		{
+			didDrawSomething = true;
 		}
 	}
 
