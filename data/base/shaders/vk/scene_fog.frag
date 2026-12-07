@@ -3,6 +3,7 @@
 #include "view_position.glsl"
 #include "distance_fog.glsl"
 #include "srgb.glsl"
+#include "mod_clouds.glsl"
 
 layout(std140, set = 0, binding = 0) uniform cbuffer {
 	vec4 fogColor;
@@ -13,6 +14,10 @@ layout(std140, set = 0, binding = 0) uniform cbuffer {
 	float linearLighting;
 	vec4 dofParams;   // MOD Schaerfentiefe (std140: vec4 beginnt auf 16-Byte-Grenze, passt zum C++-Aufbau mit padding1)
 	vec4 dofTexel;
+	mat4 invViewMatrix;   // MOD (07.12.): Wolkenschicht
+	vec4 cameraPos;
+	vec4 cloudParams;
+	vec4 cloudShape;
 };
 
 layout(set = 1, binding = 0) uniform sampler2D sceneTexture;
@@ -69,5 +74,6 @@ void main()
 	}
 	// Sky / no prepass geometry: skybox already applied its own fog in ScenePass.
 
+	result = modApplyClouds(result, texCoords, depth, depth >= SKY_DEPTH_THRESHOLD, invProjectionMatrix, invViewMatrix, cameraPos.xyz, cloudParams, cloudShape);   // MOD (07.12.)
 	FragColor = vec4(result, 1.0);
 }
