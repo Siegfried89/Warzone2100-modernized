@@ -1161,7 +1161,7 @@ constexpr unsigned ID_D_NAME = 4599664, ID_D_VIEW = 4599665, ID_D_INFO = 4599666
 constexpr unsigned ID_D_FORGE = 4599667;   // (23.11. 04:23) Rumpf-Baukasten
 constexpr unsigned ID_D_CAT = 4599780;     // (04.12.) + Kategorie (Turm-Liste)
 constexpr unsigned ID_D_COPY = 4599668;    // (Wunsch 28.11. 20:56) Entwurf kopieren
-constexpr unsigned ID_D_DEL = 4599669;     // (Nutzer 06.12. 21:14) Muelleimer: Entwurf sofort loeschen
+constexpr unsigned ID_D_DEL = 4599669;     // Muelleimer: aktuelle Auswahl zuruecksetzen (Nutzer 07.12. 13:55; vorher: Entwurf loeschen)
 constexpr unsigned ID_D_SLOT = 4599800, ID_D_SPREV = 4599840, ID_D_SNEXT = 4599841, ID_D_SCLEAR = 4599842, ID_D_SFILL = 4599843;
 constexpr unsigned ID_D_SLOTEYE = 4599844;   // (27.11.) alle Plaetze anzeigen/ausblenden
 constexpr unsigned ID_D_DRIVE = 4599870;     // (27.11.) + Index: Antriebsplatz-Knoepfe (bis 8)
@@ -2662,7 +2662,7 @@ void WzUnitDesignTitleUI::build()
 	wzTextButton(form, ID_D_COPY, 446, 384, 54, 26, _("Copy"), _("Save as a copy with a new name - the original stays as it was saved, you keep working on the copy"));
 	// (Nutzer 06.12. 21:14 "beim Unit Designer fehlt der Muelleimer-Button um das jetzige Design sofort zu loeschen ... genau wie im WZ-
 	// Einheiteneditor") Original-WZ-Muelleimer rechts neben Speichern
-	wzImgButton(form, ID_D_DEL, 570, 380, 36, 32, IMAGE_DES_BIN, IMAGE_DES_BINH, _("Delete this design now - from the fleet and from every game mode"), IC_DELETE);
+	wzImgButton(form, ID_D_DEL, 570, 380, 36, 32, IMAGE_DES_BIN, IMAGE_DES_BINH, _("Reset the current selection (saved designs are kept)"), IC_DELETE);
 
 	// ---- Fusszeile
 	addMultiBut(*form, ID_D_BACK, 16, PANEL_H - 34, 30, 29, P_("menu", "Return"), IMAGE_RETURN, IMAGE_RETURN_HI, IMAGE_RETURN_HI);
@@ -3016,38 +3016,14 @@ TITLECODE WzUnitDesignTitleUI::run()
 	}
 	else if (id == ID_D_DEL)
 	{
-		// gespeicherten Entwurf sofort aus der Flotte und aus den Entwuerfen aller Spielarten entfernen (kein Papierkorb); ein noch nicht
-		// gespeicherter wird nur verworfen - danach steht ein leerer neuer Entwurf da
-		std::string gone = s_ds.name;
-		bool removed = false;
-		if (!s_ds.editId.empty() && s_ds.editFleet >= 0 && s_ds.editFleet < static_cast<int>(fleets().size()))
-		{
-			nlohmann::json &designs = fleets()[static_cast<size_t>(s_ds.editFleet)]["designs"];
-			if (designs.is_array())
-			{
-				for (size_t k = 0; k < designs.size(); ++k)
-				{
-					if (identity(designs[k]) == s_ds.editId) { designs.erase(designs.begin() + static_cast<std::ptrdiff_t>(k)); removed = true; break; }
-				}
-			}
-			if (removed) { save(); s_selDesign = -1; }
-			for (const char *tag : TAGS)
-			{
-				const std::string path = std::string("userdata/") + tag + "/templates.json";
-				if (!PHYSFS_exists(path.c_str())) { continue; }
-				auto j = parseJsonFile(path.c_str());
-				if (!j.has_value() || !j->is_object() || !j->contains("templates") || !(*j)["templates"].is_array()) { continue; }
-				nlohmann::json &list = (*j)["templates"];
-				const size_t before = list.size();
-				for (size_t k = list.size(); k-- > 0;) { if (identity(list[k]) == s_ds.editId) { list.erase(list.begin() + static_cast<std::ptrdiff_t>(k)); } }
-				if (list.size() != before) { saveJSONToFile(*j, path.c_str()); removed = true; }
-			}
-		}
+		// (Nutzer 07.12. 13:55 "der Bin-Button soll nur die aktuelle Auswahl wieder zuruecksetzen/loeschen - nicht irgendwas aus Listen
+		// loeschen"): leert nur den Entwurf im Designer (neuer leerer Entwurf, Fraktions-Reiter bleibt); gespeicherte Entwuerfe in Flotten
+		// und Spielarten bleiben unangetastet
 		const std::string keepFaction = s_ds.faction;
 		s_ds = DesignState();
 		s_ds.faction = keepFaction;
 		defaultDesign();
-		s_ds.info = removed ? astringf(_("Deleted \"%s\""), gone.c_str()) : std::string(_("Design discarded - new design"));
+		s_ds.info = _("Selection reset - new design (saved designs are kept)");
 	}
 	else if (id == ID_D_BACK) { s_fleetReturnSelect = fleet; changeTitleUI(std::make_shared<WzFleetTitleUI>()); rebuild = false; }
 	else if (id == ID_D_FORGE) { changeTitleUI(std::make_shared<WzHullForgeTitleUI>(wzTitleUICurrent)); rebuild = false; }   // (17:55) Rumpf-Baukasten im Menue

@@ -42,6 +42,8 @@ struct TILE_TEX_INFO
 extern TILE_TEX_INFO	tileTexInfo[MAX_TILES];
 /// MOD: Anzahl der Zusatzkacheln (MF-Inseln) ab Nr. 256 (inkl. Leere); 0 = keine
 extern int modExtTileCount;
+/// MOD (07.12.): erste Kachel des Scav-Betons (kleine Platten, modtex/concrete_s) hinter den Paket-Zusatzkacheln, -1 = keiner
+extern int modSmallConcreteFirst;
 extern gfx_api::texture_array *decalTexArr;
 extern gfx_api::texture_array *decalNormalArr;
 extern gfx_api::texture_array *decalSpecularArr;

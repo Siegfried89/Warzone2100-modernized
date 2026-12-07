@@ -55,6 +55,7 @@
 /* Texture page and coordinates for each tile */
 TILE_TEX_INFO tileTexInfo[MAX_TILES];
 int modExtTileCount = 0;
+int modSmallConcreteFirst = -1;
 
 static size_t firstPage; // the last used page before we start adding terrain textures
 gfx_api::texture_array *decalTexArr = nullptr;
@@ -207,6 +208,15 @@ bool texLoad(const char *fileName)
 				}
 				if (e == cnt0) { modExtTileCount = cnt0; }
 				debug(LOG_INFO, "MOD: Inselkacheln geladen: %d von %d", e, cnt0);
+				// MOD (Nutzer 07.12. 13:55 "zwei Versionen - fuer die kleinen Scav-Gebaeude kleinere Kacheln"): zweiter Betonsatz aus base.wz
+				// (47 Kacheln) hinter den Paket-Kacheln - nur wenn das Paket Beton mitbringt
+				modSmallConcreteFirst = -1;
+				if (modExtTileCount == cnt0 && PHYSFS_exists("mf/concrete.txt") && PHYSFS_exists("modtex/concrete_s/tile-0.png") && 256 + cnt0 + 47 <= MAX_TILES)
+				{
+					modSmallConcreteFirst = 256 + cnt0;
+					for (int q = 0; q < 47; ++q) { radarColour(256 + cnt0 + q, 0x8a, 0x86, 0x80); }
+					modExtTileCount = cnt0 + 47;
+				}
 			}
 			free(xbuf);
 		}
@@ -416,6 +426,7 @@ bool texLoad(const char *fileName)
 			for (k = 0; k < modExtTileCount; ++k)
 			{
 				std::string extPath = astringf("texpages/modisland-%d/tile-%d.png", extSize, 256 + k);
+				const bool smallConcrete = modSmallConcreteFirst >= 0 && static_cast<int>(256 + k) >= modSmallConcreteFirst;   // (07.12.) Scav-Beton aus base.wz
 				if (k == 0 && voidVariant != nullptr)   // MOD: Orbit-Leere (256) je Tileset
 				{
 					const std::string altPath = astringf("texpages/modisland-%d/tile-%d-%s.png", extSize, 256 + k, voidVariant);
@@ -435,16 +446,19 @@ bool texLoad(const char *fileName)
 				// vollen Betons (gleicher Inhalt im Betonbereich)
 				std::string concreteNm, concreteSm;
 				{
-					const int cf = modconcrete::firstTile();
+					// grosse Platten (Projekt- und andere Fraktionsgebaeude) ersetzen die Paket-Kacheln, kleine (Scav) liegen dahinter
+					const int cf = smallConcrete ? modSmallConcreteFirst : modconcrete::firstTile();
+					const char *dir = smallConcrete ? "modtex/concrete_s" : "modtex/concrete";
 					const int ci = 256 + static_cast<int>(k) - cf;
 					if (cf >= 0 && ci >= 0 && ci < 47)
 					{
-						const std::string own = astringf("modtex/concrete/tile-%d%s.png", ci, has_auxillary_texture_info ? "-hq" : "");
+						const std::string own = astringf("%s/tile-%d%s.png", dir, ci, has_auxillary_texture_info ? "-hq" : "");
 						if (PHYSFS_exists(own.c_str()))
 						{
 							basePath = own;
-							if (PHYSFS_exists("modtex/concrete/tile-0_nm.png")) { concreteNm = "modtex/concrete/tile-0_nm.png"; }
-							if (PHYSFS_exists("modtex/concrete/tile-0_sm.png")) { concreteSm = "modtex/concrete/tile-0_sm.png"; }
+							const std::string nmP = std::string(dir) + "/tile-0_nm.png", smP = std::string(dir) + "/tile-0_sm.png";
+							if (PHYSFS_exists(nmP.c_str())) { concreteNm = nmP; }
+							if (PHYSFS_exists(smP.c_str())) { concreteSm = smP; }
 						}
 					}
 				}
