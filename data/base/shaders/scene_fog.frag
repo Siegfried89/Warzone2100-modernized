@@ -4,6 +4,7 @@
 #include "view_position.glsl"
 #include "distance_fog.glsl"
 #include "srgb.glsl"
+#include "mod_clouds.glsl"
 
 layout(std140) uniform cbuffer {
 	vec4 fogColor;
@@ -15,6 +16,10 @@ layout(std140) uniform cbuffer {
 	float padding1;
 	vec4 dofParams;
 	vec4 dofTexel;
+	mat4 invViewMatrix;   // MOD (07.12.): Wolkenschicht
+	vec4 cameraPos;
+	vec4 cloudParams;
+	vec4 cloudShape;
 };
 uniform sampler2D sceneTexture;
 uniform sampler2D prepassDepth;
@@ -85,6 +90,7 @@ void main()
 	}
 	// Sky / no prepass geometry: skybox already applied its own fog in ScenePass.
 
+	result = modApplyClouds(result, texCoords, depth, depth >= SKY_DEPTH_THRESHOLD, invProjectionMatrix, invViewMatrix, cameraPos.xyz, cloudParams, cloudShape);   // MOD (07.12.)
 	#ifdef NEWGL
 	FragColor = vec4(result, 1.0);
 	#else

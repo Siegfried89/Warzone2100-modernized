@@ -32,6 +32,9 @@
 #include "lib/ivis_opengl/gfx_api.h"
 #include "lib/ivis_opengl/piestate.h"
 
+#include "modwet.h"
+#include "modlayer.h"
+
 #include <glm/gtc/matrix_inverse.hpp>
 #include <algorithm>
 
@@ -58,7 +61,7 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 	display3d_fillPassReadUvScaleClamp(passCtx, 1, constants.uvScaleClamp);
 	constants.fogBegin = renderState.fogBegin;
 	constants.fogEnd = renderState.fogEnd;
-	if (pie_GetFogSuppressed())
+	if (pie_GetFogSuppressed() || !pie_GetFogEnabled())   // (07.12.) Durchgang laeuft auch ohne Nebel (Wolken, Schaerfentiefe)
 	{
 		// MOD (30.11.): kein Nebel im Untergrund - der Durchgang bleibt (Schaerfentiefe), der Nebel beginnt erst weit hinter allem
 		constants.fogBegin = 1.0e9f;
@@ -77,6 +80,19 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 		const float viewportHeight = h * constants.uvScaleClamp.y;
 		constants.dofParams = glm::vec4(focus, focus * 0.55f, focus * 1.6f, focus * 1.2f);
 		constants.dofTexel = glm::vec4(1.f / w, 1.f / h, 2.6f * viewportHeight / 1080.f, 1.f);
+	}
+	// MOD (07.12.): Wolkenschicht (mod_clouds.glsl) - gleiches Muster und gleiche Zeit wie die Wolkenschatten (modwet::uniform),
+	// sichtbar erst beim Herauszoomen (Kamerahoehe), nicht im Untergrund/Orbit (dort kein Regen-/Wolkenwetter: Deckkraft 0)
+	{
+		constants.invViewMatrix = glm::inverse(fc.viewMatrix);
+		constants.cameraPos = glm::vec4(fc.cameraPos, 1.f);
+		const glm::vec4 wet = modwet::uniform();
+		const bool sky = modlayer::current() == modlayer::SURFACE && !pie_GetFogSuppressed();
+		const float camH = fc.cameraPos.y;
+		// Kamera: nah ~600-900, ganz herausgezoomt ~1900 Hoehe - die Schicht liegt dazwischen und blendet ab 1300 ein
+		const float opacity = sky ? std::clamp((camH - 1300.f) / 500.f, 0.f, 1.f) * 0.8f : 0.f;
+		constants.cloudParams = glm::vec4(wet.z, wet.w, opacity, 1100.f);
+		constants.cloudShape = glm::vec4(550.f, 0.f, 0.f, 0.f);
 	}
 	display3d_drawFullscreenTriangle<gfx_api::SceneFogPSO>(constants, scene, depth);
 }

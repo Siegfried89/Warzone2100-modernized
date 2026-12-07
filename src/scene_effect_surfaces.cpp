@@ -42,7 +42,9 @@ bool applySceneEffectSurfaces()
 	cfg.ssaoResolution = {ssaoSettings.generateDivisor, ssaoSettings.blurDivisor};
 	cfg.reflection = reflSettings.enabled;
 	cfg.reflectionResolution = {reflSettings.divisor, reflSettings.divisor};
-	cfg.fog = pie_GetFogEnabled();
+	// MOD (07.12.): der Nebel-Durchgang laeuft immer - er traegt auch die Wolkenschicht und die Schaerfentiefe; ohne Nebel setzt
+	// fog_pass den Nebelbeginn ins Unendliche
+	cfg.fog = true;
 	// MOD (21.11.): Ring-Flaechen immer bereithalten - die leuchtenden Reichweiten beim Platzieren von Stromnetz-Gebaeuden erscheinen auch,
 	// wenn die Reichweitenringe der Einheiten aus sind (ohne Ringe faellt der Durchgang je Bild weg, siehe render_topology_game.cpp)
 	cfg.rangeRings = true;
