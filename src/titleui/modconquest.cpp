@@ -86,6 +86,7 @@ namespace
 {
 const char *const FILE_DATA = "stats/modconquest.json";
 const char *const FILE_STATE = "userdata/conquest.json";
+const char *const FILE_UI = "userdata/conquest_ui.json";   // MOD (07.12.): Fensterlagen, Sperren, Bildschirm-Aufteilung
 const int LEVELS = 4;                              // Mosaik-Stufen: 3 grobe + die fertige Karte
 const UDWORD BUILD_MS[LEVELS] = {0, 650, 1250, 1850};
 const UDWORD BUILD_END_MS = 2500;
@@ -2024,27 +2025,55 @@ struct Layout
 	float mx = 0, my = 0, mw = 0, mh = 0;   // Kartenbild auf dem Bildschirm (gezoomt/verschoben)
 	float fx = 0, fw = 0;                    // ungezoomtes Kartenbild bei "passt in die Hoehe" (linke Kante, Breite) - Platz der linken Leiste
 	float vx0 = 0, vy0 = 0, vx1 = 0, vy1 = 0;   // (05.12. M4) Sichtfenster der Karte (ohne linke Leiste und Balken)
+	float cx = 0, cy = 0;                    // (07.12.) Mitte des Kartenbereichs
+	int screens = 1;                         // (07.12.) Bildschirm-Aufteilung 1 / 2 (nebeneinander) / 4 (2 x 2)
 };
+
+// MOD (Nutzer 07.12. 01:18 "2 oder 4 Screen UI im Conquest-Modus, voll bewegbares UI mit der Maus ziehbar, nicht vergroesser- oder
+// verkleinerbar, kleine Knoepfe am dicken Rand: Reset und Save/Lock; jede UI eine Kategorie, die sich automatisch in 'ihren' Platz setzt";
+// Vorbild Supreme Commander 1, maui/window.lua: am Rahmen ziehen, beim Loslassen die Lage speichern, beim Laden und bei geaenderter
+// Fenstergroesse in den Bildschirm klemmen; multihead.lua: zweiter Bildschirm bekommt eine eigene Flaeche)
+enum UiPanel { UIP_INFO, UIP_CARDS, UIP_MINI, UIP_COUNT };
+struct UiPanelState { float dx = 0.f, dy = 0.f; bool locked = false; };
+std::array<UiPanelState, UIP_COUNT> s_uiPanels;
+int s_uiScreenMode = 0;                      // 0 = automatisch (nach Seitenverhaeltnis), sonst 1 / 2 / 4
+struct UiFrame { bool valid = false; float x0 = 0, y0 = 0, x1 = 0, y1 = 0, rx0 = 0, ry0 = 0, rx1 = 0, ry1 = 0, lx0 = 0, ly0 = 0, lx1 = 0, ly1 = 0; };
+std::array<UiFrame, UIP_COUNT> s_uiFrames;   // zuletzt gezeichnete Rahmen (Ziehen, Knoepfe)
+int s_uiDragPanel = -1, s_uiDragX = 0, s_uiDragY = 0;
+bool s_uiLoaded = false;
+constexpr float UI_BORDER = 7.f;             // dicker Rand
+
+int uiScreens(int W, int H)
+{
+	if (s_uiScreenMode == 1 || s_uiScreenMode == 2 || s_uiScreenMode == 4) { return s_uiScreenMode; }
+	return (H > 0 && static_cast<float>(W) / static_cast<float>(H) >= 3.f) ? 2 : 1;   // 3840 x 1080 usw.: zwei Bildschirme nebeneinander
+}
 
 Layout layout()
 {
 	Layout l;
 	l.W = static_cast<int>(pie_GetVideoBufferWidth()); l.H = static_cast<int>(pie_GetVideoBufferHeight());
 	l.barH = std::max(28, l.H * 7 / 100);
-	const float aw = static_cast<float>(l.W) - 40.f, ah = static_cast<float>(l.H - 2 * l.barH) - 24.f;
+	l.screens = uiScreens(l.W, l.H);
+	// (07.12.) Kartenbereich: ganzer Bildschirm, bei 2 Bildschirmen der linke, bei 4 der obere linke - die Fenster haben dann ihre Plaetze
+	// auf den anderen Bildschirmen
+	const float regW = (l.screens >= 2) ? static_cast<float>(l.W) / 2.f : static_cast<float>(l.W);
+	const float regBottom = (l.screens == 4) ? static_cast<float>(l.H) / 2.f + static_cast<float>(l.barH) : static_cast<float>(l.H);
+	const float aw = regW - 40.f, ah = regBottom - static_cast<float>(2 * l.barH) - 24.f;
 	// (05.12. M4) Seitenverhaeltnis der Region (Sektoren sind quadratisch); breite Regionen (Kanada) passen in die Hoehe und werden
 	// seitlich geschoben; Zoom mit dem Mausrad
 	const float aspect = (s_d.cols > 0 && s_d.rows > 0) ? static_cast<float>(s_d.cols) / static_cast<float>(s_d.rows) : 1664.f / 1280.f;
 	const float westAspect = 1664.f / 1280.f;
 	l.fw = std::min(aw, ah * westAspect);
-	l.fx = (static_cast<float>(l.W) - l.fw) / 2.f;
-	l.vx0 = std::max(20.f, std::min(l.fx, 10.f + 340.f + 10.f)); l.vx1 = static_cast<float>(l.W) - 20.f;
-	l.vy0 = static_cast<float>(l.barH) + 12.f; l.vy1 = static_cast<float>(l.H - l.barH) - 12.f;
+	l.fx = (regW - l.fw) / 2.f;
+	l.vx0 = std::max(20.f, std::min(l.fx, 10.f + 340.f + 10.f)); l.vx1 = regW - 20.f;
+	l.vy0 = static_cast<float>(l.barH) + 12.f; l.vy1 = regBottom - static_cast<float>(l.barH) - 12.f;
 	float mh = ah, mw = ah * aspect;
 	if (mw < aw && aspect >= westAspect - 0.01f) { mw = std::min(aw, ah * aspect); mh = mw / aspect; }
 	const float z = std::clamp(s_view.zoom, 1.f, 4.f);
 	l.mw = mw * z; l.mh = mh * z;
-	const float cx = static_cast<float>(l.W) / 2.f, cy = static_cast<float>(l.barH) + (static_cast<float>(l.H - 2 * l.barH)) / 2.f;
+	const float cx = regW / 2.f, cy = static_cast<float>(l.barH) + (regBottom - static_cast<float>(2 * l.barH)) / 2.f;
+	l.cx = cx; l.cy = cy;
 	l.mx = cx - l.mw / 2.f + s_view.px; l.my = cy - l.mh / 2.f + s_view.py;
 	// nicht aus dem Sichtfenster schieben: groesser als das Fenster -> Raender buendig, sonst mittig
 	const float vw = l.vx1 - l.vx0, vh = l.vy1 - l.vy0;
@@ -2058,9 +2087,8 @@ Layout layout()
 void clampView()
 {
 	const Layout l = layout();
-	const float cx = static_cast<float>(l.W) / 2.f, cy = static_cast<float>(l.barH) + (static_cast<float>(l.H - 2 * l.barH)) / 2.f;
-	s_view.px = l.mx - (cx - l.mw / 2.f);
-	s_view.py = l.my - (cy - l.mh / 2.f);
+	s_view.px = l.mx - (l.cx - l.mw / 2.f);
+	s_view.py = l.my - (l.cy - l.mh / 2.f);
 }
 
 int sectorAt(const Layout &l, int x, int y)
@@ -2805,6 +2833,34 @@ void drawRadarMap(const Layout &l, int selectedSector)
 }
 enum Btn { BTN_BACK = 0, BTN_TOPO, BTN_OWNERS, BTN_CLEAR, BTN_NEW, BTN_RESEARCH, BTN_FLEETS, BTN_SAVES, BTN_FRONTS, BTN_COUNT };
 struct BtnRect { float x0, y0, x1, y1; };
+
+/// (07.12.) Platz einer Fenster-Kategorie: bei 2 / 4 Bildschirmen ihr fester Platz auf den Fenster-Bildschirmen, dazu die vom Spieler
+/// gezogene Verschiebung; immer ganz im Bild (auch nach einer Aenderung der Fenstergroesse). Ergebnis: Verschiebung der Ein-Bildschirm-Lage.
+Vector2f uiPlace(const Layout &l, int id, float x0, float y0, float x1, float y1)
+{
+	const float W = static_cast<float>(l.W), H = static_cast<float>(l.H), bar = static_cast<float>(l.barH);
+	const float w = x1 - x0, h = y1 - y0;
+	float bx = 0.f, by = 0.f;
+	if (l.screens >= 2 && id != UIP_CARDS)   // die Einheiten-Leiste setzt sich selbst (cardsPanel)
+	{
+		float tx = x0, ty = y0;
+		if (id == UIP_INFO) { tx = W / 2.f + 20.f; ty = bar + 12.f; }
+		else if (id == UIP_MINI)
+		{
+			tx = (l.screens == 4) ? 20.f : W / 2.f + 20.f;
+			ty = (l.screens == 4) ? H / 2.f + bar + 12.f : H - bar - 12.f - h;
+		}
+		bx = tx - x0; by = ty - y0;
+	}
+	UiPanelState &st = s_uiPanels[static_cast<size_t>(id)];
+	const float lo = 4.f + UI_BORDER;
+	const float dx = std::clamp(bx + st.dx, lo - x0, std::max(lo - x0, W - lo - x0 - w));
+	const float dy = std::clamp(by + st.dy, lo - y0, std::max(lo - y0, H - lo - y0 - h));
+	st.dx = dx - bx; st.dy = dy - by;   // geklemmt zurueckschreiben, sonst "klebt" das Fenster nach dem Ziehen ueber den Rand
+	return Vector2f(dx, dy);
+}
+bool uiMoved(int id) { const UiPanelState &st = s_uiPanels[static_cast<size_t>(id)]; return st.dx != 0.f || st.dy != 0.f; }
+
 std::array<BtnRect, BTN_COUNT> buttons(const Layout &l)
 {
 	std::array<BtnRect, BTN_COUNT> b;
@@ -2850,6 +2906,107 @@ AlertRect alertPanel(const Layout &l)
 }
 
 bool inBtn(const BtnRect &r, int x, int y) { return x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1; }
+
+// --- (07.12.) ziehbare Fenster: Lagen speichern/laden, Rahmen mit Knoepfen "Reset" und "Sperren", Ziehen am Rahmen
+void uiSave()
+{
+	nlohmann::json j = nlohmann::json::object();
+	nlohmann::json ps = nlohmann::json::array();
+	for (const UiPanelState &st : s_uiPanels) { ps.push_back({{"dx", st.dx}, {"dy", st.dy}, {"lock", st.locked}}); }
+	j["panels"] = ps;
+	j["screens"] = s_uiScreenMode;
+	saveJSONToFile(j, FILE_UI);
+}
+void uiLoad()
+{
+	if (s_uiLoaded) { return; }
+	s_uiLoaded = true;
+	if (!PHYSFS_exists(FILE_UI)) { return; }
+	auto j = parseJsonFile(FILE_UI);
+	if (!j.has_value() || !j->is_object()) { return; }
+	const nlohmann::json ps = j->value("panels", nlohmann::json::array());
+	for (size_t i = 0; i < s_uiPanels.size() && i < ps.size(); ++i)
+	{
+		s_uiPanels[i].dx = ps[i].value("dx", 0.f);
+		s_uiPanels[i].dy = ps[i].value("dy", 0.f);
+		s_uiPanels[i].locked = ps[i].value("lock", false);
+	}
+	s_uiScreenMode = j->value("screens", 0);
+}
+/// dicker Rand um ein Fenster mit zwei kleinen Knoepfen (Reset, Sperren) oben rechts; merkt sich den Rahmen fuer Ziehen und Knoepfe
+void uiDrawFrame(int id, float x0, float y0, float x1, float y1, int mxp, int myp)
+{
+	UiFrame &f = s_uiFrames[static_cast<size_t>(id)];
+	const UiPanelState &st = s_uiPanels[static_cast<size_t>(id)];
+	const float b = UI_BORDER;
+	f.valid = true;
+	f.x0 = x0 - b; f.y0 = y0 - b; f.x1 = x1 + b; f.y1 = y1 + b;
+	const float s = 13.f;
+	f.lx1 = f.x1 - 4.f; f.lx0 = f.lx1 - s; f.ly0 = f.y0 - 4.f; f.ly1 = f.ly0 + s;
+	f.rx1 = f.lx0 - 4.f; f.rx0 = f.rx1 - s; f.ry0 = f.ly0; f.ry1 = f.ly1;
+	const bool overFrame = mxp >= f.x0 && mxp < f.x1 && myp >= f.y0 && myp < f.y1 && !(mxp >= x0 && mxp < x1 && myp >= y0 && myp < y1);
+	const bool dragging = s_uiDragPanel == id;
+	const PIELIGHT band = dragging ? rgba(150, 210, 180, 215) : (overFrame && !st.locked ? rgba(105, 165, 145, 200) : (st.locked ? rgba(92, 84, 52, 185) : rgba(52, 84, 76, 185)));
+	pie_UniTransBoxFill(f.x0, f.y0, f.x1, y0, band);
+	pie_UniTransBoxFill(f.x0, y1, f.x1, f.y1, band);
+	pie_UniTransBoxFill(f.x0, y0, x0, y1, band);
+	pie_UniTransBoxFill(x1, y0, f.x1, y1, band);
+	pie_DrawRoundedBox(f.x0, f.y0, f.x1, f.y1, rgba(0, 0, 0, 0), 3.f, st.locked ? rgba(230, 200, 120, 200) : rgba(140, 210, 185, 170), 1.f);
+	// Reset: Kreispfeil angedeutet; Sperren: Schloss (gefuellt = gesperrt)
+	const bool overR = mxp >= f.rx0 && mxp < f.rx1 && myp >= f.ry0 && myp < f.ry1;
+	const bool overL = mxp >= f.lx0 && mxp < f.lx1 && myp >= f.ly0 && myp < f.ly1;
+	pie_DrawRoundedBox(f.rx0, f.ry0, f.rx1, f.ry1, overR ? rgba(60, 110, 100, 245) : rgba(20, 44, 42, 240), 2.f, rgba(160, 230, 200, 230), 1.f);
+	pie_DrawRoundedBox(f.rx0 + 3.5f, f.ry0 + 3.5f, f.rx1 - 3.5f, f.ry1 - 3.5f, rgba(0, 0, 0, 0), 3.f, rgba(200, 245, 220, 240), 1.2f);
+	pie_UniTransBoxFill(f.rx1 - 5.f, f.ry0 + 2.f, f.rx1 - 2.f, f.ry0 + 5.f, rgba(200, 245, 220, 240));
+	pie_DrawRoundedBox(f.lx0, f.ly0, f.lx1, f.ly1, overL ? rgba(60, 110, 100, 245) : rgba(20, 44, 42, 240), 2.f, st.locked ? rgba(255, 210, 110, 240) : rgba(160, 230, 200, 230), 1.f);
+	pie_DrawRoundedBox(f.lx0 + 3.f, f.ly0 + 6.f, f.lx1 - 3.f, f.ly1 - 2.5f, st.locked ? rgba(255, 210, 110, 240) : rgba(0, 0, 0, 0), 1.f, st.locked ? rgba(255, 210, 110, 240) : rgba(200, 245, 220, 240), 1.f);
+	pie_DrawRoundedBox(f.lx0 + 4.5f, f.ly0 + 2.f, f.lx1 - 4.5f, f.ly0 + 7.f, rgba(0, 0, 0, 0), 2.f, st.locked ? rgba(255, 210, 110, 240) : rgba(200, 245, 220, 240), 1.f);
+}
+/// Eingaben der Fensterrahmen; true = die Eingabe gehoerte einem Rahmen
+bool uiHandleInput(int x, int y)
+{
+	if (s_uiDragPanel >= 0)
+	{
+		UiPanelState &st = s_uiPanels[static_cast<size_t>(s_uiDragPanel)];
+		if (mouseDown(MOUSE_LMB))
+		{
+			st.dx += static_cast<float>(x - s_uiDragX);
+			st.dy += static_cast<float>(y - s_uiDragY);
+			s_uiDragX = x; s_uiDragY = y;
+			return true;
+		}
+		s_uiDragPanel = -1;
+		uiSave();
+		return true;
+	}
+	for (int id = 0; id < UIP_COUNT; ++id)
+	{
+		const UiFrame &f = s_uiFrames[static_cast<size_t>(id)];
+		if (!f.valid) { continue; }
+		UiPanelState &st = s_uiPanels[static_cast<size_t>(id)];
+		const bool onReset = x >= f.rx0 && x < f.rx1 && y >= f.ry0 && y < f.ry1;
+		const bool onLock = x >= f.lx0 && x < f.lx1 && y >= f.ly0 && y < f.ly1;
+		if (onReset || onLock)
+		{
+			if (mouseReleased(MOUSE_LMB))
+			{
+				if (onReset) { st.dx = 0.f; st.dy = 0.f; st.locked = false; }   // zurueck an den Platz der Kategorie
+				else { st.locked = !st.locked; }                                 // Lage festhalten (gespeichert)
+				uiSave();
+			}
+			if (mousePressed(MOUSE_LMB) || mouseReleased(MOUSE_LMB)) { return true; }
+		}
+		const float b = UI_BORDER;
+		const bool inFrame = x >= f.x0 && x < f.x1 && y >= f.y0 && y < f.y1;
+		const bool inContent = x >= f.x0 + b && x < f.x1 - b && y >= f.y0 + b && y < f.y1 - b;
+		if (inFrame && !inContent)
+		{
+			if (mousePressed(MOUSE_LMB) && !st.locked) { s_uiDragPanel = id; s_uiDragX = x; s_uiDragY = y; }
+			if (mousePressed(MOUSE_LMB) || mouseReleased(MOUSE_LMB)) { return true; }
+		}
+	}
+	return false;
+}
 
 // (Wunsch 04.12. 14:15 "Gegner zuschaltbar, reiner Kartenmodus"): Fenster "Neuer Feldzug" - Gegner an/aus, nur Karte, Start/Abbrechen
 bool s_setupOpen = false;
@@ -2904,8 +3061,17 @@ CardsRect cardsPanel(const Layout &l)
 	const float right = static_cast<float>(l.W) - (l.mx + l.mw);
 	r.ok = right >= 200.f;
 	r.x0 = l.mx + l.mw + 10.f; r.x1 = static_cast<float>(l.W) - 8.f; r.y0 = static_cast<float>(l.barH) + 12.f;
+	float yEnd = static_cast<float>(l.H - l.barH) - 12.f;
+	if (l.screens >= 2)
+	{
+		// (07.12.) eigener Platz am rechten Rand des Fenster-Bildschirms (bei 4 Bildschirmen unten rechts)
+		r.x0 = std::max(r.x0, r.x1 - 460.f);
+		if (l.screens == 4) { r.y0 = static_cast<float>(l.H) / 2.f + static_cast<float>(l.barH) + 12.f; }
+	}
+	r.y1 = s_cardsOpen ? yEnd : r.y0 + 30.f;
+	const Vector2f d = uiPlace(l, UIP_CARDS, r.x0, r.y0, r.x1, r.y1);
+	r.x0 += d.x; r.x1 += d.x; r.y0 += d.y; r.y1 += d.y;
 	r.toggle = {r.x0, r.y0, r.x1, r.y0 + 30.f};
-	r.y1 = s_cardsOpen ? static_cast<float>(l.H - l.barH) - 12.f : r.y0 + 30.f;
 	return r;
 }
 
@@ -2955,7 +3121,9 @@ PanelRect infoPanel(const Layout &l, bool withButton, bool demolishRow = false)
 	r.bx0 = r.x0 + 22.f; r.bx1 = r.x1 - 14.f; r.by1 = r.y1 - dh - 10.f; r.by0 = r.by1 - (lh + 8.f);
 	r.ax1 = r.bx1; r.ax0 = r.bx0 + (r.bx1 - r.bx0) * 0.56f; r.bx1 = r.ax0 - 8.f;   // links selbst spielen, rechts abstrakt rechnen
 	const float phMax = static_cast<float>(iV_GetTextLineSize(font_large)) + 5.f * lh + 30.f + lh + 22.f + dh;
-	const Vector2f d = avoidFocus(l, r.x0, r.y0, r.x1, r.y0 + phMax, focusSectors(true));
+	// (07.12.) vom Spieler gezogen oder auf einem eigenen Bildschirm: kein Ausweichen vor den gewaehlten Sektoren
+	Vector2f d = (uiMoved(UIP_INFO) || l.screens >= 2) ? Vector2f(0.f, 0.f) : avoidFocus(l, r.x0, r.y0, r.x1, r.y0 + phMax, focusSectors(true));
+	d += uiPlace(l, UIP_INFO, r.x0 + d.x, r.y0 + d.y, r.x1 + d.x, r.y0 + d.y + phMax);
 	r.x0 += d.x; r.x1 += d.x; r.bx0 += d.x; r.bx1 += d.x; r.ax0 += d.x; r.ax1 += d.x;
 	r.y0 += d.y; r.y1 += d.y; r.by0 += d.y; r.by1 += d.y;
 	return r;
@@ -3769,7 +3937,7 @@ struct MiniRect { bool ok = false; float x0 = 0, y0 = 0, x1 = 0, y1 = 0, mx0 = 0
 MiniRect miniRect(const Layout &l)
 {
 	MiniRect r;
-	const float x0 = 10.f, x1 = std::min(l.fx - 10.f, 10.f + 340.f);
+	const float x0 = 10.f, x1 = (l.screens >= 2) ? 10.f + 340.f : std::min(l.fx - 10.f, 10.f + 340.f);   // (07.12.) eigener Platz bei 2/4 Bildschirmen
 	if (x1 - x0 < 150.f || s_regions.size() < 2) { return r; }
 	const float by0 = static_cast<float>(l.barH) + 10.f;
 	const float by1 = std::min(by0 + (x1 - x0) * 0.92f, static_cast<float>(l.H - l.barH) - 10.f);
@@ -3779,6 +3947,9 @@ MiniRect miniRect(const Layout &l)
 	if (r.y1 > static_cast<float>(l.H - l.barH) - 6.f) { return r; }
 	r.mx0 = x0 + 6.f; r.mx1 = r.mx0 + mw; r.my0 = r.y0 + title; r.my1 = r.my0 + mh;
 	r.ok = true;
+	const Vector2f d = uiPlace(l, UIP_MINI, r.x0, r.y0, r.x1, r.y1);   // (07.12.) ziehbar / eigener Platz
+	r.x0 += d.x; r.x1 += d.x; r.mx0 += d.x; r.mx1 += d.x;
+	r.y0 += d.y; r.y1 += d.y; r.my0 += d.y; r.my1 += d.y;
 	return r;
 }
 
@@ -3806,6 +3977,7 @@ void drawRegionMap(const Layout &l, int mxp, int myp)
 		if (!s_mini.image.empty() && PHYSFS_exists(s_mini.image.c_str())) { s_mini.tex = gfx_api::context::get().loadTextureFromFile(s_mini.image.c_str(), gfx_api::texture_type::user_interface, -1, -1, true); }
 	}
 	static WzText title, name;
+	uiDrawFrame(UIP_MINI, r.x0, r.y0, r.x1, r.y1, mxp, myp);   // (07.12.) ziehbarer Rahmen
 	pie_DrawRoundedBox(r.x0, r.y0, r.x1, r.y1, rgba(2, 12, 6, 238), 4.f, rgba(70, 200, 100, 190), 1.5f);
 	title.setText(_("Regions"), font_small);
 	title.render(r.x0 + 8.f, r.y0 + static_cast<float>(iV_GetTextLineSize(font_small)) * 0.85f, rgba(110, 255, 130, 255));
@@ -3855,7 +4027,7 @@ namespace
 void drawBriefing(const Layout &l, int idx)
 {
 	if (idx < 0 || idx >= static_cast<int>(s_d.sectors.size())) { return; }
-	const float x0 = 10.f, x1 = std::min(l.fx - 10.f, 10.f + 340.f);   // (05.12. M4) feste Breite der linken Leiste (die Karte kann darunter liegen)
+	const float x0 = 10.f, x1 = (l.screens >= 2) ? 10.f + 340.f : std::min(l.fx - 10.f, 10.f + 340.f);   // (05.12. M4) feste Breite der linken Leiste (die Karte kann darunter liegen); (07.12.) bei 2/4 Bildschirmen immer
 	if (x1 - x0 < 150.f) { return; }
 	const float y0 = static_cast<float>(l.barH) + 10.f;
 	const float y1 = std::min(y0 + (x1 - x0) * 0.92f, static_cast<float>(l.H - l.barH) - 10.f);
@@ -4340,6 +4512,7 @@ WzConquestTitleUI::~WzConquestTitleUI() = default;
 void WzConquestTitleUI::start()
 {
 	widgDelete(psWScreen, FRONTEND_BACKDROP);
+	uiLoad();   // MOD (07.12.): Fensterlagen
 	modcqunits::reloadDesigns();   // eigene Entwuerfe koennen sich im Einheiten-Designer geaendert haben
 	if (loadData())
 	{
@@ -4566,6 +4739,16 @@ TITLECODE WzConquestTitleUI::run()
 		if (keyDown(KEY_RIGHTARROW)) { s_view.px -= step; clampView(); }
 		if (keyDown(KEY_UPARROW)) { s_view.py += step; clampView(); }
 		if (keyDown(KEY_DOWNARROW)) { s_view.py -= step; clampView(); }
+	}
+	// (07.12.) Fensterrahmen: ziehen, Reset, Sperren; F9 schaltet die Bildschirm-Aufteilung (automatisch / 1 / 2 / 4)
+	if (uiHandleInput(x, y)) { return TITLECODE_CONTINUE; }
+	if (keyPressed(KEY_F9))
+	{
+		s_uiScreenMode = (s_uiScreenMode == 0) ? 1 : (s_uiScreenMode == 1 ? 2 : (s_uiScreenMode == 2 ? 4 : 0));
+		uiSave();
+		clampView();
+		showMsg(s_uiScreenMode == 0 ? std::string(_("Screens: automatic")) : astringf(_("Screens: %d"), s_uiScreenMode));
+		return TITLECODE_CONTINUE;
 	}
 	// (05.12. M4) Gebietskarte: Klick zeigt die Region - mit gewaehltem Verband: Marsch ueber die Grenze
 	if (mouseReleased(MOUSE_LMB))
@@ -5007,6 +5190,7 @@ void WzConquestTitleUI::render()
 {
 	if (s_textsDirty) { s_textsDirty = false; textsFor = -2; }
 	s_uiSelected = selected;
+	for (UiFrame &f : s_uiFrames) { f.valid = false; }   // (07.12.) Rahmen werden beim Zeichnen neu gemerkt
 	const Layout l = layout();
 	const float W = static_cast<float>(l.W), H = static_cast<float>(l.H), bar = static_cast<float>(l.barH);
 	pie_UniTransBoxFill(0, 0, W, H, rgba(10, 20, 22, 255));
@@ -5807,6 +5991,7 @@ void WzConquestTitleUI::render()
 		}
 		const PanelRect pr = infoPanel(l, true);
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
+		uiDrawFrame(UIP_INFO, pr.x0, pr.y0, pr.x1, pr.y1, mxp, myp);   // (07.12.) ziehbarer Rahmen
 		pie_DrawRoundedBox(pr.x0, pr.y0, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(240, 210, 110, 230), 1.5f);
 		pie_UniTransBoxFill(pr.x0 + 6.f, pr.y0 + 6.f, pr.x0 + 12.f, pr.y1 - 6.f, rgba(240, 200, 90, 220));
 		float ty = pr.y0 + 10.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f;
@@ -5845,6 +6030,7 @@ void WzConquestTitleUI::render()
 		const PanelRect pr = infoPanel(l, isHQ || canBuildBase || canUpTown || canFleet || (special && info == selected), info == selected && canDemolish(info));
 		const float lh = static_cast<float>(iV_GetTextLineSize(font_regular)) + 4.f;
 		const float px = pr.x0, py = pr.y0, ph = pr.y1 - pr.y0;
+		uiDrawFrame(UIP_INFO, pr.x0, pr.y0, pr.x1, pr.y1, mxp, myp);   // (07.12.) ziehbarer Rahmen
 		pie_DrawRoundedBox(px, py, pr.x1, pr.y1, rgba(12, 40, 38, 215), 2.f, rgba(120, 230, 150, 220), 1.5f);
 		pie_UniTransBoxFill(px + 6.f, py + 6.f, px + 12.f, py + ph - 6.f, rgba(90, 230, 130, 200));
 		float ty = py + 10.f + static_cast<float>(iV_GetTextLineSize(font_large)) * 0.8f;
@@ -5956,6 +6142,7 @@ void WzConquestTitleUI::render()
 		if (cr.ok && zoomSector < 0)
 		{
 			const bool over = inBtn(cr.toggle, mxp, myp);
+			uiDrawFrame(UIP_CARDS, cr.x0, cr.y0, cr.x1, cr.y1, mxp, myp);   // (07.12.) ziehbarer Rahmen
 			pie_DrawRoundedBox(cr.x0, cr.y0, cr.x1, cr.y1, rgba(10, 26, 28, 225), 3.f, rgba(120, 200, 170, 200), 1.f);
 			pie_DrawRoundedBox(cr.toggle.x0, cr.toggle.y0, cr.toggle.x1, cr.toggle.y1, over ? rgba(40, 90, 80, 240) : rgba(20, 50, 48, 235), 3.f, rgba(150, 230, 190, 220), 1.f);
 			const int army = (s_selArmy >= 0 && s_selArmy < static_cast<int>(s_armies.size())) ? s_selArmy : (selected >= 0 ? armyAt(selected) : -1);
