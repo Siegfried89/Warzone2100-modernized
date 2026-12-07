@@ -23,7 +23,7 @@ namespace modbeam
 /// zeichnet diese Waffe einen Strahl statt eines Geschosses? (Energiewaffen ausser Lasersatellit)
 bool isBeamWeapon(const WEAPON_STATS *psStats);
 /// beim Abfeuern (projectile.cpp)
-void onFired(const PROJECTILE *psProj, const WEAPON_STATS *psStats, const SIMPLE_OBJECT *psAttacker, const BASE_OBJECT *psTarget);
+void onFired(const PROJECTILE *psProj, const WEAPON_STATS *psStats, const SIMPLE_OBJECT *psAttacker, const BASE_OBJECT *psTarget, int weaponSlot = -1);
 /// Strahlen zeichnen (display3d, nach den Geschossen)
 void draw(const glm::mat4 &viewMatrix);
 /// (03.12.) Traktorstrahl des Lufttransports von top nach bottom (k = Staerke 0..1)

@@ -16,6 +16,7 @@
 #include "map.h"
 #include "game_world.h"
 #include "modconcrete.h"
+#include "modclouds.h"
 #include "modlayer.h"
 #include "modterrain.h"
 #include "scene_effect_surfaces.h"
@@ -259,7 +260,9 @@ void tick(const WorldMapState &mapState)
 	}
 	pie_SetModelWetness(modlayer::current() == modlayer::UNDERGROUND ? 0.f : s_wet);   // Rumpfe, Metall, Gebaeude glaenzen nass
 	// (07.12.) Wolkenschatten auch auf Modellen - gleiche Zeit wie im Gelaende (uniform().z), nur an der Oberflaeche
-	pie_SetModelCloud(static_cast<float>(graphicsTime % 3600000u) / 1000.f, modlayer::current() == modlayer::SURFACE ? s_rain : -1.f);
+	// (07.12. 14:47) Wind- und Entstehungszeit der Wolken nach den Einstellungen (modclouds)
+	modclouds::update(s_rain, modlayer::current() == modlayer::SURFACE);
+	pie_SetModelCloud(modclouds::windTime(), modlayer::current() == modlayer::SURFACE ? s_rain : -1.f, modclouds::evolveTime(), modclouds::coverThreshold());
 	// echte Spiegelungen (Spiegelkarte) nur, solange es wirklich nass ist (Hysterese, damit nicht hin und her geschaltet wird)
 	const bool under = modlayer::current() == modlayer::UNDERGROUND;
 	if (!s_reflWanted && !under && (s_puddle > 0.06f || s_wet > 0.4f)) { s_reflWanted = true; }

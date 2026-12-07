@@ -35,6 +35,7 @@
 #include "lib/ivis_opengl/piestate.h" // for fog
 #include "lib/ivis_opengl/piedef.h" // MOD (06.12.): Leuchtkarten an/aus
 #include "fog_pass.h" // MOD (07.12.): Schaerfentiefe an/aus
+#include "modclouds.h" // MOD (07.12. 14:47): Wolken-Einstellungen
 #include "lib/widget/virtualkeyboard.h"
 
 #include "ai.h"
@@ -451,6 +452,11 @@ bool loadConfig()
 	atmosSetWeatherEnabled(iniGetBool("weather", true).value());
 	pie_SetGlowMapsEnabled(iniGetBool("glowMaps", true).value());   // MOD (06.12.): Leuchtkarten an/aus
 	fog_pass::setDepthOfField(iniGetBool("depthOfField", false).value());   // MOD (Nutzer 07.12. 12:34): Schaerfentiefe, Standard aus
+	// MOD (Nutzer 07.12. 14:47): Wolken - Tempo, Dichte, Hoehe, Entstehung (Standard jeweils "Normal")
+	modclouds::setSpeed(iniGetInteger("cloudSpeed", 2).value());
+	modclouds::setDensity(iniGetInteger("cloudDensity", 1).value());
+	modclouds::setHeight(iniGetInteger("cloudHeight", 1).value());
+	modclouds::setEvolve(iniGetInteger("cloudEvolve", 1).value());
 	war_setOptionsButtonVisibility(iniGetInteger("optionsButtonVisibility", war_getOptionsButtonVisibility()).value());
 	setCameraAccel(iniGetBool("cameraAccel", true).value());
 	war_setSoundEnabled(iniGetBool("sound", true).value());
@@ -850,6 +856,10 @@ bool saveConfig()
 	iniSetBool("weather", atmosGetWeatherEnabled());
 	iniSetBool("glowMaps", pie_GetGlowMapsEnabled());   // MOD (06.12.)
 	iniSetBool("depthOfField", fog_pass::depthOfFieldEnabled());   // MOD (07.12.)
+	iniSetInteger("cloudSpeed", modclouds::speed());   // MOD (07.12. 14:47)
+	iniSetInteger("cloudDensity", modclouds::density());
+	iniSetInteger("cloudHeight", modclouds::height());
+	iniSetInteger("cloudEvolve", modclouds::evolve());
 	iniSetInteger("optionsButtonVisibility", (int)war_getOptionsButtonVisibility());
 	iniSetInteger("mouseflip", (int)(getInvertMouseStatus()));	// flipmouse
 	iniSetInteger("nomousewarp", (int)getMouseWarp());		// mouse warp

@@ -27,6 +27,7 @@ layout(std140) uniform cbuffer {
 	vec4 modWet;      // MOD (01.12.): x Naesse, y Pfuetzen, z Zeit (s), w Regenstaerke
 	vec4 modWetSky;   // MOD (01.12.): Himmelsfarbe fuer Spiegelungen (Anzeigewerte), a Staerke
 	vec4 modMacro;    // MOD (07.12.): Makrokarte: x/y = 1/Kartenbreite/-hoehe (Felder), z = vorhanden
+	vec4 modCloud;    // MOD (07.12. 14:47): Wolken x Windzeit, y Entstehungszeit, z Bedeckungsschwelle, w >= 0: Schatten an
 	// Last because its length follows the grid dimension
 	ivec4 bucketOffsetAndSize[WZ_BUCKET_DIMENSION * WZ_BUCKET_DIMENSION];
 };

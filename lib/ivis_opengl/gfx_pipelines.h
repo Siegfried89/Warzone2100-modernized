@@ -1103,6 +1103,7 @@ namespace gfx_api
 		glm::vec4 cameraPos;       // xyz = Kamera (Weltanzeige)
 		glm::vec4 cloudParams;     // x = Zeit, y = Regen, z = Deckkraft, w = Unterkante
 		glm::vec4 cloudShape;      // x = Dicke
+		glm::vec4 cloudCtl;        // MOD (07.12. 14:47): x = Entstehungszeit, y = Bedeckungsschwelle
 	};
 
 	using SceneFogPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,

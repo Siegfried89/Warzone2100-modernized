@@ -86,6 +86,7 @@
 
 #include "game_world.h"
 #include "modterrainmacro.h"
+#include "modclouds.h"   // MOD (07.12. 14:47): Wolkenschatten (Wind, Entstehung, Dichte)
 
 #include <algorithm>
 #include <type_traits>
@@ -2592,7 +2593,7 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 		terrainShaderQuality, static_cast<int>(dimension.first), static_cast<int>(dimension.second), 0.f, gfx_api::context::get().getSceneMipLodBias(),
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0,
-		modwet::uniform(), modwet::sky(), modterrainmacro::params(),
+		modwet::uniform(), modwet::sky(), modterrainmacro::params(), modclouds::terrainUniform(),
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::TerrainCombinedUniforms>());
@@ -2647,7 +2648,7 @@ static void drawTerrainCombinedTessImpl(const glm::mat4 &ModelViewProjection, co
 		terrainShaderQuality, static_cast<int>(dimension.first), static_cast<int>(dimension.second), terrainTessMaxLevel(), gfx_api::context::get().getSceneMipLodBias(),
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0,
-		modwet::uniform(), modwet::sky(), modterrainmacro::params(),
+		modwet::uniform(), modwet::sky(), modterrainmacro::params(), modclouds::terrainUniform(),
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::TerrainCombinedUniforms>());

@@ -5,7 +5,7 @@
 #  - Beton: 2 x 2 Platten je Feld mit Dehnfugen genau am Feldrand und in der Mitte (Felder duerfen gedreht werden), je Platte eigener
 #    Farbton, grosse weiche Flecken, feiner Zuschlag (weiche Koernung, kein Pixelrauschen), Glaettspuren, Haarrisse, Oelflecken,
 #    abgeplatzte Fugenkanten. Alles periodisch in der Feldgroesse - benachbarte Felder schliessen nahtlos an.
-#  - Rand: weich auslaufende, unregelmaessige Kante (glattes Rauschen), Erde/Staub kriecht auf den Beton.
+#  - Rand (15:38): klare, wild ausgefranste Bruchkante mit Brocken, dunklem Bruchrand und Staub (nicht mehr weich auslaufend).
 # Ausgabe: data/base/modtex/concrete/tile-<i>.png (klassisch), tile-<i>-hq.png (Remastered-Helligkeit), tile-0_nm.png, tile-0_sm.png
 # (Nutzer 07.12. 13:55 "zwei Versionen"): concrete/ = grosse Platten fuer die klobigen Projekt-/Fraktionsgebaeude,
 # concrete_s/ = kleine Platten (8 x 8 je Feld wie die alte WZ-Kachel 22) mit deren bunten Details fuer die kleinen Scav-Gebaeude
@@ -210,25 +210,36 @@ def normals(height, scale):
 # Randformen
 # ------------------------------------------------------------------------------------------------------------------------------
 EDGE_N = [pnoise(4, 40 + k, 4) for k in range(8)]   # periodisch -> laeuft an Feldraendern nahtlos weiter
+# (Nutzer 07.12. 15:38 ueber die alten Pixel-Raender: "nicht so verschwommen und fast unsichtbar. sie haben sich wunderbar in wildem hin und
+# her mit dem umliegenden Wuestenboden eingefuegt"): klare, ausgefranste Bruchkante statt weichem Auslaufen - grosse Buchten und Zungen
+# (grobes Rauschen), dazu feines Zickzack (feines Rauschen), abgebrochene Brocken knapp vor der Kante und ein dunkler Bruchrand mit Staub
+EDGE_H = [pnoise(24, 60 + k, 2) for k in range(8)]
+CHUNK = pnoise(36, 77, 2)
+EDGE_W = 0.17
 
 
-def edge_alpha(d, k):
-    w = EDGE_N[k] * 0.09                             # unregelmaessige Kante
-    x = np.clip((d + w) / FADE, 0, 1)
-    return (1 - x) ** 2 * (1 + 2 * x)                # weiches Auslaufen
+def edge_cov(d, k):
+    """> 0 = Beton (Abstand zur Kante in Feldbruchteilen)"""
+    return EDGE_W - (d + EDGE_N[k] * 0.30 + EDGE_H[k] * 0.07)
 
 
 def tile_alpha(m):
-    a = np.zeros((S, S))
-    if m & 1: a = np.maximum(a, edge_alpha(V, 0))
-    if m & 2: a = np.maximum(a, edge_alpha(1 - U, 1))
-    if m & 4: a = np.maximum(a, edge_alpha(1 - V, 2))
-    if m & 8: a = np.maximum(a, edge_alpha(U, 3))
-    if m & 16: a = np.maximum(a, edge_alpha(np.hypot(1 - U, V), 4))
-    if m & 32: a = np.maximum(a, edge_alpha(np.hypot(1 - U, 1 - V), 5))
-    if m & 64: a = np.maximum(a, edge_alpha(np.hypot(U, 1 - V), 6))
-    if m & 128: a = np.maximum(a, edge_alpha(np.hypot(U, V), 7))
-    return np.clip(a, 0, 1)
+    """-> Deckung (scharfe Kante, 1,6 Bildpunkte Kantenglaettung), Bruchrand 0..1"""
+    c = np.full((S, S), -1.0)
+    if m & 1: c = np.maximum(c, edge_cov(V, 0))
+    if m & 2: c = np.maximum(c, edge_cov(1 - U, 1))
+    if m & 4: c = np.maximum(c, edge_cov(1 - V, 2))
+    if m & 8: c = np.maximum(c, edge_cov(U, 3))
+    if m & 16: c = np.maximum(c, edge_cov(np.hypot(1 - U, V), 4))
+    if m & 32: c = np.maximum(c, edge_cov(np.hypot(1 - U, 1 - V), 5))
+    if m & 64: c = np.maximum(c, edge_cov(np.hypot(U, 1 - V), 6))
+    if m & 128: c = np.maximum(c, edge_cov(np.hypot(U, V), 7))
+    a = np.clip(c * S / 1.6 + 0.5, 0, 1)
+    chunk = np.clip((CHUNK - 0.27) * 40.0, 0, 1) * ((c > -0.07) & (c <= 0.004))
+    a = np.maximum(a, chunk)
+    rim = np.clip(1.0 - np.maximum(c, 0) * S / 6.0, 0, 1) * (a > 0)
+    rim = np.maximum(rim, chunk * 0.6)
+    return a, rim
 
 
 def main():
@@ -247,10 +258,11 @@ def write_set(OUT, col, height, spec):
             a = np.ones((S, S))
             c = col.copy()
         else:
-            a = tile_alpha(m)
-            # zum Rand hin Erde und Staub auf dem Beton
-            soil = np.clip((1 - a) * 1.3 + dirt * 0.5 - 0.15, 0, 1) * 0.45
-            c = col * (1 - soil[..., None]) + np.array([112.0, 96.0, 78.0]) * soil[..., None]
+            a, rim = tile_alpha(m)
+            # Bruchrand: dunkler (abgebrochene, verschattete Kante), Staub und Erde vom Wuestenboden
+            soil = np.clip(rim * 0.8 + dirt * 0.5 - 0.1, 0, 1) * 0.42
+            c = col * (1 - 0.28 * rim[..., None])
+            c = c * (1 - soil[..., None]) + np.array([112.0, 96.0, 78.0]) * soil[..., None]
         rgba = np.dstack([c, a * 255.0]).clip(0, 255).astype(np.uint8)
         hq = np.dstack([c * HQ_GAIN, a * 255.0]).clip(0, 255).astype(np.uint8)
         Image.fromarray(rgba, 'RGBA').save(os.path.join(OUT, 'tile-%d.png' % i), optimize=True)

@@ -24,6 +24,7 @@
 #include "lib/ivis_opengl/pietypes.h"
 #include "droiddef.h"
 #include "structuredef.h"
+#include "modweapvar.h"
 #include <glm/fwd.hpp>
 
 struct iIMDShape;
@@ -94,7 +95,8 @@ void drawMuzzleFlash(WEAPON sWeap, const iIMDShape *weaponImd, const iIMDShape *
 /* Get the brain imd - NOTE: Unused!*/
 #define BRAIN_IMD(DROID,PLAYER)	(DROID->getBrainStats()->pIMD)
 /* Get the weapon imd */
-#define WEAPON_IMD(DROID,WEAPON_NUM)	(DROID->getWeaponStats(WEAPON_NUM)->pIMD)
+// MOD (07.12.): Waffen-Variante (modweapvar) - Modell einer anderen Waffe
+#define WEAPON_IMD(DROID,WEAPON_NUM)	(modweapvar::gunImd((DROID), (WEAPON_NUM)))
 /* Get the propulsion imd  THIS IS A LITTLE MORE COMPLICATED NOW!*/
 //#define PROPULSION_IMD(DROID,PLAYER)	(asPropulsionStats[DROID->asBits[COMP_PROPULSION]].pIMD[PLAYER])
 /* Get the sensor imd */
@@ -106,7 +108,7 @@ void drawMuzzleFlash(WEAPON sWeap, const iIMDShape *weaponImd, const iIMDShape *
 /* Get a construct imd */
 #define CONSTRUCT_IMD(DROID,PLAYER)	(DROID->getConstructStats()->pIMD)
 /* Get a weapon mount imd*/
-#define WEAPON_MOUNT_IMD(DROID,WEAPON_NUM)	(DROID->getWeaponStats(WEAPON_NUM)->pMountGraphic)
+#define WEAPON_MOUNT_IMD(DROID,WEAPON_NUM)	(modweapvar::mountImd((DROID), (WEAPON_NUM)))
 /* Get a sensor mount imd*/
 #define SENSOR_MOUNT_IMD(DROID,PLAYER)	(DROID->getSensorStats()->pMountGraphic)
 /* Get a construct mount imd*/

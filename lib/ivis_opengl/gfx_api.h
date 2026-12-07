@@ -1365,8 +1365,8 @@ namespace gfx_api
 		/// MOD (07.12.): Wolkenschatten auf Modellen - Zeit wie im Gelaende, Regen (dichtere Wolken), < 0 = keine Wolken
 		float modCloudTime = 0.f;
 		float modCloudCover = -1.f;
-		float modPad2 = 0.f;
-		float modPad3 = 0.f;
+		float modCloudEvolve = 0.f;    // MOD (07.12. 14:47): Entstehungszeit der Wolken (modclouds)
+		float modCloudDensity = 0.62f; // Bedeckungsschwelle (kleiner = mehr Wolken)
 		// The bucket table is last because its length follows the grid dimension, which may become variable.
 		// (Anything placed after it would shift whenever that changed.)
 		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;
@@ -1495,6 +1495,7 @@ namespace gfx_api
 		glm::vec4 modWet = glm::vec4(0.f);
 		glm::vec4 modWetSky = glm::vec4(0.f);
 		glm::vec4 modMacro = glm::vec4(0.f);   // MOD (07.12.): Makrokarte des Gelaendes (x/y = 1/Kartenbreite/-hoehe, z = vorhanden)
+		glm::vec4 modCloud = glm::vec4(0.f, 0.f, 0.62f, -1.f);   // MOD (07.12. 14:47): Wolken x Windzeit, y Entstehungszeit, z Bedeckungsschwelle, w Schatten an (>= 0)
 		// The bucket table is last because its length follows the grid dimension, which may become variable.
 		// (Anything placed after it would shift whenever that changed.)
 		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;

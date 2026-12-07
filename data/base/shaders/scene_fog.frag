@@ -20,6 +20,7 @@ layout(std140) uniform cbuffer {
 	vec4 cameraPos;
 	vec4 cloudParams;
 	vec4 cloudShape;
+	vec4 cloudCtl;        // MOD (07.12. 14:47): x = Entstehungszeit, y = Bedeckungsschwelle
 };
 uniform sampler2D sceneTexture;
 uniform sampler2D prepassDepth;
@@ -90,7 +91,7 @@ void main()
 	}
 	// Sky / no prepass geometry: skybox already applied its own fog in ScenePass.
 
-	result = modApplyClouds(result, texCoords, depth, depth >= SKY_DEPTH_THRESHOLD, invProjectionMatrix, invViewMatrix, cameraPos.xyz, cloudParams, cloudShape);   // MOD (07.12.)
+	result = modApplyClouds(result, texCoords, depth, depth >= SKY_DEPTH_THRESHOLD, invProjectionMatrix, invViewMatrix, cameraPos.xyz, cloudParams, cloudShape, cloudCtl);   // MOD (07.12.)
 	#ifdef NEWGL
 	FragColor = vec4(result, 1.0);
 	#else

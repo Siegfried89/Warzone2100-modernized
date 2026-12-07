@@ -714,7 +714,7 @@ nlohmann::json saveTemplateCommon(const DROID_TEMPLATE *psCurr)
 	{
 		templateObj["weapons"] = std::move(weapons);
 	}
-	if (!psCurr->modSlots.isDefault())
+	if (psCurr->modSlots.needsSave())
 	{
 		templateObj["modSlots"] = modslots::toJson(psCurr->modSlots);   // MOD (23.11. 02:16): Turm-Belegung
 	}

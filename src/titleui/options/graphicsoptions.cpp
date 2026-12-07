@@ -37,6 +37,7 @@
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/piedef.h"   // MOD (06.12.): Leuchtkarten an/aus
 #include "../../fog_pass.h"   // MOD (07.12.): Schaerfentiefe an/aus
+#include "../../modclouds.h"   // MOD (07.12. 14:47): Wolken-Einstellungen
 #include "lib/framework/wzapp.h"
 
 // MARK: -
@@ -267,6 +268,36 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 			}, false
 		);
 		result->addOption(optionInfo, valueChanger, true);
+	}
+	// MOD (Nutzer 07.12. 14:47 "Man konnte die schnelligkeit der bewegung, die dichte, die hoehe, entstehungsgeschwindigkeit einstellen")
+	{
+		struct CloudOpt { const char *key; const char *name; const char *tip; std::vector<const char *> labels; int (*get)(); void (*set)(int); };
+		const CloudOpt opts[] = {
+			{ "gfx.cloudSpeed", "Wolken: Tempo", "Wie schnell die Wolken mit dem Wind ziehen.", { "Aus", "Langsam", "Normal", "Schnell", "Sturm" }, modclouds::speed, modclouds::setSpeed },
+			{ "gfx.cloudDensity", "Wolken: Dichte", "Wie viel vom Himmel bedeckt ist (Regen macht die Wolken zusätzlich dichter).", { "Wenig", "Normal", "Dicht", "Bedeckt" }, modclouds::density, modclouds::setDensity },
+			{ "gfx.cloudHeight", "Wolken: Höhe", "Höhe der Wolkenschicht - je tiefer, desto früher sieht man sie beim Herauszoomen.", { "Tief", "Normal", "Hoch" }, modclouds::height, modclouds::setHeight },
+			{ "gfx.cloudEvolve", "Wolken: Entstehung", "Wie schnell Wolken entstehen, sich verformen und wieder vergehen.", { "Langsam", "Normal", "Schnell", "Sehr schnell" }, modclouds::evolve, modclouds::setEvolve },
+		};
+		for (const CloudOpt &o : opts)
+		{
+			auto optionInfo = OptionInfo(o.key, o.name, o.tip);
+			const std::vector<const char *> labels = o.labels;
+			int (*get)() = o.get;
+			void (*set)(int) = o.set;
+			auto valueChanger = OptionsDropdown<int>::make(
+				[labels, get]() {
+					OptionChoices<int> result;
+					for (size_t i = 0; i < labels.size(); ++i) { result.choices.push_back({ WzString::fromUtf8(labels[i]), "", static_cast<int>(i) }); }
+					result.setCurrentIdxForValue(get());
+					return result;
+				},
+				[set](const auto &newValue) -> bool {
+					set(newValue);
+					return true;
+				}, false
+			);
+			result->addOption(optionInfo, valueChanger, true);
+		}
 	}
 	{
 		auto optionInfo = OptionInfo("gfx.screenShake", "Bildschirmwackeln", "");

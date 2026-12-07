@@ -2486,7 +2486,7 @@ static nlohmann::ordered_json writeDroid(const DROID *d, bool onMission)
 	}
 	parts["weapons"] = std::move(partWeapons);
 	j["parts"] = std::move(parts);
-	if (!d->modSlots.isDefault())
+	if (d->modSlots.needsSave())
 	{
 		j["modSlots"] = nlohmann::ordered_json(modslots::toJson(d->modSlots));   // MOD (23.11. 02:16): Turm-Belegung (modslots)
 	}

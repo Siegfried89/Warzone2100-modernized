@@ -32,6 +32,7 @@
 #include "lib/ivis_opengl/gfx_api.h"
 #include "lib/ivis_opengl/piestate.h"
 
+#include "modclouds.h"   // MOD (07.12. 14:47)
 #include "modwet.h"
 #include "lighting.h"
 #include "modlayer.h"
@@ -98,13 +99,16 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 		const glm::vec4 wet = modwet::uniform();
 		const bool sky = modlayer::current() == modlayer::SURFACE && !pie_GetFogSuppressed();
 		const float camH = fc.cameraPos.y;
-		// Kamera: nah ~600-900, ganz herausgezoomt ~1900 Hoehe - die Schicht liegt dazwischen und blendet ab 1300 ein
-		const float opacity = sky ? std::clamp((camH - 1300.f) / 500.f, 0.f, 1.f) * 0.8f : 0.f;
-		constants.cloudParams = glm::vec4(wet.z, wet.w, opacity, 1100.f);
+		// Kamera: nah ~600-900, ganz herausgezoomt ~1900 Hoehe - die Schicht liegt dazwischen (Hoehe einstellbar, modclouds) und blendet
+		// ein, sobald die Kamera ueber ihre Unterkante steigt
+		const float base = modclouds::baseHeight();
+		const float opacity = sky ? std::clamp((camH - (base + 200.f)) / 500.f, 0.f, 1.f) * 0.85f : 0.f;
+		constants.cloudParams = glm::vec4(modclouds::windTime(), wet.w, opacity, base);
+		constants.cloudCtl = glm::vec4(modclouds::evolveTime(), modclouds::coverThreshold(), 0.f, 0.f);
 		glm::vec3 sun = getTheSun();   // Richtung zur Sonne (wie fuer die Schatten)
 		if (glm::length(sun) < 1e-3f) { sun = glm::vec3(0.f, 1.f, 0.f); }
 		sun = glm::normalize(sun);
-		constants.cloudShape = glm::vec4(550.f, sun.x, sun.y, sun.z);   // x = Dicke, yzw = zur Sonne
+		constants.cloudShape = glm::vec4(modclouds::thickness(), sun.x, sun.y, sun.z);   // x = Dicke, yzw = zur Sonne
 	}
 	display3d_drawFullscreenTriangle<gfx_api::SceneFogPSO>(constants, scene, depth);
 }

@@ -24,6 +24,7 @@
 // Z/C = Rollen, Umschalt = feinste Stufe, Tab = naechstes Teil, Entf = Teil/Platz entfernen.
 
 #include "modhullforge.h"
+#include "modweapforge.h"   // (Wunsch 07.12. 13:56) Seite "Weapons": Waffen-Varianten
 #include "modcompbody.h"
 #include "modfxparticles.h"
 #include "modanimlib.h"
@@ -2966,7 +2967,7 @@ void buildScreen()
 	root->backgroundColor = pal_RGBA(0, 0, 0, 0);
 	root->displayFunction = drawScreen;
 	root->onClickedFunc = []() {};
-	root->onCancelPressed = []() { widgScheduleTask([]() { if (s_askDel) { askShow(false); setStatus("Cancelled."); return; } if (s_texPick || s_drivePick || s_parentPick) { s_texPick = false; s_drivePick = false; s_parentPick = false; setStatus("Cancelled."); return; } requestClose(); }); };
+	root->onCancelPressed = []() { widgScheduleTask([]() { if (modweapforge::isOpen()) { return; } if (s_askDel) { askShow(false); setStatus("Cancelled."); return; } if (s_texPick || s_drivePick || s_parentPick) { s_texPick = false; s_drivePick = false; s_parentPick = false; setStatus("Cancelled."); return; } requestClose(); }); };
 	screen->psForm->attach(root);
 	const std::shared_ptr<WIDGET> parent = root;
 	s_btns.clear();
@@ -2996,6 +2997,10 @@ void buildScreen()
 		if (s_def.parts.empty()) { setStatus("Nothing to centre yet.", true); return; }
 		if (modcompbody::centerDef(s_def, true)) { s_dirty = true; setStatus("Centred on its base (height reset)."); play("mfclick_move.ogg"); }
 		else { setStatus("Already centred."); }
+	});
+	// (Wunsch 07.12. 13:56 "alle waffen in der Hull forge zu modifizieren ... Modell unabhaengig von der waffenart"): Waffen-Werkstatt
+	addBtn0(parent, CEN_X - 64, CEN_Y, 60, CEN_H, -1, "Weapons", "Weapon Forge: give a weapon the look of another weapon (e.g. a rocket battery that fires lasers) and set the number of beams", []() {
+		if (s_screen) { modweapforge::open(s_screen, s_menu); play("mfclick_move.ogg"); }
 	});
 	addBtn0(parent, 6, 317, 75, 18, FI_SCROLL_UP, "Up", "Scroll up", []() { s_listScroll = std::max(0, s_listScroll - 3); });
 	addBtn0(parent, 85, 317, 75, 18, FI_SCROLL_DOWN, "Down", "Scroll down", []() { s_listScroll = std::min(maxListScroll(), s_listScroll + 3); });
@@ -3606,6 +3611,7 @@ bool open(bool inMenu)
 void close()
 {
 	if (!s_open) { return; }
+	modweapforge::close();   // (07.12.)
 	s_open = false;
 	if (s_screen)
 	{
@@ -3633,6 +3639,7 @@ void tick()
 		if (selectedPlayer < MAX_PLAYERS) { modcompbody::refreshAvailability(selectedPlayer); }
 	}
 	if (!s_open || !s_root) { return; }
+	if (modweapforge::isOpen()) { modweapforge::tick(); return; }   // (07.12.) Waffen-Werkstatt liegt darueber: Ansicht und Tasten ruhen
 	if (static_cast<int>(screenWidth) != s_lastW || static_cast<int>(screenHeight) != s_lastH) { layout(); s_texts.clear(); }
 	if (modcompbody::catalog().size() != s_catSize) { rebuildSources(); }
 	if (s_autoRot) { s_yaw = std::fmod(s_yaw + 0.35f, 360.f); }
@@ -3685,6 +3692,7 @@ void tick()
 
 void shutdown()
 {
+	modweapforge::shutdown();   // (07.12.)
 	s_open = false;
 	if (s_screen)
 	{

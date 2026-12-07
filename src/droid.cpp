@@ -2648,7 +2648,8 @@ bool calcDroidMuzzleBaseLocation(const DROID *psDroid, Vector3i *muzzle, int wea
 /**
  * calculate muzzle tip location in 3d world
  */
-bool calcDroidMuzzleLocation(const DROID *psDroid, Vector3i *muzzle, int weapon_slot)
+/// MOD (07.12.): gemeinsamer Kern - visual: Modelle der Waffen-Variante und Muendung connOverride (nur Anzeige, ohne syncDebug)
+static bool modCalcMuzzle(const DROID *psDroid, Vector3i *muzzle, int weapon_slot, bool visual, int connOverride)
 {
 	const iIMDBaseShape *psBodyImd = BODY_IMD(psDroid, psDroid->player);
 
@@ -2669,8 +2670,9 @@ bool calcDroidMuzzleLocation(const DROID *psDroid, Vector3i *muzzle, int weapon_
 
 		if (psDroid->asWeaps[weapon_slot].nStat)
 		{
-			psMountImd = WEAPON_MOUNT_IMD(psDroid, weapon_slot);
-			psWeaponImd = WEAPON_IMD(psDroid, weapon_slot);
+			// MOD (07.12.): Waffen-Variante - Muendungen ihres Modells (im Netzspiel die der Waffe selbst: Spielzustand gleich auf allen Rechnern)
+			psMountImd = visual ? modweapvar::mountImd(psDroid, weapon_slot) : modweapvar::mountImdSync(psDroid, weapon_slot);
+			psWeaponImd = visual ? modweapvar::gunImd(psDroid, weapon_slot) : modweapvar::gunImdSync(psDroid, weapon_slot);
 		}
 
 		Affine3F af;
@@ -2725,6 +2727,7 @@ bool calcDroidMuzzleLocation(const DROID *psDroid, Vector3i *muzzle, int weapon_
 				// shoot first, draw later - substract one shot to get correct results
 				connector_num = (psDroid->asWeaps[weapon_slot].shotsFired - 1) % (psWeaponImd->connectors.size());
 			}
+			if (visual && connOverride >= 0) { connector_num = static_cast<unsigned>(connOverride) % static_cast<unsigned>(psWeaponImd->connectors.size()); }
 
 			barrel = Vector3i(psWeaponImd->connectors[connector_num].x,
 							  -psWeaponImd->connectors[connector_num].z,
@@ -2736,7 +2739,7 @@ bool calcDroidMuzzleLocation(const DROID *psDroid, Vector3i *muzzle, int weapon_
 		muzzle->z = -muzzle->z;
 		sprintf(debugStr + debugLen, ",muzzle=(%d,%d,%d)", muzzle->x, muzzle->y, muzzle->z);
 
-		syncDebug("%s", debugStr);
+		if (!visual) { syncDebug("%s", debugStr); }
 	}
 	else
 	{
@@ -2746,6 +2749,25 @@ bool calcDroidMuzzleLocation(const DROID *psDroid, Vector3i *muzzle, int weapon_
 	CHECK_DROID(psDroid);
 
 	return true;
+}
+
+bool calcDroidMuzzleLocation(const DROID *psDroid, Vector3i *muzzle, int weapon_slot)
+{
+	return modCalcMuzzle(psDroid, muzzle, weapon_slot, false, -1);
+}
+
+/// MOD (07.12.): Muendung connector des gezeichneten Modells (Waffen-Variante) - nur fuer die Anzeige (mehrere Strahlen)
+bool modCalcDroidMuzzleVisual(const DROID *psDroid, Vector3i *muzzle, int weapon_slot, int connector)
+{
+	return modCalcMuzzle(psDroid, muzzle, weapon_slot, true, connector);
+}
+
+/// MOD (07.12.): Zahl der Muendungen des gezeichneten Waffen-Modells
+int modDroidMuzzleCount(const DROID *psDroid, int weapon_slot)
+{
+	if (psDroid == nullptr || weapon_slot < 0 || weapon_slot >= psDroid->numWeaps || psDroid->asWeaps[weapon_slot].nStat == 0) { return 0; }
+	const iIMDBaseShape *g = modweapvar::gunImd(psDroid, weapon_slot);
+	return g != nullptr ? static_cast<int>(g->connectors.size()) : 0;
 }
 
 struct rankMap

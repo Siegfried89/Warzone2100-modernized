@@ -214,7 +214,7 @@ enum  				  // Reticule button indecies.
 /* maximum array sizes */
 #define	MAXSTRUCTURES	65535	//bumped up from 80.  NOTE: was used for max # in build menus.
 #define	MAXRESEARCH		65535	//was 80 topic displayed   "           "
-#define	MAXCOMPONENT	200
+#define	MAXCOMPONENT	1024   // MOD (07.12.): 200 reichte mit allen Mod-Waffen und den Waffen-Varianten nicht sicher
 #define	MAXEXTRASYS		80
 
 enum INTMODE
