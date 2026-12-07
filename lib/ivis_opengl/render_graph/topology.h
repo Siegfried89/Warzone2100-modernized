@@ -69,8 +69,6 @@ struct RenderFeatures
 		SmaaIntermediate   = 1u << 6,
 		/// Downsample generate AO into the blur target when blur is coarser.
 		SSAODownsample     = 1u << 7,
-		/// Downsample generated SSR into the blur target when blur is coarser.
-		SSRDownsample      = 1u << 8,
 		/// Scene color is HDR, so a tonemap pass converts it to display range.
 		HdrScene           = 1u << 9,
 	};

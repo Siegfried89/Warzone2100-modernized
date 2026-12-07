@@ -19,14 +19,14 @@
 	Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
 /** @file scene_prepass.cpp
- * Scene prepass for SSAO, SSR, deferred fog, and forward transparents:
- * depth + view-space normals when needed (ex: SSAO, SSR), depth alone otherwise.
+ * Scene prepass for SSAO, the planar reflection compose, deferred fog, and forward transparents:
+ * depth + view-space normals when needed (ex: SSAO, reflection), depth alone otherwise.
  */
 
 #include "scene_prepass.h"
 
 #include "display3d_render_graph.h"
-#include "ssr.h"
+#include "planar_reflection.h"
 #include "terrain.h"
 
 #include "lib/ivis_opengl/piedraw.h"
@@ -41,7 +41,7 @@ void recordScenePrepass(const gfx_api::RenderPassContext& passCtx)
 	const auto& fc = pie_GetInGame3DFrameContext();
 	const Vector3f cameraPos{fc.cameraPos.x, fc.cameraPos.y, fc.cameraPos.z};
 
-	// The blueprint attaches the normals color target only when an enabled post-effect needs it (PrepassNeed::Normals, i.e. SSAO / SSR).
+	// The blueprint attaches the normals color target only when an enabled post-effect needs it (PrepassNeed::Normals, i.e. SSAO / reflection).
 	// Follow the pass's actual attachments rather than re-deriving the config, so record and blueprint can never disagree:
 	// with no color attachment bound, rasterize depth alone through the depth-only PSOs (empty fragment stage, no normals
 	// bandwidth - many GPUs rasterize depth-only at increased rate).
@@ -50,9 +50,9 @@ void recordScenePrepass(const gfx_api::RenderPassContext& passCtx)
 	if (writesNormals)
 	{
 		drawTerrainDepthNormalPrepass(fc.perspectiveViewMatrix, fc.viewMatrix);
-		// MOD (01.12.): SSR laeuft bei Naesse auch fuer die Pfuetzen allein - das Wasser spiegelt nur, wenn es selbst SSR haben soll
-		const bool writeSsrWaterNormals = gfx_api::context::get().storedSceneEffectSurfaces().ssr && ssr::waterReflections();
-		drawWaterDepthNormalPrepass(fc.perspectiveMatrix, fc.viewMatrix, writeSsrWaterNormals);
+		// MOD (01.12./07.12.): die Spiegelkarte laeuft bei Naesse auch fuer die Pfuetzen allein - das Wasser spiegelt nur, wenn es selbst spiegeln soll
+		const bool writeWaterReflector = gfx_api::context::get().storedSceneEffectSurfaces().reflection && reflection::waterReflections();
+		drawWaterDepthNormalPrepass(fc.perspectiveMatrix, fc.viewMatrix, writeWaterReflector);
 	}
 	else
 	{

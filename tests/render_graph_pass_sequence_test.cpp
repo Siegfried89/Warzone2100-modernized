@@ -86,11 +86,8 @@ static const char* passIdName(PassId id)
 	case PassId::SSAOBlurH: return "SSAOBlurH";
 	case PassId::SSAOBlurV: return "SSAOBlurV";
 	case PassId::SSAOCompose: return "SSAOCompose";
-	case PassId::SSRGenerate: return "SSRGenerate";
-	case PassId::SSRDownsample: return "SSRDownsample";
-	case PassId::SSRBlurH: return "SSRBlurH";
-	case PassId::SSRBlurV: return "SSRBlurV";
-	case PassId::SSRCompose: return "SSRCompose";
+	case PassId::PlanarReflection: return "PlanarReflection";
+	case PassId::ReflectionCompose: return "ReflectionCompose";
 	case PassId::FogApply: return "FogApply";
 	case PassId::RangeRingSdfSensor: return "RangeRingSdfSensor";
 	case PassId::RangeRingSdfWeapon: return "RangeRingSdfWeapon";
@@ -375,31 +372,21 @@ int main()
 
 	{
 		RenderTopologySnapshot snapshot = inGameBase();
-		snapshot.sceneEffects.ssr = true;
-		expectInGame("ssr", snapshot, {
+		snapshot.sceneEffects.reflection = true;
+		expectInGame("reflection", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
-			PassId::SSRGenerate, PassId::SSRBlurH, PassId::SSRBlurV, PassId::SSRCompose,
+			PassId::PlanarReflection, PassId::ReflectionCompose,
 			PassId::SceneTransparent, PassId::SceneBlit});
 	}
 
 	{
 		RenderTopologySnapshot snapshot = inGameBase();
-		snapshot.sceneEffects.ssr = true;
-		snapshot.features |= RenderFeatures::SSRDownsample;
-		expectInGame("ssr-downsample", snapshot, {
-			PassId::ScenePrepass, PassId::ScenePass,
-			PassId::SSRGenerate, PassId::SSRDownsample, PassId::SSRBlurH, PassId::SSRBlurV,
-			PassId::SSRCompose, PassId::SceneTransparent, PassId::SceneBlit});
-	}
-
-	{
-		RenderTopologySnapshot snapshot = inGameBase();
 		snapshot.sceneEffects.ssao = true;
-		snapshot.sceneEffects.ssr = true;
-		expectInGame("ssao-ssr", snapshot, {
+		snapshot.sceneEffects.reflection = true;
+		expectInGame("ssao-reflection", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
 			PassId::SSAOGenerate, PassId::SSAOBlurH, PassId::SSAOBlurV, PassId::SSAOCompose,
-			PassId::SSRGenerate, PassId::SSRBlurH, PassId::SSRBlurV, PassId::SSRCompose,
+			PassId::PlanarReflection, PassId::ReflectionCompose,
 			PassId::SceneTransparent, PassId::SceneBlit});
 	}
 
@@ -419,16 +406,15 @@ int main()
 	{
 		RenderTopologySnapshot snapshot = inGameBase();
 		snapshot.sceneEffects.ssao = true;
-		snapshot.sceneEffects.ssr = true;
+		snapshot.sceneEffects.reflection = true;
 		snapshot.sceneEffects.fog = true;
 		snapshot.sceneEffects.rangeRings = true;
-		snapshot.features |= RenderFeatures::SSAODownsample | RenderFeatures::SSRDownsample;
+		snapshot.features |= RenderFeatures::SSAODownsample;
 		expectInGame("all-scene-effects-downsampled", snapshot, {
 			PassId::ScenePrepass, PassId::ScenePass,
 			PassId::SSAOGenerate, PassId::SSAODownsample, PassId::SSAOBlurH, PassId::SSAOBlurV,
 			PassId::SSAOCompose,
-			PassId::SSRGenerate, PassId::SSRDownsample, PassId::SSRBlurH, PassId::SSRBlurV,
-			PassId::SSRCompose, PassId::FogApply,
+			PassId::PlanarReflection, PassId::ReflectionCompose, PassId::FogApply,
 			PassId::RangeRingSdfSensor, PassId::RangeRingSdfWeapon, PassId::RangeRingSdfMin,
 			PassId::RangeRingComposite, PassId::SceneTransparent, PassId::SceneBlit});
 	}

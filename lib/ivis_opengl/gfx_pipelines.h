@@ -1040,81 +1040,42 @@ namespace gfx_api
 		texture_description<2, sampler_type::bilinear, kSampler_prepassNormals, pixel_format_target::texture_2d>  // prepassNormals
 	>, SHADER_SCENE_COMPOSE_SSAO>;
 
+	/// MOD (07.12., Supreme-Commander-Wasser): setzt die Spiegelkarte (gespiegelte Szene) auf Wasser und Pfuetzen
 	template<>
-	struct constant_buffer_type<SHADER_SSR_GENERATE>
+	struct constant_buffer_type<SHADER_SCENE_COMPOSE_REFLECTION>
 	{
 		glm::mat4 invProjectionMatrix;
 		glm::mat4 projectionMatrix;
 		glm::mat4 viewToSkyLocal;
-		glm::vec4 params;
-		glm::vec4 generatePixelUV; // xy = 1 / used viewport of this pass (not alloc size)
-		glm::vec4 prepassUvScaleClamp;
 		glm::vec4 sceneUvScaleClamp;
-		glm::vec4 skyFogColor;
-		float stepCount;
-		float skyboxAvailable = 0.f;
-		glm::vec2 projZCoeffs{}; // x = P[2][2], y = P[3][2]; see wzGetViewZ
-		/// 1 when linear lighting is on
-		float linearLighting = 0.f;
-		float padding0 = 0.f;
-		float padding1 = 0.f;
-		float padding2 = 0.f;
-	};
-
-	using SSRGeneratePSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
-	std::tuple<constant_buffer_type<SHADER_SSR_GENERATE>>,
-	std::tuple<
-		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
-			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>>
-	>,
-	std::tuple<
-		texture_description<0, sampler_type::nearest_clamped, kSampler_depthTexture, pixel_format_target::texture_2d>,
-		texture_description<1, sampler_type::nearest_clamped, kSampler_normalsTexture, pixel_format_target::texture_2d>,
-		texture_description<2, sampler_type::bilinear, kSampler_sceneTexture, pixel_format_target::texture_2d>,
-		texture_description<3, sampler_type::bilinear_repeat, kSampler_skyboxTexture, pixel_format_target::texture_2d>
-	>, SHADER_SSR_GENERATE>;
-
-	template<>
-	struct constant_buffer_type<SHADER_SSR_BLUR> : DepthAwareBlurConstants {};
-
-	using SSRBlurPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
-	std::tuple<constant_buffer_type<SHADER_SSR_BLUR>>,
-	std::tuple<
-		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
-			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>>
-	>,
-	std::tuple<
-		texture_description<0, sampler_type::nearest_clamped, kSampler_ssrTexture, pixel_format_target::texture_2d>, // premul SSR
-		texture_description<1, sampler_type::nearest_clamped, kSampler_depthTexture, pixel_format_target::texture_2d>  // depth
-	>, SHADER_SSR_BLUR>;
-
-	template<>
-	struct constant_buffer_type<SHADER_SCENE_COMPOSE_SSR>
-	{
-		glm::mat4 invProjectionMatrix;
-		glm::vec4 sceneUvScaleClamp;
-		glm::vec4 ssrUvScaleClamp;
+		glm::vec4 reflUvScaleClamp;
 		glm::vec4 normalsUvScaleClamp;
 		glm::vec4 depthUvScaleClamp;
+		glm::vec4 reflDepthUvScaleClamp;
+		glm::vec4 upView;        // xyz = Welt-Oben im Blickraum
+		glm::vec4 worldYRow;     // Welthoehe = dot(xyz, Blickposition) + w
+		glm::vec4 skyFogColor;   // rgb, a = Nebel an
+		glm::vec4 params;        // x = Spiegelebene (Welthoehe), y = Verzerrung (Welteinheiten)
 		float intensity;
 		float F0;
-		/// 1 when linear lighting is on
 		float linearLighting = 0.f;
-		float padding1 = 0.f;
+		float skyboxAvailable = 0.f;
 	};
 
-	using SceneComposeSSRPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
-	std::tuple<constant_buffer_type<SHADER_SCENE_COMPOSE_SSR>>,
+	using SceneComposeReflectionPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,
+	std::tuple<constant_buffer_type<SHADER_SCENE_COMPOSE_REFLECTION>>,
 	std::tuple<
 		vertex_buffer_description<2 * sizeof(gfxFloat), gfx_api::vertex_attribute_input_rate::vertex,
 			vertex_attribute_description<position, gfx_api::vertex_attribute_type::float2, 0>>
 	>,
 	std::tuple<
 		texture_description<0, sampler_type::bilinear, kSampler_sceneTexture, pixel_format_target::texture_2d>,
-		texture_description<1, sampler_type::bilinear, kSampler_ssrTexture, pixel_format_target::texture_2d>,
+		texture_description<1, sampler_type::bilinear, kSampler_reflectionTexture, pixel_format_target::texture_2d>,
 		texture_description<2, sampler_type::nearest_clamped, kSampler_prepassNormals, pixel_format_target::texture_2d>,
-		texture_description<3, sampler_type::nearest_clamped, kSampler_prepassDepth, pixel_format_target::texture_2d>
-	>, SHADER_SCENE_COMPOSE_SSR>;
+		texture_description<3, sampler_type::nearest_clamped, kSampler_prepassDepth, pixel_format_target::texture_2d>,
+		texture_description<4, sampler_type::nearest_clamped, kSampler_reflectionDepth, pixel_format_target::texture_2d>,
+		texture_description<5, sampler_type::bilinear_repeat, kSampler_skyboxTexture, pixel_format_target::texture_2d>
+	>, SHADER_SCENE_COMPOSE_REFLECTION>;
 
 	template<>
 	struct constant_buffer_type<SHADER_SCENE_FOG>

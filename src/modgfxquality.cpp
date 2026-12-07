@@ -61,7 +61,9 @@ const EffectLevel EFFECT_LEVELS[] = {
 	{ BLOOM_MODE::HIGH, true, true, true, SSAO_MODE::NORMAL },
 };
 
-const SSR_MODE WATER_LEVELS[] = { SSR_MODE::OFF, SSR_MODE::NORMAL, SSR_MODE::HIGH };
+// MOD (07.12.): die Spiegelkarte (Supreme-Commander-Wasser) gehoert zum Grundbild - keine Stufe ohne Spiegelung mehr:
+// Niedrig = halbe Aufloesung nur Gelaende, Mittel = halbe Aufloesung mit Einheiten/Gebaeuden, Hoch = volle Aufloesung
+const SSR_MODE WATER_LEVELS[] = { SSR_MODE::LOW, SSR_MODE::NORMAL, SSR_MODE::HIGH };
 
 const SMAA_MODE AA_LEVELS[] = { SMAA_MODE::OFF, SMAA_MODE::LOW, SMAA_MODE::MEDIUM, SMAA_MODE::HIGH, SMAA_MODE::ULTRA };
 
@@ -158,7 +160,7 @@ const char *levelName(Category c, int level)
 {
 	static const char *const LOW_TO_HIGH[] = { "Niedrig", "Mittel", "Hoch", "Ultra" };
 	static const char *const OFF_TO_ULTRA[] = { "Aus", "Niedrig", "Mittel", "Hoch", "Ultra" };
-	static const char *const WATER[] = { "Aus", "Niedrig", "Hoch" };
+	static const char *const WATER[] = { "Niedrig", "Mittel", "Hoch" };
 	static const char *const TEXTURES[] = { "Niedrig", "Mittel", "Hoch" };
 	level = clampLevel(c, level);
 	switch (c)

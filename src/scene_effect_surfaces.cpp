@@ -19,7 +19,7 @@
 	Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
 /** @file scene_effect_surfaces.cpp
- * Commit current SSAO/SSR/fog/range-ring settings into the gfx pipeline-surface catalog.
+ * Commit current SSAO/reflection/fog/range-ring settings into the gfx pipeline-surface catalog.
  */
 
 #include "scene_effect_surfaces.h"
@@ -27,7 +27,7 @@
 #include "bloom_pass.h"
 #include "display3d.h"
 #include "ssao.h"
-#include "ssr.h"
+#include "planar_reflection.h"
 
 #include "lib/framework/frame.h"
 #include "lib/ivis_opengl/gfx_api.h"
@@ -36,12 +36,12 @@
 bool applySceneEffectSurfaces()
 {
 	const ssao::SsaoSettings ssaoSettings = ssao::activeSettings();
-	const ssr::SsrSettings ssrSettings = ssr::activeSettings();
+	const reflection::ReflectionSettings reflSettings = reflection::activeSettings();
 	gfx_api::SceneEffectSurfaces cfg;
 	cfg.ssao = ssaoSettings.enabled;
 	cfg.ssaoResolution = {ssaoSettings.generateDivisor, ssaoSettings.blurDivisor};
-	cfg.ssr = ssrSettings.enabled;
-	cfg.ssrResolution = {ssrSettings.generateDivisor, ssrSettings.blurDivisor};
+	cfg.reflection = reflSettings.enabled;
+	cfg.reflectionResolution = {reflSettings.divisor, reflSettings.divisor};
 	cfg.fog = pie_GetFogEnabled();
 	// MOD (21.11.): Ring-Flaechen immer bereithalten - die leuchtenden Reichweiten beim Platzieren von Stromnetz-Gebaeuden erscheinen auch,
 	// wenn die Reichweitenringe der Einheiten aus sind (ohne Ringe faellt der Durchgang je Bild weg, siehe render_topology_game.cpp)
@@ -50,8 +50,8 @@ bool applySceneEffectSurfaces()
 	pie_SetAdditiveCoreBoost(bloom_pass::additiveCoreBoost());
 	if (!gfx_api::context::get().setSceneEffectSurfaces(cfg))
 	{
-		debug(LOG_ERROR, "Failed to sync pipeline surfaces after scene-effect config change (ssao=%d ssr=%d fog=%d rangeRings=%d)",
-			static_cast<int>(cfg.ssao), static_cast<int>(cfg.ssr),
+		debug(LOG_ERROR, "Failed to sync pipeline surfaces after scene-effect config change (ssao=%d reflection=%d fog=%d rangeRings=%d)",
+			static_cast<int>(cfg.ssao), static_cast<int>(cfg.reflection),
 			static_cast<int>(cfg.fog), static_cast<int>(cfg.rangeRings));
 		return false;
 	}
