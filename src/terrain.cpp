@@ -121,8 +121,13 @@ struct Sector
 	int terrainAndDecalIndexSize = 0;   ///< The size of our terrain+decal indices
 	int patchIndexOffset = 0; ///< The point in the patch index VBO where our patches start (HardwareTess strategy)
 	int patchIndexSize = 0;   ///< The size of our patch indices (HardwareTess strategy)
-	bool draw;               ///< Do we draw this sector this frame?
+	bool draw;               ///< Do we draw this sector this frame? (distance only - shadow passes use this: casters outside the view still throw shadows into it)
 	bool dirty;              ///< Do we need to update the geometry for this sector?
+	// MOD (Nutzer 07.12. 00:57, Supreme-Commander-Studie "nur der sichtbare Ausschnitt geht an die GPU"): echtes Frustum Culling fuer die
+	// Durchgaenge aus Sicht der Kamera (Gelaende, Wasser, Vorpaesse) - Hoehenbereich des Sektors als Huellquader gegen den Sichtkegel
+	bool inView = true;
+	bool boundsValid = false;
+	float hMin = 0.f, hMax = 0.f;
 };
 
 // VBO for gfx_api::TerrainDepth / TerrainDepthPrepass (must match TerrainGeometryVertex layout).
@@ -2159,8 +2164,65 @@ static void updateLightMap(WorldMapState& mapState, const LightMap& lightmap)
 	}
 }
 
+/// Hoehenbereich eines Sektors (Boden und Wasserspiegel)
+static void sectorBounds(WorldMapState& mapState, int sx, int sy)
+{
+	Sector &sec = sectors[sx * ySectors + sy];
+	float lo = 1e9f, hi = -1e9f;
+	for (int j = sy * sectorSize; j <= std::min((sy + 1) * sectorSize, mapState.height - 1); j++)
+	{
+		for (int i = sx * sectorSize; i <= std::min((sx + 1) * sectorSize, mapState.width - 1); i++)
+		{
+			const MAPTILE *t = mapTile(mapState, i, j);
+			lo = std::min({lo, static_cast<float>(t->height), static_cast<float>(t->waterLevel)});
+			hi = std::max({hi, static_cast<float>(t->height), static_cast<float>(t->waterLevel)});
+		}
+	}
+	sec.hMin = lo;
+	sec.hMax = hi;
+	sec.boundsValid = true;
+}
+
+/// Sichtkegel-Test je Sektor fuer die Kamera-Durchgaenge (ein Mal je Matrix, die Vorpaesse und der Farbdurchgang teilen sie)
+static bool s_cullViewValid = false;
+static void cullView(const glm::mat4 &mvp)
+{
+	static glm::mat4 last(0.f);
+	if (s_cullViewValid && mvp == last) { return; }
+	last = mvp;
+	s_cullViewValid = true;
+	glm::vec4 planes[6];
+	for (int k = 0; k < 3; k++)
+	{
+		const glm::vec4 rk(mvp[0][k], mvp[1][k], mvp[2][k], mvp[3][k]);
+		const glm::vec4 r3(mvp[0][3], mvp[1][3], mvp[2][3], mvp[3][3]);
+		planes[k * 2] = r3 + rk;
+		planes[k * 2 + 1] = r3 - rk;
+	}
+	// Spielraum fuer Unterteilung/Verschiebung des gezeichneten Gelaendes und Wellen
+	constexpr float BELOW = 96.f, ABOVE = 160.f, SIDE = 64.f;
+	for (int x = 0; x < xSectors; x++)
+	{
+		for (int y = 0; y < ySectors; y++)
+		{
+			Sector &sec = sectors[x * ySectors + y];
+			if (!sec.draw || !sec.boundsValid) { sec.inView = sec.draw; continue; }
+			const glm::vec3 bmin(static_cast<float>(world_coord(x * sectorSize)) - SIDE, sec.hMin - BELOW, -static_cast<float>(world_coord((y + 1) * sectorSize)) - SIDE);
+			const glm::vec3 bmax(static_cast<float>(world_coord((x + 1) * sectorSize)) + SIDE, sec.hMax + ABOVE, -static_cast<float>(world_coord(y * sectorSize)) + SIDE);
+			bool inside = true;
+			for (const glm::vec4 &pl : planes)
+			{
+				const glm::vec3 pv(pl.x >= 0.f ? bmax.x : bmin.x, pl.y >= 0.f ? bmax.y : bmin.y, pl.z >= 0.f ? bmax.z : bmin.z);
+				if (pl.x * pv.x + pl.y * pv.y + pl.z * pv.z + pl.w < 0.f) { inside = false; break; }
+			}
+			sec.inView = inside;
+		}
+	}
+}
+
 static void cullTerrain(WorldMapState& mapState)
 {
+	s_cullViewValid = false;   // Entfernung/Geometrie neu: Sichtkegel-Test beim naechsten Kamera-Durchgang wiederholen
 	const float maxDistance = static_cast<float>(world_coord(terrainDistance));
 	const float maxDistanceSquared = maxDistance * maxDistance;
 
@@ -2185,7 +2247,9 @@ static void cullTerrain(WorldMapState& mapState)
 				{
 					updateSectorGeometry(mapState, x, y);
 					sectors[x * ySectors + y].dirty = false;
+					sectors[x * ySectors + y].boundsValid = false;
 				}
+				if (!sectors[x * ySectors + y].boundsValid) { sectorBounds(mapState, x, y); }
 			}
 		}
 	}
@@ -2327,6 +2391,7 @@ template<typename PSO>
 
 static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const glm::mat4& ViewMatrix, const glm::mat4 &ModelUVLightmap, const Vector3f &cameraPos, const Vector3f &sunPos, const ShadowCascadesInfo& shadowCascades, gfx_api::abstract_texture* shadowMap, const gfx_api::frame_uniform_block_ref<gfx_api::PointLightsUniforms>& pointLights)
 {
+	cullView(ModelViewProjection);   // MOD (07.12.): nur Sektoren im Sichtkegel
 	if (!terrainDecalVBO || !terrainDecalIndexVBO)
 	{
 		return; // no terrain+decal geometry (empty map)
@@ -2364,7 +2429,7 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 	{
 		for (int y = 0; y < ySectors; y++)
 		{
-			if (sectors[x * ySectors + y].draw)
+			if (sectors[x * ySectors + y].inView)
 			{
 				batchDrawElements<PSO>(
 					sectors[x * ySectors + y].terrainAndDecalIndexSize,
@@ -2380,6 +2445,7 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 template<typename PSO>
 static void drawTerrainCombinedTessImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& ViewMatrix, const glm::mat4 &ModelUVLightmap, const Vector3f &cameraPos, const Vector3f &sunPos, const ShadowCascadesInfo& shadowCascades, gfx_api::abstract_texture* shadowMap, const gfx_api::frame_uniform_block_ref<gfx_api::PointLightsUniforms>& pointLights)
 {
+	cullView(ModelViewProjection);   // MOD (07.12.): nur Sektoren im Sichtkegel
 	if (!terrainDecalVBO || !terrainPatchIndexVBO)
 	{
 		return; // no terrain+decal geometry (empty map)
@@ -2424,7 +2490,7 @@ static void drawTerrainCombinedTessImpl(const glm::mat4 &ModelViewProjection, co
 	{
 		for (int y = 0; y < ySectors; y++)
 		{
-			if (sectors[x * ySectors + y].draw)
+			if (sectors[x * ySectors + y].inView)
 			{
 				batchDrawElements<PSO>(
 					sectors[x * ySectors + y].patchIndexSize,
@@ -2512,6 +2578,7 @@ void drawTerrainDepthOnly(const glm::mat4 &mvp, const glm::mat4 &tessCameraMVP)
 template <typename TessPSO, typename PSO>
 static void drawTerrainScenePrepassImpl(const glm::mat4& modelViewProjection, const glm::mat4& view)
 {
+	cullView(modelViewProjection);   // MOD (07.12.): nur Sektoren im Sichtkegel
 	const glm::mat4& mvp = modelViewProjection;
 
 	// Match the bias the other terrain depth writers apply, so structure baseplates do not
@@ -2540,7 +2607,7 @@ static void drawTerrainScenePrepassImpl(const glm::mat4& modelViewProjection, co
 		{
 			for (int y = 0; y < ySectors; y++)
 			{
-				if (sectors[x * ySectors + y].draw)
+				if (sectors[x * ySectors + y].inView)
 				{
 					batchDrawElements<TessPSO>(
 						sectors[x * ySectors + y].patchIndexSize,
@@ -2575,7 +2642,7 @@ static void drawTerrainScenePrepassImpl(const glm::mat4& modelViewProjection, co
 	{
 		for (int y = 0; y < ySectors; y++)
 		{
-			if (sectors[x * ySectors + y].draw)
+			if (sectors[x * ySectors + y].inView)
 			{
 				batchDrawElements<PSO>(
 					sectors[x * ySectors + y].geometryIndexSize,
@@ -2603,6 +2670,7 @@ void drawTerrainDepthOnlyPrepass(const glm::mat4& modelViewProjection, const glm
 template <typename PSO>
 static void drawWaterScenePrepassImpl(const glm::mat4& projection, const glm::mat4& view)
 {
+	cullView(projection * view);   // MOD (07.12.): nur Sektoren im Sichtkegel
 	if (!waterVBO || !waterIndexVBO)
 	{
 		return;
@@ -2619,7 +2687,7 @@ static void drawWaterScenePrepassImpl(const glm::mat4& projection, const glm::ma
 	{
 		for (int y = 0; y < ySectors; y++)
 		{
-			if (sectors[x * ySectors + y].draw)
+			if (sectors[x * ySectors + y].inView)
 			{
 				batchDrawElements<PSO>(
 					sectors[x * ySectors + y].waterIndexSize,
@@ -2635,6 +2703,7 @@ static void drawWaterScenePrepassImpl(const glm::mat4& projection, const glm::ma
 void drawWaterDepthNormalPrepass(const glm::mat4& projection, const glm::mat4& view,
 	bool writeSsrWaterNormals)
 {
+	cullView(projection * view);   // MOD (07.12.): nur Sektoren im Sichtkegel
 	if (!waterVBO || !waterIndexVBO)
 	{
 		return;
@@ -2658,7 +2727,7 @@ void drawWaterDepthNormalPrepass(const glm::mat4& projection, const glm::mat4& v
 		{
 			for (int y = 0; y < ySectors; y++)
 			{
-				if (sectors[x * ySectors + y].draw)
+				if (sectors[x * ySectors + y].inView)
 				{
 					batchDrawElements<gfx_api::WaterDepthPrepassBump>(
 						sectors[x * ySectors + y].waterIndexSize,
@@ -2719,6 +2788,7 @@ void drawTerrain(const glm::mat4 &mvp, const glm::mat4& viewMatrix, const Vector
 template<typename PSO>
 void drawWaterNormalImpl(const glm::mat4 &ModelViewProjection, const Vector3f &cameraPos, const Vector3f &sunPos)
 {
+	cullView(ModelViewProjection);   // MOD (07.12.): nur Sektoren im Sichtkegel
 	if (!waterIndexVBO)
 	{
 		return; // no water
@@ -2752,7 +2822,7 @@ void drawWaterNormalImpl(const glm::mat4 &ModelViewProjection, const Vector3f &c
 	{
 		for (int y = 0; y < ySectors; y++)
 		{
-			if (sectors[x * ySectors + y].draw)
+			if (sectors[x * ySectors + y].inView)
 			{
 				batchDrawElements<PSO>(
 				                     sectors[x * ySectors + y].waterIndexSize,
@@ -2774,6 +2844,7 @@ void drawWaterNormalImpl(const glm::mat4 &ModelViewProjection, const Vector3f &c
 template<typename PSO>
 void drawWaterHighImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& viewMatrix, const Vector3f &cameraPos, const Vector3f &sunPos, const ShadowCascadesInfo& shadowCascades, gfx_api::abstract_texture* shadowMap, const gfx_api::frame_uniform_block_ref<gfx_api::PointLightsUniforms>& pointLights)
 {
+	cullView(ModelViewProjection);   // MOD (07.12.): nur Sektoren im Sichtkegel
 	if (!waterIndexVBO)
 	{
 		return; // no water
@@ -2810,7 +2881,7 @@ void drawWaterHighImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& vi
 	{
 		for (int y = 0; y < ySectors; y++)
 		{
-			if (sectors[x * ySectors + y].draw)
+			if (sectors[x * ySectors + y].inView)
 			{
 				batchDrawElements<PSO>(
 									 sectors[x * ySectors + y].waterIndexSize,
@@ -2831,6 +2902,7 @@ void drawWaterHighImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& vi
 
 void drawWaterClassic(const glm::mat4 &ModelViewProjection, const glm::mat4 &ModelUVLightmap, const Vector3f &cameraPos, const Vector3f &sunPos)
 {
+	cullView(ModelViewProjection);   // MOD (07.12.): nur Sektoren im Sichtkegel
 	if (!waterIndexVBO)
 	{
 		return; // no water
@@ -2863,7 +2935,7 @@ void drawWaterClassic(const glm::mat4 &ModelViewProjection, const glm::mat4 &Mod
 	{
 		for (int y = 0; y < ySectors; y++)
 		{
-			if (sectors[x * ySectors + y].draw)
+			if (sectors[x * ySectors + y].inView)
 			{
 				batchDrawElements<gfx_api::WaterClassicPSO>(
 									 sectors[x * ySectors + y].waterIndexSize,
