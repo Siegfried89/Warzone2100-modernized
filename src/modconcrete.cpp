@@ -121,6 +121,12 @@ bool wants(const STRUCTURE *psStruct)
 	       || id.startsWith("A0NuclearPlant") || id.startsWith("A0RocketSilo") || id.startsWith("A0Substation");   // (Wunsch 17.11. 21:34) Atomkraftwerk auf Beton mit weich auslaufendem Rand
 }
 
+int firstTile()
+{
+	load();
+	return s_first;
+}
+
 int overrideTexture(WorldMapState &m, int x, int y, bool classic)
 {
 	load();

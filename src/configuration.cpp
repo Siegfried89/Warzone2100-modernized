@@ -34,6 +34,7 @@
 #include "lib/ivis_opengl/pieclip.h"
 #include "lib/ivis_opengl/piestate.h" // for fog
 #include "lib/ivis_opengl/piedef.h" // MOD (06.12.): Leuchtkarten an/aus
+#include "fog_pass.h" // MOD (07.12.): Schaerfentiefe an/aus
 #include "lib/widget/virtualkeyboard.h"
 
 #include "ai.h"
@@ -449,6 +450,7 @@ bool loadConfig()
 	setShakeStatus(iniGetBool("shake", false).value());
 	atmosSetWeatherEnabled(iniGetBool("weather", true).value());
 	pie_SetGlowMapsEnabled(iniGetBool("glowMaps", true).value());   // MOD (06.12.): Leuchtkarten an/aus
+	fog_pass::setDepthOfField(iniGetBool("depthOfField", false).value());   // MOD (Nutzer 07.12. 12:34): Schaerfentiefe, Standard aus
 	war_setOptionsButtonVisibility(iniGetInteger("optionsButtonVisibility", war_getOptionsButtonVisibility()).value());
 	setCameraAccel(iniGetBool("cameraAccel", true).value());
 	war_setSoundEnabled(iniGetBool("sound", true).value());
@@ -847,6 +849,7 @@ bool saveConfig()
 	iniSetInteger("shake", (int)getShakeStatus());		// screenshake
 	iniSetBool("weather", atmosGetWeatherEnabled());
 	iniSetBool("glowMaps", pie_GetGlowMapsEnabled());   // MOD (06.12.)
+	iniSetBool("depthOfField", fog_pass::depthOfFieldEnabled());   // MOD (07.12.)
 	iniSetInteger("optionsButtonVisibility", (int)war_getOptionsButtonVisibility());
 	iniSetInteger("mouseflip", (int)(getInvertMouseStatus()));	// flipmouse
 	iniSetInteger("nomousewarp", (int)getMouseWarp());		// mouse warp

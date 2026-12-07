@@ -36,6 +36,7 @@
 #include "../../scene_effect_surfaces.h"
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/piedef.h"   // MOD (06.12.): Leuchtkarten an/aus
+#include "../../fog_pass.h"   // MOD (07.12.): Schaerfentiefe an/aus
 #include "lib/framework/wzapp.h"
 
 // MARK: -
@@ -242,6 +243,26 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 			},
 			[](const auto &newValue) -> bool {
 				pie_SetGlowMapsEnabled(newValue);
+				return true;
+			}, false
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		// MOD (Nutzer 07.12. 12:34 "kein Fan von steifer Schaerfentiefe ... einzeln abschaltbar, Standard aus")
+		auto optionInfo = OptionInfo("gfx.depthOfField", "Schärfentiefe", "Unschärfe vor und hinter dem Blickpunkt der Kamera.");
+		auto valueChanger = OptionsDropdown<bool>::make(
+			[]() {
+				OptionChoices<bool> result;
+				result.choices = {
+					{ WzString::fromUtf8("Aus"), "", false },
+					{ WzString::fromUtf8("An"), "", true },
+				};
+				result.setCurrentIdxForValue(fog_pass::depthOfFieldEnabled());
+				return result;
+			},
+			[](const auto &newValue) -> bool {
+				fog_pass::setDepthOfField(newValue);
 				return true;
 			}, false
 		);

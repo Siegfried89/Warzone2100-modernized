@@ -31,4 +31,8 @@ namespace fog_pass
 
 void recordApply(const gfx_api::RenderPassContext& passCtx);
 
+/// MOD (Nutzer 07.12. 12:34 "kein Fan von Schaerfentiefe ... optional, einzeln abschaltbar, Standard aus")
+void setDepthOfField(bool enabled);
+bool depthOfFieldEnabled();
+
 } // namespace fog_pass

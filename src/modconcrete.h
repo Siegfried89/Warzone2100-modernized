@@ -20,6 +20,8 @@ int overrideTexture(WorldMapState &m, int x, int y, bool classic);
 
 /// Ist der Ersatzwert eine Randkachel (und nicht der volle Beton)? (Viertel-Fassung: terrain.cpp)
 bool isEdgeTile(int tex);
+/// (07.12.) erste Betonkachel (Kachelnummer) oder -1; Anzahl 47 (voller Beton + 46 Randformen)
+int firstTile();
 
 /// Bekommt dieses Gebaeude Beton?
 bool wants(const STRUCTURE *psStruct);
