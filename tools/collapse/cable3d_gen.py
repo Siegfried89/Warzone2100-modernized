@@ -97,14 +97,15 @@ def lathe(m, rings, sides, vmap, smooth_profile=True, cx=0.0, cy=0.0):
 
 def segment():
     m = Mesh()
-    period = [(0.0, 0.78), (0.1, 0.84), (0.2, 0.95), (0.3, 0.995), (0.5, 1.0), (0.7, 0.995), (0.8, 0.95), (0.9, 0.84)]
+    # (07.12. 00:47 sparsam) 4 Ringe je Rippe, 10 Seiten = 240 Dreiecke je Segment; weiche Normalen runden die Rippen
+    period = [(0.0, 0.8), (0.2, 0.93), (0.5, 1.0), (0.8, 0.93)]
     rings = []
     for k in range(RIBS):
         for t, r in period:
             rings.append((SEG * (k + t) / RIBS, RAD * r, 'cable'))
     rings.append((SEG, RAD * 0.78, 'cable'))
     lo, hi = REG['cable']
-    lathe(m, rings, 16, lambda i, z, g: lo + (hi - lo) * z / SEG)
+    lathe(m, rings, 10, lambda i, z, g: lo + (hi - lo) * z / SEG)
     return m
 
 
