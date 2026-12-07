@@ -85,6 +85,7 @@
 #include "profiling.h"
 
 #include "game_world.h"
+#include "modterrainmacro.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -2128,6 +2129,7 @@ void shutdownTerrain()
 	bedHeightTex = nullptr;
 	bedHeightW = bedHeightH = 0;
 	bedHeightDirty = true;
+	modterrainmacro::reset();
 	terrainBake::shutdown();
 	terrainSurface::clearSurfaceCaches();
 
@@ -2394,12 +2396,14 @@ static void cullTerrain(WorldMapState& mapState)
 					sectors[x * ySectors + y].dirty = false;
 					sectors[x * ySectors + y].boundsValid = false;
 					bedHeightDirty = true;   // MOD (07.12.): Bodenhoehe fuer das Wasser neu
+					modterrainmacro::markDirty(x * sectorSize, y * sectorSize, (x + 1) * sectorSize, (y + 1) * sectorSize);
 				}
 				if (!sectors[x * ySectors + y].boundsValid) { sectorBounds(mapState, x, y); }
 			}
 		}
 	}
 	updateBedHeightTexture(mapState);
+	modterrainmacro::update(mapState);   // MOD (07.12.): Makrokarte (Upper Albedo + Gelaendenormale)
 }
 
 /// Near-camera tessellation level for the Terrain Detail setting
@@ -2458,6 +2462,42 @@ static void drawDepthOnly(const glm::mat4 &ModelViewProjection, const glm::vec4 
 	gfx_api::context::get().unbind_index_buffer(*geometryIndexVBO);
 }
 
+/// MOD (07.12., Frustum Culling auch fuer Schatten): Sektoren ausserhalb der seitlichen Ebenen des Licht-Quaders einer Schattenkaskade
+/// koennen nichts in sie werfen (nur die Seiten - Werfer zwischen Licht und Nahebene bleiben unangetastet)
+static bool s_shadowCull[256 * 256 / 16 + 1];
+static void cullShadowCascade(const glm::mat4 &mvp)
+{
+	glm::vec4 planes[4];
+	for (int k = 0; k < 2; k++)
+	{
+		const glm::vec4 rk(mvp[0][k], mvp[1][k], mvp[2][k], mvp[3][k]);
+		const glm::vec4 r3(mvp[0][3], mvp[1][3], mvp[2][3], mvp[3][3]);
+		planes[k * 2] = r3 + rk;
+		planes[k * 2 + 1] = r3 - rk;
+	}
+	constexpr float BELOW = 96.f, ABOVE = 160.f, SIDE = 64.f;
+	const int n = std::min(xSectors * ySectors, static_cast<int>(sizeof(s_shadowCull)));
+	for (int i = 0; i < n; i++)
+	{
+		const int x = i / ySectors, y = i % ySectors;
+		const Sector &sec = sectors[i];
+		if (!sec.draw || !sec.boundsValid) { s_shadowCull[i] = sec.draw; continue; }
+		const glm::vec3 bmin(static_cast<float>(world_coord(x * sectorSize)) - SIDE, sec.hMin - BELOW, -static_cast<float>(world_coord((y + 1) * sectorSize)) - SIDE);
+		const glm::vec3 bmax(static_cast<float>(world_coord((x + 1) * sectorSize)) + SIDE, sec.hMax + ABOVE, -static_cast<float>(world_coord(y * sectorSize)) + SIDE);
+		bool inside = true;
+		for (const glm::vec4 &pl : planes)
+		{
+			const glm::vec3 pv(pl.x >= 0.f ? bmax.x : bmin.x, pl.y >= 0.f ? bmax.y : bmin.y, pl.z >= 0.f ? bmax.z : bmin.z);
+			if (pl.x * pv.x + pl.y * pv.y + pl.z * pv.z + pl.w < 0.f) { inside = false; break; }
+		}
+		s_shadowCull[i] = inside;
+	}
+}
+static inline bool shadowSectorVisible(int i)
+{
+	return (i < static_cast<int>(sizeof(s_shadowCull))) ? s_shadowCull[i] : sectors[i].draw;
+}
+
 static void drawDepthOnlyForDepthMapTess(const glm::mat4 &ModelViewProjection, const glm::mat4 &tessCameraMVP)
 {
 	if (!terrainDecalVBO || !terrainPatchIndexVBO)
@@ -2473,11 +2513,12 @@ static void drawDepthOnlyForDepthMapTess(const glm::mat4 &ModelViewProjection, c
 	terrainTessParams() });
 	gfx_api::context::get().bind_index_buffer(*terrainPatchIndexVBO, gfx_api::index_type::u32);
 
+	cullShadowCascade(ModelViewProjection);
 	for (int x = 0; x < xSectors; x++)
 	{
 		for (int y = 0; y < ySectors; y++)
 		{
-			if (sectors[x * ySectors + y].draw)
+			if (shadowSectorVisible(x * ySectors + y))
 			{
 				batchDrawElements<gfx_api::TerrainDepthOnlyForDepthMapTess>(
 					sectors[x * ySectors + y].patchIndexSize,
@@ -2503,6 +2544,7 @@ static void drawDepthOnlyForDepthMap(const glm::mat4 &ModelViewProjection, const
 	gfx_api::TerrainDepthOnlyForDepthMap::get().bind_textures(lightmap_texture);
 	gfx_api::TerrainDepthOnlyForDepthMap::get().bind_vertex_buffers(geometryVBO);
 	gfx_api::TerrainDepthOnlyForDepthMap::get().bind_constants({ ModelViewProjection });
+	cullShadowCascade(ModelViewProjection);   // MOD (07.12.)
 	gfx_api::context::get().bind_index_buffer(*geometryIndexVBO, gfx_api::index_type::u32);
 
 //	if (withOffset)
@@ -2516,7 +2558,7 @@ static void drawDepthOnlyForDepthMap(const glm::mat4 &ModelViewProjection, const
 	{
 		for (int y = 0; y < ySectors; y++)
 		{
-			if (sectors[x * ySectors + y].draw)
+			if (shadowSectorVisible(x * ySectors + y))
 			{
 				batchDrawElements<gfx_api::TerrainDepthOnlyForDepthMap>(
 					sectors[x * ySectors + y].geometryIndexSize,
@@ -2549,7 +2591,9 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 		groundTexArr, groundNormalArr, groundSpecularArr, groundHeightArr,
 		decalTexArr, decalNormalArr, decalSpecularArr, decalHeightArr,
 		shadowMap,
-		modwet::texture() ? modwet::texture() : lightmap_texture);   // MOD (01.12.): Pfuetzenkarte
+		modwet::texture() ? modwet::texture() : lightmap_texture,   // MOD (01.12.): Pfuetzenkarte
+		lightmap_texture, lightmap_texture,   // Platzhalter (Bindungen 11/12)
+		modterrainmacro::texture() ? modterrainmacro::texture() : lightmap_texture);   // MOD (07.12.): Makrokarte
 	PSO::get().bind_vertex_buffers(terrainDecalVBO);
 	gfx_api::context::get().bind_index_buffer(*terrainDecalIndexVBO, gfx_api::index_type::u32);
 	glm::mat4 groundScale = glm::mat4(0);
@@ -2566,7 +2610,7 @@ static void drawTerrainCombinedmpl(const glm::mat4 &ModelViewProjection, const g
 		terrainShaderQuality, static_cast<int>(dimension.first), static_cast<int>(dimension.second), 0.f, gfx_api::context::get().getSceneMipLodBias(),
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0,
-		modwet::uniform(), modwet::sky(),
+		modwet::uniform(), modwet::sky(), modterrainmacro::params(),
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::TerrainCombinedUniforms>());
@@ -2603,7 +2647,8 @@ static void drawTerrainCombinedTessImpl(const glm::mat4 &ModelViewProjection, co
 		groundTexArr, groundNormalArr, groundSpecularArr, groundHeightArr,
 		decalTexArr, decalNormalArr, decalSpecularArr, decalHeightArr,
 		shadowMap,
-		terrainBake::heightTexture(), terrainBake::offsetTexture(), terrainBake::normalTexture());
+		terrainBake::heightTexture(), terrainBake::offsetTexture(), terrainBake::normalTexture(),
+		modterrainmacro::texture() ? modterrainmacro::texture() : lightmap_texture);   // MOD (07.12.): Makrokarte
 	PSO::get().bind_vertex_buffers(terrainDecalVBO);
 	gfx_api::context::get().bind_index_buffer(*terrainPatchIndexVBO, gfx_api::index_type::u32);
 	glm::mat4 groundScale = glm::mat4(0);
@@ -2620,7 +2665,7 @@ static void drawTerrainCombinedTessImpl(const glm::mat4 &ModelViewProjection, co
 		terrainShaderQuality, static_cast<int>(dimension.first), static_cast<int>(dimension.second), terrainTessMaxLevel(), gfx_api::context::get().getSceneMipLodBias(),
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0,
-		modwet::uniform(), modwet::sky(),
+		modwet::uniform(), modwet::sky(), modterrainmacro::params(),
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::TerrainCombinedUniforms>());

@@ -24,6 +24,7 @@ layout(set = 2, binding = 8) uniform sampler2DArray decalHeight;
 
 // depth map
 layout(set = 2, binding = 9) uniform sampler2DArrayShadow shadowMap;
+layout(set = 2, binding = 13) uniform sampler2D modMacroTex;   // MOD (07.12.): Makrokarte des Gelaendes
 
 layout(location = 0) in FragData frag;
 layout(location = 10) flat in FragFlatData fragf;
@@ -139,23 +140,25 @@ void modcSetup()
 	float wob = fract(sin(dot(floor(frag.posModelSpace.xz / 96.0), vec2(127.1, 311.7))) * 43758.5453);
 	modcSide = steep > 0.35 + 0.3 * wob;
 }
-// (06.12., C&C3 "Makro-Textur"): grossflaechige, weiche Helligkeits- und Farbschwankung ueber viele Kacheln - bricht das Kachelmuster
-float modcHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float modcNoise(vec2 p)
+// MOD (07.12., Supreme-Commander-Studie "Upper Albedo" + Gelaendenormale): je Karte gebackene Makrokarte (src/modterrainmacro.cpp),
+// bikubisch gelesen (B-Spline aus vier bilinearen Abtastungen). R = Helligkeit (0,5 = 1), G = kuehl/feucht .. warm/trocken,
+// B/A = Normale x/z der geglaetteten Gelaendehoehe. Ersetzt das fruehere prozedurale Rauschen.
+vec4 modmSample(vec2 uv)
 {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(modcHash(i), modcHash(i + vec2(1.0, 0.0)), f.x), mix(modcHash(i + vec2(0.0, 1.0)), modcHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-vec3 modcMacro(vec3 c, vec3 wp)
-{
-	vec2 p = wp.xz / 1800.0;
-	float v = modcNoise(p) * 0.6 + modcNoise(p * 2.7 + vec2(5.2, 1.3)) * 0.4;   // 0..1
-	float h = modcNoise(p * 0.7 + vec2(13.1, 7.7));
-	c *= 0.93 + 0.14 * v;                                       // +-7 % Helligkeit
-	c *= mix(vec3(0.985, 1.0, 1.02), vec3(1.02, 1.0, 0.98), h);  // leicht kuehler oder waermer
-	return c;
+	vec2 texSize = vec2(textureSize(modMacroTex, 0));
+	vec2 st = uv * texSize - 0.5;
+	vec2 i = floor(st);
+	vec2 f = st - i;
+	vec2 f2 = f * f, f3 = f2 * f;
+	vec2 wm1 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+	vec2 w0 = (3.0 * f3 - 6.0 * f2 + 4.0) / 6.0;
+	vec2 w1 = (-3.0 * f3 + 3.0 * f2 + 3.0 * f + 1.0) / 6.0;
+	vec2 w2 = f3 / 6.0;
+	vec2 g0 = wm1 + w0, g1 = w1 + w2;
+	vec2 p0 = (i - 1.0 + w0 / g0 + 0.5) / texSize;
+	vec2 p1 = (i + 1.0 + w2 / g1 + 0.5) / texSize;
+	return g0.y * (g0.x * textureLod(modMacroTex, p0, 0.0) + g1.x * textureLod(modMacroTex, vec2(p1.x, p0.y), 0.0))
+	     + g1.y * (g0.x * textureLod(modMacroTex, vec2(p0.x, p1.y), 0.0) + g1.x * textureLod(modMacroTex, p1, 0.0));
 }
 
 vec3 getGroundUv(int i) {
@@ -334,8 +337,23 @@ vec4 main_bumpMapping() {
 	}
 	// Every lighting term below assumes unit length - but a weighted sum of unit normals is shorter than unit when they disagree (so normalize)
 	bump.N = normalize(bump.N);
-	bump.color.rgb = modcMacro(bump.color.rgb, frag.posModelSpace);   // MOD (06.12.): grossflaechige Variation
-	return doBumpMapping(bump, frag.groundLightDir, frag.groundHalfVec);
+	vec3 modLight = frag.groundLightDir, modHalf = frag.groundHalfVec;
+	if (modMacro.z > 0.5)
+	{
+		vec4 m = modmSample(vec2(frag.posModelSpace.x, -frag.posModelSpace.z) / 128.0 * modMacro.xy);
+		bump.color.rgb *= m.r * 2.0 * mix(vec3(0.965, 1.0, 1.035), vec3(1.035, 1.0, 0.965), m.g);
+		// geglaettete Gelaendenormale statt der Eckennormale des Netzes (an Klippen bleibt die scharfe Netznormale)
+		vec2 nxz = m.ba * 2.0 - 1.0;
+		vec3 nMacro = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));
+		vec3 nMesh = transpose(ModelTangentMatrix)[2];
+		vec3 nG = normalize(mix(nMesh, nMacro, smoothstep(0.45, 0.8, min(nMacro.y, nMesh.y))));
+		vec3 tangent = normalize(cross(nG, vec3(1.0, 0.0, 0.0)));
+		vec3 bitangent = cross(nG, tangent);
+		mat3 tbn = transpose(mat3(tangent, bitangent, nG));
+		modLight = tbn * sunPos.xyz;
+		modHalf = modLight + tbn * normalize(cameraPos.xyz - frag.posModelSpace);
+	}
+	return doBumpMapping(bump, modLight, modHalf);
 }
 
 // MOD (Wunsch 16.11.): Terrain etwas heller (im Anzeige-Farbraum). (Nutzer 06.12. 23:45 "Aus den Bodentexturen Saettigung rausnehmen und
