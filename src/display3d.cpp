@@ -138,6 +138,7 @@
 #include "modcrates.h"
 #include "modshield.h"
 #include "modcable3d.h"
+#include "modragdoll.h"   // MOD (Punkt 8)
 #include "modshockwave.h"
 #include "modapc.h"
 #include "transporter.h"
@@ -1648,6 +1649,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	modguard::run("modshield", [&] { modshield::draw3D(viewMatrix); });   // MOD (18.11.): Schildkuppeln, Einschlag-Aufblitzen
 	// MOD (06.12. 23:04 "richtige 3D-Modelle"): Stromkabel der Zaunkaesten und Ladekabel der Cyborgs als 3D-Kabel mit Seilphysik
 	modguard::run("modcable3d", [&] { modfencepower::reportCables(); modcybpower::reportCables(); modcable3d::draw(viewMatrix); });
+	modguard::run("modragdoll", [&] { modragdoll::draw(viewMatrix); });   // MOD (Punkt 8): umgeworfene/weggeschleuderte Infanterie und Cyborgs
 	modguard::run("modshockwave", [&] { modshockwave::draw3D(viewMatrix); });   // MOD (22.11. 21:19): Druckwelle grosser Oel-/Munitionsexplosionen
 	modguard::run("modtracks", [&] { modtracks::draw3D(viewMatrix); });   // MOD (18.11.): Fahrspuren
 	modguard::run("modrocket", [&] { modrocket::draw3D(viewMatrix); });   // MOD (17.11. 20:56): Raketen im Silo, Countdown-Dampf, Start   // MOD (17.11. 20:44): warmweisse Nachtlichter an Masten, Kraenen, Tuermen, Gebaeuden

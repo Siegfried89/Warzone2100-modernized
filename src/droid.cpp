@@ -104,6 +104,7 @@
 #include "campaigninfo.h"
 #include "perfcounters.h"
 #include "modextparts.h"   // MOD (07.12. E11)
+#include "modragdoll.h"    // MOD (Punkt 8)
 
 #define DEFAULT_RECOIL_TIME	(GAME_TICKS_PER_SEC/4)
 #define	DROID_DAMAGE_SPREAD	(16 - rand()%32)
@@ -448,8 +449,11 @@ int32_t droidDamage(GameWorld& world, DROID *psDroid, PROJECTILE *psProjectile, 
 			scoreUpdateVar(WD_UNITS_KILLED);
 		}
 
+		// MOD (Punkt 8): Infanterie/Cyborgs fallen als Koerper (umgeworfen/weggeschleudert) - Richtung und Wucht des Treffers merken
+		modragdoll::noteKill(psDroid, damage, psProjectile, weaponSubClass, weaponClass);
 		// Do we have a dying animation?
-		if (psDroid->sDisplay.imd->displayModel()->objanimpie[ANIM_EVENT_DYING] && psDroid->animationEvent != ANIM_EVENT_DYING)
+		if (psDroid->sDisplay.imd->displayModel()->objanimpie[ANIM_EVENT_DYING] && psDroid->animationEvent != ANIM_EVENT_DYING
+		    && !modragdoll::wants(psDroid, weaponClass))
 		{
 			bool useDeathAnimation = true;
 			//Babas should not burst into flames from non-heat weapons
@@ -757,6 +761,12 @@ static void removeDroidFX(DROID *psDel, unsigned impactTime)
 	Vector3f velocity(iSinR(psDel->rot.direction, move), 0.f, iCosR(psDel->rot.direction, move));
 	velocity *= DROID_EXPLOSION_VELOCITY_FACTOR;
 
+	// MOD (Punkt 8): Infanterie und Cyborgs fallen als Koerper (modragdoll) statt in Einzelteile zu zerplatzen bzw. zu explodieren
+	if (psDel->animationEvent != ANIM_EVENT_DYING && (psDel->droidType == DROID_PERSON || psDel->isCyborg()) && modragdoll::spawn(psDel, velocity))
+	{
+		audio_PlayStaticTrack(psDel->pos.x, psDel->pos.y, ID_SOUND_BARB_SQUISH);
+		return;
+	}
 	if (psDel->animationEvent != ANIM_EVENT_DYING)
 	{
 		compPersonToBits(psDel, velocity);

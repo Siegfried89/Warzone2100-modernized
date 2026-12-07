@@ -54,6 +54,7 @@
 #include "modoil.h"
 #include "modterrain.h"
 #include "modwreck.h"
+#include "modragdoll.h"
 #include "modrecover.h"
 #include "modlayer.h"
 #include "modtunnel.h"
@@ -480,7 +481,7 @@ static void applyJson(const nlohmann::json *j)
 /// (30.11.) Spielzustand aller Mod-Module leeren (wie zwischen zwei Spielen), vor dem Einsetzen eines Schnappschusses
 static void resetSimState()
 {
-	modoil::reset(); modwreck::reset(); modparts::reset(); modmorale::reset(); modincoming::reset(); modrecover::reset();
+	modoil::reset(); modwreck::reset(); modragdoll::reset(); modparts::reset(); modmorale::reset(); modincoming::reset(); modrecover::reset();
 	modnestcrew::reset(); modcrates::reset(); modcontrol::reset(); modairlift::reset(); modtunnel::reset(); modterrain::reset();
 	modfort::reset(); modbuild::reset(); modhelp::reset(); modammo::reset(); modtankguns::reset(); modinertia::reset();
 	modmines::reset(); modfuel::reset(); modcybpower::reset(); modcable3d::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();

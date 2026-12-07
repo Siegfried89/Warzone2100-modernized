@@ -133,6 +133,7 @@
 #include "modgrid.h"
 #include "modoil.h"
 #include "modwreck.h"
+#include "modragdoll.h"
 #include "modparts.h"
 #include "modpaint.h"
 #include "modrosette.h"
@@ -787,6 +788,7 @@ void interfaceShutDown()
 	modlayer::shutdown();    // MOD
 	modoil::reset();         // MOD
 	modwreck::reset();       // MOD
+	modragdoll::reset();     // MOD (Punkt 8)
 	modparts::reset();       // MOD
 	modmorale::reset();
 	modincoming::reset();    // MOD
