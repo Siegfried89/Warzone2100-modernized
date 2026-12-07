@@ -33,6 +33,7 @@
 #include "lib/ivis_opengl/piestate.h"
 
 #include "modwet.h"
+#include "lighting.h"
 #include "modlayer.h"
 
 #include <glm/gtc/matrix_inverse.hpp>
@@ -100,7 +101,10 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 		// Kamera: nah ~600-900, ganz herausgezoomt ~1900 Hoehe - die Schicht liegt dazwischen und blendet ab 1300 ein
 		const float opacity = sky ? std::clamp((camH - 1300.f) / 500.f, 0.f, 1.f) * 0.8f : 0.f;
 		constants.cloudParams = glm::vec4(wet.z, wet.w, opacity, 1100.f);
-		constants.cloudShape = glm::vec4(550.f, 0.f, 0.f, 0.f);
+		glm::vec3 sun = getTheSun();   // Richtung zur Sonne (wie fuer die Schatten)
+		if (glm::length(sun) < 1e-3f) { sun = glm::vec3(0.f, 1.f, 0.f); }
+		sun = glm::normalize(sun);
+		constants.cloudShape = glm::vec4(550.f, sun.x, sun.y, sun.z);   // x = Dicke, yzw = zur Sonne
 	}
 	display3d_drawFullscreenTriangle<gfx_api::SceneFogPSO>(constants, scene, depth);
 }
