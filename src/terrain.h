@@ -57,6 +57,9 @@ bool terrainPutState(TerrainRenderStatePtr st, WorldMapState& mapState);
 bool terrainHasWater();
 /// MOD (07.12.): Spiegelebene fuer die Spiegelkarte; true wenn Wasser im Bild ist (sonst Bodenhoehe fuer Pfuetzen in height)
 bool terrainReflectionPlane(float &height);
+/// MOD (07.12.): Bodenhoehe je Feldecke (R16, Hoehe = Wert * Skala - Versatz) und ihre Parameter (x/y = 1/Breite/Hoehe, z = Skala (0 = keine Textur), w = Versatz)
+gfx_api::texture* terrainBedHeightTexture();
+glm::vec4 terrainBedHeightParams();
 
 namespace gfx_api
 {

@@ -202,8 +202,8 @@ void recordCompose(const gfx_api::RenderPassContext& passCtx)
 	constants.viewToSkyLocal = glm::mat4(invScale * invWind * invViewRot);
 
 	constants.upView = glm::vec4(glm::normalize(glm::mat3(fc.viewMatrix) * glm::vec3(0.f, 1.f, 0.f)), 0.f);
-	const glm::mat4 invView = glm::inverse(fc.viewMatrix);
-	constants.worldYRow = glm::vec4(invView[0][1], invView[1][1], invView[2][1], invView[3][1]);
+	constants.invViewMatrix = glm::inverse(fc.viewMatrix);
+	constants.bedParams = terrainBedHeightParams();
 	const auto& renderState = getCurrentRenderState();
 	const glm::vec4 fog = pielightToRGBAVec4(renderState.fogColour);
 	constants.skyFogColor = glm::vec4(fog.r, fog.g, fog.b, renderState.fogEnabled ? 1.f : 0.f);
@@ -218,7 +218,9 @@ void recordCompose(const gfx_api::RenderPassContext& passCtx)
 	display3d_fillPassReadUvScaleClamp(passCtx, 2, constants.normalsUvScaleClamp);
 	display3d_fillPassReadUvScaleClamp(passCtx, 3, constants.depthUvScaleClamp);
 	display3d_fillPassReadUvScaleClamp(passCtx, 4, constants.reflDepthUvScaleClamp);
-	display3d_drawFullscreenTriangle<gfx_api::SceneComposeReflectionPSO>(constants, scene, reflTex, prepassNormals, prepassDepth, reflDepth, skybox);
+	gfx_api::abstract_texture* bed = terrainBedHeightTexture();
+	display3d_drawFullscreenTriangle<gfx_api::SceneComposeReflectionPSO>(constants, scene, reflTex, prepassNormals, prepassDepth, reflDepth, skybox,
+		bed ? bed : prepassDepth);
 }
 
 } // namespace reflection

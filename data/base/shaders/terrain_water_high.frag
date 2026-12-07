@@ -18,6 +18,7 @@ uniform sampler2D lightmap_tex;
 
 // shadow map
 uniform sampler2DArrayShadow shadowMap;
+uniform sampler2D bedHeight;   // MOD (07.12.): Bodenhoehe je Feldecke
 
 
 // light colors/intensity:
@@ -91,10 +92,23 @@ vec4 main_bumpMapping()
 	foam = (foam+pow(length(N.xz),2.5)*1000.0)*d*d ;
 	// Wassertiefe: 0 an der Kueste .. 1 ab 96 Einheiten (depth kommt umgekehrt und um 0,5 verschoben aus dem Vertex-Shader)
 	float wdepRaw = (1.0 - depth) * 2.0 - 1.0;
-	float wdep = clamp(wdepRaw, 0.0, 1.0);
-	// Brandung: heller Schaumsaum im flachen Wasser an der Kueste, vom Wellenrauschen zerrissen
-	foam += (1.0 - smoothstep(0.0, 0.14, wdep)) * smoothstep(0.30, 0.70, noise1 * noise2 * 2.2) * 0.42;
-	foam = clamp(foam, 0.0, 0.5);
+	// MOD (07.12., Supreme-Commander-Wasser): Dicke des Wassers an jedem Bildpunkt aus der Bodenhoehen-Textur - die Kuestenlinie folgt
+	// dem Gelaende statt den Feldern (weich auslaufend), Brandung und Tiefenfarbe ebenso; ohne Textur grob je Feld wie bisher
+	float thick = wdepRaw * 96.0;
+	if (bedParams.z > 0.5)
+	{
+		vec2 bedUv = (vec2(posModelSpace.x, -posModelSpace.z) / 128.0 + 0.5) * bedParams.xy;
+		thick = posModelSpace.y - (texture(bedHeight, bedUv, 0.0).r * bedParams.z - bedParams.w);
+	}
+	float wdep = clamp(thick / 96.0, 0.0, 1.0);
+	// Brandung wie die Kuestenwellen in Supreme Commander: Schaumbaender laufen auf die Kueste zu und brechen im flachen Wasser,
+	// vom Wellenrauschen zerrissen; direkt an der Wasserlinie ein heller nasser Saum
+	float shoreBand = 1.0 - smoothstep(3.0, 46.0, thick);
+	float wavePhase = thick * 0.16 - timeSec * 1.9 + (noise1 - noise2) * 3.0;
+	float surf = smoothstep(0.62, 0.95, sin(wavePhase) * 0.5 + 0.5) * shoreBand;
+	float wetLine = 1.0 - smoothstep(0.0, 6.0, thick);
+	foam += surf * smoothstep(0.25, 0.65, noise1 * noise2 * 2.2 + 0.25) * 0.55 + wetLine * 0.30;
+	foam = clamp(foam, 0.0, 0.6);
 	// Display values, picked by eye
 	vec3 shallowCol, deepCol, skyCol;
 	modWaterStyle(int(waterStyle + 0.5), shallowCol, deepCol, skyCol);
@@ -114,7 +128,8 @@ vec4 main_bumpMapping()
 	specularFactor = (specularFactor + r) * 0.5;
 
 	// flach durchsichtig (der Sandboden schimmert tuerkis durch), tief fast deckend; zur Kuestenlinie weich auslaufend
-	float alpha = clamp(mix(0.40, 0.93, smoothstep(0.0, 0.6, wdep)) + fresnel_alpha * 0.35, 0.0, 0.97) * smoothstep(-0.15, 0.1, wdepRaw);
+	float alpha = clamp(mix(0.40, 0.93, smoothstep(0.0, 0.6, wdep)) + fresnel_alpha * 0.35, 0.0, 0.97) * smoothstep(0.0, 22.0, thick);
+	alpha = max(alpha, clamp(foam * 1.4, 0.0, 0.85) * smoothstep(-1.0, 3.0, thick));   // der Schaum bleibt bis an die Wasserlinie sichtbar
 	vec4 lightmap = texture(lightmap_tex, uvLightmap, 0.0);
 	vec3 color;
 	if (linearLighting != 0)

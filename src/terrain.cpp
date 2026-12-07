@@ -187,6 +187,76 @@ static bool modOrbitVoidTile(const WorldMapState &mapState, int tx, int ty)
 }
 /// VBOs
 static gfx_api::buffer *waterVBO = nullptr, *waterIndexVBO = nullptr;
+
+// MOD (07.12., Supreme-Commander-Wasser): Bodenhoehe je Feldecke als Textur, damit das Wasser seine Dicke an jedem Bildpunkt kennt
+// (weiche Kuestenlinie, Brandung, Tiefenfarbe statt der groben Werte je Feld). Neu aufgebaut, sobald sich das Gelaende aendert.
+// Boden unter Wasser liegt oft unter 0 (das Flussbett wird abgesenkt, bis etwa -600): gespeichert wird (Hoehe + Versatz) / Skala
+static constexpr float BED_HEIGHT_SCALE = 4096.f;
+static constexpr float BED_HEIGHT_OFFSET = 1024.f;
+static gfx_api::texture *bedHeightTex = nullptr;
+static int bedHeightW = 0, bedHeightH = 0;
+static bool bedHeightDirty = true;
+
+namespace
+{
+class BedHeightImage : public iV_BaseImage
+{
+public:
+	BedHeightImage(unsigned int w, unsigned int h) : m_w(w), m_h(h), m_data(static_cast<size_t>(w) * h * 2) {}
+	unsigned int width() const override { return m_w; }
+	unsigned int height() const override { return m_h; }
+	gfx_api::pixel_format pixel_format() const override { return gfx_api::pixel_format::FORMAT_R16_UNORM; }
+	const unsigned char* data() const override { return m_data.data(); }
+	size_t data_size() const override { return m_data.size(); }
+	unsigned int bufferRowLength() const override { return m_w; }
+	unsigned int bufferImageHeight() const override { return m_h; }
+	unsigned char* dataWritable() { return m_data.data(); }
+private:
+	unsigned int m_w, m_h;
+	std::vector<unsigned char> m_data;
+};
+}
+
+gfx_api::texture* terrainBedHeightTexture()
+{
+	return bedHeightTex;
+}
+
+glm::vec4 terrainBedHeightParams()
+{
+	return glm::vec4(bedHeightW > 0 ? 1.f / static_cast<float>(bedHeightW) : 0.f, bedHeightH > 0 ? 1.f / static_cast<float>(bedHeightH) : 0.f,
+		bedHeightTex ? BED_HEIGHT_SCALE : 0.f, BED_HEIGHT_OFFSET);
+}
+
+static void updateBedHeightTexture(const WorldMapState& mapState)
+{
+	if (!bedHeightDirty || mapState.width <= 0 || mapState.height <= 0)
+	{
+		return;
+	}
+	bedHeightDirty = false;
+	BedHeightImage img(static_cast<unsigned int>(mapState.width), static_cast<unsigned int>(mapState.height));
+	uint16_t *out = reinterpret_cast<uint16_t *>(img.dataWritable());
+	for (int y = 0; y < mapState.height; y++)
+	{
+		for (int x = 0; x < mapState.width; x++)
+		{
+			const float h = (static_cast<float>(map_TileHeight(mapState, x, y)) + BED_HEIGHT_OFFSET) / BED_HEIGHT_SCALE;
+			out[x + y * mapState.width] = static_cast<uint16_t>(std::clamp(static_cast<int>(h * 65535.f + 0.5f), 0, 65535));
+		}
+	}
+	if (bedHeightTex == nullptr || bedHeightW != mapState.width || bedHeightH != mapState.height)
+	{
+		delete bedHeightTex;
+		bedHeightTex = gfx_api::context::get().create_texture(1, mapState.width, mapState.height, gfx_api::pixel_format::FORMAT_R16_UNORM, "mem::modBedHeight");
+		bedHeightW = mapState.width;
+		bedHeightH = mapState.height;
+	}
+	if (bedHeightTex)
+	{
+		bedHeightTex->upload(0, img);
+	}
+}
 static gfx_api::buffer *terrainDecalVBO = nullptr, *terrainDecalIndexVBO = nullptr;
 /// The amount we shift the water textures so the waves appear to be moving
 static float waterOffset;
@@ -2036,6 +2106,10 @@ void shutdownTerrain()
 	terrainDecalIndexVBO = nullptr;
 	delete terrainPatchIndexVBO;
 	terrainPatchIndexVBO = nullptr;
+	delete bedHeightTex;   // MOD (07.12.)
+	bedHeightTex = nullptr;
+	bedHeightW = bedHeightH = 0;
+	bedHeightDirty = true;
 	terrainBake::shutdown();
 	terrainSurface::clearSurfaceCaches();
 
@@ -2301,11 +2375,13 @@ static void cullTerrain(WorldMapState& mapState)
 					updateSectorGeometry(mapState, x, y);
 					sectors[x * ySectors + y].dirty = false;
 					sectors[x * ySectors + y].boundsValid = false;
+					bedHeightDirty = true;   // MOD (07.12.): Bodenhoehe fuer das Wasser neu
 				}
 				if (!sectors[x * ySectors + y].boundsValid) { sectorBounds(mapState, x, y); }
 			}
 		}
 	}
+	updateBedHeightTexture(mapState);
 }
 
 /// Near-camera tessellation level for the Terrain Detail setting
@@ -2911,7 +2987,8 @@ void drawWaterHighImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& vi
 		waterTexturesHigh.tex_nm,
 		waterTexturesHigh.tex_sm,
 		lightmap_texture,
-		shadowMap);
+		shadowMap,
+		bedHeightTex ? bedHeightTex : lightmap_texture);   // MOD (07.12.): Bodenhoehe je Feldecke
 	PSO::get().bind_vertex_buffers(waterVBO);
 	auto dimension = gfx_api::context::get().getSceneRenderTargetDimensions();
 	gfx_api::constant_buffer_type<SHADER_WATER_HIGH> uniforms = {
@@ -2923,6 +3000,7 @@ void drawWaterHighImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& vi
 		static_cast<int>(dimension.first), static_cast<int>(dimension.second),
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0, static_cast<float>(modwater::style()),   // MOD (07.12.): Wassersorte
+		terrainBedHeightParams(),   // MOD (07.12.): Bodenhoehe -> Wasserdicke je Bildpunkt
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::constant_buffer_type<SHADER_WATER_HIGH>>());

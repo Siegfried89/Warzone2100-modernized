@@ -16,8 +16,9 @@ layout(std140, set = 0, binding = 0) uniform cbuffer {
 	vec4 normalsUvScaleClamp;
 	vec4 depthUvScaleClamp;
 	vec4 reflDepthUvScaleClamp;
+	mat4 invViewMatrix; // Blickraum -> Welt
 	vec4 upView;        // xyz = Welt-Oben im Blickraum
-	vec4 worldYRow;     // Welthoehe = dot(xyz, Blickposition) + w
+	vec4 bedParams;     // Bodenhoehen-Textur: x/y = 1/Breite/Hoehe (Feldecken), z = Hoehenskala (0 = keine Textur), w = Versatz
 	vec4 skyFogColor;   // rgb, a = Nebel an
 	vec4 params;        // x = Spiegelebene (Welthoehe), y = Verzerrung (Welteinheiten)
 	float intensity;
@@ -32,6 +33,7 @@ layout(set = 1, binding = 2) uniform sampler2D prepassNormals;
 layout(set = 1, binding = 3) uniform sampler2D prepassDepth;
 layout(set = 1, binding = 4) uniform sampler2D reflectionDepth;
 layout(set = 1, binding = 5) uniform sampler2D skyboxTexture;
+layout(set = 1, binding = 6) uniform sampler2D bedHeight;
 
 layout(location = 0) in vec2 texCoords;
 layout(location = 0) out vec4 FragColor;
@@ -88,9 +90,31 @@ void main()
 	float ndotv = clamp(dot(N, V), 0.0, 1.0);
 
 	// Spiegelbild der Ebene auf die Hoehe dieses Punktes schieben, dann mit der Wellen-Neigung verzerren
-	float worldY = dot(worldYRow.xyz, viewPos) + worldYRow.w;
+	vec3 worldPos = (invViewMatrix * vec4(viewPos, 1.0)).xyz;
+	float worldY = worldPos.y;
+	// Wasser an der Kueste wird duenn und durchsichtig - dort spiegelt es weniger (sonst saeumt das Spiegelbild der Ufer die Wasserlinie)
+	bool modWater = nrm.a < 0.02;
+	float shoreFade = 1.0;
+	if (modWater && bedParams.z > 0.5)
+	{
+		vec2 bedUv = (vec2(worldPos.x, -worldPos.z) / 128.0 + 0.5) * bedParams.xy;
+		float thick = worldY - (texture(bedHeight, bedUv).r * bedParams.z - bedParams.w);
+		shoreFade = smoothstep(2.0, 30.0, thick);
+	}
 	vec3 p = viewPos + up * (2.0 * (params.x - worldY));
 	p += (N - up * dot(N, up)) * params.y;
+
+	// MOD (07.12.): Lichtbrechung - der Grund unter dem Wasser wird von den Wellen verschoben (nur von Wasserstellen aus, damit
+	// Ufer und Einheiten nicht ins Wasser gezogen werden)
+	if (modWater)
+	{
+		vec2 refrUv = texCoords + (N.xy - up.xy * dot(N, up)) * vec2(-0.010, 0.010);
+		vec2 refrNUv = clamp(refrUv * normalsUvScaleClamp.xy, vec2(0.0), normalsUvScaleClamp.zw);
+		if (texture(prepassNormals, refrNUv).a < 0.02)
+		{
+			scene = texture(sceneTexture, clamp(refrUv * sceneUvScaleClamp.xy, vec2(0.0), sceneUvScaleClamp.zw)).rgb;
+		}
+	}
 
 	vec3 R = reflect(-V, N);
 	vec3 sky = (skyboxAvailable > 0.5) ? wzSampleSkyRadiance(R) : skyFogColor.rgb;
@@ -121,7 +145,7 @@ void main()
 	// der Himmel spiegelt schwaecher als Gegenstaende (von oben 0,3, flach 0,65 - wie zuvor die Fehlschuesse der SSR),
 	// damit die Wasserfarbe (Ozeanblau, Tuerkis ...) vorherrscht
 	float skyWeight = mix(0.3, 0.65, 1.0 - ndotv);
-	float mixAmt = clamp(mask * F * intensity * mix(skyWeight, 1.0, hit), 0.0, 1.0);
+	float mixAmt = clamp(mask * F * intensity * mix(skyWeight, 1.0, hit) * shoreFade, 0.0, 1.0);
 	if (linearLighting > 0.5)
 	{
 		writeColor(vec4(wzSrgbToLinear(mix(wzLinearToSrgb(scene), refl, mixAmt)), 1.0));
