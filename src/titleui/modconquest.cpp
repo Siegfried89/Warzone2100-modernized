@@ -198,7 +198,7 @@ MiniMap s_mini;
 struct MapView { float zoom = 1.f, px = 0.f, py = 0.f; };   // (05.12. M4) Karte zoomen (Mausrad) und schieben (mittlere Maustaste, Pfeiltasten)
 MapView s_view;
 bool s_freshRegion = false;    // die angezeigte Region wird zum ersten Mal besucht
-const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "fleets", "enemy", "alertSize", "alertOwner", "special", "hq", "fronts"};
+const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "fleets", "enemy", "alertSize", "alertOwner", "special", "hq", "fronts", "tunnels"};
 const std::string &regionId() { static const std::string none = "westus"; return s_regions.empty() ? none : s_regions[static_cast<size_t>(s_region)].id; }
 
 // (Konzept Feldzug-Modus, Bauabschnitt 3, 04.12.): durchgehende Zeit in Tagen (L1) mit Zeitknopf, gemeinsame Kasse aus gehaltenen
@@ -257,6 +257,21 @@ struct Army
 	bool air = false;          // per Luftbruecke unterwegs
 };
 std::vector<Army> s_armies;
+// MOD (Nutzer 07.12. 01:18/01:42 "In der Untergrundkartenansicht eine zweite Basis im Untergrund bauen - Tiefenbasis; Strikeforce (eher
+// Infanterie und Cyborgs) wie ein Nydus-Kanal ... dauert ... alte Minen- und Metrotunnel, manche Abschnitte stehen noch, andere sind
+// eingestuerzt (durchgestrichener Marker) und lassen sich freigraben; das bestehende Tunnelnetz nicht entfernen; kleine Scavenger-Basen
+// blockieren den Weg - Tunnel warfare"): Tunnelnetz je Region (Sektoren mit Zugang, Abschnitte offen / verschuettet / gesperrt)
+enum TunnelState { TUN_OPEN = 0, TUN_COLLAPSED, TUN_SCAV, TUN_DIGGING };
+struct Tunnel { int a = -1, b = -1, state = TUN_OPEN; double until = 0.0; };
+std::vector<Tunnel> s_tunnels;
+std::set<int> s_tunnelNodes;                 // Sektoren mit Tunnelzugang
+struct DeepBase { int sector = -1; double ready = 0.0; };   // ready > Tag: im Bau
+std::vector<DeepBase> s_deep;                // Tiefenbasen des Spielers
+std::set<int> s_tunnelArmies;                // Verbaende, die gerade durch die Tunnel ziehen (nur Anzeige)
+const int DEEP_COST = 650, DIG_COST = 300, CLEAR_LOSS = 25;
+const double DEEP_DAYS = 4.0, DIG_DAYS = 3.0, CLEAR_DAYS = 1.0, TUNNEL_DAYS_PER_LEG = 0.75;
+void ensureTunnels();
+void showMsg(const std::string &m);
 // (05.12.) Flotten: an einer Marinebasis aufgestellt, fahren nur auf See (Sektoren mit wenig Land) und in eigene Marinebasen.
 // Schlachtschiffe beschiessen Feindsektoren an der Kueste, Traeger geben Luftdeckung, U-Boote feuern alle paar Tage eine Rakete.
 enum FleetKind { FK_BATTLESHIP = 0, FK_CARRIER, FK_SUB, FK_COUNT };
@@ -418,6 +433,17 @@ void saveState()
 	for (const Fleet &f : s_fleets) { fl.push_back({{"s", f.sector}, {"k", f.kind}, {"st", f.strength}, {"t", f.target}, {"a", f.arrive}, {"ls", f.lastShot}}); }
 	j["armies"] = ar;
 	j["fleets"] = fl;
+	{
+		// (07.12.) Tunnelnetz und Tiefenbasen
+		nlohmann::json tn = nlohmann::json::object();
+		nlohmann::json nodes = nlohmann::json::array(), edges = nlohmann::json::array(), deep = nlohmann::json::array(), via = nlohmann::json::array();
+		for (int n : s_tunnelNodes) { nodes.push_back(n); }
+		for (const Tunnel &t : s_tunnels) { edges.push_back({t.a, t.b, t.state, t.until}); }
+		for (const DeepBase &d : s_deep) { deep.push_back({d.sector, d.ready}); }
+		for (int a : s_tunnelArmies) { via.push_back(a); }
+		tn["nodes"] = nodes; tn["edges"] = edges; tn["deep"] = deep; tn["via"] = via;
+		j["tunnels"] = tn;
+	}
 	nlohmann::json en = nlohmann::json::array();
 	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}, {"strength", e.strength}, {"owner", e.owner}}); }
 	j["enemy"] = en;
@@ -538,6 +564,26 @@ void loadState()
 		if (i >= 0 && i < static_cast<int>(s_d.sectors.size())) { s_d.sectors[static_cast<size_t>(i)].shelled = std::clamp(e[1].get<int>(), 0, 60); }
 	}
 	for (Sector &q : s_d.sectors) { q.front = -1; q.frontOwner = -1; q.frontFoe = -1; }
+	s_tunnels.clear(); s_tunnelNodes.clear(); s_deep.clear(); s_tunnelArmies.clear();
+	if (j->contains("tunnels") && (*j)["tunnels"].is_object())   // (07.12.) Tunnelnetz und Tiefenbasen
+	{
+		const auto &tn = (*j)["tunnels"];
+		const int n = static_cast<int>(s_d.sectors.size());
+		for (const auto &e : tn.value("nodes", nlohmann::json::array())) { const int k = e.get<int>(); if (k >= 0 && k < n) { s_tunnelNodes.insert(k); } }
+		for (const auto &e : tn.value("edges", nlohmann::json::array()))
+		{
+			if (!e.is_array() || e.size() < 4) { continue; }
+			Tunnel t; t.a = e[0].get<int>(); t.b = e[1].get<int>(); t.state = e[2].get<int>(); t.until = e[3].get<double>();
+			if (t.a >= 0 && t.a < n && t.b >= 0 && t.b < n) { s_tunnels.push_back(t); }
+		}
+		for (const auto &e : tn.value("deep", nlohmann::json::array()))
+		{
+			if (!e.is_array() || e.size() < 2) { continue; }
+			DeepBase d; d.sector = e[0].get<int>(); d.ready = e[1].get<double>();
+			if (d.sector >= 0 && d.sector < n) { s_deep.push_back(d); }
+		}
+		for (const auto &e : tn.value("via", nlohmann::json::array())) { s_tunnelArmies.insert(e.get<int>()); }
+	}
 	for (const auto &e : j->value("fronts", nlohmann::json::array()))   // (06.12.) Frontlinien
 	{
 		if (!e.is_array() || e.size() < 3 || !e[0].is_number_integer()) { continue; }
@@ -646,6 +692,7 @@ bool loadData()
 	}
 	modcqbrief::setHeightImage(s_d.imgHeight, s_d.cols, s_d.rows);
 	loadState();
+	ensureTunnels();   // (07.12.) Tunnelnetz der Region (beim ersten Besuch anlegen)
 	s_d.loaded = true;
 	return true;
 }
@@ -799,6 +846,105 @@ int chebDist(int a, int b)
 {
 	const Sector &x = s_d.sectors[static_cast<size_t>(a)], &y = s_d.sectors[static_cast<size_t>(b)];
 	return std::max(std::abs(x.c - y.c), std::abs(x.r - y.r));
+}
+
+// --- (07.12.) Tunnelnetz und Tiefenbasen
+uint32_t tunHash(uint32_t a, uint32_t b)
+{
+	uint32_t h = a * 2654435761u ^ (b + 0x9e3779b9u + (a << 6) + (a >> 2));
+	h ^= h >> 15; h *= 0x2c1b3c6du; h ^= h >> 12; h *= 0x297a2d39u; h ^= h >> 15;
+	return h;
+}
+bool isTunnelNode(int s) { return s_tunnelNodes.count(s) > 0; }
+DeepBase *deepAt(int s)
+{
+	for (DeepBase &d : s_deep) { if (d.sector == s) { return &d; } }
+	return nullptr;
+}
+bool deepReady(int s) { const DeepBase *d = deepAt(s); return d != nullptr && d->ready <= s_c.day && s_d.sectors[static_cast<size_t>(s)].owner == 1; }
+/// Abschnitte zwischen zwei Zugaengen ueber offene Tunnel (Breitensuche), -1 = kein Weg
+int tunnelLegs(int from, int to)
+{
+	if (from == to) { return 0; }
+	std::map<int, int> dist;
+	std::vector<int> queue{from};
+	dist[from] = 0;
+	for (size_t qi = 0; qi < queue.size(); ++qi)
+	{
+		const int cur = queue[qi];
+		for (const Tunnel &t : s_tunnels)
+		{
+			if (t.state != TUN_OPEN || (t.a != cur && t.b != cur)) { continue; }
+			const int nx = (t.a == cur) ? t.b : t.a;
+			if (dist.count(nx)) { continue; }
+			dist[nx] = dist[cur] + 1;
+			if (nx == to) { return dist[nx]; }
+			queue.push_back(nx);
+		}
+	}
+	return -1;
+}
+/// Tunnelnetz einer Region beim ersten Besuch anlegen (fest je Region): Zugaenge an Basen und verstreut im Land, jeder mit den zwei
+/// naechsten verbunden; etwa ein Viertel der Abschnitte ist eingestuerzt, jeder achte von Scavengern gesperrt
+void ensureTunnels()
+{
+	if (!s_tunnels.empty() || s_d.sectors.empty()) { return; }
+	uint32_t seed = 2166136261u;
+	for (char ch : regionId()) { seed = (seed ^ static_cast<uint8_t>(ch)) * 16777619u; }
+	s_tunnelNodes.clear();
+	for (size_t i = 0; i < s_d.sectors.size(); ++i)
+	{
+		const Sector &q = s_d.sectors[i];
+		if (q.land < 0.35f) { continue; }
+		const bool hq = static_cast<int>(i) == s_d.hq[1] || static_cast<int>(i) == s_d.hq[2];
+		if (q.base || hq || tunHash(seed, static_cast<uint32_t>(i)) % 6u == 0u) { s_tunnelNodes.insert(static_cast<int>(i)); }
+	}
+	const std::vector<int> nodes(s_tunnelNodes.begin(), s_tunnelNodes.end());
+	std::set<std::pair<int, int>> made;
+	for (int a : nodes)
+	{
+		int best[2] = {-1, -1}, bd[2] = {1 << 20, 1 << 20};
+		for (int b : nodes)
+		{
+			if (b == a) { continue; }
+			const int d = chebDist(a, b);
+			if (d > 6) { continue; }
+			if (d < bd[0]) { bd[1] = bd[0]; best[1] = best[0]; bd[0] = d; best[0] = b; }
+			else if (d < bd[1]) { bd[1] = d; best[1] = b; }
+		}
+		for (int k = 0; k < 2; ++k)
+		{
+			if (best[k] < 0) { continue; }
+			const std::pair<int, int> key(std::min(a, best[k]), std::max(a, best[k]));
+			if (!made.insert(key).second) { continue; }
+			Tunnel t; t.a = key.first; t.b = key.second;
+			const uint32_t r = tunHash(seed ^ static_cast<uint32_t>(key.first * 7919), static_cast<uint32_t>(key.second)) % 100u;
+			t.state = r < 25u ? TUN_COLLAPSED : (r < 37u ? TUN_SCAV : TUN_OPEN);
+			s_tunnels.push_back(t);
+		}
+	}
+}
+/// taeglich: Freigraben/Raeumen fertig, Tiefenbasen fertig
+void tunnelDaily()
+{
+	for (Tunnel &t : s_tunnels)
+	{
+		if (t.state == TUN_DIGGING && s_c.day >= t.until)
+		{
+			t.state = TUN_OPEN;
+			showMsg(astringf(_("Tunnel %s - %s is open again."), s_d.sectors[static_cast<size_t>(t.a)].name.c_str(), s_d.sectors[static_cast<size_t>(t.b)].name.c_str()));
+		}
+	}
+	for (DeepBase &d : s_deep)
+	{
+		if (d.ready > 0.0 && s_c.day >= d.ready)
+		{
+			d.ready = 0.0;
+			showMsg(astringf(_("Deep base in %s is ready - infantry and cyborgs can travel through the tunnels."), s_d.sectors[static_cast<size_t>(d.sector)].name.c_str()));
+		}
+	}
+	// eigene Tiefenbasen in verlorenen Sektoren sind verloren
+	s_deep.erase(std::remove_if(s_deep.begin(), s_deep.end(), [](const DeepBase &d) { return s_d.sectors[static_cast<size_t>(d.sector)].owner != 1; }), s_deep.end());
 }
 
 /// Technikstufe: Spieler = erforschte Stufe, New Paradigm waechst mit der Zeit
@@ -1310,13 +1456,14 @@ void advanceClock()
 	const int before = static_cast<int>(s_c.day);
 	s_c.day += static_cast<double>(dt) / static_cast<double>(DAY_MS[s_c.speed]);
 	const int after = static_cast<int>(s_c.day);
+	tunnelDaily();   // (07.12.) Tunnel freigegraben, Tiefenbasen fertig
 	// Maersche: angekommen in eigenem Gebiet -> weiterziehen; vor feindlichem Sektor -> Entscheidung (die Zeit steht)
 	for (int i = 0; i < static_cast<int>(s_armies.size()); ++i)
 	{
 		Army &a = s_armies[static_cast<size_t>(i)];
 		if (a.target < 0 || s_c.day < a.arrive) { continue; }
 		const Sector &t = s_d.sectors[static_cast<size_t>(a.target)];
-		if (t.owner == 1) { a.sector = a.target; a.target = -1; a.air = false; s_textsDirty = true; saveState(); }
+		if (t.owner == 1) { a.sector = a.target; a.target = -1; a.air = false; s_tunnelArmies.erase(i); s_textsDirty = true; saveState(); }
 		else
 		{
 			s_fight = i;
@@ -3967,6 +4114,101 @@ int miniRegionAt(const MiniRect &r, int x, int y)
 	return -1;
 }
 
+// (07.12.) Tunnelnetz in der Untergrund-Ansicht: offene Abschnitte bernsteinfarben leuchtend, verschuettete grau gestrichelt mit Kreuz,
+// Scavenger-Sperren rot, Freigraben gestrichelt mit Fortschritt; Zugaenge als kleine Schaechte, Tiefenbasen als grosse Symbole
+struct TunnelMark { float x0, y0, x1, y1; int tunnel; };
+std::vector<TunnelMark> s_tunnelMarks;
+BtnRect s_deepBtn{0, 0, 0, 0};
+bool s_deepBtnValid = false;
+Vector2f sectorCentreXY(const Layout &l, int idx)
+{
+	float x0, y0, x1, y1; sectorRect(l, idx, x0, y0, x1, y1);
+	return Vector2f((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
+}
+void drawTunnels(const Layout &l, int mxp, int myp, int sel)
+{
+	s_tunnelMarks.clear();
+	s_deepBtnValid = false;
+	std::vector<glm::ivec4> open, dig, coll, scav;
+	auto dashed = [](std::vector<glm::ivec4> &out, Vector2f a, Vector2f b, float on, float off) {
+		const Vector2f d = b - a;
+		const float len = glm::length(d);
+		if (len < 1.f) { return; }
+		const Vector2f u = d / len;
+		for (float t = 0.f; t < len; t += on + off)
+		{
+			const Vector2f p0 = a + u * t, p1 = a + u * std::min(len, t + on);
+			out.emplace_back(static_cast<int>(p0.x), static_cast<int>(p0.y), static_cast<int>(p1.x), static_cast<int>(p1.y));
+		}
+	};
+	for (size_t i = 0; i < s_tunnels.size(); ++i)
+	{
+		const Tunnel &t = s_tunnels[i];
+		const Vector2f a = sectorCentreXY(l, t.a), b = sectorCentreXY(l, t.b), m = (a + b) * 0.5f;
+		if (t.state == TUN_OPEN) { open.emplace_back(static_cast<int>(a.x), static_cast<int>(a.y), static_cast<int>(b.x), static_cast<int>(b.y)); continue; }
+		if (t.state == TUN_DIGGING) { dashed(dig, a, b, 9.f, 5.f); }
+		else if (t.state == TUN_COLLAPSED) { dashed(coll, a, b, 6.f, 6.f); }
+		else { scav.emplace_back(static_cast<int>(a.x), static_cast<int>(a.y), static_cast<int>(b.x), static_cast<int>(b.y)); }
+		s_tunnelMarks.push_back({m.x - 9.f, m.y - 9.f, m.x + 9.f, m.y + 9.f, static_cast<int>(i)});
+	}
+	neonLines(open, rgba(240, 175, 70, 225));
+	neonLines(dig, rgba(240, 210, 120, 200));
+	iV_Lines(coll, rgba(150, 150, 150, 210));
+	neonLines(scav, rgba(255, 70, 50, 220));
+	for (const TunnelMark &mk : s_tunnelMarks)
+	{
+		const Tunnel &t = s_tunnels[static_cast<size_t>(mk.tunnel)];
+		const bool over = mxp >= mk.x0 && mxp < mk.x1 && myp >= mk.y0 && myp < mk.y1;
+		if (t.state == TUN_COLLAPSED)
+		{
+			// durchgestrichener Marker: eingestuerzt - Klick: freigraben
+			pie_DrawRoundedBox(mk.x0, mk.y0, mk.x1, mk.y1, over ? rgba(70, 70, 70, 240) : rgba(30, 30, 30, 230), 3.f, rgba(200, 200, 200, 230), 1.f);
+			std::vector<glm::ivec4> x{{static_cast<int>(mk.x0 + 4), static_cast<int>(mk.y0 + 4), static_cast<int>(mk.x1 - 4), static_cast<int>(mk.y1 - 4)},
+			                          {static_cast<int>(mk.x1 - 4), static_cast<int>(mk.y0 + 4), static_cast<int>(mk.x0 + 4), static_cast<int>(mk.y1 - 4)}};
+			iV_Lines(x, rgba(255, 120, 90, 255));
+		}
+		else if (t.state == TUN_SCAV)
+		{
+			pie_DrawRoundedBox(mk.x0, mk.y0, mk.x1, mk.y1, over ? rgba(140, 30, 20, 245) : rgba(90, 16, 12, 235), 3.f, rgba(255, 110, 80, 240), 1.f);
+			pie_UniTransBoxFill(mk.x0 + 6.f, mk.y0 + 5.f, mk.x1 - 6.f, mk.y1 - 5.f, rgba(255, 220, 60, 230));
+		}
+		else
+		{
+			const float f = std::clamp(1.f - static_cast<float>((t.until - s_c.day) / std::max(DIG_DAYS, 0.01)), 0.f, 1.f);
+			pie_DrawRoundedBox(mk.x0, mk.y0, mk.x1, mk.y1, rgba(40, 34, 20, 235), 3.f, rgba(240, 210, 120, 230), 1.f);
+			pie_UniTransBoxFill(mk.x0 + 3.f, mk.y1 - 6.f, mk.x0 + 3.f + (mk.x1 - mk.x0 - 6.f) * f, mk.y1 - 3.f, rgba(240, 210, 120, 255));
+		}
+	}
+	for (int n : s_tunnelNodes)
+	{
+		const Vector2f c = sectorCentreXY(l, n);
+		const DeepBase *d = deepAt(n);
+		if (d != nullptr)
+		{
+			const bool ready = d->ready <= s_c.day;
+			pie_DrawRoundedBox(c.x - 9.f, c.y - 9.f, c.x + 9.f, c.y + 9.f, ready ? rgba(10, 60, 70, 245) : rgba(30, 40, 44, 235), 4.f, rgba(90, 230, 255, ready ? 255 : 150), 2.f);
+			pie_UniTransBoxFill(c.x - 3.f, c.y - 6.f, c.x + 3.f, c.y + 6.f, rgba(90, 230, 255, ready ? 255 : 140));
+		}
+		else
+		{
+			pie_DrawRoundedBox(c.x - 4.f, c.y - 4.f, c.x + 4.f, c.y + 4.f, rgba(20, 16, 8, 235), 2.f, rgba(240, 175, 70, 230), 1.f);
+		}
+	}
+	// Knopf "Tiefenbasis bauen" am gewaehlten eigenen Sektor mit Basis und Tunnelzugang
+	if (sel >= 0 && isTunnelNode(sel) && deepAt(sel) == nullptr && s_d.sectors[static_cast<size_t>(sel)].owner == 1 && s_d.sectors[static_cast<size_t>(sel)].base)
+	{
+		const Vector2f c = sectorCentreXY(l, sel);
+		static WzText label;
+		label.setText(WzString::fromUtf8(astringf(_("Build deep base (%d)"), DEEP_COST)), font_small);
+		const float w = static_cast<float>(label.width()) + 16.f, h = static_cast<float>(iV_GetTextLineSize(font_small)) + 8.f;
+		s_deepBtn = {c.x + 14.f, c.y - h / 2.f, c.x + 14.f + w, c.y + h / 2.f};
+		s_deepBtnValid = true;
+		const bool over = inBtn(s_deepBtn, mxp, myp);
+		pie_DrawRoundedBox(s_deepBtn.x0, s_deepBtn.y0, s_deepBtn.x1, s_deepBtn.y1, over ? rgba(20, 90, 100, 245) : rgba(10, 40, 46, 240), 3.f, rgba(90, 230, 255, 240), 1.f);
+		label.render(s_deepBtn.x0 + 8.f, s_deepBtn.y1 - 5.f, rgba(200, 245, 255, 255));
+	}
+}
+
 void drawRegionMap(const Layout &l, int mxp, int myp)
 {
 	const MiniRect r = miniRect(l);
@@ -4742,6 +4984,57 @@ TITLECODE WzConquestTitleUI::run()
 	}
 	// (07.12.) Fensterrahmen: ziehen, Reset, Sperren; F9 schaltet die Bildschirm-Aufteilung (automatisch / 1 / 2 / 4)
 	if (uiHandleInput(x, y)) { return TITLECODE_CONTINUE; }
+	// (07.12.) Untergrund: Tiefenbasis bauen, verschuettete Tunnel freigraben, Scavenger-Sperren raeumen
+	if (topoMode == TOPO_UNDER && mouseReleased(MOUSE_LMB))
+	{
+		if (s_deepBtnValid && inBtn(s_deepBtn, x, y) && selected >= 0)
+		{
+			if (s_c.power < DEEP_COST) { showMsg(astringf(_("Not enough energy for a deep base (%d needed)."), DEEP_COST)); }
+			else
+			{
+				s_c.power -= DEEP_COST;
+				s_deep.push_back({selected, s_c.day + DEEP_DAYS});
+				showMsg(astringf(_("Deep base in %s under construction - ready on day %d."), s_d.sectors[static_cast<size_t>(selected)].name.c_str(), static_cast<int>(s_c.day + DEEP_DAYS)));
+				saveState();
+			}
+			return TITLECODE_CONTINUE;
+		}
+		for (const TunnelMark &mk : s_tunnelMarks)
+		{
+			if (x < mk.x0 || x >= mk.x1 || y < mk.y0 || y >= mk.y1) { continue; }
+			Tunnel &t = s_tunnels[static_cast<size_t>(mk.tunnel)];
+			const bool ownEnd = s_d.sectors[static_cast<size_t>(t.a)].owner == 1 || s_d.sectors[static_cast<size_t>(t.b)].owner == 1;
+			if (t.state == TUN_COLLAPSED)
+			{
+				if (!ownEnd) { showMsg(_("To dig out a collapsed tunnel you need one of its two entrances.")); }
+				else if (s_c.power < DIG_COST) { showMsg(astringf(_("Not enough energy to dig (%d needed)."), DIG_COST)); }
+				else
+				{
+					s_c.power -= DIG_COST;
+					t.state = TUN_DIGGING; t.until = s_c.day + DIG_DAYS;
+					showMsg(astringf(_("Digging out the tunnel - open on day %d."), static_cast<int>(t.until)));
+					saveState();
+				}
+			}
+			else if (t.state == TUN_SCAV)
+			{
+				const bool armyThere = s_selArmy >= 0 && s_selArmy < static_cast<int>(s_armies.size()) && s_armies[static_cast<size_t>(s_selArmy)].type == AT_INF
+					&& s_armies[static_cast<size_t>(s_selArmy)].target < 0
+					&& (s_armies[static_cast<size_t>(s_selArmy)].sector == t.a || s_armies[static_cast<size_t>(s_selArmy)].sector == t.b);
+				if (!armyThere) { showMsg(_("A scavenger outpost blocks this tunnel - select an infantry strike force at one of its entrances to clear it.")); }
+				else
+				{
+					Army &sa = s_armies[static_cast<size_t>(s_selArmy)];
+					sa.strength = std::max(1, sa.strength - CLEAR_LOSS);
+					t.state = TUN_DIGGING; t.until = s_c.day + CLEAR_DAYS;
+					showMsg(astringf(_("%s storms the scavenger outpost in the tunnel - cleared on day %d."), armyName(sa).c_str(), static_cast<int>(t.until)));
+					saveState();
+					textsFor = -2;
+				}
+			}
+			return TITLECODE_CONTINUE;
+		}
+	}
 	if (keyPressed(KEY_F9))
 	{
 		s_uiScreenMode = (s_uiScreenMode == 0) ? 1 : (s_uiScreenMode == 1 ? 2 : (s_uiScreenMode == 2 ? 4 : 0));
@@ -5122,6 +5415,21 @@ TITLECODE WzConquestTitleUI::run()
 				{
 					if (sa.target >= 0) { sa.target = -1; saveState(); textsFor = -2; showMsg(astringf(_("%s stops."), armyName(sa).c_str())); }
 				}
+				else if (topoMode == TOPO_UNDER && sa.type == AT_INF && deepReady(sa.sector) && isTunnelNode(s))
+				{
+					// (07.12.) durch die Tunnel wie ein Nydus-Kanal: je Abschnitt drei Viertel Tag, taucht im Ziel auf (feindlich: Schlacht)
+					const int legs = tunnelLegs(sa.sector, s);
+					if (legs < 0) { showMsg(_("No open tunnel route there (collapsed or blocked by scavengers).")); }
+					else
+					{
+						sa.target = s;
+						sa.arrive = s_c.day + 0.5 + TUNNEL_DAYS_PER_LEG * static_cast<double>(legs);
+						s_tunnelArmies.insert(s_selArmy);
+						saveState();
+						textsFor = -2;
+						showMsg(astringf(_("%s moves through the tunnels to %s (%d sections, arrives on day %d)."), armyName(sa).c_str(), to.name.c_str(), legs, static_cast<int>(sa.arrive)));
+					}
+				}
 				else if (std::abs(from.c - to.c) <= 1 && std::abs(from.r - to.r) <= 1)
 				{
 					// Marschbefehl in den Nachbarsektor: 2 Tage, ins Gebirge 3
@@ -5283,6 +5591,8 @@ void WzConquestTitleUI::render()
 		}
 	}
 	const bool built = age >= BUILD_MS[LEVELS - 1];
+	if (built && topoMode == TOPO_UNDER) { drawTunnels(l, mouseX(), mouseY(), selected); }   // (07.12.) Tunnelnetz und Tiefenbasen
+	else { s_tunnelMarks.clear(); s_deepBtnValid = false; }
 	// --- Besitz der Sektoren (leicht eingefaerbt) und Grenzen zwischen verschiedenen Besitzern
 	if (showOwners && built)
 	{
