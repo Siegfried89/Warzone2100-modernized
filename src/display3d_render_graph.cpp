@@ -22,6 +22,8 @@
  * In-game 3D render-graph record callbacks and per-frame draw context binding.
  */
 
+#include "moddecals.h"
+#include "modguard.h"
 #include "lib/ivis_opengl/pietypes.h"
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
@@ -127,6 +129,8 @@ static void recordScenePass(const gfx_api::RenderPassContext& passCtx)
 	wzPerfBegin(PERF_TERRAIN, "3D scene - terrain");
 	pie_SetFogStatus(true);
 	drawTerrain(fc.perspectiveViewMatrix, fc.viewMatrix, cameraPos, sunPos, fc.shadowCascadesInfo, shadowMap, fc.pointLights);
+	// MOD (07.12., Supreme-Commander-Decals): Boden-Decals multiplikativ auf das fertig beleuchtete Gelaende, vor Wasser und Modellen
+	modguard::run("moddecals", [&] { moddecals::draw(fc.perspectiveViewMatrix, fc.viewMatrix, sunPos); });
 	wzPerfEnd(PERF_TERRAIN);
 
 	if (!surroundingsFirst)
