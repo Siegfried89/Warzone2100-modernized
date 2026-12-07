@@ -50,14 +50,15 @@ namespace ssr
 
 static constexpr uint32_t kFull = 1;
 static constexpr uint32_t kHalf = 2;
-static constexpr uint32_t kQuarter = 4;
 
+// MOD (Nutzer 07.12. 00:34 "die Spiegelungen im Wasser, z. B. bei Klippen, sehen extrem pixelig aus - scharf, High Quality"): ab NORMAL in
+// voller Aufloesung und mit schmalem Weichzeichner (vorher halbe/viertel Aufloesung, bis 4 Punktpaare Unschaerfe)
 static constexpr SsrSettings kSsrPresets[] = {
 	/* OFF    */ {},
-	/* LOW    */ {true, kQuarter, kQuarter, 12, 2},
-	/* NORMAL */ {true, kHalf,    kQuarter, 16, 2},
-	/* HIGH   */ {true, kHalf,    kHalf,    32, 4},
-	/* ULTRA  */ {true, kFull,    kFull,    48, 4},
+	/* LOW    */ {true, kHalf,    kHalf,    16, 1},
+	/* NORMAL */ {true, kFull,    kFull,    24, 1},
+	/* HIGH   */ {true, kFull,    kFull,    32, 1},
+	/* ULTRA  */ {true, kFull,    kFull,    48, 2},
 };
 static_assert(sizeof(kSsrPresets) / sizeof(kSsrPresets[0]) == static_cast<size_t>(SSR_MODE::ULTRA) + 1,
 	"SSR_MODE and kSsrPresets must stay in sync");
@@ -97,7 +98,7 @@ SsrSettings activeSettings()
 	// 16 Schritte. Eine hoehere Stufe aus den Optionen bleibt.
 	if (!s.enabled && modwet::reflectionsActive())
 	{
-		s = SsrSettings{true, kHalf, kHalf, 16, 1};
+		s = SsrSettings{true, kFull, kFull, 16, 1};   // (07.12.) volle Aufloesung
 	}
 	return s;
 }
