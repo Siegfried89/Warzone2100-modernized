@@ -38,6 +38,7 @@
 #include "../modfleetdesigner.h"
 #include "../modcompbody.h"
 #include "../modhullforge.h"
+#include "../modweapvar.h"   // (Wunsch 07.12. 13:56) Waffen-Varianten aus der Hull Forge
 #include "../modunittest.h"   // (28.11.) Test-Knopf: Testgelaende
 #include "../display.h"
 #include "../intfac.h"
@@ -1121,8 +1122,11 @@ struct DesignPart
 	int sourceRank = 99;                // Reihenfolge der Fraktions-Reiter
 	std::string brainWeapon;            // Kommandoturm: seine Waffe (CommandTurret1)
 	std::string origin = "WZ";          // andere Teile: wer sie einfuehrt - "WZ" (Grundspiel), "Scavengers", "Metal Fatigue", "C&C 3", "Naval", "Custom"
+	std::string skin;                   // (07.12.) Waffen-Variante (modweapvar-ID): id = Wirkungs-Waffe, Modell/Halterung die der Modell-Waffe
+	int beams = 1;
 };
 std::vector<DesignPart> s_parts;
+std::map<std::string, std::pair<std::string, std::string>> s_weaponModels;   // (07.12.) alle Waffen: Modell + Halterung (fuer die Varianten)
 std::map<std::string, int> s_powerRatio;
 std::map<std::string, std::string> s_propType;   // alle Antriebe (auch nicht waehlbare): ID -> Art (fuer die Laufwerk-Modelle der Rumpfe)
 std::map<std::string, std::string> s_propModel;  // alle Antriebe: ID -> eigenes Modell (Ersatz-Laufwerk, wenn der Rumpf keines hat)
@@ -1206,7 +1210,7 @@ void loadParts()
 			const nlohmann::json &e = it.value();
 			if (!e.is_object()) { continue; }
 			if (src.kind == PK_PROP) { s_propType[it.key()] = jsonStr(e, "type"); s_propModel[it.key()] = jsonStr(e, "model"); }
-			if (src.kind == PK_WEAPON) { weaponModels[it.key()] = {jsonStr(e, "model"), jsonStr(e, "mountModel")}; }
+			if (src.kind == PK_WEAPON) { weaponModels[it.key()] = {jsonStr(e, "model"), jsonStr(e, "mountModel")}; s_weaponModels[it.key()] = weaponModels[it.key()]; }
 			auto des = e.find("designable");
 			const bool designable = des != e.end() && jsonTruthy(*des);
 			// (Wunsch 23.11. 23:24 "Der Fleet-Designer hat nicht alle Vanilla-Fraktionsruempfe"): die WZ-Fraktionsruempfe sind im Paket
@@ -1384,8 +1388,8 @@ void refreshCompositeParts()
 {
 	auto idOf = [](int i) { const DesignPart *p = partAt(i); return p ? p->id : std::string(); };
 	const std::string keepBody = idOf(s_ds.body), keepProp = idOf(s_ds.prop);
-	std::string keepT[MAX_DSLOTS];
-	for (int k = 0; k < MAX_DSLOTS; ++k) { keepT[k] = idOf(s_ds.slot[k]); }
+	std::string keepT[MAX_DSLOTS], keepSkin[MAX_DSLOTS];
+	for (int k = 0; k < MAX_DSLOTS; ++k) { keepT[k] = idOf(s_ds.slot[k]); const DesignPart *q = partAt(s_ds.slot[k]); keepSkin[k] = q ? q->skin : std::string(); }
 	modcompbody::refreshDefs();
 	s_parts.erase(std::remove_if(s_parts.begin(), s_parts.end(), [](const DesignPart &p) { return p.kind == PK_BODY && p.id.rfind("CompBody", 0) == 0; }), s_parts.end());
 	std::vector<DesignPart> add;
@@ -1416,6 +1420,23 @@ void refreshCompositeParts()
 		for (const DesignPart &q : s_parts) { if (q.kind == PK_BODY && q.id == d.parts[0].body) { p.extra = q.extra; break; } }
 		add.push_back(p);
 	}
+	// (Wunsch 07.12. 13:56) Waffen-Varianten aus der Hull Forge (Seite "Weapons"): Werte der Wirkungs-Waffe, Bild der Modell-Waffe,
+	// unter dem Reiter "Custom" (eigene Bauten)
+	s_parts.erase(std::remove_if(s_parts.begin(), s_parts.end(), [](const DesignPart &p) { return p.kind == PK_WEAPON && !p.skin.empty(); }), s_parts.end());
+	modweapvar::refresh();
+	for (unsigned sk = 1; sk <= modweapvar::count(); ++sk)
+	{
+		const modweapvar::Def *d = modweapvar::get(sk);
+		if (d == nullptr || d->deleted) { continue; }
+		const DesignPart *eff = nullptr;
+		for (const DesignPart &q : s_parts) { if (q.kind == PK_WEAPON && q.skin.empty() && q.id == d->effect) { eff = &q; break; } }
+		const auto mdl = s_weaponModels.find(d->model);
+		if (eff == nullptr || mdl == s_weaponModels.end()) { continue; }
+		DesignPart p = *eff;
+		p.skin = d->id; p.name = d->name; p.model = mdl->second.first; p.mount = mdl->second.second; p.origin = "Custom";
+		p.beams = d->beams;
+		add.push_back(p);
+	}
 	s_parts.insert(s_parts.end(), add.begin(), add.end());
 	std::stable_sort(s_parts.begin(), s_parts.end(), [](const DesignPart &a, const DesignPart &b) {
 		if (a.kind != b.kind) { return a.kind < b.kind; }
@@ -1429,7 +1450,15 @@ void refreshCompositeParts()
 	};
 	s_ds.body = find(keepBody, PK_BODY, PK_BODY);
 	s_ds.prop = find(keepProp, PK_PROP, PK_PROP);
-	for (int k = 0; k < MAX_DSLOTS; ++k) { s_ds.slot[k] = find(keepT[k], PK_WEAPON, PK_BRAIN); }
+	for (int k = 0; k < MAX_DSLOTS; ++k)
+	{
+		s_ds.slot[k] = -1;
+		if (keepT[k].empty()) { continue; }
+		for (size_t i = 0; i < s_parts.size(); ++i)   // (07.12.) Waffe und Variante haben dieselbe ID - die Variante zaehlt mit
+		{
+			if (s_parts[i].id == keepT[k] && s_parts[i].kind >= PK_WEAPON && s_parts[i].kind <= PK_BRAIN && s_parts[i].skin == keepSkin[k]) { s_ds.slot[k] = static_cast<int>(i); break; }
+		}
+	}
 	if (s_ds.body < 0) { for (size_t i = 0; i < s_parts.size(); ++i) { if (s_parts[i].kind == PK_BODY) { s_ds.body = static_cast<int>(i); break; } } }
 	if (s_ds.prop < 0) { for (size_t i = 0; i < s_parts.size(); ++i) { if (s_parts[i].kind == PK_PROP) { s_ds.prop = static_cast<int>(i); break; } } }
 }
@@ -2687,6 +2716,8 @@ bool designJson(nlohmann::json &t, std::string &err)
 	t = nlohmann::json::object();
 	t["body"] = b->id; t["propulsion"] = p->id;
 	nlohmann::json weapons = nlohmann::json::array(), weapConn = nlohmann::json::array(), systems = nlohmann::json::array();
+	nlohmann::json skins = nlohmann::json::array();
+	bool anySkin = false;
 	const DesignPart *sensor = nullptr, *ecm = nullptr, *cons = nullptr, *rep = nullptr;
 	bool identity = true;
 	if (const DesignPart *br = partAt(s_ds.slot[0]); br != nullptr && br->kind == PK_BRAIN)
@@ -2706,6 +2737,8 @@ bool designJson(nlohmann::json &t, std::string &err)
 			if (static_cast<int>(weapons.size()) != s) { identity = false; }
 			weapons.push_back(q->id);
 			weapConn.push_back(s);
+			skins.push_back(q->skin);   // (07.12.) Waffen-Variante
+			anySkin = anySkin || !q->skin.empty();
 			continue;
 		}
 		const char *type = q->kind == PK_SENSOR ? "sensor" : q->kind == PK_ECM ? "ecm" : q->kind == PK_CONSTRUCT ? "construct" : "repair";
@@ -2743,6 +2776,7 @@ bool designJson(nlohmann::json &t, std::string &err)
 		}
 		ms["drives"] = drv;
 	}
+	if (anySkin) { ms["weapSkin"] = skins; }   // (07.12.) Waffen-Varianten je Waffe (modslots::fromJson)
 	if (!ms.empty()) { t["modSlots"] = ms; }
 	return true;
 }
@@ -3045,7 +3079,7 @@ void editDesign(const nlohmann::json &e, int fleet, int designIdx)
 	refreshCompositeParts();
 	auto find = [](const std::string &id, int kind) {
 		if (id.empty()) { return -1; }
-		for (size_t i = 0; i < s_parts.size(); ++i) { if (s_parts[i].kind == kind && s_parts[i].id == id) { return static_cast<int>(i); } }
+		for (size_t i = 0; i < s_parts.size(); ++i) { if (s_parts[i].kind == kind && s_parts[i].id == id && s_parts[i].skin.empty()) { return static_cast<int>(i); } }
 		return -1;
 	};
 	const std::string keepFaction = s_ds.faction;
@@ -3065,6 +3099,15 @@ void editDesign(const nlohmann::json &e, int fleet, int designIdx)
 			int slot = static_cast<int>(i);
 			if (i < wc.size() && wc[i].is_number_integer() && wc[i].get<int>() >= 0) { slot = wc[i].get<int>(); }
 			if (slot >= 0 && slot < MAX_DSLOTS) { s_ds.slot[slot] = find(e["weapons"][i].get<std::string>(), PK_WEAPON); }
+			// (07.12.) Waffen-Variante dieser Waffe
+			const nlohmann::json sk = ms.contains("weapSkin") && ms["weapSkin"].is_array() ? ms["weapSkin"] : nlohmann::json::array();
+			if (slot >= 0 && slot < MAX_DSLOTS && i < sk.size() && sk[i].is_string() && !sk[i].get<std::string>().empty())
+			{
+				for (size_t pi = 0; pi < s_parts.size(); ++pi)
+				{
+					if (s_parts[pi].kind == PK_WEAPON && s_parts[pi].skin == sk[i].get<std::string>() && s_parts[pi].id == e["weapons"][i].get<std::string>()) { s_ds.slot[slot] = static_cast<int>(pi); break; }
+				}
+			}
 		}
 	}
 	// Systemtuerme: frei belegt (modSlots.systems) oder der eine Systemturm auf Platz 1

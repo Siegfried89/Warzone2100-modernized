@@ -126,11 +126,15 @@ float pie_GetModelWetness()
 }
 
 // MOD (07.12.): Wolkenschatten auf Modellen (src/modwet.cpp setzt Zeit und Regen je Bild; Abdeckung < 0 = keine Wolken)
-static float modelCloudTime = 0.f, modelCloudCover = -1.f;
-void pie_SetModelCloud(float time, float cover)
+static float modelCloudTime = 0.f, modelCloudCover = -1.f, modelCloudEvolve = 0.f, modelCloudDensity = 0.62f;
+float pie_GetModelCloudEvolve() { return modelCloudEvolve; }
+float pie_GetModelCloudDensity() { return modelCloudDensity; }
+void pie_SetModelCloud(float time, float cover, float evolve, float density)
 {
 	modelCloudTime = time;
 	modelCloudCover = cover;
+	modelCloudEvolve = evolve;
+	modelCloudDensity = density;
 }
 float pie_GetModelCloudTime() { return modelCloudTime; }
 float pie_GetModelCloudCover() { return modelCloudCover; }

@@ -200,6 +200,10 @@ UDWORD getNumDroidsForLevel(uint32_t player, UDWORD level);
 bool activateGroupAndMove(UDWORD playerNumber, UDWORD groupNumber);
 /* calculate muzzle tip location in 3d world added int weapon_slot to fix the always slot 0 hack*/
 bool calcDroidMuzzleLocation(const DROID *psDroid, Vector3i *muzzle, int weapon_slot);
+/// MOD (07.12.): Muendung connector des gezeichneten Modells (Waffen-Variante), nur Anzeige
+bool modCalcDroidMuzzleVisual(const DROID *psDroid, Vector3i *muzzle, int weapon_slot, int connector);
+/// MOD (07.12.): Zahl der Muendungen des gezeichneten Waffen-Modells
+int modDroidMuzzleCount(const DROID *psDroid, int weapon_slot);
 /* calculate muzzle base location in 3d world added int weapon_slot to fix the always slot 0 hack*/
 bool calcDroidMuzzleBaseLocation(const DROID *psDroid, Vector3i *muzzle, int weapon_slot);
 

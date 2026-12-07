@@ -109,7 +109,7 @@ nlohmann::json infoToJson(const modwreck::WreckInfo &in)
 		weaps.push_back(s != nullptr ? s->id.toUtf8() : std::string());
 	}
 	j["weapons"] = weaps;
-	if (!in.slots.isDefault()) { j["modSlots"] = modslots::toJson(in.slots); }   // (23.11. 02:16)
+	if (in.slots.needsSave()) { j["modSlots"] = modslots::toJson(in.slots); }   // (23.11. 02:16)
 	j["model"] = in.stats != nullptr ? in.stats->id.toUtf8() : std::string();
 	return j;
 }

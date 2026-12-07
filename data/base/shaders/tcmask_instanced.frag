@@ -88,24 +88,47 @@ vec4 applyShieldFuzzEffect(vec4 color) {
 
 // MOD (07.12., Nutzer: Wolkenschatten auch auf Modellen; "der Glanzwert kann bei einem Wolkenschatten weniger werden"): dieselben
 // wandernden Wolken wie im Gelaende (modCloudShade in terrain_combined_*), 0 = Sonne .. 1 = voller Wolkenschatten
-float modCloudHash(vec2 p)
+float modCloudHash3(vec3 p)
 {
-	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
 }
-float modCloudNoise(vec2 p)
+float modCloudNoise3(vec3 p)
 {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
+	vec3 i = floor(p);
+	vec3 f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(modCloudHash(i), modCloudHash(i + vec2(1.0, 0.0)), f.x), mix(modCloudHash(i + vec2(0.0, 1.0)), modCloudHash(i + vec2(1.0, 1.0)), f.x), f.y);
+	float a = mix(modCloudHash3(i), modCloudHash3(i + vec3(1.0, 0.0, 0.0)), f.x);
+	float b = mix(modCloudHash3(i + vec3(0.0, 1.0, 0.0)), modCloudHash3(i + vec3(1.0, 1.0, 0.0)), f.x);
+	float c = mix(modCloudHash3(i + vec3(0.0, 0.0, 1.0)), modCloudHash3(i + vec3(1.0, 0.0, 1.0)), f.x);
+	float d = mix(modCloudHash3(i + vec3(0.0, 1.0, 1.0)), modCloudHash3(i + vec3(1.0, 1.0, 1.0)), f.x);
+	return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
+}
+// MOD (Nutzer 07.12. 14:47 "sie sind selbst entstanden ... komplett unterschiedliche Muster der Wolken. niemals gleich"): Bedeckung -
+// zieht mit dem Wind (tw = Windzeit) und entsteht/vergeht laufend (te = Entstehungszeit als dritte Rausch-Achse): nie zweimal dasselbe Muster.
+// Gleiche Formel in mod_clouds.glsl (Wolkenschicht), terrain_combined_high.frag und tcmask_instanced.frag (Wolkenschatten).
+float modCloudCoverage(vec2 xz, float tw, float te)
+{
+	vec2 q = xz / 2400.0 + tw * vec2(0.0065, 0.0035);
+	float e = te * 0.010;
+	// (Test 07.12.) Gebietsverzerrung und gedrehte Oktaven: keine Gitterkanten (Wertrauschen zeigte eckige Wolken)
+	vec2 w = vec2(modCloudNoise3(vec3(q * 0.7 + vec2(5.1, 1.7), e * 0.7)), modCloudNoise3(vec3(q * 0.7 + vec2(-3.3, 8.2), e * 0.7 + 4.0))) - 0.5;
+	q += w * 0.9;
+	const mat2 ROT = mat2(0.8, 0.6, -0.6, 0.8);
+	return modCloudNoise3(vec3(q, e)) * 0.55
+	     + modCloudNoise3(vec3(ROT * q * 2.13 + vec2(17.3, 9.1), e * 1.6 + 3.1)) * 0.3
+	     + modCloudNoise3(vec3(ROT * ROT * q * 4.37 + vec2(3.7, 41.2), e * 2.7 + 7.9)) * 0.15;
 }
 float modCloudAmount(vec3 worldPos)
 {
-	if (modCloudCover < 0.0) { return 0.0; }
-	vec2 p = worldPos.xz / 2400.0 + modCloudTime * vec2(0.0065, 0.0035);
-	float n = modCloudNoise(p) * 0.55 + modCloudNoise(p * 2.13 + vec2(17.3, 9.1)) * 0.3 + modCloudNoise(p * 4.37 + vec2(3.7, 41.2)) * 0.15;
-	float cover = 0.62 - 0.18 * clamp(modCloudCover, 0.0, 1.0);
-	return smoothstep(cover, cover + 0.16, n);
+	if (!(modCloudCover >= 0.0)) { return 0.0; }
+	// (07.12.) abgesichert: unbrauchbare Werte (Unendlich/NaN) fuehrten zu schwarzen Einheiten - dann ohne Wolke bzw. Standard
+	float tw = abs(modCloudTime) < 250000.0 ? modCloudTime : 0.0;
+	float te = abs(modCloudEvolve) < 250000.0 ? modCloudEvolve : 0.0;
+	float dn = (modCloudDensity > 0.2 && modCloudDensity < 0.95) ? modCloudDensity : 0.62;
+	float r = smoothstep(dn, dn + 0.16, modCloudCoverage(worldPos.xz, tw, te));
+	return (r >= 0.0 && r <= 1.0) ? r : 0.0;
 }
 
 void main()

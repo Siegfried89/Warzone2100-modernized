@@ -30,6 +30,7 @@
 #include "orderdef.h"
 #include "ai.h"
 #include "group.h"
+#include "modweapvar.h"
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
@@ -286,35 +287,70 @@ bool isBeamWeapon(const WEAPON_STATS *psStats)
 	return psStats != nullptr && psStats->weaponSubClass == WSC_ENERGY;
 }
 
-void onFired(const PROJECTILE *psProj, const WEAPON_STATS *psStats, const SIMPLE_OBJECT *psAttacker, const BASE_OBJECT *psTarget)
+void onFired(const PROJECTILE *psProj, const WEAPON_STATS *psStats, const SIMPLE_OBJECT *psAttacker, const BASE_OBJECT *psTarget, int weaponSlot)
 {
 	if (psProj == nullptr || !isBeamWeapon(psStats)) { return; }
-	if (s_beams.size() >= MAX_BEAMS) { s_beams.erase(s_beams.begin()); }
-	Beam b;
-	b.src = psProj->src;
-	b.dst = psProj->dst;
-	if (psAttacker != nullptr)
+	// MOD (Wunsch 07.12. 13:56 "die anzahl der laserstrahlen einstellen"): Waffen-Variante (modweapvar) - mehrere Strahlen je Schuss,
+	// aus den Muendungen ihres Modells (z. B. Laser aus einer Raketenbatterie); hat das Modell weniger Muendungen, nebeneinander versetzt.
+	// Nur Anzeige: Treffer und Schaden bleiben der eine Schuss der Waffe.
+	const DROID *psDroid = (psAttacker != nullptr && psAttacker->type == OBJ_DROID) ? static_cast<const DROID *>(psAttacker) : nullptr;
+	const bool skinned = psDroid != nullptr && modweapvar::skin(psDroid, weaponSlot) != 0;
+	const int nBeams = skinned ? modweapvar::beams(psDroid, weaponSlot) : 1;
+	const int nMuzzles = skinned ? modDroidMuzzleCount(psDroid, weaponSlot) : 0;
+	int firstConn = 0;
+	if (skinned && nMuzzles > 1 && psDroid->asWeaps[weaponSlot].shotsFired > 0)
 	{
-		b.srcId = psAttacker->id;
-		b.srcOff = psProj->src - psAttacker->pos;
+		firstConn = static_cast<int>((psDroid->asWeaps[weaponSlot].shotsFired - 1) % static_cast<unsigned>(nMuzzles));
 	}
-	if (psTarget != nullptr && !psTarget->died)
+	const glm::vec2 dir2 = glm::vec2(static_cast<float>(psProj->dst.x - psProj->src.x), static_cast<float>(psProj->dst.y - psProj->src.y));
+	const float dirLen = glm::length(dir2);
+	const glm::vec2 side = dirLen > 1.f ? glm::vec2(-dir2.y, dir2.x) / dirLen : glm::vec2(1.f, 0.f);
+	const float spacing = nBeams > 1 ? std::min(6.f, 30.f / static_cast<float>(nBeams - 1)) : 0.f;
+	for (int k = 0; k < nBeams; ++k)
 	{
-		b.dstId = psTarget->id;
-		b.dstHeight = std::clamp(psProj->dst.z - psTarget->pos.z, 0, 200);
+		if (s_beams.size() >= MAX_BEAMS) { s_beams.erase(s_beams.begin()); }
+		Beam b;
+		b.src = psProj->src;
+		b.dst = psProj->dst;
+		if (skinned)
+		{
+			Vector3i m;
+			if (nMuzzles > 0 && modCalcDroidMuzzleVisual(psDroid, &m, weaponSlot, (firstConn + k) % std::max(1, nMuzzles))) { b.src = m; }
+			if (nMuzzles < nBeams && nMuzzles <= 1)   // eine Muendung: Strahlen nebeneinander
+			{
+				const float o = (static_cast<float>(k) - static_cast<float>(nBeams - 1) * 0.5f) * spacing;
+				b.src.x += static_cast<int>(std::lround(side.x * o));
+				b.src.y += static_cast<int>(std::lround(side.y * o));
+			}
+			// am Ziel fast zusammen (leicht gefaechert, damit sich die Strahlen nicht decken)
+			const float t = (static_cast<float>(k) - static_cast<float>(nBeams - 1) * 0.5f) * 1.5f;
+			b.dst.x += static_cast<int>(std::lround(side.x * t));
+			b.dst.y += static_cast<int>(std::lround(side.y * t));
+		}
+		if (psAttacker != nullptr)
+		{
+			b.srcId = psAttacker->id;
+			b.srcOff = b.src - psAttacker->pos;
+		}
+		if (psTarget != nullptr && !psTarget->died)
+		{
+			b.dstId = psTarget->id;
+			b.dstHeight = std::clamp(psProj->dst.z - psTarget->pos.z, 0, 200);
+		}
+		b.t0 = gameTime;
+		b.colour = beamColour(psStats, b.radius);
+		if (nBeams > 1) { b.radius *= std::max(0.55f, 1.f - 0.08f * static_cast<float>(nBeams)); }
+		if (scReady())
+		{
+			b.style = scStyleFor(psStats);
+			const ScStyle &st = SC_STYLES[b.style];
+			const float holdS = static_cast<float>(HOLD_MS) / 1000.f;
+			if (st.muzzle != nullptr) { modscfx::templateFor(st.muzzle, b.src, holdS, st.fxScale); }
+			if (st.hit != nullptr && k == 0) { modscfx::templateFor(st.hit, b.dst, holdS, st.fxScale); }
+		}
+		b.layer = psAttacker != nullptr ? modlayer::layerOf(psAttacker) : modlayer::HOME;
+		s_beams.push_back(b);
 	}
-	b.t0 = gameTime;
-	b.colour = beamColour(psStats, b.radius);
-	if (scReady())
-	{
-		b.style = scStyleFor(psStats);
-		const ScStyle &st = SC_STYLES[b.style];
-		const float holdS = static_cast<float>(HOLD_MS) / 1000.f;
-		if (st.muzzle != nullptr) { modscfx::templateFor(st.muzzle, b.src, holdS, st.fxScale); }
-		if (st.hit != nullptr) { modscfx::templateFor(st.hit, b.dst, holdS, st.fxScale); }
-	}
-	b.layer = psAttacker != nullptr ? modlayer::layerOf(psAttacker) : modlayer::HOME;
-	s_beams.push_back(b);
 }
 
 void drawDesignators(const glm::mat4 &viewMatrix);

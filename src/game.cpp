@@ -6201,7 +6201,7 @@ static nlohmann::json writeDroid(const DROID *psCurr, bool onMission, int &count
 		partsObj["weapon/" + WzString::number(j + 1).toStdString()] = psCurr->getWeaponStats(j)->id;
 	}
 	droidObj["parts"] = partsObj;
-	if (!psCurr->modSlots.isDefault())
+	if (psCurr->modSlots.needsSave())
 	{
 		droidObj["modSlots"] = modslots::toJson(psCurr->modSlots);   // MOD (23.11. 02:16): Turm-Belegung (modslots)
 	}

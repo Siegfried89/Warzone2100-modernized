@@ -12,6 +12,7 @@
 #include "droid.h"
 #include "modcompbody.h"   // (27.11.) Antriebsplaetze
 #include "modextparts.h"   // (07.12. E11) Anbauteile/Kosmetik
+#include "modweapvar.h"    // (07.12.) Waffen-Varianten
 #include "research.h"
 #include "stats.h"
 
@@ -49,10 +50,12 @@ void removeWeapon(DROID_TEMPLATE &t, int i)
 	{
 		t.asWeaps[k] = t.asWeaps[k + 1];
 		t.modSlots.weapConn[k] = static_cast<int8_t>(t.modSlots.conn(k + 1));
+		t.modSlots.weapSkin[k] = t.modSlots.weapSkin[k + 1];   // (07.12.) Waffen-Variante wandert mit
 	}
 	t.numWeaps = static_cast<int8_t>(t.numWeaps - 1);
 	t.asWeaps[t.numWeaps] = 0;
 	t.modSlots.weapConn[t.numWeaps] = -1;
+	t.modSlots.weapSkin[t.numWeaps] = 0;
 	// die verbleibenden Waffen behalten ihren Anschluss (auch wenn er bisher "Standard" war)
 	for (int k = 0; k < t.numWeaps; ++k)
 	{
@@ -250,6 +253,7 @@ void assign(DROID_TEMPLATE &t, int slot, int comp, unsigned stat, unsigned playe
 		{
 			t.asWeaps[t.numWeaps] = stat;
 			t.modSlots.weapConn[t.numWeaps] = static_cast<int8_t>(slot);
+			t.modSlots.weapSkin[t.numWeaps] = 0;   // (07.12.) Variante setzt der Designer danach (setSkinAt)
 			t.numWeaps = static_cast<int8_t>(t.numWeaps + 1);
 		}
 	}
@@ -384,6 +388,7 @@ void fitToBody(DROID_TEMPLATE &t, unsigned player)
 void normalize(DROID_TEMPLATE &t, unsigned player)
 {
 	ModSlots &s = t.modSlots;
+	for (unsigned i = static_cast<unsigned>(std::clamp<int>(t.numWeaps, 0, MAX_WEAPONS)); i < MAX_WEAPONS; ++i) { s.weapSkin[i] = 0; }   // (07.12.)
 	// (07.12. E11) unbekannte Anbauteile verwerfen
 	{
 		unsigned w = 0;
@@ -413,10 +418,11 @@ void normalize(DROID_TEMPLATE &t, unsigned player)
 	// Waffen nach Platz ordnen: die Waffe auf dem niedrigsten Platz ist die erste (Hauptwaffe)
 	if (t.numWeaps > 1)
 	{
-		std::vector<std::pair<int, uint32_t>> w;
-		for (int i = 0; i < t.numWeaps; ++i) { w.emplace_back(s.conn(i), t.asWeaps[i]); }
-		std::stable_sort(w.begin(), w.end(), [](const std::pair<int, uint32_t> &a, const std::pair<int, uint32_t> &b) { return a.first < b.first; });
-		for (int i = 0; i < t.numWeaps; ++i) { t.asWeaps[i] = w[i].second; s.weapConn[i] = static_cast<int8_t>(w[i].first); }
+		struct W { int conn; uint32_t stat; uint8_t skin; };
+		std::vector<W> w;
+		for (int i = 0; i < t.numWeaps && i < static_cast<int>(MAX_WEAPONS); ++i) { w.push_back({s.conn(i), t.asWeaps[i], s.weapSkin[i]}); }
+		std::stable_sort(w.begin(), w.end(), [](const W &a, const W &b) { return a.conn < b.conn; });
+		for (size_t i = 0; i < w.size(); ++i) { t.asWeaps[i] = w[i].stat; s.weapConn[i] = static_cast<int8_t>(w[i].conn); s.weapSkin[i] = w[i].skin; }
 	}
 	// ein einzelner Systemturm auf Platz 1 ohne Waffen = Fahrzeug wie bisher
 	if (s.numSys == 1 && t.numWeaps == 0 && s.sysConn[0] == 0)
@@ -591,6 +597,19 @@ nlohmann::json toJson(const ModSlots &s)
 		ext.push_back({{"id", p->id}, {"slot", static_cast<int>(s.extConn[i])}});
 	}
 	if (!ext.empty()) { j["ext"] = ext; }
+	// (07.12.) Waffen-Variante je Waffe (als ID - die Reihenfolge der Varianten ist je Rechner anders)
+	int lastSkin = -1;
+	for (unsigned i = 0; i < MAX_WEAPONS; ++i) { if (s.weapSkin[i] != 0 && modweapvar::get(s.weapSkin[i]) != nullptr) { lastSkin = static_cast<int>(i); } }
+	if (lastSkin >= 0)
+	{
+		nlohmann::json sk = nlohmann::json::array();
+		for (int i = 0; i <= lastSkin; ++i)
+		{
+			const modweapvar::Def *d = s.weapSkin[i] != 0 ? modweapvar::get(s.weapSkin[i]) : nullptr;
+			sk.push_back(d != nullptr ? d->id : std::string());
+		}
+		j["weapSkin"] = sk;
+	}
 	return j;
 }
 
@@ -648,6 +667,15 @@ bool fromJson(const nlohmann::json &j, ModSlots &s)
 			s.extPart[s.numExt] = static_cast<uint16_t>(idx);
 			s.extConn[s.numExt] = static_cast<int8_t>(slot);
 			s.numExt = static_cast<uint8_t>(s.numExt + 1);
+		}
+	}
+	const auto sk = j.find("weapSkin");
+	if (sk != j.end() && sk->is_array())
+	{
+		for (size_t i = 0; i < sk->size() && i < MAX_WEAPONS; ++i)
+		{
+			const int v = (*sk)[i].is_string() ? modweapvar::skinOf((*sk)[i].get<std::string>()) : 0;   // unbekannte Variante: Waffe sieht aus wie sie selbst
+			s.weapSkin[i] = static_cast<uint8_t>(v > 0 && v < 256 ? v : 0);
 		}
 	}
 	return true;

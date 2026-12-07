@@ -38,6 +38,10 @@ struct ModSlots
 	uint8_t numExt = 0;               ///< (07.12. E11) Anbauteile/Kosmetik in der Belegung
 	uint16_t extPart[MOD_MAX_EXT];    ///< Index im Katalog modextparts
 	int8_t extConn[MOD_MAX_EXT];      ///< Anschluss
+	/// (Wunsch 07.12. 13:56 Hull Forge "Modell unabhaengig von der Waffenart") Waffen-Variante je Waffe (parallel zu asWeaps):
+	/// 0 = keine, sonst Variante (modweapvar, Index + 1) - nur Aussehen/Strahlen; gilt nur, solange asWeaps die Wirkungs-Waffe der Variante ist.
+	/// Gehoert NICHT zur Platz-Belegung (isDefault/valid), gibt es auch bei Fahrzeugen mit einem Platz und im Netzspiel.
+	uint8_t weapSkin[MAX_WEAPONS];
 
 	ModSlots() { reset(); }
 	void reset()
@@ -45,7 +49,16 @@ struct ModSlots
 		resetTurrets();
 		numDrive = 0;
 		for (unsigned i = 0; i < MOD_MAX_DRIVES; ++i) { driveProp[i] = 0; }
+		for (unsigned i = 0; i < MAX_WEAPONS; ++i) { weapSkin[i] = 0; }
 	}
+	/// eine Waffen-Variante gesetzt? (dann muss die Belegung mit gespeichert werden, auch wenn isDefault())
+	bool hasSkin() const
+	{
+		for (unsigned i = 0; i < MAX_WEAPONS; ++i) { if (weapSkin[i] != 0) { return true; } }
+		return false;
+	}
+	/// mit Vorlage/Fahrzeug speichern? (Platz-Belegung oder Waffen-Variante)
+	bool needsSave() const { return !isDefault() || hasSkin(); }
 	/// (27.11.) nur die Turm-Belegung zuruecksetzen - die Antriebe der Antriebsplaetze bleiben
 	void resetTurrets()
 	{
@@ -68,7 +81,7 @@ struct ModSlots
 		if (numSys != o.numSys || numDrive != o.numDrive || numExt != o.numExt) { return false; }
 		for (unsigned i = 0; i < numExt && i < MOD_MAX_EXT; ++i) { if (extPart[i] != o.extPart[i] || extConn[i] != o.extConn[i]) { return false; } }
 		for (unsigned i = 0; i < numDrive && i < MOD_MAX_DRIVES; ++i) { if (driveProp[i] != o.driveProp[i]) { return false; } }
-		for (unsigned i = 0; i < MAX_WEAPONS; ++i) { if (conn(static_cast<int>(i)) != o.conn(static_cast<int>(i))) { return false; } }
+		for (unsigned i = 0; i < MAX_WEAPONS; ++i) { if (conn(static_cast<int>(i)) != o.conn(static_cast<int>(i)) || weapSkin[i] != o.weapSkin[i]) { return false; } }
 		for (unsigned i = 0; i < numSys; ++i)
 		{
 			if (sysComp[i] != o.sysComp[i] || sysStat[i] != o.sysStat[i] || sysConn[i] != o.sysConn[i]) { return false; }

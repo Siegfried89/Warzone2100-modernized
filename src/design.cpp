@@ -67,6 +67,7 @@
 #include "modcompbody.h" // MOD (23.11.)
 #include "modslots.h" // MOD (23.11. 02:16)
 #include "modextparts.h" // MOD (07.12. E11): Anbauteile/Kosmetik
+#include "modweapvar.h" // MOD (07.12.): Waffen-Varianten aus der Hull Forge
 #include <memory>
 #include "component.h"
 #include "main.h"
@@ -143,6 +144,12 @@ static DES_COMPMODE desCompMode;
 static int modExtCat = 0;               ///< (07.12. E11) gezeigte Gruppe: 0 = Anbauteile, 1 = Kosmetik
 static unsigned modExtList[IDDES_EXTPARTLAST - IDDES_EXTPARTFIRST + 1];   ///< Knopf -> Katalog-Index
 static void modExtOpen(int cat);
+// MOD (Wunsch 07.12. 13:56): Waffen-Varianten (Wirkung einer Waffe, Modell einer anderen) in der Waffenliste nach den Waffen
+static uint8_t s_modVarSkinAt[MAXCOMPONENT];   ///< Variante je Knopf der Liste (0 = Waffe selbst)
+static unsigned s_modVarPick = 0;              ///< Variante des gerade geklickten Knopfes (setTemplateStat)
+static unsigned s_modVarCurSkin = 0;           ///< Variante der Waffe, deren Liste gerade aufgebaut wird
+static unsigned modVarSkinOfWeapon(int idx);
+static void modVarAddButtons(ListTabWidget *compList, const std::vector<bool> &shown, int &nextButtonId);
 static void modExtPicked(unsigned button);
 static void modExtAddButtons(ListTabWidget *compList);
 static int modSlotSel = -1;            ///< gewaehlter Platz (0-basiert), -1 = keiner
@@ -1318,7 +1325,9 @@ static void intSetDesignMode(DES_COMPMODE newCompMode, bool forceRefresh)
 		{
 			const modslots::Occupant o = modslots::occupant(sCurrDesign, modCurSlot());
 			weaponIndex = o.kind == modslots::SLOT_WEAPON ? o.stat : 0;
+			s_modVarCurSkin = o.kind == modslots::SLOT_WEAPON ? modVarSkinOfWeapon(o.index) : 0;   // MOD (07.12.)
 		}
+		else { s_modVarCurSkin = modVarSkinOfWeapon(0); }
 		intAddComponentButtons(compList, weaponIterator(), weaponIndex, true);
 		intAddSystemButtons(IDES_TURRET);
 		widgSetButtonState(psWScreen, IDDES_SYSTEMFORM, WBUT_LOCK);
@@ -1344,6 +1353,7 @@ static void intSetDesignMode(DES_COMPMODE newCompMode, bool forceRefresh)
 	case IDES_TURRET_A:
 		compList = intAddComponentForm();
 		weaponIndex = (sCurrDesign.numWeaps > 1) ? sCurrDesign.asWeaps[1] : 0;
+		s_modVarCurSkin = modVarSkinOfWeapon(1);   // MOD (07.12.)
 		intAddComponentButtons(compList, weaponIterator(), weaponIndex, true);
 		intAddSystemButtons(IDES_TURRET_A);
 		widgSetButtonState(psWScreen, IDDES_SYSTEMFORM, WBUT_LOCK);
@@ -1360,6 +1370,7 @@ static void intSetDesignMode(DES_COMPMODE newCompMode, bool forceRefresh)
 	case IDES_TURRET_B:
 		compList = intAddComponentForm();
 		weaponIndex = (sCurrDesign.numWeaps > 2) ? sCurrDesign.asWeaps[2] : 0;
+		s_modVarCurSkin = modVarSkinOfWeapon(2);   // MOD (07.12.)
 		intAddComponentButtons(compList, weaponIterator(), weaponIndex, true);
 		intAddSystemButtons(IDES_TURRET_B);
 		widgSetButtonState(psWScreen, IDDES_SYSTEMFORM, WBUT_LOCK);
@@ -2154,6 +2165,8 @@ static bool intAddComponentButtons(ListTabWidget *compList, ComponentIterator co
 
 	//need to set max number of buttons possible
 	unsigned maxComponents = bWeapon? MAX_SYSTEM_COMPONENTS : MAX_DESIGN_COMPONENTS;
+	maxComponents = std::min<unsigned>(maxComponents, MAXCOMPONENT);   // MOD (07.12.): apsComponentList hat MAXCOMPONENT Eintraege
+	std::vector<bool> modVarShown(bWeapon ? asWeaponStats.size() : 0, false);   // MOD (07.12.): angebotene Waffen (fuer die Varianten)
 
 	/*if adding weapons - need to check if the propulsion is a VTOL*/
 	bool bVTOL = false;
@@ -2217,10 +2230,12 @@ static bool intAddComponentButtons(ListTabWidget *compList, ComponentIterator co
 		compList->addWidgetToLayout(button);
 
 		/* Store the stat pointer in the list */
+		s_modVarSkinAt[numComponent] = 0;   // MOD (07.12.)
+		if (bWeapon && index < modVarShown.size()) { modVarShown[index] = true; }
 		apsComponentList[numComponent++] = &currStats;
 
 		/* If this matches the component ID lock the button */
-		if (index == compID)
+		if (index == compID && !(bWeapon && s_modVarCurSkin != 0))   // MOD (07.12.): mit Variante ist deren Knopf markiert
 		{
 			desCompID = nextButtonId;
 			button->setState(WBUT_LOCK);
@@ -2232,6 +2247,7 @@ static bool intAddComponentButtons(ListTabWidget *compList, ComponentIterator co
 
 		return true;
 	});
+	if (bWeapon) { modVarAddButtons(compList, modVarShown, nextButtonId); }   // MOD (07.12.)
 
 	widgSetBarRange(psWScreen, IDDES_BODYPOINTS, findMax(componentIterator, calcShadowBodyPoints));
 	widgSetBarRange(psWScreen, IDDES_POWERBAR, findMax(componentIterator, calcShadowPower));
@@ -2653,6 +2669,7 @@ static void setTemplateStat(DROID_TEMPLATE *psTemplate, COMPONENT_STATS *psStats
 		for (int i = newNumWeaps; i < MAX_WEAPONS; ++i)
 		{
 			psTemplate->asWeaps[i] = 0;
+			psTemplate->modSlots.weapSkin[i] = 0;   // MOD (07.12.)
 		}
 		psTemplate->numWeaps = std::min(psTemplate->numWeaps, newNumWeaps);
 	};
@@ -2749,15 +2766,23 @@ static void setTemplateStat(DROID_TEMPLATE *psTemplate, COMPONENT_STATS *psStats
 		psTemplate->asParts[COMP_CONSTRUCT] = (CONSTRUCT_STATS *)psStats - asConstructStats.data();
 		break;
 	case COMP_WEAPON: {
+		const unsigned pick = s_modVarPick;   // MOD (07.12.): Waffen-Variante (0 = die Waffe selbst)
+		s_modVarPick = 0;
 		if (useSlots)
 		{
-			modslots::assign(*psTemplate, modCurSlot(), COMP_WEAPON, static_cast<unsigned>((WEAPON_STATS *)psStats - asWeaponStats.data()), selectedPlayer);
+			const int slot = modCurSlot();
+			modslots::assign(*psTemplate, slot, COMP_WEAPON, static_cast<unsigned>((WEAPON_STATS *)psStats - asWeaponStats.data()), selectedPlayer);
+			for (int k = 0; k < psTemplate->numWeaps && k < static_cast<int>(MAX_WEAPONS); ++k)
+			{
+				if (psTemplate->modSlots.conn(k) == slot) { psTemplate->modSlots.weapSkin[k] = static_cast<uint8_t>(pick); }
+			}
 			break;
 		}
 		clearNonWeapons();
 		int i = desCompMode == IDES_TURRET_A? 1 : desCompMode == IDES_TURRET_B? 2 : 0;
 		psTemplate->asWeaps[i] = (WEAPON_STATS *)psStats - asWeaponStats.data();
 		psTemplate->numWeaps = std::max<int>(psTemplate->numWeaps, i + 1);
+		psTemplate->modSlots.weapSkin[i] = static_cast<uint8_t>(pick);
 		break;
 	}
 	case COMP_NUMCOMPONENTS:
@@ -3391,6 +3416,8 @@ void intProcessDesign(UDWORD id)
 	{
 		/* check whether can change template name */
 		bool bTemplateNameCustomised = desTemplateNameCustomised(&sCurrDesign);
+		// MOD (07.12.): Knopf einer Waffen-Variante? (setTemplateStat setzt sie an die Waffe)
+		s_modVarPick = (id - IDDES_COMPSTART) < MAXCOMPONENT ? s_modVarSkinAt[id - IDDES_COMPSTART] : 0;
 
 		/* Component stats button has been pressed - clear the old button */
 		if (desCompID != 0)
@@ -4442,6 +4469,74 @@ static void modSlotButtonDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffse
 	}
 	if (sel) { iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, pal_RGBA(255, 210, 70, 255)); }
 	else if (hl) { iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, pal_RGBA(150, 220, 255, 255)); }
+}
+
+// (Wunsch 07.12. 13:56) Waffen-Varianten ------------------------------------------------------------------------------------------
+/// gueltige Variante der Waffe idx des Entwurfs (Wirkung = die Waffe dort), sonst 0
+static unsigned modVarSkinOfWeapon(int idx)
+{
+	if (idx < 0 || idx >= sCurrDesign.numWeaps || idx >= static_cast<int>(MAX_WEAPONS)) { return 0; }
+	const unsigned sk = sCurrDesign.modSlots.weapSkin[idx];
+	if (sk == 0 || modweapvar::effectIndex(sk) < 0 || static_cast<uint32_t>(modweapvar::effectIndex(sk)) != sCurrDesign.asWeaps[idx]) { return 0; }
+	return sk;
+}
+
+/// Knopf einer Variante: Bild des Modells, dazu das Kennzeichen "VAR" (und die Strahlen)
+class ModVarButton : public IntStatsButton
+{
+public:
+	int beams = 1;
+	void display(int xOffset, int yOffset) override
+	{
+		IntStatsButton::display(xOffset, yOffset);
+		static std::unique_ptr<WzText> s_tag;
+		if (!s_tag) { s_tag = std::make_unique<WzText>(WzString::fromUtf8("VAR"), font_small); }
+		const int x1 = xOffset + x() + width() - 3, y0 = yOffset + y() + 3;
+		const int tw = s_tag->width();
+		pie_UniTransBoxFill(x1 - tw - 4, y0, x1, y0 + 12, pal_RGBA(150, 60, 10, 200));
+		s_tag->render(static_cast<float>(x1 - tw - 2), static_cast<float>(y0 + 10), pal_RGBA(255, 220, 140, 255));
+		if (beams > 1)
+		{
+			static std::unique_ptr<WzText> s_beam[modweapvar::MAX_BEAMS + 1];
+			const int b = std::clamp(beams, 2, modweapvar::MAX_BEAMS);
+			if (!s_beam[b]) { s_beam[b] = std::make_unique<WzText>(WzString::fromUtf8("x" + std::to_string(b)), font_small); }
+			const int bw = s_beam[b]->width();
+			const int yb = yOffset + y() + height() - 15;
+			pie_UniTransBoxFill(x1 - bw - 4, yb, x1, yb + 12, pal_RGBA(10, 60, 120, 200));
+			s_beam[b]->render(static_cast<float>(x1 - bw - 2), static_cast<float>(yb + 10), pal_RGBA(170, 230, 255, 255));
+		}
+	}
+};
+
+/// Varianten, deren Wirkungs-Waffe in der Liste steht (erforscht, passt zu Rumpf/Antrieb), als Knoepfe nach den Waffen
+static void modVarAddButtons(ListTabWidget *compList, const std::vector<bool> &shown, int &nextButtonId)
+{
+	for (unsigned sk = 1; sk <= modweapvar::count() && numComponent < MAXCOMPONENT; ++sk)
+	{
+		const modweapvar::Def *d = modweapvar::get(sk);
+		const int eff = modweapvar::effectIndex(sk), mdl = modweapvar::modelIndex(sk);
+		if (d == nullptr || d->deleted || eff < 0 || mdl < 0 || static_cast<size_t>(eff) >= shown.size() || !shown[static_cast<size_t>(eff)]) { continue; }
+		auto button = std::make_shared<ModVarButton>();
+		compList->attach(button);
+		button->id = nextButtonId;
+		button->beams = asWeaponStats[static_cast<size_t>(eff)].weaponSubClass == WSC_ENERGY ? d->beams : 1;
+		button->setStats(&asWeaponStats[static_cast<size_t>(mdl)]);   // Bild: das Modell
+		std::string tip = d->name + "\nEffect: " + getLocalizedStatsName(&asWeaponStats[static_cast<size_t>(eff)])
+		                  + "\nModel: " + getLocalizedStatsName(&asWeaponStats[static_cast<size_t>(mdl)]);
+		if (button->beams > 1) { tip += "\nBeams: " + std::to_string(button->beams); }
+		tip += "\n(weapon variant - Hull Forge > Weapons)";
+		button->setTip(tip);
+		compList->addWidgetToLayout(button);
+		s_modVarSkinAt[numComponent] = static_cast<uint8_t>(sk);
+		apsComponentList[numComponent++] = &asWeaponStats[static_cast<size_t>(eff)];   // Werte/Klick: die Wirkungs-Waffe
+		if (sk == s_modVarCurSkin)
+		{
+			desCompID = nextButtonId;
+			button->setState(WBUT_LOCK);
+			compList->setCurrentPage(compList->pages() - 1);
+		}
+		++nextButtonId;
+	}
 }
 
 // (Wunsch 01.12. 19:08 E11) Anbauteile und Kosmetik -------------------------------------------------------------------------------

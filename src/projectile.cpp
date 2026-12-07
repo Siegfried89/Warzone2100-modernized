@@ -658,7 +658,7 @@ static PROJECTILE* proj_SendProjectileAngledInternal(WEAPON* psWeap, SIMPLE_OBJE
 
 	/* put the projectile object in the global list, obtain the stable address for it. */
 	PROJECTILE& stableProj = globalProjectileStorage.emplace(std::move(proj));
-	modbeam::onFired(&stableProj, psStats, psAttacker, psTarget);   // MOD (03.12.): Laser als durchgehender Strahl (nur Anzeige)
+	modbeam::onFired(&stableProj, psStats, psAttacker, psTarget, weapon_slot);   // MOD (03.12.): Laser als durchgehender Strahl (nur Anzeige)
 
 	/* play firing audio */
 	// only play if either object is visible, i know it's a bit of a hack, but it avoids the problem
