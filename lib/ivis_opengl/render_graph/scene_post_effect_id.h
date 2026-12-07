@@ -36,7 +36,7 @@ namespace gfx_api
 enum class ScenePostEffectId : uint8_t
 {
 	Ssao,
-	Ssr,
+	Reflection,   // MOD (07.12.): Spiegelkarte statt SSR
 	Fog,
 	RangeRings,
 	Count

@@ -128,6 +128,10 @@ struct Sector
 	bool inView = true;
 	bool boundsValid = false;
 	float hMin = 0.f, hMax = 0.f;
+	// MOD (07.12.): Wasserflaeche des Sektors (fuer die Spiegelebene der Spiegelkarte) und mittlere Bodenhoehe (Pfuetzen)
+	int waterVerts = 0;
+	float waterSum = 0.f;
+	float groundMean = 0.f;
 };
 
 // VBO for gfx_api::TerrainDepth / TerrainDepthPrepass (must match TerrainGeometryVertex layout).
@@ -2082,6 +2086,43 @@ bool terrainHasWater()
 	return waterIndexVBO != nullptr;
 }
 
+/// MOD (07.12.): Hoehe der Spiegelebene - mittlerer Wasserspiegel der sichtbaren Sektoren (nach Wasserflaeche gewichtet),
+/// ohne Wasser im Bild die niedrigere Haelfte der sichtbaren Bodenhoehen (Pfuetzen liegen in Senken)
+bool terrainReflectionPlane(float &height)
+{
+	if (sectors == nullptr)
+	{
+		return false;
+	}
+	double waterSum = 0.0;
+	long waterVerts = 0;
+	float groundLo = 1e9f, groundSumAll = 0.f;
+	int groundN = 0;
+	for (int i = 0; i < xSectors * ySectors; i++)
+	{
+		const Sector &sec = sectors[i];
+		if (!sec.draw || !sec.inView || !sec.boundsValid)
+		{
+			continue;
+		}
+		waterSum += sec.waterSum;
+		waterVerts += sec.waterVerts;
+		groundLo = std::min(groundLo, sec.groundMean);
+		groundSumAll += sec.groundMean;
+		groundN++;
+	}
+	if (waterVerts > 0)
+	{
+		height = static_cast<float>(waterSum / static_cast<double>(waterVerts));
+		return true;
+	}
+	if (groundN > 0)
+	{
+		height = 0.5f * (groundLo + groundSumAll / static_cast<float>(groundN));
+	}
+	return false;
+}
+
 static void updateLightMap(WorldMapState& mapState, const LightMap& lightmap)
 {
 	const bool orbitView = (modlayermap::resident() == modlayer::ORBIT);   // MOD 16.11.
@@ -2187,6 +2228,8 @@ static void sectorBounds(WorldMapState& mapState, int sx, int sy)
 {
 	Sector &sec = sectors[sx * ySectors + sy];
 	float lo = 1e9f, hi = -1e9f;
+	int waterVerts = 0, n = 0;
+	float waterSum = 0.f, groundSum = 0.f;
 	for (int j = sy * sectorSize; j <= std::min((sy + 1) * sectorSize, mapState.height - 1); j++)
 	{
 		for (int i = sx * sectorSize; i <= std::min((sx + 1) * sectorSize, mapState.width - 1); i++)
@@ -2194,10 +2237,20 @@ static void sectorBounds(WorldMapState& mapState, int sx, int sy)
 			const MAPTILE *t = mapTile(mapState, i, j);
 			lo = std::min({lo, static_cast<float>(t->height), static_cast<float>(t->waterLevel)});
 			hi = std::max({hi, static_cast<float>(t->height), static_cast<float>(t->waterLevel)});
+			if (isWaterVertex(mapState, i, j))
+			{
+				waterVerts++;
+				waterSum += static_cast<float>(map_WaterHeight(mapState, i, j));
+			}
+			groundSum += static_cast<float>(t->height);
+			n++;
 		}
 	}
 	sec.hMin = lo;
 	sec.hMax = hi;
+	sec.waterVerts = waterVerts;
+	sec.waterSum = waterSum;
+	sec.groundMean = (n > 0) ? groundSum / static_cast<float>(n) : 0.f;
 	sec.boundsValid = true;
 }
 

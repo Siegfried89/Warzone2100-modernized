@@ -18,8 +18,10 @@
 	along with Warzone 2100; if not, write to the Free Software
 	Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301 USA
 */
-/** @file ssr.h
- * Screen-space reflections (SSR) game-side module (water-only v1).
+/** @file planar_reflection.h
+ * MOD (07.12., Supreme-Commander-Wasser): Spiegelkarte fuer Wasser und Pfuetzen. Die Szene (Gelaende + Modelle) wird an der
+ * Wasserebene gespiegelt in ein eigenes Ziel gezeichnet und danach auf die spiegelnden Flaechen gesetzt. Ersetzt die
+ * frueheren Bildschirm-Spiegelungen (SSR), die nur zeigen konnten, was schon im Bild war, und stark pixelten.
  */
 
 #pragma once
@@ -27,34 +29,24 @@
 #include "lib/ivis_opengl/gfx_api.h"
 #include "warzoneconfig.h"
 
-namespace ssr
+namespace reflection
 {
 
-/// Discrete quality preset: on/off, march/blur cost, and target-size divisors.
-/// Analog look (ray length, thickness, intensity) stays in Tuning inside ssr.cpp.
-struct SsrSettings
+/// Stufe der Spiegelkarte (Einstellung "ssr" bleibt der Schluessel in der Konfiguration)
+struct ReflectionSettings
 {
 	bool enabled = false;
-	uint32_t generateDivisor = 1; // 1 = full res; 2 = half; 4 = quarter
-	uint32_t blurDivisor = 1;     // >= generateDivisor (never upsample before blur)
-	int stepCount = 16;
-	int blurTapPairs = 4;         // 2 -> 5-tap, 4 -> 9-tap
+	uint32_t divisor = 2;   // 1 = volle Aufloesung, 2 = halbe
+	bool models = true;     // Einheiten und Gebaeude mitspiegeln
 };
 
-SsrSettings settingsFor(SSR_MODE mode);
-/// settingsFor(war_getSsrMode()), then disabled unless Normal Mapping terrain has water.
-/// MOD (01.12.): bei Naesse (modwet) immer an, damit die Pfuetzen echt spiegeln.
-SsrSettings activeSettings();
-/// MOD (01.12.): spiegelt das Wasser (Einstellung an, Normal Mapping, Karte hat Wasser)? Sonst spiegeln nur die Pfuetzen.
+ReflectionSettings settingsFor(SSR_MODE mode);
+/// settingsFor(war_getSsrMode()); bei Naesse (modwet) immer an, damit die Pfuetzen spiegeln.
+ReflectionSettings activeSettings();
+/// Spiegelt das Wasser (Einstellung an, Normal Mapping, Karte hat Wasser)? Sonst spiegeln nur die Pfuetzen.
 bool waterReflections();
 
-void init();
-void shutdown();
-
 void recordGenerate(const gfx_api::RenderPassContext& passCtx);
-void recordDownsample(const gfx_api::RenderPassContext& passCtx);
-void recordBlurH(const gfx_api::RenderPassContext& passCtx);
-void recordBlurV(const gfx_api::RenderPassContext& passCtx);
 void recordCompose(const gfx_api::RenderPassContext& passCtx);
 
-} // namespace ssr
+} // namespace reflection

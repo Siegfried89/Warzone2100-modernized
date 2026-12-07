@@ -260,7 +260,7 @@ void tick(const WorldMapState &mapState)
 	pie_SetModelWetness(modlayer::current() == modlayer::UNDERGROUND ? 0.f : s_wet);   // Rumpfe, Metall, Gebaeude glaenzen nass
 	// (07.12.) Wolkenschatten auch auf Modellen - gleiche Zeit wie im Gelaende (uniform().z), nur an der Oberflaeche
 	pie_SetModelCloud(static_cast<float>(graphicsTime % 3600000u) / 1000.f, modlayer::current() == modlayer::SURFACE ? s_rain : -1.f);
-	// echte Spiegelungen (SSR) nur, solange es wirklich nass ist (Hysterese, damit nicht hin und her geschaltet wird)
+	// echte Spiegelungen (Spiegelkarte) nur, solange es wirklich nass ist (Hysterese, damit nicht hin und her geschaltet wird)
 	const bool under = modlayer::current() == modlayer::UNDERGROUND;
 	if (!s_reflWanted && !under && (s_puddle > 0.06f || s_wet > 0.4f)) { s_reflWanted = true; }
 	else if (s_reflWanted && (under || (s_puddle < 0.02f && s_wet < 0.2f))) { s_reflWanted = false; }

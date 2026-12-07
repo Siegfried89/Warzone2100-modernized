@@ -46,15 +46,13 @@ struct SeparableBlurPrepareChainDesc
 	const char* verticalName;
 	ClearValue clearValue;
 	uint32_t downsampleFeature;
-	/// Generate is emitted by the effect. This covers downsample + H + V.
-	/// SSAO keeps Clear (unoccluded 1 if a pixel is skipped). SSR overwrites every pixel.
-	AttachmentLoadOp blurLoadOp = AttachmentLoadOp::Clear;
+	/// Generate is emitted by the effect. This covers downsample + H + V (Clear: unoccluded 1 if a pixel is skipped).
 };
 
 void emitSeparableBlurPasses(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot,
 	const SeparableBlurPrepareChainDesc& desc)
 {
-	// The routing mechanics are common to SSAO, SSR, and future screen-space effects.
+	// The routing mechanics are common to SSAO and future screen-space effects.
 	// Formats, clear values, validity, accumulation, and compose contracts remain effect-owned.
 	const bool downsample = (snapshot.features & desc.downsampleFeature) != 0;
 	PassId horizontalInput = desc.generatePass;
@@ -62,7 +60,7 @@ void emitSeparableBlurPasses(BlueprintBuilder& builder, const RenderTopologySnap
 	if (downsample)
 	{
 		builder.beginPass(desc.downsamplePass, desc.downsampleName)
-			.color(desc.coarseSurface, desc.blurLoadOp, AttachmentStoreOp::Store, desc.clearValue)
+			.color(desc.coarseSurface, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, desc.clearValue)
 			.viewport(ViewportRule::ColorTarget)
 			.readFrom(desc.generatePass, AttachmentRole::PrimaryColor);
 		horizontalInput = desc.downsamplePass;
@@ -70,13 +68,13 @@ void emitSeparableBlurPasses(BlueprintBuilder& builder, const RenderTopologySnap
 	}
 
 	builder.beginPass(desc.horizontalPass, desc.horizontalName)
-		.color(desc.horizontalSurface, desc.blurLoadOp, AttachmentStoreOp::Store, desc.clearValue)
+		.color(desc.horizontalSurface, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, desc.clearValue)
 		.viewport(ViewportRule::ColorTarget)
 		.readFrom(horizontalInput, AttachmentRole::PrimaryColor)
 		.readFrom(PassId::ScenePrepass, AttachmentRole::Depth);
 
 	builder.beginPass(desc.verticalPass, desc.verticalName)
-		.color(verticalOutput, desc.blurLoadOp, AttachmentStoreOp::Store, desc.clearValue)
+		.color(verticalOutput, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, desc.clearValue)
 		.viewport(ViewportRule::ColorTarget)
 		.readFrom(desc.horizontalPass, AttachmentRole::PrimaryColor)
 		.readFrom(PassId::ScenePrepass, AttachmentRole::Depth);
@@ -100,24 +98,20 @@ void emitSsaoPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapsh
 	});
 }
 
-void emitSsrPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot, PassId incomingColor)
+void emitReflectionPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot& snapshot, PassId)
 {
+	// MOD (07.12., Supreme-Commander-Wasser): die Szene wird an der Wasserebene gespiegelt in ein eigenes Ziel gezeichnet
+	// (Gelaende + Modelle). Flaches Gelaende zeigt dabei seine Rueckseite und faellt weg - wie in echtem Wasser sieht man von
+	// oben nur Klippen, Gebaeude, Einheiten und Himmel. Tiefe 1 heisst Himmel - dort setzt die Zusammensetzung das Himmelsbild ein.
 	const ClearValue noReflection = ClearValue::colorClear(0.f, 0.f, 0.f, 0.f);
-
-	builder.beginPass(PassId::SSRGenerate, "SSRGenerate")
-		.color(PipelineSurfaceId::SsrRaw, AttachmentLoadOp::DontCare, AttachmentStoreOp::Store, noReflection)
-		.viewport(ViewportRule::ColorTarget)
-		.readFrom(PassId::ScenePrepass, AttachmentRole::Depth) // 0: prepass depth
-		.readFrom(PassId::ScenePrepass, AttachmentRole::Color, /*attachmentIndex=*/0) // 1: prepass normals
-		.readFrom(incomingColor, AttachmentRole::PrimaryColor); // 2: current opaque scene
-
-	emitSeparableBlurPasses(builder, snapshot, {
-		PassId::SSRGenerate, PassId::SSRDownsample, PassId::SSRBlurH, PassId::SSRBlurV,
-		PipelineSurfaceId::SsrRaw, PipelineSurfaceId::SsrBlurH, PipelineSurfaceId::SsrBlurred,
-		"SSRDownsample", "SSRBlurH", "SSRBlurV", noReflection,
-		RenderFeatures::SSRDownsample,
-		AttachmentLoadOp::DontCare,
-	});
+	builder.beginPass(PassId::PlanarReflection, "PlanarReflection")
+		.color(PipelineSurfaceId::ReflectionColor, AttachmentLoadOp::Clear, AttachmentStoreOp::Store, noReflection)
+		.depth(PipelineSurfaceId::ReflectionDepth, AttachmentLoadOp::Clear, AttachmentStoreOp::Store)
+		.viewport(ViewportRule::ColorTarget);
+	for (uint32_t i = 0; i < snapshot.numShadowCascades; ++i)
+	{
+		builder.readFrom(shadowCascadePassId(i), AttachmentRole::Depth);
+	}
 }
 
 void emitRangeRingPreparePasses(BlueprintBuilder& builder, const RenderTopologySnapshot&, PassId)
@@ -186,11 +180,12 @@ static constexpr auto kSsaoApplyReads = std::array{
 	ScenePostEffectRead::passOutput(PassId::ScenePrepass, AttachmentRole::Color, 0),
 };
 
-static constexpr auto kSsrApplyReads = std::array{
+static constexpr auto kReflectionApplyReads = std::array{
 	ScenePostEffectRead::incomingColor(),
-	ScenePostEffectRead::passOutput(PassId::SSRBlurV),
+	ScenePostEffectRead::passOutput(PassId::PlanarReflection),
 	ScenePostEffectRead::passOutput(PassId::ScenePrepass, AttachmentRole::Color, 0),
 	ScenePostEffectRead::passOutput(PassId::ScenePrepass, AttachmentRole::Depth),
+	ScenePostEffectRead::passOutput(PassId::PlanarReflection, AttachmentRole::Depth),
 };
 
 static constexpr auto kFogApplyReads = std::array{
@@ -279,13 +274,13 @@ const std::array<ScenePostEffectDesc, static_cast<size_t>(ScenePostEffectId::Cou
 		.applyReads = kSsaoApplyReads,
 	},
 	{
-		.id = ScenePostEffectId::Ssr,
+		.id = ScenePostEffectId::Reflection,
 		.prepassNeed = PrepassNeed::Depth | PrepassNeed::Normals,
-		.emitPreparePasses = emitSsrPreparePasses,
-		.applyPass = PassId::SSRCompose,
-		.applyDebugName = "SSRCompose",
-		.applyOutput = PipelineSurfaceId::SsrComposedColor,
-		.applyReads = kSsrApplyReads,
+		.emitPreparePasses = emitReflectionPreparePasses,
+		.applyPass = PassId::ReflectionCompose,
+		.applyDebugName = "ReflectionCompose",
+		.applyOutput = PipelineSurfaceId::ReflectionComposedColor,
+		.applyReads = kReflectionApplyReads,
 	},
 	{
 		.id = ScenePostEffectId::Fog,

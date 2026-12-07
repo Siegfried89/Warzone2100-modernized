@@ -55,6 +55,8 @@ TerrainRenderStatePtr terrainTakeState(const WorldMapState& mapState);
 bool terrainPutState(TerrainRenderStatePtr st, WorldMapState& mapState);
 /// True when initTerrain allocated a water index VBO (the map has water triangles).
 bool terrainHasWater();
+/// MOD (07.12.): Spiegelebene fuer die Spiegelkarte; true wenn Wasser im Bild ist (sonst Bodenhoehe fuer Pfuetzen in height)
+bool terrainReflectionPlane(float &height);
 
 namespace gfx_api
 {

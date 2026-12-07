@@ -3294,6 +3294,8 @@ const char* pipelineSurfaceDebugName(gfx_api::PipelineSurfaceId id)
 	case gfx_api::PipelineSurfaceId::RangeRingSdf: return "<range ring sdf>";
 	case gfx_api::PipelineSurfaceId::RangeRingSdfDepth: return "<range ring sdf depth>";
 	case gfx_api::PipelineSurfaceId::RangeRingColor: return "<range ring color>";
+	case gfx_api::PipelineSurfaceId::ReflectionColor: return "<planar reflection>";
+	case gfx_api::PipelineSurfaceId::ReflectionDepth: return "<planar reflection depth>";
 	default: return "<pipeline surface>";
 	}
 }

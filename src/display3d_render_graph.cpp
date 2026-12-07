@@ -40,7 +40,7 @@
 #include "profiling.h"
 #include "scene_prepass.h"
 #include "ssao.h"
-#include "ssr.h"
+#include "planar_reflection.h"
 #include "fog_pass.h"
 #include "tonemap_pass.h"
 #include "bloom_pass.h"
@@ -307,11 +307,8 @@ void registerInGame3DRecordFuncs(gfx_api::RecordFuncTable& table)
 	table.set(gfx_api::PassId::SSAOBlurH, ssao::recordBlurH);
 	table.set(gfx_api::PassId::SSAOBlurV, ssao::recordBlurV);
 	table.set(gfx_api::PassId::SSAOCompose, ssao::recordCompose);
-	table.set(gfx_api::PassId::SSRGenerate, ssr::recordGenerate);
-	table.set(gfx_api::PassId::SSRDownsample, ssr::recordDownsample);
-	table.set(gfx_api::PassId::SSRBlurH, ssr::recordBlurH);
-	table.set(gfx_api::PassId::SSRBlurV, ssr::recordBlurV);
-	table.set(gfx_api::PassId::SSRCompose, ssr::recordCompose);
+	table.set(gfx_api::PassId::PlanarReflection, reflection::recordGenerate);
+	table.set(gfx_api::PassId::ReflectionCompose, reflection::recordCompose);
 	table.set(gfx_api::PassId::FogApply, fog_pass::recordApply);
 	for (gfx_api::PassId id : {gfx_api::PassId::BloomDownsample0, gfx_api::PassId::BloomDownsample1, gfx_api::PassId::BloomDownsample2,
 		gfx_api::PassId::BloomDownsample3, gfx_api::PassId::BloomDownsample4, gfx_api::PassId::BloomDownsample5})

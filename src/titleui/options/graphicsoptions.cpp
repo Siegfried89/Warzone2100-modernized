@@ -112,7 +112,7 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	addQualityOption(result, Category::Shadows, "gfx.qShadows", "Schatten von Einheiten, Gebäuden und Gelände: Auflösung und weiche Kanten.");
 	addQualityOption(result, Category::Terrain, "gfx.qTerrain", "Gelände mit Normal- und Glanzkarten: Texturschärfe und wie fein und rund das Geländegitter ist.");
 	addQualityOption(result, Category::Effects, "gfx.qEffects", "Leuchten (Bloom), Lichter von Mündungsfeuer und Geschossen, Umgebungsverdeckung.");
-	addQualityOption(result, Category::Water, "gfx.qWater", "Spiegelungen auf dem Wasser.");
+	addQualityOption(result, Category::Water, "gfx.qWater", "Spiegelkarte für Wasser und Pfützen (Gelände, Einheiten und Gebäude spiegeln sich).");
 	addQualityOption(result, Category::Antialiasing, "gfx.qAntialiasing", "Glättet Treppenkanten der 3D-Welt.");
 
 	// Bild:

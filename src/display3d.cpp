@@ -108,7 +108,7 @@
 #include "profiling.h"
 #include "warzoneconfig.h"
 #include "ssao.h"
-#include "ssr.h"
+#include "planar_reflection.h"
 #include "range_rings.h"
 #include "modgrid.h"
 #include "modfencepower.h"
@@ -1760,7 +1760,6 @@ bool init3DView()
 	}
 
 	ssao::init();
-	ssr::init();
 	if (!range_rings::init())
 	{
 		debug(LOG_ERROR, "Failed to initialize range-ring buffers");
@@ -1804,7 +1803,6 @@ void shutdown3DView_FullReset()
 	batchedObjectStatusRenderer.reset();
 
 	ssao::shutdown();
-	ssr::shutdown();
 	range_rings::shutdown();
 	modshield::gpuShutdown();   // MOD (18.11.)
 

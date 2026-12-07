@@ -260,14 +260,13 @@ const PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 		PipelineSurfaceId::Count,
 		BlurResolutionStage::None,
 		ScenePostEffectId::Ssao),
-	// SsrRaw - generate output / final blurred SSR when generate and blur share a size.
-	// Premultiplied (rgb * confidence, confidence). Alpha is a classifier, so this
-	// must not follow caps.sceneColorFormat (2-bit or missing A).
+	// ReflectionColor - MOD (07.12.): gespiegelte Szene (Gelaende + Modelle) an der Wasserebene, gleiches Format wie die Szene
+	// (HDR bleibt erhalten); wo nichts gezeichnet wurde (Tiefe 1), nimmt die Zusammensetzung das Himmelsbild
 	makeCatalogEntry(
 		PipelineSurfaceUsage::ColorResolve,
 		SurfaceExtentPolicy::MatchSceneDivided,
 		SurfaceSamplePolicy::One,
-		SurfaceFormatClass::FixedRGBA8,
+		SurfaceFormatClass::SceneColor,
 		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
 		SurfaceArrayLayerPolicy::One,
 		SurfaceEnablePolicy::ScenePostEffect,
@@ -276,38 +275,24 @@ const PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 		SurfaceLifetimePolicy::SwapchainBound,
 		PipelineSurfaceId::Count,
 		BlurResolutionStage::Generate,
-		ScenePostEffectId::Ssr),
-	// SsrBlurH - horizontal-blur ping-pong at blur resolution (same premul contract)
+		ScenePostEffectId::Reflection),
+	// ReflectionDepth - Tiefe des Spiegel-Durchgangs; die Zusammensetzung erkennt daran den Himmel (Tiefe 1), denn das
+	// Szenenformat hat unter HDR keinen Alpha-Kanal (B10G11R11)
 	makeCatalogEntry(
-		PipelineSurfaceUsage::ColorResolve,
+		PipelineSurfaceUsage::DepthOnly,
 		SurfaceExtentPolicy::MatchSceneDivided,
 		SurfaceSamplePolicy::One,
-		SurfaceFormatClass::FixedRGBA8,
-		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
+		SurfaceFormatClass::DepthSampled,
+		SurfaceGpuUsage::DepthStencilAttachment | SurfaceGpuUsage::Sampled,
 		SurfaceArrayLayerPolicy::One,
 		SurfaceEnablePolicy::ScenePostEffect,
 		SurfaceProvisionMode::Allocate,
-		SurfaceStorageKind::SampledColor2D,
+		SurfaceStorageKind::SampledDepth2D,
 		SurfaceLifetimePolicy::SwapchainBound,
 		PipelineSurfaceId::Count,
-		BlurResolutionStage::Blur,
-		ScenePostEffectId::Ssr),
-	// SsrBlurred - blur-res destination when blur is coarser than generate (same premul contract)
-	makeCatalogEntry(
-		PipelineSurfaceUsage::ColorResolve,
-		SurfaceExtentPolicy::MatchSceneDivided,
-		SurfaceSamplePolicy::One,
-		SurfaceFormatClass::FixedRGBA8,
-		SurfaceGpuUsage::ColorAttachment | SurfaceGpuUsage::Sampled,
-		SurfaceArrayLayerPolicy::One,
-		SurfaceEnablePolicy::SeparateBlurBuffers,
-		SurfaceProvisionMode::Allocate,
-		SurfaceStorageKind::SampledColor2D,
-		SurfaceLifetimePolicy::SwapchainBound,
-		PipelineSurfaceId::Count,
-		BlurResolutionStage::Blur,
-		ScenePostEffectId::Ssr),
-	// SsrComposedColor - lit(+AO) scene with SSR applied
+		BlurResolutionStage::Generate,
+		ScenePostEffectId::Reflection),
+	// ReflectionComposedColor - lit(+AO) scene with the reflection applied
 	makeCatalogEntry(
 		PipelineSurfaceUsage::ColorResolve,
 		SurfaceExtentPolicy::MatchScene,
@@ -321,7 +306,7 @@ const PipelineSurfaceCatalogTable PIPELINE_SURFACE_CATALOG = {{
 		SurfaceLifetimePolicy::SwapchainBound,
 		PipelineSurfaceId::Count,
 		BlurResolutionStage::None,
-		ScenePostEffectId::Ssr),
+		ScenePostEffectId::Reflection),
 	// FogColor - lit(+AO) scene with distance fog applied
 	makeCatalogEntry(
 		PipelineSurfaceUsage::ColorResolve,
@@ -532,8 +517,8 @@ void validatePipelineSurfaceCatalog()
 		if (cat.blurResolutionStage != BlurResolutionStage::None
 			|| cat.enablePolicy == SurfaceEnablePolicy::SeparateBlurBuffers)
 		{
-			ASSERT(cat.sceneEffect == ScenePostEffectId::Ssao || cat.sceneEffect == ScenePostEffectId::Ssr,
-				"Blur catalog row %zu requires an SSAO/SSR owner", i);
+			ASSERT(cat.sceneEffect == ScenePostEffectId::Ssao || cat.sceneEffect == ScenePostEffectId::Reflection,
+				"Divided catalog row %zu requires an SSAO/reflection owner", i);
 		}
 	}
 	ASSERT(persistentCount == 1, "Expected exactly one Persistent catalog surface, got %zu", persistentCount);

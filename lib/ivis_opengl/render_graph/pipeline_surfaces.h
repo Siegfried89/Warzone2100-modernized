@@ -74,8 +74,8 @@ struct SceneEffectSurfaces
 {
 	bool ssao = false;
 	BlurResolution ssaoResolution;
-	bool ssr = false;
-	BlurResolution ssrResolution;
+	bool reflection = false;
+	BlurResolution reflectionResolution;
 	bool fog = false;
 	bool rangeRings = false;
 	/// Bloom requested (its passes and surfaces exist only while the scene is HDR)
@@ -85,8 +85,8 @@ struct SceneEffectSurfaces
 	{
 		return ssao == other.ssao
 			&& ssaoResolution == other.ssaoResolution
-			&& ssr == other.ssr
-			&& ssrResolution == other.ssrResolution
+			&& reflection == other.reflection
+			&& reflectionResolution == other.reflectionResolution
 			&& fog == other.fog
 			&& rangeRings == other.rangeRings
 			&& bloom == other.bloom;
@@ -98,8 +98,8 @@ struct SceneEffectSurfaces
 		{
 		case ScenePostEffectId::Ssao:
 			return ssao;
-		case ScenePostEffectId::Ssr:
-			return ssr;
+		case ScenePostEffectId::Reflection:
+			return reflection;
 		case ScenePostEffectId::Fog:
 			return fog;
 		case ScenePostEffectId::RangeRings:
@@ -116,7 +116,7 @@ struct SceneEffectSurfaces
 		{
 			return ssaoResolution;
 		}
-		return ssrResolution; // Callers use this only for blur-owning catalog rows.
+		return reflectionResolution; // Callers use this only for divided catalog rows.
 	}
 };
 
@@ -143,7 +143,7 @@ enum class PipelineSurfaceId : uint8_t
 	/// Scene-sized sampleable depth for SSAO, deferred fog, and SSR.
 	ScenePrepassDepth,
 	/// Scene-sized view-space normals (RGB) + SSAO application weight (A).
-	/// Water writes A = 0 so SSAO skips lakes; SSR uses (1-A) as the reflector mask.
+	/// Water writes A = 0 so SSAO skips lakes; the reflection compose uses (1-A) as the reflector mask.
 	ScenePrepassNormals,
 	/// SSAO generate output / final blurred AO when generate and blur share a size.
 	SSAORaw,
@@ -153,14 +153,12 @@ enum class PipelineSurfaceId : uint8_t
 	SSAOBlurred,
 	/// Scene-sized lit scene with AO applied; feeds fog / SMAA / blit / FSR.
 	SSAOComposedColor,
-	/// Premultiplied SSR generate / shared-size blur (rgb * confidence, confidence).
-	SsrRaw,
-	/// Horizontal SSR blur intermediate (same premul contract as SsrRaw).
-	SsrBlurH,
-	/// Blur-resolution dest when blur is coarser than generate (downsample + blurV).
-	SsrBlurred,
-	/// Scene-sized lit(+AO) scene with SSR applied; feeds fog / SMAA / blit / FSR.
-	SsrComposedColor,
+	/// MOD (07.12.): gespiegelte Szene an der Wasserebene (Szenenformat), scene / divisor.
+	ReflectionColor,
+	/// Tiefe des Spiegel-Durchgangs (abgetastet: Tiefe 1 = Himmel).
+	ReflectionDepth,
+	/// Scene-sized lit(+AO) scene with the reflection applied; feeds fog / SMAA / blit / FSR.
+	ReflectionComposedColor,
 	/// Scene-sized lit(+AO) scene with distance fog applied; feeds SMAA/blit/FSR.
 	FogColor,
 	/// Packed per-type range-ring union field (RGB = sensor / weapon / min-range).
