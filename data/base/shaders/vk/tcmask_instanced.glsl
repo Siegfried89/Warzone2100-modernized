@@ -25,6 +25,10 @@ layout(std140, set = 0, binding = 0) uniform globaluniforms
 	int bucketDimensionUsed;
 	float additiveCoreBoost; // gain on additive effects' bright cores (0 = none)
 	float modWet; // MOD (01.12.): Naesse 0..1 (Regen, src/modwet.cpp)
+	float modCloudTime; // MOD (07.12.): Wolkenschatten auf Modellen - Zeit (s im Stundenumlauf, wie das Gelaende)
+	float modCloudCover; // Regen 0..1 (dichtere Wolken), < 0 = keine Wolken (Untergrund, Orbit)
+	float modPad2;
+	float modPad3;
 	// Last because its length follows the grid dimension
 	ivec4 bucketOffsetAndSize[WZ_BUCKET_DIMENSION * WZ_BUCKET_DIMENSION];
 };

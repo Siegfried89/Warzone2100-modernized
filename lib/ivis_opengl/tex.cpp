@@ -29,6 +29,7 @@
 #include "lib/ivis_opengl/ivisdef.h"
 #include "lib/ivis_opengl/piestate.h"
 #include "lib/ivis_opengl/tex.h"
+#include "lib/ivis_opengl/modpagemaps.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/png_util.h"
 
@@ -127,6 +128,12 @@ static std::string modMeanKey(std::string name)
 	if (dot != std::string::npos) { name = name.substr(0, dot); }
 	const size_t tilde = name.find('~');   // (06.12.) umgefaerbte Seite ("<Seite>~belz.png") wie ihr Original
 	if (tilde != std::string::npos) { name = name.substr(0, tilde); }
+	// (07.12.) erzeugte Karten (modpagemaps: "<Seite>_cpao.png" ...) wie ihre Seite
+	for (const char *suffix : { "_cpao", "_cpnm", "_cpglint" })
+	{
+		const size_t ls = std::strlen(suffix);
+		if (name.size() > ls && name.compare(name.size() - ls, ls, suffix) == 0) { name.resize(name.size() - ls); break; }
+	}
 	return name + ".png";
 }
 
@@ -304,6 +311,15 @@ gfx_api::texture* loadTextureHandleGraphicsOverrides(const char *filename, gfx_a
 	}
 	if (!pTexture)
 	{
+		// MOD (07.12.): erzeugte Normalen-/Glanz-/Verschattungskarten der WZ-Seiten (modpagemaps, Benutzerordner)
+		loadPath = std::string(modpagemaps::cacheDir()) + "/" + filename;
+		if (PHYSFS_exists(loadPath.c_str()))
+		{
+			pTexture = gfx_api::context::get().loadTextureFromFile(loadPath.c_str(), textureType, maxWidth, maxHeight);
+		}
+	}
+	if (!pTexture)
+	{
 		// Try to load it from the regular path
 		loadPath = "texpages/";
 		loadPath += filename;
@@ -374,6 +390,7 @@ void iV_PrefetchTexturePages(const std::vector<std::pair<std::string, gfx_api::t
 		// gleiche Reihenfolge wie loadTextureHandleGraphicsOverrides: erst die Grafik-Ersetzungen, dann texpages/
 		std::string path = WZ_CURRENT_GRAPHICS_OVERRIDES_PREFIX "/texpages/" + pg.first;
 		if (!PHYSFS_exists(path.c_str())) { path = "modtex/" + pg.first; }   // (06.12.) eigene Texturseiten (siehe loadTextureHandleGraphicsOverrides)
+		if (!PHYSFS_exists(path.c_str())) { path = std::string(modpagemaps::cacheDir()) + "/" + pg.first; }   // (07.12.) erzeugte Karten
 		if (!PHYSFS_exists(path.c_str())) { path = "texpages/" + pg.first; }
 		const WzString load = gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(path));
 		// (29.11.) auch KTX2 (fast alle Mod-Texturen): Umwandlung auf den Hilfsfaeden

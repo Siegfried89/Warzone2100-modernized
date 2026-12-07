@@ -86,6 +86,28 @@ vec4 applyShieldFuzzEffect(vec4 color) {
 	return vec4(col, color.a / 6.0);
 }
 
+// MOD (07.12., Nutzer: Wolkenschatten auch auf Modellen; "der Glanzwert kann bei einem Wolkenschatten weniger werden"): dieselben
+// wandernden Wolken wie im Gelaende (modCloudShade in terrain_combined_*), 0 = Sonne .. 1 = voller Wolkenschatten
+float modCloudHash(vec2 p)
+{
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float modCloudNoise(vec2 p)
+{
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(modCloudHash(i), modCloudHash(i + vec2(1.0, 0.0)), f.x), mix(modCloudHash(i + vec2(0.0, 1.0)), modCloudHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float modCloudAmount(vec3 worldPos)
+{
+	if (modCloudCover < 0.0) { return 0.0; }
+	vec2 p = worldPos.xz / 2400.0 + modCloudTime * vec2(0.0065, 0.0035);
+	float n = modCloudNoise(p) * 0.55 + modCloudNoise(p * 2.13 + vec2(17.3, 9.1)) * 0.3 + modCloudNoise(p * 4.37 + vec2(3.7, 41.2)) * 0.15;
+	float cover = 0.62 - 0.18 * clamp(modCloudCover, 0.0, 1.0);
+	return smoothstep(cover, cover + 0.16, n);
+}
+
 void main()
 {
 	// unpack inputs
@@ -113,6 +135,8 @@ void main()
 	// Сalculate and combine final lightning
 	vec3 L = normalize(lightDir);
 	float diffuseFactor = lambertTerm(N, L); //diffuse light
+	float modCloud = modCloudAmount(posModelSpace);
+	diffuseFactor *= 1.0 - 0.24 * modCloud;   // MOD (07.12.): Wolkenschatten
 	float visibility = getShadowVisibility(posModelSpace, posViewSpace, diffuseFactor, 0.0002f);
 	diffuseFactor = min(diffuseFactor, visibility*diffuseFactor);
 	visibility = mix(visibility, 1.0, (specularmap == 1) ? 1.0 : 0.0); // MOD (26.11.): 2 = Glanz nur fuer Reflexe (klassisch beleuchtet) // check to exclude double multiply for hq models
@@ -147,6 +171,9 @@ void main()
 		// MOD (20.11. nachmittags): glatte Spiegelflaechen haben eine ENGERE Glanzkeule - der breite Glanz wird dort schwaecher, sonst
 		// werden Solarzellen ueber ~20 Grad Blickwinkel ganz weiss; so blitzen einzelne Zellen (Funkeln), der Rest bleibt blau
 		gaussianTerm *= 1.0 - 0.75 * mirror;
+		// (07.12.) im Wolkenschatten kaum Sonnenglanz und keine Blitzer
+		gaussianTerm *= 1.0 - 0.8 * modCloud;
+		modMirrorTerm *= 1.0 - 0.92 * modCloud;
 
 		vanillaFactor = (specularmap == 1) ? 1.0 : 0.0; // Neutralize factor for spec map (MOD 26.11.: nicht bei "_glint")
 	}
@@ -178,6 +205,17 @@ void main()
 		vec4 boostedAmbient = vec4(ambientTerm, ambient.a) * diffuseMap;
 		boostedAmbient.rgb *= ambientBoost;
 		light += boostedAmbient * visibility;
+	}
+
+	// MOD (Nutzer 07.12. "Normalenkarten fuer alle Einheiten und Gebaeude"): klassisch helle Modelle (ohne gerichtetes Licht, Glanzkarte
+	// "_glint") zeigen das Relief ihrer Normalenkarte als Hell-Dunkel um die gewohnte Helligkeit - Platten, Fugen, Nieten werden plastisch,
+	// die Gesamthelligkeit bleibt (nur der Unterschied zwischen Karten- und Flaechennormale zaehlt)
+	// klassisch helle Modelle (nur Umgebungslicht): im Wolkenschatten etwas dunkler, wie der Boden darunter
+	if (specularmap != 1) { light.rgb *= 1.0 - 0.16 * modCloud; }
+	if (normalmap != 0 && specularmap == 2)
+	{
+		float relief = dot(N, L) - dot(normalize(normal), L);
+		light.rgb *= clamp(1.0 + 1.5 * relief, 0.5, 1.6);
 	}
 
 	// MOD (Wunsch 01.12. 14:22 "... bei anderen Ruempfen und Metallbauteilen und Bauten genauso machen"): Metall spiegelt den Himmel,

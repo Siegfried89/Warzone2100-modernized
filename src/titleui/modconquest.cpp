@@ -4528,7 +4528,9 @@ TITLECODE WzConquestTitleUI::run()
 		return TITLECODE_CONTINUE;
 	}
 	else if (s_fight >= 0) { s_fight = -1; }
-	if (keyPressed(KEY_T)) { topoMode = (topoMode + 1) % TOPO_COUNT; }
+	// (Nutzer 07.12. 01:42 "Linksklick weiter, Rechtsklick zurueck ... nicht im Kreis drehen"): Kartenansichten der Reihe nach, an der
+	// ersten und letzten Ansicht ist Schluss; Taste T weiter, Umschalt+T zurueck
+	if (keyPressed(KEY_T)) { topoMode = (keyDown(KEY_LSHIFT) || keyDown(KEY_RSHIFT)) ? std::max(0, topoMode - 1) : std::min(TOPO_COUNT - 1, topoMode + 1); }
 	if (keyPressed(KEY_TAB))
 	{
 		// (N4) naechste Region, in der man etwas hat (Gebiet, Verbaende, Durchzug) - schnell hin und her schalten
@@ -4815,7 +4817,7 @@ TITLECODE WzConquestTitleUI::run()
 			}
 		}
 		if (hit == BTN_BACK) { changeTitleMode(SINGLE); return TITLECODE_CONTINUE; }
-		if (hit == BTN_TOPO) { topoMode = (topoMode + 1) % TOPO_COUNT; }
+		if (hit == BTN_TOPO) { topoMode = std::min(TOPO_COUNT - 1, topoMode + 1); }
 		else if (hit == BTN_OWNERS) { showOwners = !showOwners; }
 		else if (hit == BTN_FRONTS) { s_showFronts = !s_showFronts; }   // (06.12.) Frontlinien nach Unentschieden
 		else if (hit == BTN_CLEAR) { s_d.strokes.clear(); saveState(); }
@@ -4967,7 +4969,14 @@ TITLECODE WzConquestTitleUI::run()
 	const bool inMap = x >= l.mx && y >= l.my && x < l.mx + l.mw && y < l.my + l.mh;
 	// (Wunsch 04.12. 16:41 "Rechtsklick soll im Feldzugmodus abwaehlen koennen"): kurzer Rechtsklick (ohne Ziehen) waehlt Sektor und Verband ab
 	auto deselect = [&]() { selected = -1; s_uiSelected = -1; s_selArmy = -1; s_selFleet = -1; s_airliftMode = false; textsFor = -2; };
-	if (mousePressed(MOUSE_RMB) && !inMap) { deselect(); }
+	if (mousePressed(MOUSE_RMB) && !inMap)
+	{
+		// Rechtsklick auf den Kartenansicht-Knopf: eine Ansicht zurueck (statt abwaehlen)
+		const auto bt = buttons(l);
+		const bool onTopo = x >= bt[BTN_TOPO].x0 && x < bt[BTN_TOPO].x1 && y >= bt[BTN_TOPO].y0 && y < bt[BTN_TOPO].y1;
+		if (onTopo) { topoMode = std::max(0, topoMode - 1); }
+		else { deselect(); }
+	}
 	if (mousePressed(MOUSE_RMB) && inMap)
 	{
 		drawing = true;
