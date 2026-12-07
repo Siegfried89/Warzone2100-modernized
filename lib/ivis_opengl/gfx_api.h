@@ -969,6 +969,7 @@ namespace gfx_api
 	inline constexpr char kSampler_skyboxTexture[] = "skyboxTexture";
 	inline constexpr char kSampler_reflectionTexture[] = "reflectionTexture";
 	inline constexpr char kSampler_reflectionDepth[] = "reflectionDepth";
+	inline constexpr char kSampler_bedHeight[] = "bedHeight";
 
 	template<std::size_t texture_unit, sampler_type sampler, const char* glsl_name,
 		pixel_format_target target = pixel_format_target::texture_2d,

@@ -473,6 +473,7 @@ namespace gfx_api
 		/// 1 when linear lighting is on
 		int linearLighting = 0;
 		float waterStyle = 0.f;   // MOD (07.12.): Wassersorte (modwater::style)
+		glm::vec4 bedParams = glm::vec4(0.f);   // MOD (07.12.): x/y = 1/Kartenbreite/-hoehe (Feldecken), z = Hoehenskala (0 = keine Textur), w = Versatz
 		// The bucket table is last because its length follows the grid dimension, which may become variable.
 		// (Anything placed after it would shift whenever that changed.)
 		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;
@@ -489,7 +490,8 @@ namespace gfx_api
 		texture_description<1, sampler_type::anisotropic_repeat, kSampler_tex_nm, pixel_format_target::texture_2d_array>, // normal maps
 		texture_description<2, sampler_type::anisotropic_repeat, kSampler_tex_sm, pixel_format_target::texture_2d_array>, // specular maps
 		texture_description<3, sampler_type::bilinear, kSampler_lightmap_tex>, // lightmap
-		texture_description<4, sampler_type::bilinear_border, kSampler_shadowMap, pixel_format_target::depth_map, border_color::opaque_white>  // depth / shadow map
+		texture_description<4, sampler_type::bilinear_border, kSampler_shadowMap, pixel_format_target::depth_map, border_color::opaque_white>,  // depth / shadow map
+		texture_description<5, sampler_type::bilinear, kSampler_bedHeight, pixel_format_target::texture_2d>   // MOD (07.12.): Bodenhoehe
 	>, SHADER_WATER_HIGH>;
 
 	template<>
@@ -1052,8 +1054,9 @@ namespace gfx_api
 		glm::vec4 normalsUvScaleClamp;
 		glm::vec4 depthUvScaleClamp;
 		glm::vec4 reflDepthUvScaleClamp;
+		glm::mat4 invViewMatrix; // Blickraum -> Welt
 		glm::vec4 upView;        // xyz = Welt-Oben im Blickraum
-		glm::vec4 worldYRow;     // Welthoehe = dot(xyz, Blickposition) + w
+		glm::vec4 bedParams;     // Bodenhoehen-Textur: x/y = 1/Breite/Hoehe (Feldecken), z = Hoehenskala (0 = keine Textur), w = Versatz
 		glm::vec4 skyFogColor;   // rgb, a = Nebel an
 		glm::vec4 params;        // x = Spiegelebene (Welthoehe), y = Verzerrung (Welteinheiten)
 		float intensity;
@@ -1074,7 +1077,8 @@ namespace gfx_api
 		texture_description<2, sampler_type::nearest_clamped, kSampler_prepassNormals, pixel_format_target::texture_2d>,
 		texture_description<3, sampler_type::nearest_clamped, kSampler_prepassDepth, pixel_format_target::texture_2d>,
 		texture_description<4, sampler_type::nearest_clamped, kSampler_reflectionDepth, pixel_format_target::texture_2d>,
-		texture_description<5, sampler_type::bilinear_repeat, kSampler_skyboxTexture, pixel_format_target::texture_2d>
+		texture_description<5, sampler_type::bilinear_repeat, kSampler_skyboxTexture, pixel_format_target::texture_2d>,
+		texture_description<6, sampler_type::bilinear, kSampler_bedHeight, pixel_format_target::texture_2d>
 	>, SHADER_SCENE_COMPOSE_REFLECTION>;
 
 	template<>

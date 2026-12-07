@@ -23,6 +23,7 @@ layout(std140) uniform cbuffer {
 	int bucketDimensionUsed;
 	int linearLighting;
 	float waterStyle; // MOD (07.12.): Wassersorte (modwater::style)
+	vec4 bedParams;   // MOD (07.12.): x/y = 1/Kartenbreite/-hoehe (Feldecken), z = Hoehenskala (0 = keine Textur), w = Versatz
 	// Last because its length follows the grid dimension
 	ivec4 bucketOffsetAndSize[WZ_BUCKET_DIMENSION * WZ_BUCKET_DIMENSION];
 };
