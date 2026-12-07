@@ -11,6 +11,7 @@
 #include "structuredef.h"
 #include "terrain.h"
 #include "texture.h"
+#include "multiplay.h"   // scavengerSlot
 
 #include <physfs.h>
 
@@ -64,12 +65,30 @@ void load()
 	debug(LOG_INFO, "MOD Beton: %d Kacheln ab Nr. %d", count, first);
 }
 
+/// (Nutzer 07.12. 13:55 "zwei Versionen"): kleine Scav-Gebaeude bekommen Beton mit kleinen Platten (modtex/concrete_s), die klobigen
+/// Projekt- und anderen Fraktionsgebaeude die grossen Platten
+bool smallStyle(const STRUCTURE *psStruct)
+{
+	if (psStruct == nullptr || psStruct->pStructureType == nullptr) { return false; }
+	if (psStruct->player == scavengerSlot()) { return true; }
+	const WzString &id = psStruct->pStructureType->id;
+	return id.startsWith("A0BaBa") || id.startsWith("A0Old") || id.startsWith("A0OilTowerV") || id.contains("Scav") || id.contains("scav");
+}
+
+/// 0 = kein Gebaeude-Beton, 1 = grosse Platten, 2 = kleine (Scav)
+int kindAt(WorldMapState &m, int x, int y)
+{
+	if (x < 0 || y < 0 || x >= m.width || y >= m.height) { return 0; }
+	const MAPTILE *t = mapTile(m, x, y);
+	if (!TileHasStructure(t)) { return 0; }
+	const STRUCTURE *ps = castStructure(t->psObject);
+	if (!wants(ps)) { return 0; }
+	return (modSmallConcreteFirst >= 0 && smallStyle(ps)) ? 2 : 1;
+}
+
 bool concreteAt(WorldMapState &m, int x, int y)
 {
-	if (x < 0 || y < 0 || x >= m.width || y >= m.height) { return false; }
-	const MAPTILE *t = mapTile(m, x, y);
-	if (!TileHasStructure(t)) { return false; }
-	return wants(castStructure(t->psObject));
+	return kindAt(m, x, y) != 0;
 }
 
 // (Wunsch 21.11. 15:40/16:47 "da liegt noch ein Stueck von der Betontextur auf dem Boden, ueber der Strasse"): die Strassenkacheln mit
@@ -131,11 +150,12 @@ int overrideTexture(WorldMapState &m, int x, int y, bool classic)
 {
 	load();
 	if (s_first < 0) { return -1; }
-	if (concreteAt(m, x, y))
+	if (const int kind = kindAt(m, x, y))
 	{
 		constexpr int split = DIST_TILE / TILE_UNITS;   // (Kachel-Viertelung: eine Drehung je Original-Kachel)
 		const unsigned rot = static_cast<unsigned>((x / split) * 7 + (y / split) * 13) & 3u;
-		return static_cast<int>((static_cast<unsigned>(s_first) & TILE_NUMMASK) | (rot << TILE_ROTSHIFT));
+		const int first = kind == 2 ? modSmallConcreteFirst : s_first;
+		return static_cast<int>((static_cast<unsigned>(first) & TILE_NUMMASK) | (rot << TILE_ROTSHIFT));
 	}
 	if (classic) { return -1; }
 	const MAPTILE *t = mapTile(m, x, y);
@@ -147,17 +167,18 @@ int overrideTexture(WorldMapState &m, int x, int y, bool classic)
 	const unsigned char tt = terrainType(t);
 	if (tt == TER_WATER || tt == TER_CLIFFFACE || roadTile(t)) { return -1; }
 	int mask = 0;
-	if (concreteAt(m, x, y - 1)) { mask |= 1; }
-	if (concreteAt(m, x + 1, y)) { mask |= 2; }
-	if (concreteAt(m, x, y + 1)) { mask |= 4; }
-	if (concreteAt(m, x - 1, y)) { mask |= 8; }
-	if (concreteAt(m, x + 1, y - 1)) { mask |= 16; }
-	if (concreteAt(m, x + 1, y + 1)) { mask |= 32; }
-	if (concreteAt(m, x - 1, y + 1)) { mask |= 64; }
-	if (concreteAt(m, x - 1, y - 1)) { mask |= 128; }
+	bool anyBig = false;
+	static const int NX[8] = {0, 1, 0, -1, 1, 1, -1, -1};
+	static const int NY[8] = {-1, 0, 1, 0, -1, 1, 1, -1};
+	for (int k = 0; k < 8; ++k)
+	{
+		const int kind = kindAt(m, x + NX[k], y + NY[k]);
+		if (kind != 0) { mask |= 1 << k; anyBig = anyBig || kind == 1; }
+	}
 	mask = canonical(mask);
 	if (mask == 0 || s_maskIndex[mask] < 0) { return -1; }
-	return (s_first + s_maskIndex[mask]) & TILE_NUMMASK;
+	// Rand wie der Nachbar-Beton; grenzen beide Sorten an, gewinnen die grossen Platten
+	return ((anyBig || modSmallConcreteFirst < 0 ? s_first : modSmallConcreteFirst) + s_maskIndex[mask]) & TILE_NUMMASK;
 }
 
 namespace
@@ -192,19 +213,20 @@ int classicDecal(WorldMapState &m, int x, int y, int decalNo, bool waterOnly)
 	static const int DX[8] = {0, 1, 0, -1, 1, 1, -1, -1};
 	static const int DY[8] = {-1, 0, 1, 0, -1, 1, 1, -1};
 	int mask = 0;
-	bool anyStruct = false;
+	bool anyStruct = false, anyBig = false;
 	for (int k = 0; k < 8; ++k)
 	{
-		const bool st = structOk && concreteAt(m, x + DX[k], y + DY[k]);
-		if (st || mapConcrete(m, x + DX[k], y + DY[k]))
+		const int kind = structOk ? kindAt(m, x + DX[k], y + DY[k]) : 0;
+		if (kind != 0 || mapConcrete(m, x + DX[k], y + DY[k]))
 		{
 			mask |= 1 << k;
-			anyStruct = anyStruct || st;
+			anyStruct = anyStruct || kind != 0;
+			anyBig = anyBig || kind == 1;
 		}
 	}
 	mask = canonical(mask);
 	if (mask == 0) { return decalNo; }
-	const int layer = anyStruct ? s_first : 22;
+	const int layer = anyStruct ? ((anyBig || modSmallConcreteFirst < 0) ? s_first : modSmallConcreteFirst) : 22;
 	if (layer < 0 || layer > 511) { return decalNo; }
 #if defined(WZ_MOD_FINE_GRID)
 	constexpr int fine = 1;
@@ -216,7 +238,8 @@ int classicDecal(WorldMapState &m, int x, int y, int decalNo, bool waterOnly)
 
 bool isEdgeTile(int tex)
 {
-	return s_first >= 0 && tex >= 0 && static_cast<int>(TileNumber_tile(static_cast<unsigned short>(tex))) != s_first;
+	const int n = tex >= 0 ? static_cast<int>(TileNumber_tile(static_cast<unsigned short>(tex))) : -1;
+	return s_first >= 0 && tex >= 0 && n != s_first && n != modSmallConcreteFirst;
 }
 
 void footprintChanged(const STRUCTURE *psStruct, int tileX, int tileY, int sizeX, int sizeY)

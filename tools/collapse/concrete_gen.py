@@ -6,7 +6,9 @@
 #    Farbton, grosse weiche Flecken, feiner Zuschlag (weiche Koernung, kein Pixelrauschen), Glaettspuren, Haarrisse, Oelflecken,
 #    abgeplatzte Fugenkanten. Alles periodisch in der Feldgroesse - benachbarte Felder schliessen nahtlos an.
 #  - Rand: weich auslaufende, unregelmaessige Kante (glattes Rauschen), Erde/Staub kriecht auf den Beton.
-# Ausgabe: data/base/modtex/concrete/tile-<i>.png (klassisch), tile-<i>-hq.png (Remastered-Helligkeit), tile-<i>_nm.png, tile-<i>_sm.png
+# Ausgabe: data/base/modtex/concrete/tile-<i>.png (klassisch), tile-<i>-hq.png (Remastered-Helligkeit), tile-0_nm.png, tile-0_sm.png
+# (Nutzer 07.12. 13:55 "zwei Versionen"): concrete/ = grosse Platten fuer die klobigen Projekt-/Fraktionsgebaeude,
+# concrete_s/ = kleine Platten (8 x 8 je Feld wie die alte WZ-Kachel 22) mit deren bunten Details fuer die kleinen Scav-Gebaeude
 import math, os, sys
 import numpy as np
 from PIL import Image
@@ -123,6 +125,79 @@ def concrete():
     return col, height, spec
 
 
+def pavers(n=8):
+    """(Nutzer 07.12. 13:55) Scav-Fassung: kleine quadratische Platten wie die alte WZ-Kachel 22 (8 x 8 je Feld) mit deren Details -
+    je Platte eigener Ton, gefaste Kanten, Schmutz in den Fugen, bunte weiche Flecken (Rost, Ziegelstaub, Moos), ein paar gesprungene
+    oder fehlende Ecken, Oelflecken. Weich und scharf statt Pixelrauschen."""
+    rng = np.random.default_rng(77)
+    cu, cv = U * n, V * n
+    ix, iy = np.floor(cu).astype(int) % n, np.floor(cv).astype(int) % n
+    fx, fy = cu - np.floor(cu), cv - np.floor(cv)
+    px = S / n                                          # Pixel je Platte
+    jd = np.minimum(np.minimum(fx, 1 - fx), np.minimum(fy, 1 - fy)) * px     # Abstand zur Fuge in Pixeln
+    tones = rng.normal(0.0, 0.075, (n, n))
+    tone = tones[iy, ix]
+    tilt_x = rng.normal(0.0, 0.25, (n, n))[iy, ix]; tilt_y = rng.normal(0.0, 0.25, (n, n))[iy, ix]   # leicht schiefe Platten
+
+    big = pnoise(3, 61, 4)
+    mid = pnoise(16, 62, 3)
+    fine = pnoise(64, 63, 2, 0.6)
+    groove = np.clip(1 - (jd - 0.4) / 1.4, 0, 1)        # Fuge
+    bevel = np.clip(1 - np.abs(jd - 2.2) / 1.2, 0, 1) * (jd > 1.2)
+    chip = np.clip((pnoise(24, 64, 2) - 0.25) * 6, 0, 1) * np.clip(1 - jd / 4.0, 0, 1)   # abgeplatzte Kanten
+
+    base = 128.0 + 14 * big + 9 * mid + 7 * fine
+    base *= (1 + tone)
+    col = np.stack([base * 1.0, base * 0.985, base * 0.965], -1)
+    # bunte weiche Flecken wie die alte Kachel: Rost/Ziegel (rotbraun, orange), Moos (oliv), etwas Violett
+    palette = [np.array([160.0, 78, 48]), np.array([190.0, 118, 58]), np.array([102.0, 112, 62]), np.array([128.0, 94, 122]), np.array([66.0, 56, 46]), np.array([186.0, 176, 160]), np.array([140.0, 60, 58])]
+    specks = np.zeros((S, S, 3)); sw = np.zeros((S, S))
+    for k in range(950):
+        cx, cy = rng.random() * S, rng.random() * S
+        r = 0.6 + rng.random() * 2.2
+        c = palette[rng.integers(0, len(palette))]
+        a = 0.4 + rng.random() * 0.55
+        x0, x1 = int(cx - 8), int(cx + 9); y0, y1 = int(cy - 8), int(cy + 9)
+        yy_, xx_ = np.mgrid[y0:y1, x0:x1]
+        d = np.hypot(xx_ + 0.5 - cx, yy_ + 0.5 - cy) / (r * 2.0)
+        w = np.clip(1 - d, 0, 1) ** 1.6 * a
+        specks[yy_ % S, xx_ % S] += w[..., None] * c
+        sw[yy_ % S, xx_ % S] += w
+    sw = np.clip(sw, 0, 1)
+    specks = specks / np.maximum(sw[..., None], 1e-4)
+    col = col * (1 - sw[..., None] * 0.85) + specks * (sw[..., None] * 0.85)
+    col = col * (1 + 0.06 * pnoise(32, 66, 2)[..., None])   # Koernung je Platte
+    # Schmutz sammelt sich in den Fugen und in grossen Flecken
+    dirt = np.clip(big * 2.2 + 0.1, 0, 1) * 0.22
+    col = col * (1 - dirt[..., None]) + np.array([96.0, 84.0, 70.0]) * dirt[..., None]
+    # Oelflecken (wenige, weich)
+    oil = np.zeros((S, S))
+    for k in range(2):
+        cx, cy, r = rng.random(), rng.random(), 0.06 + rng.random() * 0.05
+        du = np.minimum(np.abs(U - cx), 1 - np.abs(U - cx)); dv = np.minimum(np.abs(V - cy), 1 - np.abs(V - cy))
+        oil = np.maximum(oil, np.clip(1 - np.hypot(du, dv) / r - pnoise(12, 70 + k, 2), 0, 1) ** 1.5)
+    col = col * (1 - 0.5 * oil[..., None]) + np.array([42.0, 40.0, 38.0]) * (0.5 * oil[..., None])
+    # gesprungene Platten: ein Riss quer durch einzelne Platten
+    cracks = np.zeros((S, S))
+    for k in range(6):
+        tx, ty = rng.integers(0, n), rng.integers(0, n)
+        a = rng.random() * math.pi
+        x, y = (tx + 0.2 + 0.6 * rng.random()) * px, (ty + 0.2 + 0.6 * rng.random()) * px
+        for step in range(int(px * 1.2)):
+            a += (rng.random() - 0.5) * 0.4
+            x += math.cos(a); y += math.sin(a)
+            if int(x // px) != tx or int(y // px) != ty: break
+            cracks[int(y) % S, int(x) % S] = 1.0
+    cracks = np.clip(ndimage.gaussian_filter(cracks, 0.5) * 1.6, 0, 1)
+    col = col * (1 - 0.25 * cracks[..., None])
+    col = col * (1 - 0.6 * groove[..., None]) + np.array([58.0, 54.0, 50.0]) * (0.6 * groove[..., None])
+    col = col * (1 - 0.25 * chip[..., None]) + 10 * bevel[..., None]
+
+    height = 0.25 * fine - 1.0 * groove + 0.25 * bevel * 0 - 0.4 * chip - 0.3 * cracks + (fx - 0.5) * tilt_x * 0.4 + (fy - 0.5) * tilt_y * 0.4 + 0.15 * sw
+    spec = 30 + 10 * fine + 60 * oil + 15 * groove + 25 * bevel - 10 * sw
+    return col, height, spec
+
+
 def normals(height, scale):
     gx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * 0.5 * scale
     gy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * 0.5 * scale
@@ -157,8 +232,12 @@ def tile_alpha(m):
 
 
 def main():
+    write_set(OUT, *concrete())
+    write_set(os.path.join(ROOT, 'data', 'base', 'modtex', 'concrete_s'), *pavers())
+
+
+def write_set(OUT, col, height, spec):
     os.makedirs(OUT, exist_ok=True)
-    col, height, spec = concrete()
     nm = normals(height, 3.0)
     dirt = pnoise(9, 50, 3)
     shapes = [None] + [m for m in range(1, 256) if canonical(m) == m]
