@@ -39,6 +39,7 @@
 #include "lib/framework/file.h"
 #include "lib/framework/physfs_ext.h"
 #include "lib/framework/loading_task.h"
+#include "modpagemaps.h"
 #include "lib/framework/resource_loading_controller.h"
 #include "lib/framework/debug.h"
 #include "lib/framework/wzparallel.h"
@@ -1128,6 +1129,22 @@ static bool _imd_load_texture_command(const WzString &filename, const IMD_Line &
 	return true;
 }
 
+/// MOD (07.12. "Normalenkarten fuer alle Gebaeude und Einheiten"): Modelle auf unveraenderten WZ-Seiten ohne eigene Karten bekommen die
+/// erzeugte Farbe mit Verschattung, Normalen- und Glanzkarte (modpagemaps). Die Teamfarben-Maske haengt an der Seitennummer und bleibt.
+static void modAutoPageMaps(LevelSettings &levelSettings)
+{
+	for (auto &tf : levelSettings.tilesetTextureFiles)
+	{
+		auto t = tf.find("TEXTURE");
+		if (t == tf.end() || tf.count("NORMALMAP") != 0 || tf.count("SPECULARMAP") != 0) { continue; }
+		std::string colour, normal, glint;
+		if (!modpagemaps::ensure(t->second, colour, normal, glint)) { continue; }
+		t->second = colour;
+		tf["NORMALMAP"] = normal;
+		tf["SPECULARMAP"] = glint;
+	}
+}
+
 static bool _imd_load_level_settings(const WzString &filename, const char **ppFileData, const char *FileDataEnd, int pieVersion, bool globalScope, LevelSettings &levelSettings)
 {
 	const char *pFileData = *ppFileData;
@@ -1268,6 +1285,7 @@ static bool _imd_load_level_settings(const WzString &filename, const char **ppFi
 	} while (true); // there may be multiple TEXTURE, TCMASK, NORMALMAP, and SPECULARMAP commands when pieVersion >= PIE_VER_4
 	// MOD (20.11., Ziel "flexibler laden, weniger Fehlermeldungen"): auch in PIE 3 duerfen NORMALMAP und SPECULARMAP in beliebiger Reihenfolge
 	// stehen - bisher blieb eine NORMALMAP-Zeile nach SPECULARMAP liegen und das Modell brach mit "Expecting 'LEVELS' directive" ab
+	modAutoPageMaps(levelSettings);
 
 	return true;
 }

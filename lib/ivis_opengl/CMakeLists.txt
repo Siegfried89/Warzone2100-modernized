@@ -84,6 +84,7 @@ file(GLOB SRC
 	"gfx_api_image_basis_priv.cpp"
 	"gfx_api_image_compress_priv.cpp"
 	"gfx_api_null.cpp"
+	"modpagemaps.cpp"
 	"render_graph/blueprint.cpp"
 	"render_graph/blueprint_materializer.cpp"
 	"render_graph/cached_render_graph.cpp"

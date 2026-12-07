@@ -871,6 +871,7 @@ std::string paintMaskFile(const iIMDShape &lvl)
 	std::string stem = dot == std::string::npos ? tex : tex.substr(0, dot);
 	const size_t tilde = stem.find('~');   // (06.12.) umgefaerbte Seite ("<Seite>~belz.png"): gleiche Aufteilung, gleiche Maske
 	if (tilde != std::string::npos) { stem = stem.substr(0, tilde); }
+	if (stem.size() > 5 && stem.compare(stem.size() - 5, 5, "_cpao") == 0) { stem.resize(stem.size() - 5); }   // (07.12.) modpagemaps
 	const std::string name = stem + "_paint.png";
 	return PHYSFS_exists(("texpages/" + name).c_str()) ? name : std::string();
 }

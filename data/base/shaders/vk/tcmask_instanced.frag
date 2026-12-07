@@ -151,6 +151,15 @@ void main()
 		light += boostedAmbient * visibility;
 	}
 
+	// MOD (Nutzer 07.12. "Normalenkarten fuer alle Einheiten und Gebaeude"): klassisch helle Modelle (ohne gerichtetes Licht, Glanzkarte
+	// "_glint") zeigen das Relief ihrer Normalenkarte als Hell-Dunkel um die gewohnte Helligkeit - Platten, Fugen, Nieten werden plastisch,
+	// die Gesamthelligkeit bleibt (nur der Unterschied zwischen Karten- und Flaechennormale zaehlt)
+	if (normalmap != 0 && specularmap == 2)
+	{
+		float relief = dot(N, L) - dot(normalize(normal), L);
+		light.rgb *= clamp(1.0 + 1.5 * relief, 0.5, 1.6);
+	}
+
 	// MOD (Wunsch 01.12. 14:22 "... bei anderen Ruempfen und Metallbauteilen und Bauten genauso machen"): Metall spiegelt den Himmel,
 	// bei Regen glaenzen alle Modelle nass (oben liegende Flaechen am staerksten). Wie metallisch: die Glanzkarte (ohne Glanzkarte zaehlt
 	// nur die Naesse). Ein Texturzugriff mehr, nur wo es etwas zu spiegeln gibt.
