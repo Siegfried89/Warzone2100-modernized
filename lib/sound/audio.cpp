@@ -707,6 +707,49 @@ static bool audio_Play3DTrack(SDWORD iX, SDWORD iY, SDWORD iZ, int iTrack, SIMPL
 		return false;
 	}
 
+	// MOD (07.12., Effizienz wie Supreme Commander - Stimmen-Begrenzung mit Vorrang): hoechstens MAX_3D_VOICES 3D-Klaenge gleichzeitig.
+	// Ist das Kontingent voll, verdraengt ein lauterer (naeherer) Klang den leisesten laufenden; Dauerklaenge (Motoren, Schleifen)
+	// werden nie verdraengt. So bleiben in grossen Schlachten die nahen, wichtigen Klaenge hoerbar und die Klangquellen gehen nicht aus.
+	constexpr size_t MAX_3D_VOICES = 48;
+	if (g_psSampleList.size() >= MAX_3D_VOICES)
+	{
+		AUDIO_SAMPLE *quietest = nullptr;
+		float quietestGain = 2.f;
+		size_t playing = 0;
+		for (AUDIO_SAMPLE *other : g_psSampleList)
+		{
+			ALint state = AL_STOPPED;
+			if (!other->bFinishedPlaying && other->iSample != (ALuint)SAMPLE_NOT_ALLOCATED)
+			{
+				alGetSourcei(other->iSample, AL_SOURCE_STATE, &state);
+			}
+			if (state != AL_PLAYING)
+			{
+				continue;   // schon beendet oder eben verdraengt (wird beim naechsten Durchlauf entfernt)
+			}
+			++playing;
+			if (sound_TrackLooped(other->iTrack))
+			{
+				continue;
+			}
+			const float ox = static_cast<float>(other->x) - listenerX, oy = static_cast<float>(other->y) - listenerY, oz = static_cast<float>(other->z) - listenerZ;
+			const float otherGain = 1.0f - sqrtf(ox * ox + oy * oy + oz * oz) * ATTENUATION_FACTOR;
+			if (otherGain < quietestGain)
+			{
+				quietestGain = otherGain;
+				quietest = other;
+			}
+		}
+		if (playing >= MAX_3D_VOICES)
+		{
+			if (quietest == nullptr || quietestGain >= gain)
+			{
+				return false;
+			}
+			sound_StopTrack(quietest);
+		}
+	}
+
 	psSample = (AUDIO_SAMPLE *)malloc(sizeof(AUDIO_SAMPLE));
 	if (psSample == nullptr)
 	{
