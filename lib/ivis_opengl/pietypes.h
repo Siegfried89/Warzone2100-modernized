@@ -162,6 +162,7 @@ enum SHADER_MODE
 	SHADER_BLOOM_DOWNSAMPLE,
 	SHADER_BLOOM_UPSAMPLE,
 	SHADER_MODSHIELD,   // MOD (18.11.): Schildkuppel und Einschlag wie Supreme Commander (modshield.cpp)
+	SHADER_MODDECAL,    // MOD (07.12.): Boden-Decals wie Supreme Commander (moddecals.cpp)
 	// Debugging
 	SHADER_DEBUG_TEXTURE2D_QUAD,
 	SHADER_DEBUG_TEXTURE2DARRAY_QUAD,

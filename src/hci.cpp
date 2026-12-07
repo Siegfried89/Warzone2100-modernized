@@ -110,6 +110,7 @@
 #include "modmines.h"
 #include "modcybpower.h"
 #include "modcable3d.h"
+#include "moddecals.h"
 #include "modfxparticles.h"
 #include "modheathaze.h"
 #include "modbigmap.h"
@@ -813,6 +814,7 @@ void interfaceShutDown()
 	modfuel::reset();        // MOD
 	modcybpower::reset();    // MOD (06.12.): Strom der Cyborgs
 	modcable3d::reset();     // MOD (06.12.): 3D-Kabel
+	moddecals::reset();      // MOD (07.12.): Boden-Decals
 	modai::reset();          // MOD
 	modpointdef::reset();    // MOD: Punktverteidigung
 	modshield::reset();      // MOD: Schildkuppeln

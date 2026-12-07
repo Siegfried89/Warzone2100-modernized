@@ -605,6 +605,33 @@ namespace gfx_api
 	using ModShieldDomePSO = ModShieldPSO<REND_ALPHA>;
 	using ModShieldImpactPSO = ModShieldPSO<REND_ADDITIVE>;
 
+	// MOD (07.12., Supreme-Commander-Decals): Boden-Decals (moddecals.cpp) - multiplikativ ueber den fertig beleuchteten Boden, folgen
+	// dem Gelaende als eigenes Netz, schreiben keine Tiefe, Farbe + Normalenkarte
+	template<>
+	struct constant_buffer_type<SHADER_MODDECAL>
+	{
+		glm::mat4 ModelViewProjectionMatrix;
+		glm::mat4 ModelViewMatrix;
+		glm::vec4 sunDir;   // xyz = Richtung zur Sonne (Anzeige), w = Relief-Staerke
+		glm::vec4 params;   // x/y = Ausblenden (Blickabstand), z = Deckkraft, w = linearLighting
+	};
+	static_assert(sizeof(constant_buffer_type<SHADER_MODDECAL>) == 160, "moddecal cbuffer std140 size");
+
+	using ModDecalPSO = typename gfx_api::pipeline_state_helper<
+		rasterizer_state<REND_MULTIPLICATIVE, DEPTH_CMP_LEQ_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>,
+		primitive_type::triangles,
+		index_type::u32,
+		std::tuple<constant_buffer_type<SHADER_MODDECAL>>,
+		std::tuple<
+			gfx_vtx3, gfx_tc
+		>,
+		std::tuple<
+			texture_description<0, gfx_api::sampler_type::anisotropic_repeat, kSampler_tex>,
+			texture_description<1, gfx_api::sampler_type::anisotropic_repeat, kSampler_tex1>
+		>,
+		SHADER_MODDECAL
+	>;
+
 	using RadarPSO = GFX<REND_ALPHA, DEPTH_CMP_ALWAYS_WRT_OFF, primitive_type::triangle_strip, gfx_vtx2, gfx_tc, SHADER_GFX_TEXT, std::tuple<texture_description<0, gfx_api::sampler_type::nearest_clamped, kSampler_Texture>>>;
 	using RadarViewInsideFillPSO = GFX<REND_ALPHA, DEPTH_CMP_ALWAYS_WRT_OFF, primitive_type::triangle_strip, gfx_vtx2, gfx_colour, SHADER_GFX_COLOUR, notexture>;
 	// MOD (27.11.): leuchtende Baender (modglow) - Lichthof additiv wie das Leuchten der Sensorringe
