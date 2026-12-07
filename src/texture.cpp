@@ -46,6 +46,7 @@
 #include "display3ddef.h"
 #include "texture.h"
 #include "modbiome.h"
+#include "modconcrete.h"   // MOD (07.12.): eigene Betonkacheln
 #include "radar.h"
 #include "map.h"
 
@@ -429,17 +430,35 @@ bool texLoad(const char *fileName)
 					const std::string hq = extPath.substr(0, extPath.size() - 4) + "-hq.png";
 					if (PHYSFS_exists(hq.c_str())) { basePath = hq; }
 				}
+				// MOD (07.12., Punkt 11 "Beton-Pixelraender ersetzen"): eigene glatte 256er Betonkacheln mit Normalen-/Glanzkarte aus base.wz
+				// (tools/collapse/concrete_gen.py) statt der hochgerechneten 128er aus dem Paket; Randformen teilen sich die Karten des
+				// vollen Betons (gleicher Inhalt im Betonbereich)
+				std::string concreteNm, concreteSm;
+				{
+					const int cf = modconcrete::firstTile();
+					const int ci = 256 + static_cast<int>(k) - cf;
+					if (cf >= 0 && ci >= 0 && ci < 47)
+					{
+						const std::string own = astringf("modtex/concrete/tile-%d%s.png", ci, has_auxillary_texture_info ? "-hq" : "");
+						if (PHYSFS_exists(own.c_str()))
+						{
+							basePath = own;
+							if (PHYSFS_exists("modtex/concrete/tile-0_nm.png")) { concreteNm = "modtex/concrete/tile-0_nm.png"; }
+							if (PHYSFS_exists("modtex/concrete/tile-0_sm.png")) { concreteSm = "modtex/concrete/tile-0_sm.png"; }
+						}
+					}
+				}
 				tile_base_filepaths.push_back(gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(basePath)));
 				if (has_nm && has_auxillary_texture_info)
 				{
 					// MOD (01.12. 17:22): Normalenkarte der Insel-/Untergrundkachel, falls vorhanden
-					const std::string extNm = extPath.substr(0, extPath.size() - 4) + "_nm.png";
+					const std::string extNm = !concreteNm.empty() ? concreteNm : extPath.substr(0, extPath.size() - 4) + "_nm.png";
 					tile_nm_filepaths.push_back(PHYSFS_exists(extNm.c_str()) ? gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(extNm)) : WzString());
 				}
 				if (has_sm && has_auxillary_texture_info)
 				{
 					// MOD (01.12. 17:45): Glanzkarte der Insel-/Untergrundkachel, falls vorhanden
-					const std::string extSm = extPath.substr(0, extPath.size() - 4) + "_sm.png";
+					const std::string extSm = !concreteSm.empty() ? concreteSm : extPath.substr(0, extPath.size() - 4) + "_sm.png";
 					tile_sm_filepaths.push_back(PHYSFS_exists(extSm.c_str()) ? gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(extSm)) : WzString());
 				}
 				if (has_hm && has_auxillary_texture_info) { tile_hm_filepaths.push_back(WzString()); }

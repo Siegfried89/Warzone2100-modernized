@@ -41,6 +41,14 @@
 namespace fog_pass
 {
 
+namespace
+{
+bool s_depthOfField = false;   // (Nutzer 07.12. 12:34) Standard aus
+}
+
+void setDepthOfField(bool enabled) { s_depthOfField = enabled; }
+bool depthOfFieldEnabled() { return s_depthOfField; }
+
 void recordApply(const gfx_api::RenderPassContext& passCtx)
 {
 	ASSERT(passCtx.readCount() == 2, "FogApply: 0 color, 1 prepass depth");
@@ -79,7 +87,7 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 		const float h = static_cast<float>(std::max<uint32_t>(dims.second, 1));
 		const float viewportHeight = h * constants.uvScaleClamp.y;
 		constants.dofParams = glm::vec4(focus, focus * 0.55f, focus * 1.6f, focus * 1.2f);
-		constants.dofTexel = glm::vec4(1.f / w, 1.f / h, 2.6f * viewportHeight / 1080.f, 1.f);
+		constants.dofTexel = glm::vec4(1.f / w, 1.f / h, 2.6f * viewportHeight / 1080.f, s_depthOfField ? 1.f : 0.f);   // w = 0: aus
 	}
 	// MOD (07.12.): Wolkenschicht (mod_clouds.glsl) - gleiches Muster und gleiche Zeit wie die Wolkenschatten (modwet::uniform),
 	// sichtbar erst beim Herauszoomen (Kamerahoehe), nicht im Untergrund/Orbit (dort kein Regen-/Wolkenwetter: Deckkraft 0)
