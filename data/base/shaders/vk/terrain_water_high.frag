@@ -37,6 +37,19 @@ vec3 blendAddEffectLighting(vec3 a, vec3 b) {
 	return min(a + b, vec3(1.0));
 }
 
+// MOD (Nutzer 07.12. 00:34 "das Wasser soll genauso aussehen wie in Supreme Commander, mit dem schoenen Ozeanblau, das nicht zu hell und
+// nicht zu dunkel ist, und das schoene Urlaubs-Tuerkisgruen; wir brauchen mehrere Wasservarianten"): Farben je Wassersorte (Anzeige-Farbraum)
+// flach / tief / Himmel im Fresnel-Glanz. Sorte aus dem Uniform waterStyle (modwater::style()).
+void modWaterStyle(int s, out vec3 shallowCol, out vec3 deepCol, out vec3 skyCol)
+{
+	if (s == 1) { shallowCol = vec3(0.16, 0.80, 0.74); deepCol = vec3(0.02, 0.44, 0.56); skyCol = vec3(0.72, 0.92, 0.96); }        // Tropen: Urlaubs-Tuerkisgruen
+	else if (s == 2) { shallowCol = vec3(0.22, 0.42, 0.44); deepCol = vec3(0.06, 0.18, 0.26); skyCol = vec3(0.62, 0.70, 0.76); }   // Nordsee
+	else if (s == 3) { shallowCol = vec3(0.17, 0.56, 0.46); deepCol = vec3(0.04, 0.25, 0.27); skyCol = vec3(0.66, 0.80, 0.86); }   // Gebirgssee
+	else if (s == 4) { shallowCol = vec3(0.36, 0.38, 0.20); deepCol = vec3(0.14, 0.17, 0.09); skyCol = vec3(0.60, 0.64, 0.58); }   // Sumpf
+	else if (s == 5) { shallowCol = vec3(0.46, 0.68, 0.74); deepCol = vec3(0.12, 0.28, 0.40); skyCol = vec3(0.80, 0.88, 0.94); }   // Arktis
+	else { shallowCol = vec3(0.10, 0.63, 0.70); deepCol = vec3(0.03, 0.21, 0.43); skyCol = vec3(0.64, 0.80, 0.94); }               // Ozean: SupCom-Blau, tuerkises Flachwasser
+}
+
 vec4 main_bumpMapping()
 {
 	vec2 uv1 = uv1_uv2.xy;
@@ -51,10 +64,17 @@ vec4 main_bumpMapping()
 	float foam = texture(tex_sm, vec3(vec2(uv1.x, uv1.y), 0.0), WZ_MIP_LOAD_BIAS).r;
 	foam *= texture(tex_sm, vec3(vec2(uv2.x, uv2.y), 1.0), WZ_MIP_LOAD_BIAS).r;
 	foam = (foam+pow(length(N.xz),2.5)*1000.0)*d*d ;
-	foam = clamp(foam, 0.0, 0.2);
+	// Wassertiefe: 0 an der Kueste .. 1 ab 96 Einheiten (depth kommt umgekehrt und um 0,5 verschoben aus dem Vertex-Shader)
+	float wdepRaw = (1.0 - depth) * 2.0 - 1.0;
+	float wdep = clamp(wdepRaw, 0.0, 1.0);
+	// Brandung: heller Schaumsaum im flachen Wasser an der Kueste, vom Wellenrauschen zerrissen
+	foam += (1.0 - smoothstep(0.0, 0.14, wdep)) * smoothstep(0.30, 0.70, noise1 * noise2 * 2.2) * 0.42;
+	foam = clamp(foam, 0.0, 0.5);
 	// Display values, picked by eye
-	vec3 waterColor = vec3(0.18,0.33,0.42);
-	vec3 fresnelTint = vec3(1.0,0.8,0.63);
+	vec3 shallowCol, deepCol, skyCol;
+	modWaterStyle(int(waterStyle + 0.5), shallowCol, deepCol, skyCol);
+	vec3 waterColor = mix(shallowCol, deepCol, smoothstep(0.04, 0.8, wdep));
+	vec3 fresnelTint = skyCol;
 	// Water is a mirror rather than a rough surface, so a point light on it should be mostly highlight.
 	// (But capped to keep the broader shape from washing out.)
 	const float waterGloss = 0.5f;
@@ -68,7 +88,8 @@ vec4 main_bumpMapping()
 	float r = pow(max(dot(reflectLight, halfVec), 0.0), 14.0);
 	specularFactor = (specularFactor + r) * 0.5;
 
-	float alpha = (0.15 + 0.35 + fresnel_alpha) * (1.0-depth);
+	// flach durchsichtig (der Sandboden schimmert tuerkis durch), tief fast deckend; zur Kuestenlinie weich auslaufend
+	float alpha = clamp(mix(0.40, 0.93, smoothstep(0.0, 0.6, wdep)) + fresnel_alpha * 0.35, 0.0, 0.97) * smoothstep(-0.15, 0.1, wdepRaw);
 	vec4 lightmap = texture(lightmap_tex, uvLightmap, 0.0);
 	vec3 color;
 	if (linearLighting != 0)
@@ -79,7 +100,7 @@ vec4 main_bumpMapping()
 		vec3 specularD = wzLinearToSrgb(specularLight.rgb);
 		// The noise pages decode on sample, and the amount was tuned for their encoded values
 		float noise = wzLinearToSrgb(vec3(noise1)).r * wzLinearToSrgb(vec3(noise2)).r;
-		vec3 display = ambientD * foam + diffuseD * diffuseFactor * waterColor + vec3(noise*noise*0.5) + specularD * specularFactor * diffuseFactor;
+		vec3 display = ambientD * foam + ambientD * waterColor * 0.55 + diffuseD * diffuseFactor * waterColor + vec3(noise*noise*0.5) + specularD * specularFactor * diffuseFactor;   // MOD: Eigenfarbe auch im Schatten
 		display = mix(display, (display + fresnelTint) * 0.5, fresnel);
 		display = blendAddEffectLighting(display, lightmap.rgb / 1.5);
 		display *= lightmap.a;
@@ -90,7 +111,7 @@ vec4 main_bumpMapping()
 	else
 	{
 		float noise = noise1 * noise2;
-		vec3 display = ambientLight.rgb * foam + diffuseLight.rgb * diffuseFactor * waterColor + vec3(noise*noise*0.5) + specularLight.rgb * specularFactor * diffuseFactor;
+		vec3 display = ambientLight.rgb * foam + ambientLight.rgb * waterColor * 0.55 + diffuseLight.rgb * diffuseFactor * waterColor + vec3(noise*noise*0.5) + specularLight.rgb * specularFactor * diffuseFactor;
 		display = mix(display, (display + fresnelTint) * 0.5, fresnel);
 		display = blendAddEffectLighting(display, lightmap.rgb / 1.5); // additive color (from environmental point lights / effects)
 		display *= lightmap.a; // ... * tile brightness / ambient occlusion (stored in lightmap.a)

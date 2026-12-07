@@ -64,6 +64,7 @@
 
 #include "lib/framework/math_ext.h"
 
+#include "modwater.h"
 #include "terrain.h"
 #include "lib/framework/wzparallel.h"
 #include "modterrain.h"
@@ -2797,7 +2798,7 @@ void drawWaterHighImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& vi
 		waterOffset*10, gfx_api::context::get().getSceneMipLodBias(),
 		static_cast<int>(dimension.first), static_cast<int>(dimension.second),
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
-		gfx_api::context::get().linearLightingEnabled() ? 1 : 0, 0.f,
+		gfx_api::context::get().linearLightingEnabled() ? 1 : 0, static_cast<float>(modwater::style()),   // MOD (07.12.): Wassersorte
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::constant_buffer_type<SHADER_WATER_HIGH>>());

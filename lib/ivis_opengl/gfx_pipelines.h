@@ -472,7 +472,7 @@ namespace gfx_api
 		int bucketDimensionUsed;
 		/// 1 when linear lighting is on
 		int linearLighting = 0;
-		float pad2 = 0.f;
+		float waterStyle = 0.f;   // MOD (07.12.): Wassersorte (modwater::style)
 		// The bucket table is last because its length follows the grid dimension, which may become variable.
 		// (Anything placed after it would shift whenever that changed.)
 		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;
