@@ -123,6 +123,13 @@ Vector2f outlineOffsetAt(const WorldMapState& mapState, float worldX, float worl
 /// heightAt) when settling rendered objects onto the drawn ground.
 float drawnHeightAt(const WorldMapState& mapState, float worldX, float worldY, HeightMode mode);
 
+// MOD (Wunsch 07.12. 15:38 "beim grabensystem ein eher nicht kantiges, sondern komplett uneinheitliche Tunnelwaende (mit brocken
+// herausragend und furchen und lochern drin)"): nur Anzeige - Felswaende im Untergrund mit Ausbuchtungen, Brocken, waagerechten
+// Furchen und Loechern. Liefert die gezeichnete Lage (Weltraum: x, Hoehe, -y) und die Normale der verformten Wand.
+// Boden (unten) und Felsdecke (oben) bleiben unveraendert; ausserhalb des Untergrunds = undeformed.
+void undergroundWallVertex(const WorldMapState& mapState, float worldX, float worldY, HeightMode mode, Vector3f &pos, Vector3f &normal);
+bool undergroundWalls();
+
 /// Log (LOG_TERRAIN) deviation statistics between the smooth surface and the
 /// legacy fan surface over the whole map - cheap sanity metric for tuning.
 void debugLogSurfaceStats(const WorldMapState& mapState);

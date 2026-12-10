@@ -25,6 +25,7 @@
 
 #include "map.h"
 #include "modterrain.h"
+#include "terrain_surface.h"
 #include <cstring>
 
 #include "lib/framework/frame.h"
@@ -402,7 +403,9 @@ gfx_api::texture *texture()
 
 glm::vec4 params()
 {
-	return glm::vec4(s_w > 0 ? 1.f / static_cast<float>(s_w) : 0.f, s_h > 0 ? 1.f / static_cast<float>(s_h) : 0.f, s_tex ? 1.f : 0.f, s_tex ? s_beachStyle : 0.f);
+	// w: Strandstil (1 Sand, 2 Fels-Kies) - im Untergrund -1 (die Gelaende-Shader blenden dort die Felswand nach oben ins Schwarze)
+	const float w = terrainSurface::undergroundWalls() ? -1.f : (s_tex ? s_beachStyle : 0.f);
+	return glm::vec4(s_w > 0 ? 1.f / static_cast<float>(s_w) : 0.f, s_h > 0 ? 1.f / static_cast<float>(s_h) : 0.f, s_tex ? 1.f : 0.f, w);
 }
 
 } // namespace modterrainmacro

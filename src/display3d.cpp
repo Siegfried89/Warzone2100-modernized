@@ -75,6 +75,7 @@
 #include "modterrain.h"
 #include "modcraterdecal.h"
 #include "modgrass.h"
+#include "modcrystals.h"
 #include "moddebugmenu.h"
 #include "modspacemap.h"
 #include "keybind.h"
@@ -1565,6 +1566,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	avUpdateTiles(gameWorld.map);
 	emitProjectileLights(lightData);
 	emitUndergroundLights(lightData);
+	modguard::run("modcrystallights", [&] { modcrystals::emitLights(lightData); });   // MOD (10.12.): violettes Licht der Kristallhoehlen
 	modguard::run("modfxparticles", [] { modfxparticles::beginFrame(); });   // MOD (06.12.): Partikel der Hull-Forge-Effekte weiterbewegen
 	modguard::run("modminelights", [&] { modmines::emitLights(lightData); });   // MOD (06.12.): Minen-Leuchten auf dem Boden
 	wzPerfEnd(PERF_EFFECTS);
@@ -1632,6 +1634,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	if (modspacemap::active()) { modguard::run("modspacemap", [&] { modspacemap::drawGrates(viewMatrix); }); }   // MOD (02.12.): Gitter-Stege im Weltraum
 	displayCraters(viewMatrix);          // MOD (04.12.): Mars-Krater als Bodenbild (modcraterdecal) und Schuetzenloecher
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
+	modguard::run("modcrystals", [&] { modcrystals::draw(viewMatrix); });   // MOD (10.12.): Kristallhoehlen im Untergrund
 	modguard::run("modbridge", [&] { modbridge::drawMapBridges(viewMatrix); });   // MOD (06.12.): Bruecken auf den Daemmen der Zufallskarten
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	if (doWeDrawProximitys())

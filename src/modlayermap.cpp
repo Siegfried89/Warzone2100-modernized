@@ -435,17 +435,11 @@ static void shadeUnderground(WorldMapState &m, int x1, int y1, int x2, int y2)
 		for (int x = x1; x < x2; ++x)
 		{
 			MAPTILE *t = mapTile(m, x, y);
-			if (t->height > 64)
-			{
-				t->illumination = 8;
-				t->ambientOcclusion = 0;
-			}
-			else
-			{
-				constexpr float f = 0.8f;   // Grundhelligkeit des Bodens fern jeder Lampe (MF-Bild: ~75 % der Helligkeit an der Einheit)
-				t->illumination = static_cast<uint8_t>(std::min(255.f, t->illumination * f));
-				t->ambientOcclusion = static_cast<uint8_t>(std::clamp(t->ambientOcclusion * f, 1.f, 254.f));   // die Gelaende-Lichtkarte nutzt diesen Wert
-			}
+			// (10.12.) die Felsdecke ist nur im Radar dunkel (illumination); im Bild blenden die Gelaende-Shader die Wand nach ihrer Hoehe
+			// ins Schwarze (modugFade) - mit gezackter Grenze statt der kachelgeraden Lichtkarte
+			constexpr float f = 0.8f;   // Grundhelligkeit des Bodens fern jeder Lampe (MF-Bild: ~75 % der Helligkeit an der Einheit)
+			t->illumination = t->height > 64 ? 8 : static_cast<uint8_t>(std::min(255.f, t->illumination * f));
+			t->ambientOcclusion = static_cast<uint8_t>(std::clamp(t->ambientOcclusion * f, 1.f, 254.f));   // die Gelaende-Lichtkarte nutzt diesen Wert
 		}
 	}
 }
@@ -814,6 +808,24 @@ void refreshOrbitBase(int planet)
 uint32_t planetSeed(int planet)
 {
 	return s_seed ^ (static_cast<uint32_t>(planet) * 0x9E3779B1u);
+}
+
+/// (10.12.) verborgene Kristallhoehlen: zwei Rauschlagen (Hoehlenform + wild verzahnter Rand), nicht am Kartenrand
+float crystalZoneImpl(int planet, int tileX, int tileY)
+{
+	const int W = s_w, H = s_h;
+	if (tileX < MARGIN + 2 || tileY < MARGIN + 2 || tileX >= W - MARGIN - 2 || tileY >= H - MARGIN - 2) { return 0.f; }
+	const uint32_t seed = planetSeed(planet) ^ 0xC4157A1u;
+	auto vn = [seed](float u, float v, uint32_t k) {
+		const int x = static_cast<int>(std::floor(u)), y = static_cast<int>(std::floor(v));
+		float tx = u - static_cast<float>(x), ty = v - static_cast<float>(y);
+		tx = tx * tx * (3.f - 2.f * tx);
+		ty = ty * ty * (3.f - 2.f * ty);
+		auto hv = [&](int a, int b) { return static_cast<float>(hash2(a, b, seed ^ k) & 0xffffu) / 65535.f; };
+		return (hv(x, y) * (1.f - tx) + hv(x + 1, y) * tx) * (1.f - ty) + (hv(x, y + 1) * (1.f - tx) + hv(x + 1, y + 1) * tx) * ty;
+	};
+	return vn(static_cast<float>(tileX) / 8.5f, static_cast<float>(tileY) / 8.5f, 1u) * 0.72f
+	     + vn(static_cast<float>(tileX) / 3.2f, static_cast<float>(tileY) / 3.2f, 2u) * 0.28f;
 }
 
 /// fraktales Wertrauschen 0..1 an Feld x,y (nur Ganzzahl-Zufall + Gleitkomma-Grundrechenarten: auf allen Rechnern gleich)
@@ -1753,9 +1765,67 @@ static bool drillOne(Layer under, int tileX, int tileY, int player, int revealRa
 			}
 		}
 	}
-	initLighting(m, static_cast<UDWORD>(std::max(0, tileX - 3)), static_cast<UDWORD>(std::max(0, tileY - 3)),
-	             static_cast<UDWORD>(std::min(W, tileX + 5)), static_cast<UDWORD>(std::min(H, tileY + 5)));
-	shadeUnderground(m, tileX - 3, tileY - 3, tileX + 5, tileY + 5);
+	// (10.12.) an eine verborgene Kristallhoehle herangebohrt: die ganze Hoehle oeffnet sich und ist sofort erkundet
+	int ox0 = tileX - 3, oy0 = tileY - 3, ox1 = tileX + 5, oy1 = tileY + 5;
+	{
+		const int planet = under.planet();
+		std::vector<Pt> pocket, stack;
+		std::vector<uint8_t> seen(static_cast<size_t>(W) * H, 0);
+		for (int dy = -1; dy <= 1; ++dy)
+		{
+			for (int dx = -1; dx <= 1; ++dx)
+			{
+				const int x = tileX + dx, y = tileY + dy;
+				if (!tileOnMap(m, x, y) || isOpen(x, y) || crystalZone(planet, x, y) < CRYSTAL_POCKET) { continue; }
+				stack.push_back({x, y});
+				seen[static_cast<size_t>(x) + static_cast<size_t>(y) * W] = 1;
+			}
+		}
+		while (!stack.empty() && pocket.size() < 400)
+		{
+			const Pt p = stack.back();
+			stack.pop_back();
+			pocket.push_back(p);
+			const int nd[4][2] = { {1, 0}, {-1, 0}, {0, 1}, {0, -1} };
+			for (const auto &d : nd)
+			{
+				const int x = p.x + d[0], y = p.y + d[1];
+				if (!tileOnMap(m, x, y) || seen[static_cast<size_t>(x) + static_cast<size_t>(y) * W]) { continue; }
+				seen[static_cast<size_t>(x) + static_cast<size_t>(y) * W] = 1;
+				if (!isOpen(x, y) && crystalZone(planet, x, y) >= CRYSTAL_POCKET) { stack.push_back({x, y}); }
+			}
+		}
+		if (!pocket.empty())
+		{
+			for (const Pt &p : pocket)
+			{
+				MAPTILE &t = m.tiles[static_cast<size_t>(p.x) + static_cast<size_t>(p.y) * W];
+				t.texture = floorTexture(pal, p.x, p.y, hash2(p.x, p.y, salt));
+			}
+			for (const Pt &p : pocket)
+			{
+				for (int cy = p.y; cy <= p.y + 1; ++cy)
+				{
+					for (int cx = p.x; cx <= p.x + 1; ++cx)
+					{
+						if (!tileOnMap(m, cx, cy)) { continue; }
+						const bool low = isOpen(cx, cy) || isOpen(cx - 1, cy) || isOpen(cx, cy - 1) || isOpen(cx - 1, cy - 1);
+						setTileHeight(m, cx, cy, undergroundHeight(low, hash2(cx, cy, salt)));
+					}
+				}
+				if (player >= 0 && player < MAX_PLAYER_SLOTS)
+				{
+					for (int dy = -2; dy <= 2; ++dy) { for (int dx = -2; dx <= 2; ++dx) { if (tileOnMap(m, p.x + dx, p.y + dy)) { SET_TILE_VISIBLE(player, mapTile(m, p.x + dx, p.y + dy)); } } }
+				}
+				ox0 = std::min(ox0, p.x - 3); oy0 = std::min(oy0, p.y - 3); ox1 = std::max(ox1, p.x + 5); oy1 = std::max(oy1, p.y + 5);
+			}
+			mapSetupLayerWorld(m);
+			debug(LOG_INFO, "MOD Kristallhoehle geoeffnet: %zu Felder bei %d,%d", pocket.size(), tileX, tileY);
+		}
+	}
+	initLighting(m, static_cast<UDWORD>(std::max(0, ox0)), static_cast<UDWORD>(std::max(0, oy0)),
+	             static_cast<UDWORD>(std::min(W, ox1)), static_cast<UDWORD>(std::min(H, oy1)));
+	shadeUnderground(m, ox0, oy0, ox1, oy1);
 	markLayerDirty(under);
 	s_drillLog.insert(s_drillLog.end(), {tileX, tileY, player + 1000 * under.planet(), revealRad});   // MOD (17.11.): fuer den Spielstand
 	return true;
@@ -1937,6 +2007,12 @@ void reset()
 	s_deferRefresh = false;
 	s_pendingRefresh = false;
 	s_homesDone = false;
+}
+
+/// (10.12.) Kristallhoehlen im Fels - siehe modlayermap.h
+float crystalZone(int planet, int tileX, int tileY)
+{
+	return crystalZoneImpl(planet, tileX, tileY);
 }
 
 }

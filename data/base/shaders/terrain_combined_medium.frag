@@ -263,6 +263,25 @@ vec4 modGrade(vec4 c)
 	return vec4(modGradeDisplay(c.rgb), c.a);
 }
 
+// MOD (Wunsch 07.12. 15:38 "unregelmaessige Grabenwaende", 10.12.): im Untergrund laeuft die Felswand nach oben ins Schwarze - nach der
+// Hoehe des (verformten) Wandpunkts mit gezackter Grenze statt nach der kachelgeraden Lichtkarte; Boden bleibt voll, Felsdecke schwarz
+float modugHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+float modugNoise(vec2 p)
+{
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(modugHash(i), modugHash(i + vec2(1.0, 0.0)), f.x), mix(modugHash(i + vec2(0.0, 1.0)), modugHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float modugFade(vec3 P)
+{
+	if (modMacro.w > -0.5) { return 1.0; }
+	vec2 w = vec2(P.x, -P.z);
+	float n = modugNoise(w / 170.0) * 0.6 + modugNoise(w / 47.0) * 0.3 + modugNoise(w / 13.0) * 0.1;
+	float top = 190.0 + (n - 0.5) * 130.0;   // dunkle Felswaende (Wunschbild): unten vom Boden beleuchtet, ab halber Hoehe schwarz
+	return 1.0 - smoothstep(max(top - 165.0, 16.0), top, P.y);
+}
+
 void main()
 {
 #ifdef NEWGL
@@ -270,6 +289,7 @@ void main()
 #else
 	vec4 fragColor = modGrade(main_medium());
 #endif
+	fragColor.rgb *= modugFade(posModelSpace);   // MOD (10.12.): Untergrund-Wand nach oben ins Schwarze
 
 	#ifdef NEWGL
 	FragColor = fragColor;

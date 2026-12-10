@@ -77,6 +77,10 @@ void openSite(Layer under, int tileX, int tileY, int player, int rad, int reveal
 /// MF-Bohren: ein Felsfeld im Untergrund aufbohren (wird begehbar). Berechnet Hoehen, Sperrkarte, Kontinente und Licht neu und
 /// deckt das Umfeld (Radius revealRad) fuer den Spieler auf. false, wenn das Feld schon offen oder ungueltig ist. Deterministisch.
 bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad);
+/// (Wunsch 07.12. 15:38 Kristallhoehlen) im massiven Fels des Untergrunds verborgene Kristallhoehlen: Wert 0..1 je Feld (fest nach Planet
+/// und Lage); ab CRYSTAL_POCKET ist das Feld Teil einer Hoehle. Bohrt man an eine heran, oeffnet sich die ganze Hoehle (drillTile).
+constexpr float CRYSTAL_POCKET = 0.66f;
+float crystalZone(int planet, int tileX, int tileY);
 
 /// (17.11.) gebohrte Felder in Reihenfolge, je vier Werte (x, y, Spieler + 1000 x Planet, Aufdeckradius) - fuer den Spielstand; drillTile() spielt sie wieder ein
 const std::vector<int> &drillLog();
