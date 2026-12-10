@@ -1276,7 +1276,13 @@ void applyStats(BODY_STATS &out, const Def &d, size_t slotIdx)
 	out.variantGroup = WzString();
 	out.variantWeight = 0;
 	out.variantRoll = false;
-	out.hasHeadlight = false;
+	// (10.12.) Scheinwerfer des Fahrgestells behalten, wenn es unverschoben im Ursprung sitzt (Rock-Raiders-Vorlagen) - sonst stimmt die Lage nicht
+	{
+		const Part &p0 = d.parts[0];
+		const bool identity = glm::length(p0.pos) < 1e-3f && glm::length(p0.rot) < 1e-3f && std::fabs(p0.scale - 1.f) < 1e-3f && p0.flip == 0
+		                      && glm::length(p0.stretch - glm::vec3(1.f)) < 1e-3f;
+		out.hasHeadlight = chassis->hasHeadlight && identity;
+	}
 	out.gaitStride = 0; out.gaitRunStride = 0; out.gaitBlends = 1;
 	if (d.transportSlots > 0) { out.transportSlots = d.transportSlots; }   // (03.12.) sonst wie das Fahrgestell
 	const Totals t = totals(d);

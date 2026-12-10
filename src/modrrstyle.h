@@ -21,6 +21,10 @@
 /// tools/collapse/rr_buildings_gen.py). Nur die Anzeige - Werte, Groesse, Anschluesse der Waffen bleiben.
 #pragma once
 
+#include "lib/framework/vector.h"   // muss vor jedem glm-Header kommen (GLM_FORCE_SWIZZLE)
+#include <glm/fwd.hpp>
+#include "lib/ivis_opengl/pietypes.h"   // PIELIGHT
+
 struct STRUCTURE;
 struct iIMDShape;
 
@@ -30,4 +34,8 @@ namespace modrrstyle
 const iIMDShape *displayModel(const STRUCTURE *psStructure);
 /// Anzeige-Groesse des Rock-Raiders-Modells (wie die Original-Modelle bzw. nach der Grundflaeche)
 float displayScale(const STRUCTURE *psStructure, const iIMDShape *rrModel);
+/// farbiges Umgebungslicht des Rock-Raiders-Gebaeudes (Kristalle gruen, Rundumleuchten orange); unveraendert, wenn es keines ist
+void ambientLight(const STRUCTURE *psStructure, PIELIGHT &colour, unsigned &rangeTiles);
+/// farbige Lichtlachen am Boden unter den Rock-Raiders-Gebaeuden (additiv, nach den Gebaeuden im 3D-Bild aufrufen)
+void drawGlows(const glm::mat4 &viewMatrix);
 }

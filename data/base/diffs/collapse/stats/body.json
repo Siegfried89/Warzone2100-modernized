@@ -117,49 +117,84 @@
         "id": "ModRRGrinder",
         "name": "RR Granite Grinder",
         "model": "modrr_grinder.pie",
-        "designable": 0
+        "designable": 0,
+        "headlight": [
+            9,
+            40,
+            -19
+        ]
     },
     "ModRRLoader": {
         "modInherit": "Body5REC",
         "id": "ModRRLoader",
         "name": "RR Lader",
         "model": "modrr_loader.pie",
-        "designable": 0
+        "designable": 0,
+        "headlight": [
+            12,
+            33,
+            -23
+        ]
     },
     "ModRRTractor": {
         "modInherit": "Body5REC",
         "id": "ModRRTractor",
         "name": "RR Zugmaschine",
         "model": "modrr_tractor.pie",
-        "designable": 0
+        "designable": 0,
+        "headlight": [
+            13,
+            26,
+            -31
+        ]
     },
     "ModRRTwinDrill": {
         "modInherit": "Body5REC",
         "id": "ModRRTwinDrill",
         "name": "RR Doppelbohrer",
         "model": "modrr_twindrill.pie",
-        "designable": 0
+        "designable": 0,
+        "headlight": [
+            19,
+            36,
+            -44
+        ]
     },
     "ModRRCrusher": {
         "modInherit": "Body11ABT",
         "id": "ModRRCrusher",
         "name": "RR Chrome Crusher",
         "model": "modrr_crusher.pie",
-        "designable": 0
+        "designable": 0,
+        "headlight": [
+            10,
+            32,
+            -54
+        ]
     },
     "ModRRTipper": {
         "modInherit": "Body1REC",
         "id": "ModRRTipper",
         "name": "RR Kipplaster",
         "model": "modrr_tipper.pie",
-        "designable": 0
+        "designable": 0,
+        "headlight": [
+            8,
+            27,
+            -24.5
+        ]
     },
     "ModRRHover": {
         "modInherit": "Body1REC",
         "id": "ModRRHover",
         "name": "RR Hovercraft",
         "model": "modrr_hover.pie",
-        "designable": 0
+        "designable": 0,
+        "headlight": [
+            14,
+            22,
+            -38
+        ]
     },
     "ModRRTrailer": {
         "modInherit": "Body1REC",

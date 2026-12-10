@@ -21,6 +21,11 @@
 #include "lib/framework/frame.h"
 #include "lib/ivis_opengl/imd.h"
 #include "lib/ivis_opengl/ivisdef.h"
+#include "lib/ivis_opengl/piepalette.h"
+#include "lib/ivis_opengl/piedef.h"
+#include "lib/gamelib/gtime.h"
+#include "game_world.h"
+#include "objmem.h"
 #include "map.h"
 #include "modlava.h"
 #include "modlayer.h"
@@ -29,6 +34,12 @@
 
 #include <algorithm>
 #include <array>
+
+#ifndef GLM_ENABLE_EXPERIMENTAL
+	#define GLM_ENABLE_EXPERIMENTAL
+#endif
+#include <glm/glm.hpp>
+#include <glm/gtx/transform.hpp>
 #include <cmath>
 
 namespace modrrstyle
@@ -101,6 +112,36 @@ const iIMDShape *displayModel(const STRUCTURE *psStructure)
 	}
 }
 
+void ambientLight(const STRUCTURE *psStructure, PIELIGHT &colour, unsigned &rangeTiles)
+{
+	if (displayModel(psStructure) == nullptr) { return; }
+	const STRUCTURE_STATS *st = psStructure->pStructureType;
+	struct L { uint8_t r, g, b; unsigned range; };
+	L l = { 36, 28, 16, 7 };   // warm (Wohncontainer, sonstige)
+	if (modlava::isUraniumStore(st)) { l = std::max(st->baseWidth, st->baseBreadth) <= 1 ? L{ 14, 42, 12, 5 } : L{ 36, 30, 18, 6 }; }
+	else
+	{
+		switch (st->type)
+		{
+		case REF_POWER_GEN: l = { 18, 48, 8, 8 }; break;          // gruener Kristallwuerfel
+		case REF_HQ: l = { 44, 26, 8, 8 }; break;                 // orange Rundumleuchte
+		case REF_RESEARCH: l = { 14, 36, 22, 7 }; break;
+		case REF_FACTORY: l = { 40, 28, 12, 10 }; break;
+		case REF_CYBORG_FACTORY: l = { 16, 44, 10, 6 }; break;    // Teleport-Scheibe
+		case REF_VTOL_FACTORY: l = { 44, 18, 8, 9 }; break;       // rote Landeplattform
+		case REF_COMMAND_CONTROL: l = { 12, 40, 8, 6 }; break;    // gruene Laser-Schuessel
+		case REF_REPAIR_FACILITY: l = { 36, 22, 8, 5 }; break;
+		case REF_REARM_PAD: l = { 36, 18, 6, 4 }; break;
+		case REF_RESOURCE_EXTRACTOR: l = { 14, 42, 12, 5 }; break;
+		case REF_DEFENSE: l = { 34, 22, 8, 5 }; break;
+		default: break;
+		}
+	}
+	// staerker als das warmweisse Grundlicht (31, 29, 26): die Farbe soll den Boden sichtbar toenen
+	colour = pal_RGBA(static_cast<uint8_t>(std::min(255, l.r * 17 / 10)), static_cast<uint8_t>(std::min(255, l.g * 17 / 10)), static_cast<uint8_t>(std::min(255, l.b * 17 / 10)), 255);
+	rangeTiles = l.range;
+}
+
 float displayScale(const STRUCTURE *psStructure, const iIMDShape *rrModel)
 {
 	const STRUCTURE_STATS *st = psStructure->pStructureType;
@@ -111,5 +152,37 @@ float displayScale(const STRUCTURE *psStructure, const iIMDShape *rrModel)
 	const float nominal = static_cast<float>(std::max(rrModel->max.x - rrModel->min.x, rrModel->max.z - rrModel->min.z)) / static_cast<float>(TILE_UNITS);
 	const float actual = static_cast<float>(std::max(st->baseWidth, st->baseBreadth));
 	return std::clamp(actual / std::max(1.f, std::round(nominal)), 0.5f, 1.f);
+}
+
+void drawGlows(const glm::mat4 &viewMatrix)
+{
+	if (modlayer::current() != modlayer::UNDERGROUND) { return; }
+	static const iIMDBaseShape *s_glow = nullptr;
+	static unsigned s_gen = 0;
+	if (modelCacheStale(s_gen)) { s_glow = modelGet(WzString::fromUtf8("modrr_glowpool.pie")); }
+	if (s_glow == nullptr) { return; }
+	const iIMDShape *shape = s_glow->displayModel();
+	const float t = static_cast<float>(graphicsTime % 600000u) / 1000.f;
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		for (const STRUCTURE *s : gameWorld.objects.structures[p])
+		{
+			if (s->died || s->status != SS_BUILT || s->visibleForLocalDisplay() != UBYTE_MAX || displayModel(s) == nullptr) { continue; }
+			PIELIGHT c = WZCOL_WHITE;
+			unsigned tiles = 6;
+			ambientLight(s, c, tiles);
+			// Farbe auf volle Helligkeit strecken (die Lichtfarben sind fuer die Lichtkarte klein gehalten)
+			const int mx = std::max({ static_cast<int>(c.byte.r), static_cast<int>(c.byte.g), static_cast<int>(c.byte.b), 1 });
+			PIELIGHT tint = pal_RGBA(static_cast<uint8_t>(c.byte.r * 255 / mx), static_cast<uint8_t>(c.byte.g * 255 / mx), static_cast<uint8_t>(c.byte.b * 255 / mx), 255);
+			// Kristalle pulsieren langsam, Rundumleuchten ruhig
+			const bool crystal = c.byte.g > c.byte.r * 2;
+			const float pulse = crystal ? 0.82f + 0.18f * std::sin(t * 1.3f + static_cast<float>(s->id % 97)) : 1.f;
+			const int alpha = std::clamp(static_cast<int>(150.f * pulse), 0, 255);
+			const float scale = static_cast<float>(tiles) * static_cast<float>(TILE_UNITS) / 64.f * 0.42f * displayScale(s, displayModel(s));
+			const glm::mat4 m = glm::translate(glm::vec3(static_cast<float>(s->pos.x), static_cast<float>(s->pos.z) + 3.f, -static_cast<float>(s->pos.y)))
+			                    * glm::scale(glm::vec3(scale, 1.f, scale));
+			pie_Draw3DShape(shape, 0, 0, tint, pie_ADDITIVE, alpha, m, viewMatrix, 0.f, true);
+		}
+	}
 }
 }

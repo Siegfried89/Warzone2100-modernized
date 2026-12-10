@@ -143,7 +143,8 @@ Vector3i toGame(const glm::vec3 &r)
 
 void draw3D(const glm::mat4 &viewMatrix)
 {
-	const float k = modweather::visualNight();
+	// (10.12., Wunsch 07.12. 17:47 "schoene Ambiencebeleuchtung (auch scheinwerfer benutzen)"): im Untergrund ist immer Nacht
+	const float k = modlayer::current() == modlayer::UNDERGROUND ? 1.f : modweather::visualNight();
 	if (k < 0.05f)
 	{
 		return;
