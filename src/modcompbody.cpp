@@ -492,6 +492,11 @@ void classify(BodyInfo &b, const std::string &cls, const std::string &model)
 			{ "Ke", "Keile" }, { "Bo", "B\xC3\xB6gen" }, { "Ru", "Runde Teile" }, { "Ko", "Kegel und Kuppeln" }, { "Pa", "Paneele" },
 			{ "Fe", "Fenster und T\xC3\xBCren" }, { "Za", "Z\xC3\xA4une und Gitter" }, { "Sa", "S\xC3\xA4ulen und Stangen" }, { "Te", "Technik-Balken" },
 			{ "Wi", "Winkel und Ecken" }, { "Ra", "R\xC3\xA4" "der" }, { "Sp", "Spezialteile" },
+			// (10.12., Wunsch 07.12. 18:10 "alle Klemmbausteinformen noch nachliefern") weitere Familien nach rebrickable/bricklink
+			{ "Fl", "Fliesen" }, { "Tr", "Tr\xC3\xA4ger und Kr\xC3\xA4ne" }, { "Be", "Beh\xC3\xA4lter" }, { "Fs", "Felsen" },
+			{ "Le", "Leitern und Treppen" }, { "Sh", "Scharniere" }, { "Ws", "Windschutzscheiben" }, { "Fz", "Fahrzeugteile" },
+			{ "Fg", "Fl\xC3\xBCgel" }, { "Ma", "Mauer- und Profilsteine" }, { "Fa", "Fahnen und Schilder" }, { "Pf", "Pflanzen" },
+			{ "Tv", "Technik-Verbinder" },
 		};
 		b.source = "Bausteine"; b.sourceRank = 1; b.group = "Bausteine"; b.groupRank = 99;
 		const std::string code = id.substr(8, 2);
@@ -1271,7 +1276,13 @@ void applyStats(BODY_STATS &out, const Def &d, size_t slotIdx)
 	out.variantGroup = WzString();
 	out.variantWeight = 0;
 	out.variantRoll = false;
-	out.hasHeadlight = false;
+	// (10.12.) Scheinwerfer des Fahrgestells behalten, wenn es unverschoben im Ursprung sitzt (Rock-Raiders-Vorlagen) - sonst stimmt die Lage nicht
+	{
+		const Part &p0 = d.parts[0];
+		const bool identity = glm::length(p0.pos) < 1e-3f && glm::length(p0.rot) < 1e-3f && std::fabs(p0.scale - 1.f) < 1e-3f && p0.flip == 0
+		                      && glm::length(p0.stretch - glm::vec3(1.f)) < 1e-3f;
+		out.hasHeadlight = chassis->hasHeadlight && identity;
+	}
 	out.gaitStride = 0; out.gaitRunStride = 0; out.gaitBlends = 1;
 	if (d.transportSlots > 0) { out.transportSlots = d.transportSlots; }   // (03.12.) sonst wie das Fahrgestell
 	const Totals t = totals(d);

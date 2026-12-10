@@ -207,6 +207,17 @@ void applySky(const Def &d, bool wantStorm)
 
 void applyLighting(float level, float flash)
 {
+	// (10.12.) Untergrund: kein Tag/Nacht und kein Wetter - feste, leicht warme Hoehlenbeleuchtung fuer Modelle und Boden (vorher hingen
+	// die Modelle unten an der Tageszeit der Oberflaeche: dasselbe Fahrzeug war je nach Uhrzeit hell oder fast schwarz)
+	if (modlayer::current() == modlayer::UNDERGROUND)
+	{
+		// keine Sonne unter Fels: das gerichtete Licht (und damit die Schatten der Felswaende, die je nach Sonnenstand Fahrzeuge und Boden
+		// schwarz faerbten) fast ganz weg, dafuer mehr gleichmaessiges Grundlicht
+		pie_SetTerrainLightingScale(glm::vec3(1.25f, 1.22f, 1.18f), glm::vec3(0.30f));
+		pie_SetLightingScale(glm::vec3(1.0f, 0.95f, 0.86f), glm::vec3(0.28f, 0.26f, 0.24f));
+		pie_SetModelDayBoost(1.f);
+		return;
+	}
 	const Def &d = kDefs[s_mode];
 	const float l = smooth(level);
 	float amb[3] = {lerp(1.f, d.ambR, l), lerp(1.f, d.ambG, l), lerp(1.f, d.ambB, l)};

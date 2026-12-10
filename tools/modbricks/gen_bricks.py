@@ -741,12 +741,420 @@ def turntable(n):
 
 
 # ---------------------------------------------------------------- Katalog
+
+# ---------------------------------------------------------------- (10.12.) weitere Familien nach den Katalogen (Wunsch 07.12. 18:10 "alle
+# Klemmbausteinformen noch nachliefern ... rebrickable.com/parts und bricklink catalogTree ... auch wenn es sehr sehr viele Teile sind"):
+# Fliesen, Traeger und Kraene, Behaelter, Felsen, Leitern und Treppen, Scharniere, Windschutzscheiben, Fahrzeugteile, Fluegel,
+# Mauer- und Profilsteine, Fahnen und Schilder, Pflanzen, Technik-Verbinder. Eigene Geometrie nach den ueblichen Massen, ohne Noppen.
+def tile(w, d):
+    """Fliese: flach mit umlaufender Fase oben (glatte Oberseite)"""
+    a, b, c = w * P / 2, d * P / 2, 0.5
+    return hull([(x, 0, z) for x in (-a, a) for z in (-b, b)] + [(x, PL - c, z) for x in (-a, a) for z in (-b, b)]
+                + [(x, PL, z) for x in (-a + c, a - c) for z in (-b + c, b - c)])
+
+
+def girder(w, h, d=1):
+    """Gittertraeger: Ober-/Untergurt und diagonale Streben (Fachwerk) in der Ebene x-y"""
+    a, b = w * P / 2, d * P / 2 - 1.0
+    parts = []
+    for z in (-b, b):
+        parts.append(box(-a, a, 0, 1.6, z - 0.8, z + 0.8))
+        parts.append(box(-a, a, h - 1.6, h, z - 0.8, z + 0.8))
+        n = max(1, int(round(w)))
+        for k in range(n):
+            x0, x1 = -a + 2 * a * k / n, -a + 2 * a * (k + 1) / n
+            parts.append(strut((x0, 1.6, z), (x1, h - 1.6, z), 0.6, 6) if k % 2 == 0 else strut((x0, h - 1.6, z), (x1, 1.6, z), 0.6, 6))
+        parts.append(box(-a, -a + 1.6, 0, h, z - 0.8, z + 0.8))
+        parts.append(box(a - 1.6, a, 0, h, z - 0.8, z + 0.8))
+    if d > 1:
+        for x in (-a + 0.8, a - 0.8):
+            parts.append(box(x - 0.8, x + 0.8, 0, 1.6, -b, b))
+            parts.append(box(x - 0.8, x + 0.8, h - 1.6, h, -b, b))
+    return union(*parts)
+
+
+def support_tri(h):
+    """Stuetze 2x2 dreieckig (hohe Gitterstuetze): drei Ecksaeulen + Zickzack-Streben"""
+    r = P * 0.85
+    pts = [(r * math.cos(a), r * math.sin(a)) for a in (math.pi / 2, math.pi / 2 + 2.0944, math.pi / 2 + 4.1888)]
+    parts = [box(-P, P, 0, PL, -P, P), box(-P, P, h - PL, h, -P, P)]
+    for x, z in pts:
+        parts.append(strut((x, PL, z), (x, h - PL, z), 0.8, 8))
+    step = P * 1.2
+    y = PL
+    k = 0
+    while y + step < h - PL:
+        for i in range(3):
+            (x0, z0), (x1, z1) = pts[i], pts[(i + 1) % 3]
+            if k % 2:
+                parts.append(strut((x0, y, z0), (x1, y + step, z1), 0.45, 6))
+            else:
+                parts.append(strut((x1, y, z1), (x0, y + step, z0), 0.45, 6))
+        y += step; k += 1
+    return union(*parts)
+
+
+def crane_arm(n):
+    """Kranausleger: Kastengitter 2x2, n Noppen lang, Rollenkopf vorn"""
+    L = n * P
+    s = P * 0.9
+    parts = []
+    for x in (-s, s):
+        for y in (0.8, 2 * s - 0.8):
+            parts.append(strut((x, y, L / 2), (x, y, -L / 2), 0.7, 6))
+    k = 0
+    z = L / 2
+    while z > -L / 2 + 0.1:
+        z2 = max(-L / 2, z - P * 1.5)
+        for x in (-s, s):
+            parts.append(strut((x, 0.8, z), (x, 2 * s - 0.8, z2) if k % 2 else (x, 2 * s - 0.8, z), 0.45, 6))
+        parts.append(strut((-s, 2 * s - 0.8, z), (s, 2 * s - 0.8, z), 0.45, 6))
+        parts.append(strut((-s, 0.8, z), (s, 0.8, z), 0.45, 6))
+        z = z2; k += 1
+    parts.append(transform(revolve([(2.6, -1.2), (2.6, 1.2)], seg=16), [[0, 1, 0], [1, 0, 0], [0, 0, 1]], (0, s, -L / 2)))
+    return union(*parts)
+
+
+def hook():
+    parts = [box(-2.4, 2.4, 6.0, 10.0, -1.6, 1.6), strut((0, 6.0, 0), (0, 3.0, 0), 0.7, 8)]
+    pts = [(0, 3.0, 0)] + [(2.2 * math.sin(a), 3.0 - 2.2 + 2.2 * math.cos(a) - 0.8, 0) for a in np.linspace(0.3, 4.4, 9)]
+    for i in range(len(pts) - 1):
+        parts.append(strut(pts[i], pts[i + 1], 0.7, 8))
+    return union(*parts)
+
+
+def winch(n):
+    a = n * P / 2
+    parts = [box(-a, a, 0, PL, -P, P), box(-a, -a + 1.6, PL, PL + 2 * P, -P * 0.8, P * 0.8), box(a - 1.6, a, PL, PL + 2 * P, -P * 0.8, P * 0.8)]
+    parts.append(transform(revolve([(P * 0.6, -a + 1.6), (P * 0.75, -a + 2.4), (P * 0.75, a - 2.4), (P * 0.6, a - 1.6)], seg=16), [[0, 1, 0], [1, 0, 0], [0, 0, 1]], (0, PL + P, 0)))
+    return union(*parts)
+
+
+def crate(w, d, h):
+    """Kiste: Kasten mit erhabenen Kanten und Diagonale vorn/hinten"""
+    a, b = w * P / 2, d * P / 2
+    parts = [box(-a + 0.6, a - 0.6, 0, h, -b + 0.6, b - 0.6)]
+    e = 1.0
+    for x in (-a, a - e):
+        for z in (-b, b - e):
+            parts.append(box(x, x + e, 0, h, z, z + e))
+    for y in (0, h - e):
+        parts.append(box(-a, a, y, y + e, -b, -b + e)); parts.append(box(-a, a, y, y + e, b - e, b))
+        parts.append(box(-a, -a + e, y, y + e, -b, b)); parts.append(box(a - e, a, y, y + e, -b, b))
+    for z in (-b + 0.3, b - 0.3):
+        parts.append(strut((-a + 1, 1, z), (a - 1, h - 1, z), 0.5, 6))
+    return union(*parts)
+
+
+def barrel(n, h):
+    r = n * P / 2 - 0.4
+    prof = [(r * 0.86, 0), (r, h * 0.12), (r, h * 0.18), (r * 0.96, h * 0.2), (r * 0.98, h * 0.5), (r * 0.96, h * 0.8), (r, h * 0.82),
+            (r, h * 0.88), (r * 0.86, h)]
+    return revolve(prof, seg=SEG)
+
+
+def chest(w, d):
+    a, b, h = w * P / 2, d * P / 2, H
+    parts = [box(-a, a, 0, h * 0.6, -b, b)]
+    parts.append(transform(revolve([(b, -a), (b, a)], 0, math.pi, SEG), [[0, 1, 0], [0, 0, 1], [1, 0, 0]], (0, h * 0.6, 0)))
+    parts.append(box(-1.2, 1.2, h * 0.3, h * 0.65, -b - 0.6, -b + 0.2))
+    return union(*parts)
+
+
+def cupboard(w, d, h):
+    a, b, t = w * P / 2, d * P / 2, 0.8
+    return union(box(-a, a, 0, t, -b, b), box(-a, a, h - t, h, -b, b), box(-a, -a + t, 0, h, -b, b), box(a - t, a, 0, h, -b, b),
+                 box(-a, a, 0, h, b - t, b), box(-a + t, a - t, h / 2 - t / 2, h / 2 + t / 2, -b + 0.4, b))
+
+
+def bucket(n):
+    r0, r1, h = n * P / 2 * 0.8, n * P / 2, n * P * 0.9
+    outer = [(r0, 0), (r1, h)]
+    inner = [(r1 - 0.7, h), (r0 - 0.7, 0.8)]
+    m = revolve(outer + inner, seg=SEG, caps=False)
+    return union(m, revolve([(0.0, 0.0), (r0, 0.0)], seg=SEG, caps=False), revolve([(r0 - 0.7, 0.8), (0.0, 0.8)], seg=SEG, caps=False))
+
+
+def tank(n, L):
+    r = n * P / 2
+    body = transform(revolve([(0.0, -L / 2 - r * 0.4), (r * 0.7, -L / 2 - r * 0.25), (r, -L / 2), (r, L / 2), (r * 0.7, L / 2 + r * 0.25), (0.0, L / 2 + r * 0.4)], seg=SEG),
+                     [[0, 1, 0], [1, 0, 0], [0, 0, 1]], (0, r + PL, 0))
+    legs = [box(-r * 0.7, r * 0.7, 0, r * 0.6 + PL, z - 1.2, z + 1.2) for z in (-L / 3, L / 3)]
+    return union(body, *legs)
+
+
+def rock(w, d, h, seed, pts=40):
+    """Felsbrocken: Punkte auf einer verbeulten Halbkugel (Ellipsoid w x d x h), konvexe Huelle - kantig wie Bruchstein"""
+    rng = np.random.default_rng(seed)
+    a, b = w * P / 2, d * P / 2
+    P3 = []
+    for _ in range(pts):
+        th = rng.uniform(0, 2 * math.pi)
+        ph = math.acos(rng.uniform(0.0, 1.0))           # 0 = oben, pi/2 = Rand
+        k = rng.uniform(0.72, 1.0)
+        x, z, y = math.sin(ph) * math.cos(th) * a * k, math.sin(ph) * math.sin(th) * b * k, math.cos(ph) * h * k
+        P3.append((x, y, z))
+    for k in range(8):
+        th = 2 * math.pi * k / 8 + rng.uniform(-0.2, 0.2)
+        P3.append((math.cos(th) * a * rng.uniform(0.8, 0.95), 0.0, math.sin(th) * b * rng.uniform(0.8, 0.95)))
+    return hull(P3)
+
+
+def rock_wall(w, h, seed):
+    """Felswand: vorn zerklueftet, hinten eben (Hoehlenwaende, Rock-Raiders-Basen)"""
+    rng = np.random.default_rng(seed)
+    parts = []
+    a = w * P / 2
+    n = max(2, w // 3)
+    for k in range(n):
+        x0 = -a + 2 * a * k / n
+        x1 = -a + 2 * a * (k + 1) / n
+        hh = h * rng.uniform(0.75, 1.05)
+        parts.append(rock((x1 - x0) / P * 1.6, 3.0, hh, seed * 31 + k, 36))
+        parts[-1] = transform(parts[-1], np.eye(3), ((x0 + x1) / 2 + rng.uniform(-1, 1) * P * 0.3, 0, -P * 0.2))
+    parts.append(box(-a, a, 0, h * 0.75, 0, P))
+    return union(*parts)
+
+
+def ladder(h, w=2):
+    a = w * P / 2 - 0.9
+    parts = [strut((-a, 0, 0), (-a, h, 0), 0.8, 6), strut((a, 0, 0), (a, h, 0), 0.8, 6)]
+    y = 3.0
+    while y < h - 1.0:
+        parts.append(strut((-a, y, 0), (a, y, 0), 0.55, 6))
+        y += 4.0
+    return union(*parts)
+
+
+def stairs(w, d, h):
+    a, b = w * P / 2, d * P / 2
+    n = max(2, int(round(h / 3.2)))
+    parts = []
+    for k in range(n):
+        z0 = -b + 2 * b * k / n
+        parts.append(box(-a, a, 0, h * (k + 1) / n, z0, b))
+    return union(*parts)
+
+
+def handrail(w, h):
+    a = w * P / 2
+    parts = [box(-a, a, 0, PL, -P / 2, P / 2)]
+    for x in np.linspace(-a + 1, a - 1, max(2, w)):
+        parts.append(strut((x, PL, 0), (x, h, 0), 0.6, 6))
+    parts.append(strut((-a + 0.5, h, 0), (a - 0.5, h, 0), 0.8, 8))
+    parts.append(strut((-a + 0.5, (PL + h) / 2, 0), (a - 0.5, (PL + h) / 2, 0), 0.5, 6))
+    return union(*parts)
+
+
+def hinge_plate(w, d, half=True):
+    """Scharnierplatte: zwei Plattenhaelften mit Gelenkwalze dazwischen"""
+    a, b = w * P / 2, d * P / 2
+    parts = [box(-a, a, 0, PL, -b, -0.6), box(-a, a, 0, PL, 0.6, b)]
+    parts.append(transform(revolve([(1.6, -a + 0.4), (1.6, a - 0.4)], seg=12), [[0, 1, 0], [1, 0, 0], [0, 0, 1]], (0, PL * 0.5, 0)))
+    return union(*parts)
+
+
+def hinge_brick(w):
+    a = w * P / 2
+    parts = [box(-a, a, 0, H * 0.6, -P / 2, P / 2)]
+    for x in np.linspace(-a + 2, a - 2, max(2, w)):
+        parts.append(transform(revolve([(2.4, -1.4), (2.4, 1.4)], seg=12), [[0, 1, 0], [1, 0, 0], [0, 0, 1]], (x, H * 0.6 + 2.0, 0)))
+    return union(*parts)
+
+
+def windscreen(w, d, h, curve=False):
+    """Windschutzscheibe: schraeg stehende duenne Scheibe mit Seitenwangen und Fuss"""
+    a, b, t = w * P / 2, d * P / 2, 0.9
+    parts = [box(-a, a, 0, 1.6, -b, -b + P)]
+    if not curve:
+        parts.append(hull([(x, 1.6, z) for x in (-a, a) for z in (-b, -b + t * 1.5)] + [(x, h, z) for x in (-a + 0.5, a - 0.5) for z in (b - t, b)]))
+    else:
+        N = 6
+        for k in range(N):
+            x0, x1 = -a + 2 * a * k / N, -a + 2 * a * (k + 1) / N
+            bulge0 = (1 - ((x0) / a) ** 2) * P * 0.6
+            bulge1 = (1 - ((x1) / a) ** 2) * P * 0.6
+            parts.append(hull([(x0, 1.6, -b - bulge0), (x1, 1.6, -b - bulge1), (x0, 1.6, -b - bulge0 + t), (x1, 1.6, -b - bulge1 + t),
+                               (x0, h, b - t - bulge0 * 0.4), (x1, h, b - t - bulge1 * 0.4), (x0, h, b - bulge0 * 0.4), (x1, h, b - bulge1 * 0.4)]))
+    for x in (-a, a - 1.0):
+        parts.append(hull([(x, 1.6, -b), (x + 1.0, 1.6, -b), (x, 1.6, b), (x + 1.0, 1.6, b), (x, h, b - t), (x + 1.0, h, b - t), (x, h, b), (x + 1.0, h, b)]))
+    return union(*parts)
+
+
+def mudguard(w, d):
+    """Kotfluegel: Platte mit halbrundem Radkasten (Ausschnitt nach unten)"""
+    a, b = w * P / 2, d * P / 2
+    R = min(b * 0.75, H * 1.1)
+    parts = [box(-a, a, R + 0.2, R + PL, -b, b)]
+    parts.append(transform(ring_sector(R, R + 1.4, -a, a, 0, math.pi, 0, 0, SEG), [[0, 1, 0], [0, 0, 1], [1, 0, 0]], (0, 0, 0)))
+    parts.append(box(-a, a, 0, R + 0.2, -b, -R - 0.4)); parts.append(box(-a, a, 0, R + 0.2, R + 0.4, b))
+    return union(*parts)
+
+
+def boat_bow(w, d, h):
+    a, b = w * P / 2, d * P / 2
+    pts = []
+    for z, f in ((b, 1.0), (b * 0.2, 1.0), (-b * 0.4, 0.8), (-b * 0.8, 0.45), (-b, 0.05)):
+        pts += [(-a * f, h, z), (a * f, h, z), (-a * f * 0.55, 0, z * 0.95), (a * f * 0.55, 0, z * 0.95)]
+    return hull(pts)
+
+
+def vehicle_base(w, d):
+    a, b = w * P / 2, d * P / 2
+    parts = [box(-a, a, PL, 2 * PL, -b, b)]
+    for z in (-b * 0.62, b * 0.62):
+        for x in (-a, a - 1.0):
+            parts.append(box(x, x + 1.0, 0, PL, z - P * 0.9, z + P * 0.9))
+    return union(*parts)
+
+
+def bumper(w):
+    a = w * P / 2
+    return union(box(-a, a, 0, PL, 0, P / 2), hull([(x, PL * 0.2, z) for x in (-a, a) for z in (-P / 2, 0)] + [(x, PL * 0.8, z) for x in (-a + 1, a - 1) for z in (-P / 2, 0)]))
+
+
+def wing(w, d, side):
+    """Fluegelplatte: Wurzel am vollen Rand, Spitze gepfeilt und schmal"""
+    a, b = w * P / 2, d * P / 2
+    sx = -1 if side == 'L' else 1
+    root = [(-a * sx, z) for z in (-b, b)]
+    tipz0, tipz1 = b * 0.2, b
+    tip = [(a * sx, tipz0), (a * sx, tipz1)]
+    pts = [(x, y, z) for (x, z) in root + tip for y in (0, PL)]
+    return hull(pts)
+
+
+def fin(d, h):
+    b = d * P / 2
+    return union(box(-P / 2, P / 2, 0, PL, -b, b), hull([(x, PL, z) for x in (-0.6, 0.6) for z in (-b, b)] + [(x, h, z) for x in (-0.6, 0.6) for z in (b * 0.3, b)]))
+
+
+def log_brick(w, hh=1):
+    """Palisadenstein: liegende Halbrundstaemme uebereinander"""
+    a = w * P / 2
+    parts = [box(-a, a, 0, hh * H, -P / 2 + 1.4, P / 2)]
+    for k in range(int(hh * 3)):
+        yc = (k + 0.5) * hh * H / (hh * 3)
+        parts.append(transform(revolve([(hh * H / (hh * 3) * 0.55, -a), (hh * H / (hh * 3) * 0.55, a)], seg=10), [[0, 1, 0], [1, 0, 0], [0, 0, 1]], (0, yc, -P / 2 + 1.6)))
+    return union(*parts)
+
+
+def masonry(w, hh=1):
+    """Profilstein mit Mauerwerk: vorn erhabene Ziegel im Verband"""
+    a = w * P / 2
+    parts = [box(-a, a, 0, hh * H, -P / 2 + 0.6, P / 2)]
+    rows = int(hh * 3)
+    rh = hh * H / rows
+    for r in range(rows):
+        off = (P if r % 2 else 0)
+        x = -a - off
+        while x < a:
+            x0, x1 = max(-a, x + 0.25), min(a, x + 2 * P - 0.25)
+            if x1 - x0 > 0.6:
+                parts.append(box(x0, x1, r * rh + 0.25, (r + 1) * rh - 0.25, -P / 2, -P / 2 + 0.6))
+            x += 2 * P
+    return union(*parts)
+
+
+def bow_brick(w):
+    """Stein mit Bogen: Stein, unten bogenfoermig ausgeschnitten (Halbkreis-Fenster)"""
+    a = w * P / 2
+    R = a - 1.2
+    parts = [box(-a, a, R, max(H, R + 1.2) + PL, -P / 2, P / 2)]
+    parts.append(box(-a, -a + 1.2, 0, R, -P / 2, P / 2)); parts.append(box(a - 1.2, a, 0, R, -P / 2, P / 2))
+    parts.append(transform(ring_sector(R, R + 0.01 + 1.2, -P / 2, P / 2, 0, math.pi, 0, 0, SEG), [[1, 0, 0], [0, 0, 1], [0, 1, 0]], (0, 0, 0)))
+    return union(*parts)
+
+
+def flag(w, h):
+    a = w * P
+    pole = strut((0, 0, 0), (0, h, 0), 0.7, 8)
+    cloth = box(0.7, 0.7 + a, h - a * 0.7, h - 0.5, -0.3, 0.3)
+    return union(pole, cloth, revolve([(1.6, 0), (1.6, PL)], seg=12))
+
+
+def pennant(h):
+    pole = strut((0, 0, 0), (0, h, 0), 0.6, 8)
+    tri = hull([(0.6, h - 0.5, -0.25), (0.6, h - 0.5, 0.25), (0.6, h - 7.5, -0.25), (0.6, h - 7.5, 0.25), (12.0, h - 4.0, -0.25), (12.0, h - 4.0, 0.25)])
+    return union(pole, tri, revolve([(1.6, 0), (1.6, PL)], seg=12))
+
+
+def sign_round(n, h):
+    r = n * P / 2
+    disc = transform(revolve([(r, -0.5), (r, 0.5)], seg=SEG), [[1, 0, 0], [0, 0, 1], [0, 1, 0]], (0, h, 0))
+    return union(strut((0, 0, 0), (0, h, 0), 0.7, 8), disc, revolve([(1.6, 0), (1.6, PL)], seg=12))
+
+
+def sign_square(w, hh, h):
+    a, c = w * P / 2, hh * P / 2
+    return union(strut((0, 0, 0), (0, h, 0), 0.7, 8), box(-a, a, h - c, h + c, -0.5, 0.5), revolve([(1.6, 0), (1.6, PL)], seg=12))
+
+
+def tree(n, h, conifer=True):
+    r = n * P / 2
+    trunk = revolve([(r * 0.18, 0), (r * 0.14, h * 0.35)], seg=10)
+    if conifer:
+        tiers = [revolve([(r * (1.0 - 0.25 * k), h * (0.25 + 0.22 * k)), (0.0, h * (0.25 + 0.22 * k) + h * 0.35)], seg=12) for k in range(3)]
+        return union(trunk, *tiers)
+    crown = revolve([(0.0, h * 0.3), (r * 0.8, h * 0.4), (r, h * 0.6), (r * 0.8, h * 0.85), (0.0, h)], seg=14)
+    return union(trunk, crown)
+
+
+def palm(h):
+    trunk = [strut((0.0, y, 0.6 * math.sin(y / h * 2.0)), (0.0, y + h / 6, 0.6 * math.sin((y + h / 6) / h * 2.0)), 1.4 - 0.5 * y / h, 8) for y in np.linspace(0, h * 5 / 6, 6)]
+    leaves = []
+    for k in range(6):
+        ang = k * math.pi / 3
+        dx, dz = math.cos(ang), math.sin(ang)
+        leaves.append(hull([(0, h, 0), (0, h + 0.6, 0), (dx * 14 - dz * 2.4, h - 4, dz * 14 + dx * 2.4), (dx * 14 + dz * 2.4, h - 4, dz * 14 - dx * 2.4), (dx * 18, h - 8, dz * 18)]))
+    return union(*trunk, *leaves)
+
+
+def bush(n):
+    r = n * P / 2
+    rng = np.random.default_rng(n * 7)
+    parts = []
+    for k in range(5):
+        cx, cz = rng.uniform(-r * 0.4, r * 0.4), rng.uniform(-r * 0.4, r * 0.4)
+        rr = r * rng.uniform(0.45, 0.65)
+        parts.append(revolve([(0.0, 0.0), (rr, rr * 0.6), (rr * 0.8, rr * 1.3), (0.0, rr * 1.6)], seg=10, cx=cx, cz=cz))
+    return union(*parts)
+
+
+def pin(n=2):
+    L = n * P * 0.5
+    return transform(revolve([(2.4, -L), (2.4, -0.4), (3.0, -0.4), (3.0, 0.4), (2.4, 0.4), (2.4, L)], seg=12), ROT_Y_TO_FRONT, (0, 3.0, 0))
+
+
+def axle_joiner():
+    return transform(revolve([(3.4, -P), (3.4, P)], seg=12), [[0, 1, 0], [1, 0, 0], [0, 0, 1]], (0, 3.4, 0))
+
+
+def bush_part():
+    return transform(revolve([(3.6, 0), (3.6, 1.2), (2.8, 1.6), (2.8, 3.6)], seg=12), ROT_Y_TO_FRONT, (0, 3.6, 0))
+
+
+def connector_perp():
+    a = transform(revolve([(3.4, -P / 2), (3.4, P / 2)], seg=12), [[0, 1, 0], [1, 0, 0], [0, 0, 1]], (0, 3.4, 0))
+    b = transform(revolve([(3.4, 0), (3.4, P)], seg=12), ROT_Y_TO_FRONT, (0, 3.4, -3.0))
+    return union(a, b)
+
+
+def ball_joint():
+    ball = revolve([(0.0, 3.0), (2.2, 3.6), (3.0, 5.2), (2.2, 6.8), (0.0, 7.4)], seg=14)
+    return union(box(-P / 2, P / 2, 0, PL, -P / 2, P / 2), revolve([(1.4, PL), (1.4, 3.6)], seg=10), ball)
+
+
 CATS = [
     # Kennung, Gruppe (Anzeige)
     ("St", "Steine"), ("Ho", "Hohe Steine"), ("Pl", "Platten"), ("Gr", "Grundplatten"), ("Sc", "Schraegen"), ("Si", "Steile Schraegen"),
     ("Um", "Umgekehrte Schraegen"), ("Fi", "Firste und Ecken"), ("Gb", "Gebogene Schraegen"), ("Ke", "Keile"), ("Bo", "Boegen"),
     ("Ru", "Runde Teile"), ("Ko", "Kegel und Kuppeln"), ("Pa", "Paneele"), ("Fe", "Fenster und Tueren"), ("Za", "Zaeune und Gitter"),
     ("Sa", "Saeulen und Stangen"), ("Te", "Technik-Balken"), ("Wi", "Winkel und Ecken"), ("Ra", "Raeder"), ("Sp", "Spezialteile"),
+    # (10.12.) weitere Familien
+    ("Fl", "Fliesen"), ("Tr", "Traeger und Kraene"), ("Be", "Behaelter"), ("Fs", "Felsen"), ("Le", "Leitern und Treppen"),
+    ("Sh", "Scharniere"), ("Ws", "Windschutzscheiben"), ("Fz", "Fahrzeugteile"), ("Fg", "Fluegel"), ("Ma", "Mauer- und Profilsteine"),
+    ("Fa", "Fahnen und Schilder"), ("Pf", "Pflanzen"), ("Tv", "Technik-Verbinder"),
 ]
 ITEMS = []
 
@@ -900,6 +1308,93 @@ def catalog():
     add("Sp", "Cockpit-Haube 6x8", canopy(6, 8, 3 * H), "spch6x8")
     add("Sp", "Propeller 6", propeller(6), "sppr6")
     add("Sp", "Propeller 10", propeller(10), "sppr10")
+
+    # (10.12.) weitere Familien nach rebrickable/bricklink
+    for w, d in [(1, 1), (1, 2), (1, 3), (1, 4), (1, 6), (1, 8), (2, 2), (2, 3), (2, 4), (2, 6), (3, 6), (4, 4), (6, 6), (8, 16)]:
+        add("Fl", "Fliese %dx%d" % (w, d), tile(w, d), "fl%dx%d" % (w, d))
+    for n in (1, 2, 3, 4):
+        add("Fl", "Fliese rund %dx%d" % (n, n), round_plate(n, PL), "flr%d" % n)
+    for n in (1, 2, 3, 4):
+        add("Fl", "Fliese Viertelkreis %dx%d" % (n, n), quarter(n, PL), "flq%d" % n)
+    for n in (2, 3, 4):
+        add("Fl", "Fliese Bogen %dx%d" % (n, n), macaroni(n, PL), "flb%d" % n)
+    for w, d in [(1, 2), (1, 4), (2, 2)]:
+        add("Fl", "Fliese mit Gitter %dx%d" % (w, d), grille(d, w), "flg%dx%d" % (w, d))
+    for w, h in [(4, 1), (6, 1), (8, 1), (12, 2), (16, 2), (8, 4)]:
+        add("Tr", "Gittertraeger 1x%dx%d" % (w, h), girder(w, h * H), "trg1x%dx%d" % (w, h))
+    for w, h in [(6, 2), (10, 3)]:
+        add("Tr", "Gittertraeger 2x%dx%d" % (w, h), girder(w, h * H, d=2), "trg2x%dx%d" % (w, h))
+    for h in (6, 10, 16, 24):
+        add("Tr", "Stuetze 2x2x%d" % h, support_tri(h * H), "trst%d" % h)
+    for n in (8, 12, 16, 24):
+        add("Tr", "Kranausleger 2x%d" % n, crane_arm(n), "trka%d" % n)
+    add("Tr", "Kranhaken", hook(), "trkh")
+    add("Tr", "Seilwinde 1x4", winch(4), "trsw4")
+    add("Tr", "Seilwinde 1x6", winch(6), "trsw6")
+    for w, d, hh in [(2, 2, 2), (3, 3, 2), (4, 4, 3), (2, 4, 2), (4, 6, 4)]:
+        add("Be", "Kiste %dx%dx%d" % (w, d, hh), crate(w, d, hh * H), "bek%dx%dx%d" % (w, d, hh))
+    for n, hh in [(2, 2), (2, 3), (3, 4), (4, 4)]:
+        add("Be", "Fass %dx%dx%d" % (n, n, hh), barrel(n, hh * H), "bef%dx%d" % (n, hh))
+    for w, d in [(2, 2), (2, 4), (4, 6)]:
+        add("Be", "Truhe %dx%d" % (w, d), chest(w, d), "bet%dx%d" % (w, d))
+    for w, d, hh in [(2, 2, 3), (2, 3, 3), (4, 2, 5)]:
+        add("Be", "Schrank %dx%dx%d" % (w, d, hh), cupboard(w, d, hh * H), "bes%dx%dx%d" % (w, d, hh))
+    for n in (2, 3, 4):
+        add("Be", "Eimer %dx%d" % (n, n), bucket(n), "bee%d" % n)
+    for n, L in [(2, 4), (4, 8), (6, 12)]:
+        add("Be", "Tank %dx%d" % (n, L), tank(n, L * P), "betk%dx%d" % (n, L))
+    for i, (w, d, hh) in enumerate([(1, 2, 1), (2, 2, 1), (2, 2, 2), (2, 4, 2), (3, 4, 2), (4, 4, 3), (4, 6, 4), (6, 6, 5), (8, 8, 6), (10, 10, 8)]):
+        add("Fs", "Felsbrocken %dx%dx%d" % (w, d, hh), rock(w, d, hh * H, 100 + i), "fsb%dx%dx%d" % (w, d, hh))
+    for i, (w, hh) in enumerate([(4, 4), (6, 6), (8, 6), (10, 8), (16, 10)]):
+        add("Fs", "Felswand %dx%d" % (w, hh), rock_wall(w, hh * H, 200 + i), "fsw%dx%d" % (w, hh))
+    for hh in (3, 6, 10, 16):
+        add("Le", "Leiter 2x%d" % hh, ladder(hh * H), "lel%d" % hh)
+    for w, d, hh in [(2, 4, 3), (4, 4, 3), (2, 6, 6), (4, 8, 6)]:
+        add("Le", "Treppe %dx%dx%d" % (w, d, hh), stairs(w, d, hh * H), "letr%dx%dx%d" % (w, d, hh))
+    for w in (4, 6, 8):
+        add("Le", "Gelaender 1x%d" % w, handrail(w, 2 * H), "lege%d" % w)
+    for w, d in [(1, 2), (1, 4), (2, 2), (2, 4), (4, 4)]:
+        add("Sh", "Scharnierplatte %dx%d" % (w, d), hinge_plate(w, d), "shp%dx%d" % (w, d))
+    for w in (2, 4):
+        add("Sh", "Scharnierstein 1x%d" % w, hinge_brick(w), "shs%d" % w)
+    for w, d, hh, cv in [(2, 4, 2, False), (4, 4, 2, False), (4, 3, 1, False), (6, 4, 2, False), (6, 6, 3, False), (4, 4, 2, True), (6, 4, 2, True), (8, 6, 3, True)]:
+        add("Ws", "Windschutzscheibe %dx%dx%d%s" % (w, d, hh, " gewoelbt" if cv else ""), windscreen(w, d, hh * H, cv), "ws%dx%dx%d%s" % (w, d, hh, "g" if cv else ""))
+    for w, d in [(2, 4), (2, 6), (4, 4)]:
+        add("Fz", "Kotfluegel %dx%d" % (w, d), mudguard(w, d), "fzkf%dx%d" % (w, d))
+    for w, d in [(4, 10), (6, 12), (6, 16)]:
+        add("Fz", "Fahrgestell %dx%d" % (w, d), vehicle_base(w, d), "fzfg%dx%d" % (w, d))
+    for w, d, hh in [(6, 8, 2), (8, 12, 3), (10, 16, 4)]:
+        add("Fz", "Bootsbug %dx%dx%d" % (w, d, hh), boat_bow(w, d, hh * H), "fzbb%dx%dx%d" % (w, d, hh))
+    for w in (2, 4, 6):
+        add("Fz", "Stossstange 1x%d" % w, bumper(w), "fzss%d" % w)
+    for w, d, sd in [(3, 8, 'L'), (3, 8, 'R'), (4, 9, 'L'), (4, 9, 'R'), (6, 12, 'L'), (6, 12, 'R'), (8, 16, 'L'), (8, 16, 'R')]:
+        add("Fg", "Fluegelplatte %dx%d %s" % (w, d, "links" if sd == 'L' else "rechts"), wing(w, d, sd), "fgp%dx%d%s" % (w, d, sd.lower()))
+    for d, hh in [(4, 3), (6, 4), (8, 6)]:
+        add("Fg", "Leitwerk 1x%dx%d" % (d, hh), fin(d, hh * H), "fglw%dx%d" % (d, hh))
+    for w, hh in [(1, 1), (2, 1), (4, 1), (2, 2), (4, 3)]:
+        add("Ma", "Palisadenstein 1x%dx%d" % (w, hh), log_brick(w, hh), "map1x%dx%d" % (w, hh))
+    for w, hh in [(2, 1), (4, 1), (6, 1), (4, 2), (2, 3)]:
+        add("Ma", "Mauerstein 1x%dx%d" % (w, hh), masonry(w, hh), "mam1x%dx%d" % (w, hh))
+    for w in (3, 4, 6):
+        add("Ma", "Stein mit Bogen 1x%d" % w, bow_brick(w), "mab1x%d" % w)
+    for w, h in [(2, 4), (3, 6), (4, 8)]:
+        add("Fa", "Fahne %dx%d" % (w, h), flag(w, h * H), "faf%dx%d" % (w, h))
+    add("Fa", "Wimpel 1x6", pennant(6 * H), "faw6")
+    for n in (2, 3, 4):
+        add("Fa", "Schild rund %dx%d" % (n, n), sign_round(n, 4 * H), "fasr%d" % n)
+    for w, hh in [(2, 2), (4, 2), (6, 3)]:
+        add("Fa", "Schild %dx%d" % (w, hh), sign_square(w, hh, 4 * H), "fass%dx%d" % (w, hh))
+    for n, hh, con in [(2, 4, True), (4, 8, True), (6, 12, True), (3, 5, False), (6, 10, False)]:
+        add("Pf", "%s %dx%dx%d" % ("Nadelbaum" if con else "Laubbaum", n, n, hh), tree(n, hh * H, con), "pf%s%dx%d" % ("n" if con else "l", n, hh))
+    add("Pf", "Palme 1x1x10", palm(10 * H), "pfpa10")
+    for n in (2, 3, 4):
+        add("Pf", "Busch %dx%d" % (n, n), bush(n), "pfb%d" % n)
+    for n in (2, 3):
+        add("Tv", "Steckverbinder %d" % n, pin(n), "tvp%d" % n)
+    add("Tv", "Achsverbinder 2", axle_joiner(), "tvaj2")
+    add("Tv", "Buchse", bush_part(), "tvbu")
+    add("Tv", "Querverbinder", connector_perp(), "tvqv")
+    add("Tv", "Kugelgelenk 1x1", ball_joint(), "tvkg")
 
 
 # ---------------------------------------------------------------- Ausgabe

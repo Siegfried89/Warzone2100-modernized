@@ -38,6 +38,7 @@
 
 #include "map.h"
 #include "lighting.h"
+#include "modlayer.h"
 #include "modbiome.h"
 #include "modspacemap.h"
 #include "lib/framework/wzparallel.h"
@@ -406,6 +407,12 @@ void calcDroidIllumination(DROID *psDroid)
 		lightVal += MIN_DROID_LIGHT_LEVEL;
 	}
 
+	// MOD (10.12.): im Untergrund nicht nach der Felsboden-Helligkeit (dort schwankt sie mit Bohrungen und Waenden - ein Fahrzeug war
+	// fast schwarz); das Licht machen dort die Lampen der Einheiten, Gebaeude und Kristalle
+	if (modlayer::layerOf(psDroid) == modlayer::UNDERGROUND)
+	{
+		lightVal = 235;
+	}
 	/* Saturation */
 	if (lightVal > 255)
 	{

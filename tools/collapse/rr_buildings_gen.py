@@ -542,3 +542,27 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+
+def glow_pool():
+    """Lichtlache am Boden (Rock-Raiders-Hoehlen: farbige Lichtpfuetzen unter den Gebaeuden): flaches Quadrat, weisser weicher Verlauf -
+    die Engine toent es je Gebaeude (gruen, orange) und blendet es additiv ein (src/modrrstyle.cpp drawGlows)"""
+    from PIL import Image
+    S = 128
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
+    r = np.hypot((xx + 0.5 - S / 2) / (S / 2), (yy + 0.5 - S / 2) / (S / 2))
+    v = np.clip(1 - r, 0, 1) ** 2.2 * 255
+    Image.fromarray(np.repeat(v.astype(np.uint8)[..., None], 3, -1)).save(os.path.join(ROOT, 'data', 'base', 'modtex', 'page-2942-modrrglow.png'))
+    R = 64.0
+    pts = [(-R, 0.0, -R), (R, 0.0, -R), (R, 0.0, R), (-R, 0.0, R)]
+    uv = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    o = ['PIE 3', 'TYPE 202', 'TEXTURE 0 page-2942-modrrglow.png 0 0', 'LEVELS 1', 'LEVEL 1', 'POINTS 4'] + ['\t%.3f %.3f %.3f' % q for q in pts] + ['POLYGONS 2']
+    for a, b, c in ((0, 2, 1), (0, 3, 2)):
+        o.append('\t200 3 %d %d %d %.5f %.5f %.5f %.5f %.5f %.5f' % (a, b, c, uv[a][0], uv[a][1], uv[b][0], uv[b][1], uv[c][0], uv[c][1]))
+    os.makedirs(os.path.join(ROOT, 'data', 'base', 'effects'), exist_ok=True)
+    open(os.path.join(ROOT, 'data', 'base', 'effects', 'modrr_glowpool.pie'), 'w', encoding='latin-1', newline='\n').write('\n'.join(o) + '\n')
+    print('Lichtlache: effects/modrr_glowpool.pie')
+
+
+if __name__ == '__main__' and (not ONLY or 'glow' in ONLY):
+    glow_pool()

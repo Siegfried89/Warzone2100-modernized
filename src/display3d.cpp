@@ -1636,6 +1636,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayCraters(viewMatrix);          // MOD (04.12.): Mars-Krater als Bodenbild (modcraterdecal) und Schuetzenloecher
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
 	modguard::run("modcrystals", [&] { modcrystals::draw(viewMatrix); });   // MOD (10.12.): Kristallhoehlen im Untergrund
+	modguard::run("modrrglow", [&] { modrrstyle::drawGlows(viewMatrix); });   // MOD (10.12.): farbige Lichtlachen unter den Rock-Raiders-Gebaeuden
 	modguard::run("modbridge", [&] { modbridge::drawMapBridges(viewMatrix); });   // MOD (06.12.): Bruecken auf den Daemmen der Zufallskarten
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	if (doWeDrawProximitys())
@@ -2107,24 +2108,29 @@ static void emitUndergroundLights(LightingData &lightData)
 {
 	if (modlayer::current() != modlayer::UNDERGROUND) { return; }
 	const PIELIGHT warm = pal_RGBA(31, 29, 26, 255);   // wie im MF-Bild (gemessen): Median gleich, hellste Stellen ~85
-	auto push = [&lightData, &warm](const BASE_OBJECT *o, UDWORD range) {
+	auto push = [&lightData](const BASE_OBJECT *o, UDWORD range, PIELIGHT colour) {
 		if (!o->visibleForLocalDisplay()) { return; }
 		LIGHT light;
 		light.position = Vector3i(o->pos.x, o->pos.z + 64, o->pos.y);   // Hoehe ist die mittlere Komponente
 		light.range = range;
-		light.colour = warm;
+		light.colour = colour;
 		lightData.lights.push_back(light);
 	};
 	for (unsigned player = 0; player < MAX_PLAYERS; ++player)
 	{
 		for (const DROID *psDroid : gameWorld.objects.droids[player])
 		{
-			if (modlayer::layerOf(psDroid) == modlayer::UNDERGROUND) { push(psDroid, DIST_TILE * 6); }
+			if (modlayer::layerOf(psDroid) == modlayer::UNDERGROUND) { push(psDroid, DIST_TILE * 6, warm); }
 		}
 		for (const STRUCTURE *psStruct : gameWorld.objects.structures[player])
 		{
 			// Schaechte stehen in beiden Ebenen (Aufzug unten)
-			if (modlayer::layerOf(psStruct) == modlayer::UNDERGROUND || modlayer::isShaftStats(psStruct->pStructureType)) { push(psStruct, DIST_TILE * 8); }
+			if (modlayer::layerOf(psStruct) == modlayer::UNDERGROUND || modlayer::isShaftStats(psStruct->pStructureType))
+			{
+				// (10.12.) die farbigen Lichtlachen der Rock-Raiders-Gebaeude zeichnet modrrstyle::drawGlows - farbige Punktlichter hier
+				// machten einzelne Fahrzeuge in der Naehe fast schwarz
+				push(psStruct, DIST_TILE * 8, warm);
+			}
 		}
 	}
 }
