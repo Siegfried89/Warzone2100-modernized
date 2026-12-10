@@ -18,7 +18,11 @@ namespace modpagemaps
 {
 namespace
 {
-constexpr const char *DIR = "cache/pagemaps/v2";   // Version erhoehen, wenn sich das Verfahren aendert
+constexpr const char *DIR = "cache/pagemaps/v3";   // Version erhoehen, wenn sich das Verfahren aendert
+// (10.12.) v1/v2 waren auf dem Kopf gespeichert (iV_saveImage_PNG schreibt von unten nach oben - fuer Bildschirmfotos aus glReadPixels):
+// Gras, Triebwerksstrahlen und alle Modelle ohne eigene Karten hatten die Textur gespiegelt. Die alten Ordner werden beim ersten Zugriff
+// geloescht (reiner Zwischenspeicher, wird neu erzeugt).
+constexpr const char *OLD_DIRS[] = { "cache/pagemaps/v1", "cache/pagemaps/v2" };
 
 std::mutex s_mutex;
 std::unordered_map<std::string, bool> s_state;   // Seite -> Karten vorhanden
@@ -65,6 +69,34 @@ void blur(const std::vector<float> &src, std::vector<float> &dst, int w, int h, 
 			for (int i = -r; i <= r; i++) { a += k[static_cast<size_t>(i + r)] * tmp[static_cast<size_t>(std::clamp(y + i, 0, h - 1)) * w + x]; }
 			out[x] = a;
 		}
+	}
+}
+
+/// PNG von oben nach unten schreiben (die Zeilenreihenfolge der Seite, aus der die Karte entsteht)
+bool savePngTopDown(const std::string &path, const iV_Image &img)
+{
+	std::vector<unsigned char> bytes;
+	if (!iV_encodeImage_PNG(&img, bytes).noError() || bytes.empty()) { return false; }
+	PHYSFS_file *f = PHYSFS_openWrite(path.c_str());
+	if (f == nullptr) { return false; }
+	const bool ok = WZ_PHYSFS_writeBytes(f, bytes.data(), static_cast<PHYSFS_uint32>(bytes.size())) == static_cast<PHYSFS_sint64>(bytes.size());
+	PHYSFS_close(f);
+	return ok;
+}
+
+/// die alten, gespiegelten Zwischenspeicher entfernen (einmal je Start)
+void removeOldDirs()
+{
+	for (const char *dir : OLD_DIRS)
+	{
+		if (!PHYSFS_exists(dir)) { continue; }
+		char **list = PHYSFS_enumerateFiles(dir);
+		if (list != nullptr)
+		{
+			for (char **i = list; *i != nullptr; ++i) { PHYSFS_delete((std::string(dir) + "/" + *i).c_str()); }
+			PHYSFS_freeList(list);
+		}
+		PHYSFS_delete(dir);
 	}
 }
 
@@ -157,9 +189,9 @@ bool generate(const std::string &page)
 	}
 	PHYSFS_mkdir(DIR);
 	const std::string d = std::string(DIR) + "/";
-	if (!iV_saveImage_PNG((d + mapName(page, "_cpao.png")).c_str(), &col).noError()) { return false; }
-	if (!iV_saveImage_PNG((d + mapName(page, "_cpnm.png")).c_str(), &nm).noError()) { return false; }
-	if (!iV_saveImage_PNG((d + mapName(page, "_cpglint.png")).c_str(), &gl).noError()) { return false; }
+	if (!savePngTopDown(d + mapName(page, "_cpao.png"), col)) { return false; }
+	if (!savePngTopDown(d + mapName(page, "_cpnm.png"), nm)) { return false; }
+	if (!savePngTopDown(d + mapName(page, "_cpglint.png"), gl)) { return false; }
 	debug(LOG_INFO, "MOD Karten erzeugt: %s (%dx%d)", page.c_str(), w, h);
 	return true;
 }
@@ -174,10 +206,14 @@ bool ensure(const std::string &page, std::string &colour, std::string &normal, s
 {
 	if (!endsWith(page, ".png") || page.rfind("page-", 0) != 0) { return false; }
 	if (page.find("fx") != std::string::npos || endsWith(page, "_tcmask.png")) { return false; }   // Effekte: kein Relief, kein Glanz
+	// (10.12.) Leucht-Ebenen (Triebwerksstrahl, Augen, Pulsieren), Regen und Lichtstrahlen leuchten nur - keine Verschattung, kein Glanz
+	if (page.find("glowlvl") != std::string::npos || page.find("rain") != std::string::npos || page.find("eyerays") != std::string::npos) { return false; }
 	colour = mapName(page, "_cpao.png");
 	normal = mapName(page, "_cpnm.png");
 	glint = mapName(page, "_cpglint.png");
 	std::lock_guard<std::mutex> lock(s_mutex);
+	static bool cleaned = false;
+	if (!cleaned) { cleaned = true; removeOldDirs(); }
 	auto it = s_state.find(page);
 	if (it != s_state.end()) { return it->second; }
 	bool ok = false;
