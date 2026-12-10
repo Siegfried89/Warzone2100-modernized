@@ -492,6 +492,11 @@ void classify(BodyInfo &b, const std::string &cls, const std::string &model)
 			{ "Ke", "Keile" }, { "Bo", "B\xC3\xB6gen" }, { "Ru", "Runde Teile" }, { "Ko", "Kegel und Kuppeln" }, { "Pa", "Paneele" },
 			{ "Fe", "Fenster und T\xC3\xBCren" }, { "Za", "Z\xC3\xA4une und Gitter" }, { "Sa", "S\xC3\xA4ulen und Stangen" }, { "Te", "Technik-Balken" },
 			{ "Wi", "Winkel und Ecken" }, { "Ra", "R\xC3\xA4" "der" }, { "Sp", "Spezialteile" },
+			// (10.12., Wunsch 07.12. 18:10 "alle Klemmbausteinformen noch nachliefern") weitere Familien nach rebrickable/bricklink
+			{ "Fl", "Fliesen" }, { "Tr", "Tr\xC3\xA4ger und Kr\xC3\xA4ne" }, { "Be", "Beh\xC3\xA4lter" }, { "Fs", "Felsen" },
+			{ "Le", "Leitern und Treppen" }, { "Sh", "Scharniere" }, { "Ws", "Windschutzscheiben" }, { "Fz", "Fahrzeugteile" },
+			{ "Fg", "Fl\xC3\xBCgel" }, { "Ma", "Mauer- und Profilsteine" }, { "Fa", "Fahnen und Schilder" }, { "Pf", "Pflanzen" },
+			{ "Tv", "Technik-Verbinder" },
 		};
 		b.source = "Bausteine"; b.sourceRank = 1; b.group = "Bausteine"; b.groupRank = 99;
 		const std::string code = id.substr(8, 2);

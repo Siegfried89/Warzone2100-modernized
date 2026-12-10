@@ -41,7 +41,8 @@ def main():
         td = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(pie)))), 'modtex')
     T = np.asarray(Image.open(os.path.join(td, tex)).convert('RGB'), float) / 255.0
     base = tex[:-4]
-    Sp = np.asarray(Image.open(os.path.join(td, base + '_spec.png')).convert('L'), float) / 255.0
+    sp_path = os.path.join(td, base + '_spec.png')
+    Sp = np.asarray(Image.open(sp_path).convert('L'), float) / 255.0 if os.path.exists(sp_path) else np.zeros(T.shape[:2])
     gp = os.path.join(td, base + '_glow.png')
     G = np.asarray(Image.open(gp).convert('RGB'), float) / 255.0 if os.path.exists(gp) else np.zeros_like(T)
     th, tw = T.shape[:2]
