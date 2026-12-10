@@ -20,12 +20,13 @@ namespace moddecals
 {
 namespace
 {
-enum Kind { CRACKS = 0, GRAVEL, ROCK, SOIL, EROSION, SCORCH, RIPPLES, BRUSH, KIND_COUNT };
+enum Kind { CRACKS = 0, GRAVEL, ROCK, SOIL, EROSION, SCORCH, RIPPLES, BRUSH,
+            FISSURE, CRACKSTAR, HAIRLINE, STAIN, PEBBLES, ROCKCRACK, LICHEN, SEABED, KIND_COUNT };   // (10.12.) 16 Sorten, Atlas 4 x 4
 constexpr int GRID = 6;              // Netz je Decal: 6 x 6 Vierecke, folgt dem Gelaende
 constexpr int GROUP_TILES = 8;       // Sichtkegel-Gruppen: 8 x 8 Kacheln
 constexpr float LIFT = 1.2f;         // ueber dem Boden (keine Tiefenkaempfe)
 
-struct Decal { float x, y, size, rot; int kind; };
+struct Decal { float x, y, size, rot; int kind; float len = 1.f; };   // len: Laenge/Breite (lange Spalten)
 struct Group { size_t indexOffset = 0, indexCount = 0; glm::vec3 bmin {0.f}, bmax {0.f}; };
 
 std::vector<Decal> s_decals;
@@ -89,8 +90,26 @@ void place()
 		for (int tx = 1; tx < m.width - 1; tx++)
 		{
 			const int t = ter(tx, ty);
-			if (t == TER_WATER || t == TER_CLIFFFACE || t == TER_ROAD) { continue; }
 			uint32_t s = hash32(seed ^ static_cast<uint32_t>(tx * 92821 + ty * 68917));
+			if (t == TER_WATER)
+			{
+				// (10.12.) Risse im Meeresgrund wie bei Supreme Commander - nur im Flachwasser nahe der Kueste (dort schimmert der Grund durch)
+				bool shore = false;
+				for (int dy = -2; dy <= 2 && !shore; dy++) { for (int dx = -2; dx <= 2; dx++) { if (ter(tx + dx, ty + dy) != TER_WATER) { shore = true; break; } } }
+				if (shore && rnd01(s) < 0.06f)
+				{
+					Decal d;
+					d.kind = SEABED;
+					d.x = static_cast<float>(world_coord(tx)) + rnd01(s) * TILE_UNITS;
+					d.y = static_cast<float>(world_coord(ty)) + rnd01(s) * TILE_UNITS;
+					d.size = TILE_UNITS * (2.0f + 1.6f * rnd01(s));
+					d.len = 1.6f;
+					d.rot = rnd01(s) * 6.2831853f;
+					s_decals.push_back(d);
+				}
+				continue;
+			}
+			if (t == TER_CLIFFFACE || t == TER_ROAD) { continue; }
 			const float gx = (tileH(tx + 1, ty) - tileH(tx - 1, ty)) / static_cast<float>(2 * TILE_UNITS);
 			const float gy = (tileH(tx, ty + 1) - tileH(tx, ty - 1)) / static_cast<float>(2 * TILE_UNITS);
 			const float slope = std::sqrt(gx * gx + gy * gy);
@@ -101,13 +120,24 @@ void place()
 			const bool sandy = t == TER_SAND || t == TER_SANDYBRUSH;
 			const bool dry = sandy || t == TER_BAKEDEARTH || t == TER_REDBRUSH || t == TER_PINKROCK;
 			const bool green = t == TER_GREENMUD || t == TER_SANDYBRUSH;
-			p[CRACKS] = (dry && slope < 0.15f) ? 0.035f : 0.008f;
-			p[GRAVEL] = 0.03f + (nearCliff ? 0.05f : 0.f) + (t == TER_RUBBLE ? 0.08f : 0.f);
-			p[ROCK] = nearCliff ? 0.07f : (slope > 0.25f ? 0.03f : 0.006f);
-			p[SOIL] = green || t == TER_REDBRUSH ? 0.035f : 0.012f;
-			p[EROSION] = slope > 0.18f ? 0.09f : 0.f;
-			p[RIPPLES] = sandy ? 0.03f : 0.f;
-			p[BRUSH] = green ? 0.04f : (t == TER_REDBRUSH ? 0.03f : 0.f);
+			// (Wunsch 07.12. 17:47 "bitte mehr und supreme commanderlike decals. Vor allem die unregelmaessigen Risse im Boden"): dichter,
+			// dazu lange Spalten, verzweigte Risse, Haarrisse, Flecken, Kiesel, zersprungener Fels, Flechten
+			const bool rocky = t == TER_PINKROCK || t == TER_RUBBLE || nearCliff;
+			const bool cold = t == TER_SLUSH || t == TER_SHEETICE;
+			p[CRACKS] = (dry && slope < 0.15f) ? 0.04f : 0.01f;
+			p[GRAVEL] = 0.035f + (nearCliff ? 0.06f : 0.f) + (t == TER_RUBBLE ? 0.08f : 0.f);
+			p[ROCK] = nearCliff ? 0.08f : (slope > 0.25f ? 0.035f : 0.008f);
+			p[SOIL] = green || t == TER_REDBRUSH ? 0.04f : 0.015f;
+			p[EROSION] = slope > 0.18f ? 0.10f : 0.f;
+			p[RIPPLES] = sandy ? 0.035f : 0.f;
+			p[BRUSH] = green ? 0.045f : (t == TER_REDBRUSH ? 0.035f : 0.f);
+			p[FISSURE] = (slope < 0.3f ? (dry ? 0.018f : 0.008f) : 0.004f) + (nearCliff ? 0.02f : 0.f);
+			p[CRACKSTAR] = dry ? 0.03f : 0.012f;
+			p[HAIRLINE] = slope < 0.2f ? (dry ? 0.03f : 0.015f) : 0.006f;
+			p[STAIN] = 0.012f;
+			p[PEBBLES] = 0.03f + (rocky ? 0.03f : 0.f) + (sandy ? 0.01f : 0.f);
+			p[ROCKCRACK] = rocky ? 0.06f : (slope > 0.3f ? 0.02f : 0.f);
+			p[LICHEN] = (green || cold || rocky) && !sandy ? 0.03f : 0.f;
 			for (int k = 0; k < KIND_COUNT; k++)
 			{
 				if (p[k] <= 0.f || rnd01(s) >= p[k]) { continue; }
@@ -115,9 +145,10 @@ void place()
 				d.kind = k;
 				d.x = static_cast<float>(world_coord(tx)) + rnd01(s) * TILE_UNITS;
 				d.y = static_cast<float>(world_coord(ty)) + rnd01(s) * TILE_UNITS;
-				const float sz[KIND_COUNT] = { 2.2f, 1.6f, 2.0f, 2.4f, 2.4f, 2.0f, 2.6f, 1.8f };
+				const float sz[KIND_COUNT] = { 2.2f, 1.6f, 2.0f, 2.4f, 2.4f, 2.0f, 2.6f, 1.8f, 2.2f, 2.6f, 2.8f, 1.8f, 1.6f, 2.2f, 2.2f, 3.0f };
 				d.size = TILE_UNITS * sz[k] * (0.7f + 0.6f * rnd01(s));
 				d.rot = rnd01(s) * 6.2831853f;
+				if (k == FISSURE) { d.len = 1.8f + 1.0f * rnd01(s); }   // lange Spalten: laenglich gelegt (der Riss laeuft entlang u)
 				// Erosionsrinnen laufen hangabwaerts (Feld-v = Gefaelle)
 				if (k == EROSION && slope > 1e-4f) { d.rot = std::atan2(gy, gx) - 1.5707963f; d.size *= 1.0f + slope; }
 				s_decals.push_back(d);
@@ -145,7 +176,7 @@ void build()
 	pos.reserve(s_decals.size() * (GRID + 1) * (GRID + 1));
 	uv.reserve(pos.capacity());
 	idx.reserve(s_decals.size() * GRID * GRID * 6);
-	constexpr float CELL_U = 0.25f, CELL_V = 0.5f, INSET = 1.5f / 512.f;
+	constexpr float CELL_U = 0.25f, CELL_V = 0.25f, INSET = 1.5f / 512.f;
 	for (const auto &list : byGroup)
 	{
 		if (list.empty()) { continue; }
@@ -159,12 +190,13 @@ void build()
 			const glm::vec2 ax(std::cos(d.rot), std::sin(d.rot)), ay(-std::sin(d.rot), std::cos(d.rot));
 			const float u0 = static_cast<float>(d.kind % 4) * CELL_U, v0 = static_cast<float>(d.kind / 4) * CELL_V;
 			const uint32_t base = static_cast<uint32_t>(pos.size());
+			const int nu = GRID * std::max(1, static_cast<int>(std::lround(d.len)));   // lange Spalten: mehr Unterteilung entlang u
 			for (int j = 0; j <= GRID; j++)
 			{
-				for (int i = 0; i <= GRID; i++)
+				for (int i = 0; i <= nu; i++)
 				{
-					const float lu = static_cast<float>(i) / GRID, lv = static_cast<float>(j) / GRID;
-					const glm::vec2 w = glm::vec2(d.x, d.y) + ax * ((lu - 0.5f) * d.size) + ay * ((lv - 0.5f) * d.size);
+					const float lu = static_cast<float>(i) / nu, lv = static_cast<float>(j) / GRID;
+					const glm::vec2 w = glm::vec2(d.x, d.y) + ax * ((lu - 0.5f) * d.size * d.len) + ay * ((lv - 0.5f) * d.size);
 					const glm::vec3 p(w.x, groundAt(w.x, w.y) + LIFT, -w.y);
 					pos.push_back(p);
 					uv.push_back(glm::vec2(u0 + INSET + lu * (CELL_U - 2.f * INSET), v0 + INSET + lv * (CELL_V - 2.f * INSET)));
@@ -174,9 +206,9 @@ void build()
 			}
 			for (int j = 0; j < GRID; j++)
 			{
-				for (int i = 0; i < GRID; i++)
+				for (int i = 0; i < nu; i++)
 				{
-					const uint32_t a = base + static_cast<uint32_t>(j * (GRID + 1) + i), b = a + 1, c = a + GRID + 1, e = c + 1;
+					const uint32_t a = base + static_cast<uint32_t>(j * (nu + 1) + i), b = a + 1, c = a + static_cast<uint32_t>(nu) + 1, e = c + 1;
 					idx.insert(idx.end(), { a, c, b, b, c, e });
 				}
 			}

@@ -25,6 +25,7 @@
 
 #include "map.h"
 #include "modterrain.h"
+#include <cstring>
 
 #include "lib/framework/frame.h"
 #include "lib/framework/wzapp.h"
@@ -73,7 +74,10 @@ uint32_t s_lastRegion = 0;
 std::vector<float> s_corner;           // Eckhoehen
 std::vector<float> s_relief;           // geglaettete Eckhoehen
 std::vector<float> s_waterDist;        // Entfernung zum Wasser je Ecke (Felder)
+std::vector<float> s_waterH;           // (10.12.) Hoehe der naechsten Wasserecke (fuer den Strand: nur knapp ueber dem Wasser)
+std::vector<float> s_beachF;           // Ecke an Strasse/Klippe/Eis: kein Sand (1)
 std::vector<uint8_t> s_underWater;     // Ecke liegt unter Wasser
+float s_beachStyle = 0.f;              // 0 kein Strand, 1 heller Sand, 2 grauer Kies (Gebirge/Winter)
 uint32_t s_seed = 0;
 
 inline float corner(int x, int y)
@@ -143,6 +147,29 @@ void readCorners(const WorldMapState &mapState)
 			s_underWater[i] = isWaterVertex(mapState, x, y) ? 1 : 0;
 		}
 	}
+	// (10.12.) Strand nur auf Naturboden: an Strassen/Beton, Klippen und Eis bleibt der Boden, wie er ist
+	s_beachF.assign(static_cast<size_t>(s_w) * s_h, 0.f);
+	for (int y = 0; y < s_h; y++)
+	{
+		for (int x = 0; x < s_w; x++)
+		{
+			bool no = false;
+			for (int dy = -1; dy <= 0 && !no; dy++)
+			{
+				for (int dx = -1; dx <= 0 && !no; dx++)
+				{
+					const int tx = x + dx, ty = y + dy;
+					if (tx < 0 || ty < 0 || tx >= s_w || ty >= s_h) { continue; }
+					const int t = terrainType(mapTile(mapState, tx, ty));
+					no = t == TER_ROAD || t == TER_CLIFFFACE || t == TER_SHEETICE;
+				}
+			}
+			s_beachF[static_cast<size_t>(x) + static_cast<size_t>(y) * s_w] = no ? 1.f : 0.f;
+		}
+	}
+	// Art nach dem Kartensatz (wie Gras und Krater): Wueste/Gruen heller Sand, Gebirge/Winter grauer Kies, Stadt ohne Strand
+	const char *suffix = modterrain::craterSetSuffix();
+	s_beachStyle = std::strcmp(suffix, "_urban") == 0 ? 0.f : (std::strcmp(suffix, "_rockies") == 0 ? 2.f : 1.f);
 }
 
 /// Bezugshoehe: Kastenfilter (zweimal, ergibt ein weiches Dreieck) ueber RELIEF_RADIUS Felder
@@ -183,10 +210,11 @@ void computeRelief()
 void computeWaterDistance()
 {
 	s_waterDist.assign(s_corner.size(), static_cast<float>(WATER_DIST_MAX));
+	s_waterH.assign(s_corner.size(), -1e6f);
 	std::deque<int> queue;
 	for (size_t i = 0; i < s_underWater.size(); i++)
 	{
-		if (s_underWater[i]) { s_waterDist[i] = 0.f; queue.push_back(static_cast<int>(i)); }
+		if (s_underWater[i]) { s_waterDist[i] = 0.f; s_waterH[i] = s_corner[i]; queue.push_back(static_cast<int>(i)); }
 	}
 	while (!queue.empty())
 	{
@@ -202,7 +230,12 @@ void computeWaterDistance()
 				if ((dx == 0 && dy == 0) || nx < 0 || ny < 0 || nx >= s_w || ny >= s_h) { continue; }
 				const float nd = d + ((dx != 0 && dy != 0) ? 1.4142f : 1.f);
 				float &cur = s_waterDist[static_cast<size_t>(nx) + static_cast<size_t>(ny) * s_w];
-				if (nd < cur && nd < static_cast<float>(WATER_DIST_MAX)) { cur = nd; queue.push_back(nx + ny * s_w); }
+				if (nd < cur && nd < static_cast<float>(WATER_DIST_MAX))
+				{
+					cur = nd;
+					s_waterH[static_cast<size_t>(nx) + static_cast<size_t>(ny) * s_w] = s_waterH[static_cast<size_t>(i)];
+					queue.push_back(nx + ny * s_w);
+				}
 			}
 		}
 	}
@@ -215,10 +248,11 @@ inline unsigned char enc(float v)
 
 /// Texelbereich [tx0,tx1) x [ty0,ty1) backen. Die geglaettete Hoehe wird einmal je Texelecke berechnet, Normale und
 /// Mittelwert je Texel aus den vier Ecken (ein Fuenftel der Arbeit gegenueber fuenf Abtastungen je Texel).
-void bakeRegion(MacroImage &img, int imgX0, int imgY0, int tx0, int ty0, int tx1, int ty1)
+void bakeRegion(MacroImage &img, MacroImage &extra, int imgX0, int imgY0, int tx0, int ty0, int tx1, int ty1)
 {
 	const int iw = static_cast<int>(img.width());
 	unsigned char *out = img.dataWritable();
+	unsigned char *outE = extra.dataWritable();
 	const int gw = tx1 - tx0 + 1, gh = ty1 - ty0 + 1;
 	std::vector<float> g(static_cast<size_t>(gw) * gh);
 	for (int j = 0; j < gh; j++)
@@ -260,6 +294,20 @@ void bakeRegion(MacroImage &img, int imgX0, int imgY0, int tx0, int ty0, int tx1
 			p[1] = enc(tint);
 			p[2] = enc(n.x * 0.5f + 0.5f);
 			p[3] = enc(n.z * 0.5f + 0.5f);
+
+			// (Wunsch 07.12. 17:47 "den strandbereich so nah wie moeglich an den screenshot heranzubekommen" - Supreme Commander):
+			// zweite Haelfte der Karte: R = Sand (breiter heller Strand am Wasser, unter Wasser weiter Sand), G = nass (dunkler Saum an der
+			// Wasserlinie), B = Entfernung zum Wasser. Der Shader zieht die Kante mit Rauschen wild hin und her (klar, nicht verschwommen).
+			const float above = h - bilinear(s_waterH, u, v);
+			const float noB = bilinear(s_beachF, u, v);
+			float beach = under ? 1.f : (1.f - std::clamp((water - 0.95f) / 1.0f, 0.f, 1.f)) * (1.f - std::clamp((above - 120.f) / 110.f, 0.f, 1.f));
+			beach *= 1.f - noB;
+			const float wetB = under ? 1.f : 1.f - std::clamp((water - 0.15f) / 0.75f, 0.f, 1.f);
+			unsigned char *e = outE + (static_cast<size_t>(tx - imgX0) + static_cast<size_t>(ty - imgY0) * iw) * 4;
+			e[0] = enc(beach);
+			e[1] = enc(wetB);
+			e[2] = enc(water / static_cast<float>(WATER_DIST_MAX));
+			e[3] = 255;
 		}
 	}
 }
@@ -311,12 +359,15 @@ void update(const WorldMapState &mapState)
 		computeRelief();
 		computeWaterDistance();
 		MacroImage img(static_cast<unsigned int>(s_w * TPT), static_cast<unsigned int>(s_h * TPT));
-		bakeRegion(img, 0, 0, 0, 0, s_w * TPT, s_h * TPT);
+		MacroImage extra(static_cast<unsigned int>(s_w * TPT), static_cast<unsigned int>(s_h * TPT));
+		bakeRegion(img, extra, 0, 0, 0, 0, s_w * TPT, s_h * TPT);
 		delete s_tex;
-		s_tex = gfx_api::context::get().create_texture(1, s_w * TPT, s_h * TPT, gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8, "mem::modTerrainMacro");
+		// (10.12.) doppelt breit: links die Makrokarte, rechts die Stranddaten (eine Bindung, der Shader liest beide Haelften)
+		s_tex = gfx_api::context::get().create_texture(1, 2 * s_w * TPT, s_h * TPT, gfx_api::pixel_format::FORMAT_RGBA8_UNORM_PACK8, "mem::modTerrainMacro");
 		if (s_tex)
 		{
-			s_tex->upload(0, img);
+			s_tex->upload_sub(0, 0, 0, img);
+			s_tex->upload_sub(0, static_cast<size_t>(s_w * TPT), 0, extra);
 		}
 		debug(LOG_INFO, "Gelaende-Makrokarte %d x %d in %u ms", s_w * TPT, s_h * TPT, wzGetTicks() - t0);
 		return;
@@ -336,8 +387,11 @@ void update(const WorldMapState &mapState)
 			return;
 		}
 		MacroImage img(static_cast<unsigned int>(x1 - x0), static_cast<unsigned int>(y1 - y0));
-		bakeRegion(img, x0, y0, x0, y0, x1, y1);
+		MacroImage extra(static_cast<unsigned int>(x1 - x0), static_cast<unsigned int>(y1 - y0));
+		computeWaterDistance();
+		bakeRegion(img, extra, x0, y0, x0, y0, x1, y1);
 		s_tex->upload_sub(0, static_cast<size_t>(x0), static_cast<size_t>(y0), img);
+		s_tex->upload_sub(0, static_cast<size_t>(s_w * TPT + x0), static_cast<size_t>(y0), extra);
 	}
 }
 
@@ -348,7 +402,7 @@ gfx_api::texture *texture()
 
 glm::vec4 params()
 {
-	return glm::vec4(s_w > 0 ? 1.f / static_cast<float>(s_w) : 0.f, s_h > 0 ? 1.f / static_cast<float>(s_h) : 0.f, s_tex ? 1.f : 0.f, 0.f);
+	return glm::vec4(s_w > 0 ? 1.f / static_cast<float>(s_w) : 0.f, s_h > 0 ? 1.f / static_cast<float>(s_h) : 0.f, s_tex ? 1.f : 0.f, s_tex ? s_beachStyle : 0.f);
 }
 
 } // namespace modterrainmacro
