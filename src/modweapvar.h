@@ -18,6 +18,8 @@ namespace modweapvar
 {
 
 constexpr int MAX_BEAMS = 8;
+constexpr float MIN_SIZE = 0.25f, MAX_SIZE = 4.f;         ///< (Wunsch 07.12. 17:47) Groesse wie beim Rumpf in der Hull Forge
+constexpr float MIN_STRETCH = 0.5f, MAX_STRETCH = 3.f;    ///< Form: Breite/Hoehe/Laenge einzeln
 
 struct Def
 {
@@ -26,6 +28,8 @@ struct Def
 	std::string effect;      ///< Waffen-ID: Wirkung
 	std::string model;       ///< Waffen-ID: Aussehen
 	int beams = 1;           ///< Strahlen je Schuss (nur Strahlwaffen, nur Anzeige - der Schaden bleibt der der Waffe)
+	float size = 1.f;        ///< Groesse des Modells (gleichmaessig, mit Muendungen)
+	float stretch[3] = {1.f, 1.f, 1.f};   ///< Form: Breite (x), Hoehe (y), Laenge (z) - Halterung und Rohr, die Ausrichtung bleibt
 	bool deleted = false;    ///< geloescht (Datei bleibt, damit alte Spielstaende/Entwuerfe laden)
 	bool preset = false;     ///< aus dem Datenpaket
 };
@@ -57,5 +61,15 @@ const iIMDBaseShape *gunImdSync(const DROID *psDroid, int slot);
 const iIMDBaseShape *mountImdSync(const DROID *psDroid, int slot);
 /// Strahlen je Schuss (1 ohne Variante)
 int beams(const DROID *psDroid, int slot);
+
+/// Groesse und Form des Modells (1/1/1/1 ohne Variante); Sync: fuer die Muendungslage im Spielzustand (Netzspiel: immer 1)
+struct Shape
+{
+	float size = 1.f;
+	float sx = 1.f, sy = 1.f, sz = 1.f;
+	bool identity() const { return size == 1.f && sx == 1.f && sy == 1.f && sz == 1.f; }
+};
+Shape shape(const DROID *psDroid, int slot);
+Shape shapeSync(const DROID *psDroid, int slot);
 
 }

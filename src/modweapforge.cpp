@@ -465,6 +465,33 @@ void changeBeams(int d)
 	setStatus(std::to_string(n) + (n == 1 ? " beam" : " beams") + " per shot (the damage stays that of the weapon - more beams split it).");
 }
 
+/// (Wunsch 07.12. 17:47 "genauso wie man in der Hull Forge die Groesse des Rumpfes aendern kann, soll man auch die Waffen so anpassen
+/// koennen"): Groesse in 10-%-Schritten (auf 5 % gerundet, wie der Antrieb in der Hull Forge), Form je Achse
+std::string pct(float v)
+{
+	return std::to_string(static_cast<int>(std::lround(v * 100.f))) + "%";
+}
+
+void changeSize(float f)
+{
+	const float n = std::clamp(std::round(s_def.size * f * 20.f) / 20.f, modweapvar::MIN_SIZE, modweapvar::MAX_SIZE);
+	if (n == s_def.size) { return; }
+	s_def.size = n;
+	s_dirty = true;
+	setStatus("Size " + pct(n) + " - the whole weapon incl. mount and muzzles (stats stay those of the effect).");
+}
+
+void changeStretch(int axis, float f)
+{
+	static const char *const names[3] = {"Width", "Height", "Length"};
+	float &v = s_def.stretch[axis];
+	const float n = std::clamp(std::round(v * f * 20.f) / 20.f, modweapvar::MIN_STRETCH, modweapvar::MAX_STRETCH);
+	if (n == v) { return; }
+	v = n;
+	s_dirty = true;
+	setStatus(std::string(names[axis]) + " " + pct(n) + " - mount and barrel, aiming stays exact.");
+}
+
 // ---------------------------------------------------------------- Zeichnen
 void frame(int x, int y, int w, int h)
 {
@@ -521,8 +548,11 @@ void drawPreview(const Ctx &c)
 	}
 	const iIMDShape *gun = mdl->gun->displayModel();
 	const iIMDShape *mount = mdl->mount != nullptr ? mdl->mount->displayModel() : nullptr;
+	// (10.12.) Groesse und Form wie im Spiel (component.cpp): Groesse ueber alles, Form auf Halterung und Rohr
+	const glm::vec3 st(s_def.stretch[0], s_def.stretch[1], s_def.stretch[2]);
+	const glm::mat4 stM = glm::scale(glm::mat4(1.f), st);
 	glm::vec3 gunOff(0.f);
-	if (mount != nullptr && !mount->connectors.empty()) { gunOff = glm::vec3(mount->connectors[0].xzy()); }
+	if (mount != nullptr && !mount->connectors.empty()) { gunOff = glm::vec3(mount->connectors[0].xzy()) * st; }
 	// Ausdehnung beider Teile
 	float lo = 0.f, hi = 8.f, ext = 8.f;
 	auto acc = [&](const iIMDShape *s, const glm::vec3 &o) {
@@ -535,16 +565,18 @@ void drawPreview(const Ctx &c)
 	acc(mount, glm::vec3(0.f));
 	acc(gun, gunOff);
 	const float radius = std::max(ext, (hi - lo) * 0.75f);
-	const float sc = 0.40f * static_cast<float>(std::min(bw, bh)) / (pxPerUnit() * radius);
+	// die Groesse soll sichtbar sein: eingepasst wird die 100-%-Fassung, erst ab dem 1,6-Fachen schrumpft die Ansicht mit
+	const float grow = s_def.size * std::max({st.x, st.y, st.z});
+	const float sc = 0.40f * static_cast<float>(std::min(bw, bh)) / (pxPerUnit() * radius * std::max(1.f, grow / 1.6f)) * s_def.size;
 	pie_SetGeometricOffset(bx + bw / 2, by + bh / 2 + c.L(10));
 	const glm::mat4 base = glm::translate(glm::mat4(1.f), glm::vec3(0.f, 0.f, DEPTH))
 	                       * glm::rotate(glm::mat4(1.f), glm::radians(-20.f), glm::vec3(1.f, 0.f, 0.f))
 	                       * glm::rotate(glm::mat4(1.f), glm::radians(s_yaw), glm::vec3(0.f, 1.f, 0.f))
 	                       * glm::scale(glm::mat4(1.f), glm::vec3(sc))
 	                       * glm::translate(glm::mat4(1.f), glm::vec3(0.f, -(hi + lo) * 0.5f, 0.f));
-	if (mount != nullptr) { pie_Draw3DShape(mount, 0, 0, WZCOL_WHITE, pie_BUTTON, 0, base, glm::mat4(1.f)); }
+	if (mount != nullptr) { pie_Draw3DShape(mount, 0, 0, WZCOL_WHITE, pie_BUTTON, 0, base * stM, glm::mat4(1.f)); }
 	const glm::mat4 gm = base * glm::translate(glm::mat4(1.f), gunOff);
-	pie_Draw3DShape(gun, 0, 0, WZCOL_WHITE, pie_BUTTON, 0, gm, glm::mat4(1.f));
+	pie_Draw3DShape(gun, 0, 0, WZCOL_WHITE, pie_BUTTON, 0, gm * stM, glm::mat4(1.f));
 	// Muendungen und Strahlen (wie im Spiel: aus den Muendungen des Modells, sonst nebeneinander)
 	const int nM = static_cast<int>(gun->connectors.size());
 	const bool beam = isBeam(eff);
@@ -554,7 +586,7 @@ void drawPreview(const Ctx &c)
 	for (int k = 0; k < nB; ++k)
 	{
 		glm::vec3 m(0.f, 0.f, 0.f);
-		if (nM > 0) { m = glm::vec3(gun->connectors[static_cast<size_t>(k % nM)].xzy()); }
+		if (nM > 0) { m = glm::vec3(gun->connectors[static_cast<size_t>(k % nM)].xzy()) * st; }
 		if (nM <= 1 && nB > 1) { m.x += (static_cast<float>(k) - static_cast<float>(nB - 1) * 0.5f) * spacing; }
 		const glm::vec3 tip = m + glm::vec3(0.f, 0.f, -radius * (beam ? 1.6f : 0.7f));
 		Vector2i a, b;
@@ -572,7 +604,7 @@ void drawPreview(const Ctx &c)
 	for (int k = nB; k < nM; ++k)   // weitere Muendungen ohne Strahl
 	{
 		Vector2i a;
-		if (project(gm, glm::vec3(gun->connectors[static_cast<size_t>(k)].xzy()), a)) { pie_UniTransBoxFill(a.x - 1, a.y - 1, a.x + 2, a.y + 2, pal_RGBA(80, 160, 190, 200)); }
+		if (project(gm, glm::vec3(gun->connectors[static_cast<size_t>(k)].xzy()) * st, a)) { pie_UniTransBoxFill(a.x - 1, a.y - 1, a.x + 2, a.y + 2, pal_RGBA(80, 160, 190, 200)); }
 	}
 	pie_SetGeometricOffset(static_cast<int>(screenWidth) / 2, static_cast<int>(screenHeight) / 2);
 	const std::string info = std::to_string(nM) + (nM == 1 ? " muzzle" : " muzzles") + (mount != nullptr ? "  -  with mount" : "  -  no mount");
@@ -613,6 +645,7 @@ void drawScreen(WIDGET *, UDWORD, UDWORD)
 			const PIELIGHT col = d->deleted ? pal_RGBA(130, 130, 140, 220) : (weapon(d->effect) == nullptr ? pal_RGBA(230, 140, 120, 230) : WZCOL_TEXT_BRIGHT);
 			std::string tail;
 			if (d->beams > 1) { tail = "x" + std::to_string(d->beams); }
+			if (d->size != 1.f) { tail += (tail.empty() ? "" : " ") + pct(d->size); }
 			if (d->deleted) { tail = "bin"; }
 			const int tw = textW(tail, TK_SMALL, S);
 			text(fitW(d->name, c.L(VAR_W - 14) - tw - c.L(4), TK_ROW, S), c.X(VAR_X + 7), ry + c.L(2), col, TK_ROW, S);
@@ -631,9 +664,20 @@ void drawScreen(WIDGET *, UDWORD, UDWORD)
 	{
 		const std::string n = std::to_string(std::clamp(s_def.beams, 1, modweapvar::MAX_BEAMS));
 		const bool beam = isBeam(eff);
-		text(n, c.X(276) - textW(n, TK_ROW, S) / 2, c.Y(390), beam ? WZCOL_TEXT_BRIGHT : pal_RGBA(110, 120, 135, 220), TK_ROW, S);
-		const std::string hint = beam ? "per shot - from the model's muzzles" : "only for beam weapons as effect";
-		text(fitW(hint, c.L(150), TK_SMALL, S), c.X(316), c.Y(392), pal_RGBA(150, 180, 210, 220), TK_SMALL, S);
+		text(n, c.X(240) - textW(n, TK_ROW, S) / 2, c.Y(390), beam ? WZCOL_TEXT_BRIGHT : pal_RGBA(110, 120, 135, 220), TK_ROW, S);
+		text("SIZE", c.X(282), c.Y(392), pal_RGBA(255, 200, 120, 255), TK_SMALL, S);
+		const std::string sz = pct(s_def.size);
+		text(sz, c.X(350) - textW(sz, TK_SMALL, S) / 2, c.Y(392), s_def.size != 1.f ? WZCOL_TEXT_BRIGHT : pal_RGBA(150, 180, 210, 220), TK_SMALL, S);
+		static const char *const lbl[3] = {"L", "W", "H"};
+		const int order[3] = {2, 0, 1};
+		for (int k = 0; k < 3; ++k)
+		{
+			const int ax = order[k];
+			const int x0 = 186 + 96 * k;
+			text(lbl[k], c.X(x0 - 11), c.Y(414), pal_RGBA(255, 200, 120, 255), TK_SMALL, S);
+			const std::string v = pct(s_def.stretch[ax]);
+			text(v, c.X(x0 + 38) - textW(v, TK_SMALL, S) / 2, c.Y(414), s_def.stretch[ax] != 1.f ? WZCOL_TEXT_BRIGHT : pal_RGBA(150, 180, 210, 220), TK_SMALL, S);
+		}
 	}
 	(void)mdl;
 
@@ -803,8 +847,26 @@ void buildScreen(const std::shared_ptr<W_SCREEN> &below)
 	auto fm = addBtn(174, 354, 288, 30, "", "Model: the weapon whose look (mount, barrel, muzzles) this variant shows - click, then pick in the list",
 	                 []() { setMode(1); }, nullptr, fieldDisplay);
 	fm->UserData |= (1u << 16);
-	addBtn(250, 387, 18, 16, "-", "Fewer beams", []() { changeBeams(-1); }, nullptr, nullptr, []() { return isBeam(weapon(s_def.effect)) && s_def.beams > 1; });
-	addBtn(286, 387, 18, 16, "+", "More beams", []() { changeBeams(1); }, nullptr, nullptr, []() { return isBeam(weapon(s_def.effect)) && s_def.beams < modweapvar::MAX_BEAMS; });
+	addBtn(212, 387, 18, 16, "-", "Fewer beams (beam weapons as effect: per shot, from the model's muzzles)", []() { changeBeams(-1); }, nullptr, nullptr, []() { return isBeam(weapon(s_def.effect)) && s_def.beams > 1; });
+	addBtn(250, 387, 18, 16, "+", "More beams (beam weapons as effect: per shot, from the model's muzzles)", []() { changeBeams(1); }, nullptr, nullptr, []() { return isBeam(weapon(s_def.effect)) && s_def.beams < modweapvar::MAX_BEAMS; });
+	addBtn(312, 387, 18, 16, "-", "Smaller weapon (like the hull size)", []() { changeSize(1.f / 1.1f); }, nullptr, nullptr, []() { return s_def.size > modweapvar::MIN_SIZE; });
+	addBtn(370, 387, 18, 16, "+", "Bigger weapon (like the hull size)", []() { changeSize(1.1f); }, nullptr, nullptr, []() { return s_def.size < modweapvar::MAX_SIZE; });
+	addBtn(396, 387, 66, 16, "Reset", "Size and form back to 100%", []() {
+		if (s_def.size == 1.f && s_def.stretch[0] == 1.f && s_def.stretch[1] == 1.f && s_def.stretch[2] == 1.f) { return; }
+		s_def.size = 1.f; s_def.stretch[0] = s_def.stretch[1] = s_def.stretch[2] = 1.f; s_dirty = true; setStatus("Size and form 100%.");
+	});
+	{
+		static const char *const tipsLess[3] = {"Narrower", "Flatter", "Shorter barrel and mount"};
+		static const char *const tipsMore[3] = {"Wider", "Taller", "Longer barrel and mount"};
+		const int order[3] = {2, 0, 1};   // Laenge, Breite, Hoehe
+		for (int k = 0; k < 3; ++k)
+		{
+			const int ax = order[k];
+			const float x0 = 186.f + 96.f * static_cast<float>(k);
+			addBtn(x0, 409, 18, 16, "-", tipsLess[ax], [ax]() { changeStretch(ax, 1.f / 1.1f); }, nullptr, nullptr, [ax]() { return s_def.stretch[ax] > modweapvar::MIN_STRETCH; });
+			addBtn(x0 + 58, 409, 18, 16, "+", tipsMore[ax], [ax]() { changeStretch(ax, 1.1f); }, nullptr, nullptr, [ax]() { return s_def.stretch[ax] < modweapvar::MAX_STRETCH; });
+		}
+	}
 	addBtn(174, 430, 90, 22, "Save", "Save this variant (then it is in the unit designer's weapon list)", []() { doSave(); });
 	addBtn(268, 430, 90, 22, "Delete", "Delete this variant (asks first; restore via Bin) - in the bin: Restore", []() { doDelete(); });
 	addBtn(372, 430, 90, 22, "Back", "Back to the hull forge [Esc]", []() { requestBack(); });

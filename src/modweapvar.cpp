@@ -77,6 +77,9 @@ nlohmann::json toJson(const Def &d)
 	j["effect"] = d.effect;
 	j["model"] = d.model;
 	j["beams"] = d.beams;
+	auto r2 = [](float v) { return std::round(static_cast<double>(v) * 100.0) / 100.0; };   // 1.3 statt 1.2999999523
+	if (d.size != 1.f) { j["size"] = r2(d.size); }
+	if (d.stretch[0] != 1.f || d.stretch[1] != 1.f || d.stretch[2] != 1.f) { j["stretch"] = {r2(d.stretch[0]), r2(d.stretch[1]), r2(d.stretch[2])}; }
 	if (d.deleted) { j["deleted"] = true; }
 	return j;
 }
@@ -89,6 +92,13 @@ bool fromJson(const nlohmann::json &j, Def &d)
 	d.effect = j.value("effect", std::string());
 	d.model = j.value("model", std::string());
 	d.beams = std::clamp(j.value("beams", 1), 1, MAX_BEAMS);
+	d.size = std::clamp(j.value("size", 1.f), MIN_SIZE, MAX_SIZE);
+	d.stretch[0] = d.stretch[1] = d.stretch[2] = 1.f;
+	const auto st = j.find("stretch");
+	if (st != j.end() && st->is_array() && st->size() == 3)
+	{
+		for (size_t k = 0; k < 3; ++k) { d.stretch[k] = (*st)[k].is_number() ? std::clamp((*st)[k].get<float>(), MIN_STRETCH, MAX_STRETCH) : 1.f; }
+	}
 	d.deleted = j.value("deleted", false);
 	return !d.id.empty() && !d.effect.empty();
 }
@@ -222,6 +232,8 @@ bool save(Def &d, std::string &err)
 	if (d.model.empty()) { d.model = d.effect; }
 	if (d.name.empty()) { d.name = "New weapon"; }
 	d.beams = std::clamp(d.beams, 1, MAX_BEAMS);
+	d.size = std::clamp(d.size, MIN_SIZE, MAX_SIZE);
+	for (float &v : d.stretch) { v = std::clamp(v, MIN_STRETCH, MAX_STRETCH); }
 	if (d.id.empty())
 	{
 		const std::string base = "WeapVar_" + slug(d.name);
@@ -299,6 +311,21 @@ int beams(const DROID *psDroid, int slot)
 {
 	const int i = validIndex(psDroid, slot);
 	return i >= 0 ? std::clamp(s_defs[static_cast<size_t>(i)].beams, 1, MAX_BEAMS) : 1;
+}
+
+Shape shape(const DROID *psDroid, int slot)
+{
+	Shape r;
+	const int i = validIndex(psDroid, slot);
+	if (i < 0) { return r; }
+	const Def &d = s_defs[static_cast<size_t>(i)];
+	r.size = d.size; r.sx = d.stretch[0]; r.sy = d.stretch[1]; r.sz = d.stretch[2];
+	return r;
+}
+
+Shape shapeSync(const DROID *psDroid, int slot)
+{
+	return NetPlay.bComms ? Shape() : shape(psDroid, slot);
 }
 
 }

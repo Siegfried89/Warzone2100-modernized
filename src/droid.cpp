@@ -2706,10 +2706,20 @@ static bool modCalcMuzzle(const DROID *psDroid, Vector3i *muzzle, int weapon_slo
 		modcompbody::tiltedAim(psDroid->asBits[COMP_BODY], static_cast<int>(conn), modAimDir, modAimPitch);   // MOD (27.11.): geneigter Platz
 		af.RotY(modAimDir);  // +ve anticlockwise
 
+		// MOD (10.12.): Groesse/Form der Waffen-Variante (wie beim Zeichnen: Groesse ab dem Platz, Form auf Halterung und Rohr)
+		const modweapvar::Shape wvShape = (psDroid->asWeaps[weapon_slot].nStat && !visual) ? modweapvar::shapeSync(psDroid, weapon_slot)
+		                                  : (psDroid->asWeaps[weapon_slot].nStat ? modweapvar::shape(psDroid, weapon_slot) : modweapvar::Shape());
+		// Anschluss (x, Tiefe, Hoehe) des Modells: Breite x, Tiefe = Laenge z, Hoehe y
+		auto wvConn = [&](const Vector3i &cn) {
+			return Vector3i(static_cast<int>(std::lround(static_cast<float>(cn.x) * wvShape.size * wvShape.sx)),
+			                static_cast<int>(std::lround(static_cast<float>(cn.y) * wvShape.size * wvShape.sz)),
+			                static_cast<int>(std::lround(static_cast<float>(cn.z) * wvShape.size * wvShape.sy)));
+		};
 		// process turret mount
 		if (psMountImd && !psMountImd->connectors.empty())
 		{
-			af.Trans(psMountImd->connectors[0].x, -psMountImd->connectors[0].z, -psMountImd->connectors[0].y);
+			const Vector3i mc = wvShape.identity() ? psMountImd->connectors[0] : wvConn(psMountImd->connectors[0]);
+			af.Trans(mc.x, -mc.z, -mc.y);
 			debugLen += sprintf(debugStr + debugLen, ",turret=(%d,%d,%d)", psMountImd->connectors[0].x, -psMountImd->connectors[0].z, -psMountImd->connectors[0].y);
 		}
 
@@ -2729,9 +2739,8 @@ static bool modCalcMuzzle(const DROID *psDroid, Vector3i *muzzle, int weapon_slo
 			}
 			if (visual && connOverride >= 0) { connector_num = static_cast<unsigned>(connOverride) % static_cast<unsigned>(psWeaponImd->connectors.size()); }
 
-			barrel = Vector3i(psWeaponImd->connectors[connector_num].x,
-							  -psWeaponImd->connectors[connector_num].z,
-							  -psWeaponImd->connectors[connector_num].y);
+			const Vector3i bc = wvShape.identity() ? psWeaponImd->connectors[connector_num] : wvConn(psWeaponImd->connectors[connector_num]);
+			barrel = Vector3i(bc.x, -bc.z, -bc.y);
 			debugLen += sprintf(debugStr + debugLen, ",barrel[%u]=(%d,%d,%d)", connector_num, psWeaponImd->connectors[connector_num].x, -psWeaponImd->connectors[connector_num].y, -psWeaponImd->connectors[connector_num].z);
 		}
 

@@ -1748,6 +1748,12 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 						//this might affect gun rotation
 						localModelMatrix *= glm::rotate(UNDEG(65536 / 2), glm::vec3(0.f, 0.f, 1.f));
 					}
+					// MOD (Wunsch 07.12. 17:47 "wie die Groesse des Rumpfes ... auch die Waffen so anpassen"): Groesse (gleichmaessig, ab dem
+					// Waffenplatz) und Form (Breite/Hoehe/Laenge nur auf Halterung und Rohr - Schwenk und Neigung bleiben unverzerrt)
+					const modweapvar::Shape wvShape = modweapvar::shape(psDroid, static_cast<int>(i));
+					if (wvShape.size != 1.f) { localModelMatrix *= glm::scale(glm::vec3(wvShape.size)); }
+					const glm::vec3 wvSt(wvShape.sx, wvShape.sy, wvShape.sz);
+					const glm::mat4 wvStM = glm::scale(wvSt);
 
 					// MOD (03.12. Cyborgs mit Armen): Arme halten die Waffe - Oberkoerper ohne Rueckstoss, Waffe nach Haltung, Arme per IK (modarms)
 					{
@@ -1802,13 +1808,13 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					/* Draw it */
 					if (psShape)
 					{
-						if (pie_Draw3DShape(psShape, 0, wcol, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+						if (pie_Draw3DShape(psShape, 0, wcol, brightness, pieFlag, iPieData, localModelMatrix * wvStM, viewMatrix, -localHeightAboveTerrain))
 						{
 							didDrawSomething = true;
 						}
 						if (!bButton && psDroid->shieldPoints > 0)
 						{
-							if (pie_Draw3DShape(psShape, 0, wcol, brightness, shieldPieFlag, iShieldPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+							if (pie_Draw3DShape(psShape, 0, wcol, brightness, shieldPieFlag, iShieldPieData, localModelMatrix * wvStM, viewMatrix, -localHeightAboveTerrain))
 							{
 								didDrawSomething = true;
 							}
@@ -1819,7 +1825,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					/* translate for weapon mount point */
 					if (psShape && !psShape->connectors.empty())
 					{
-						localModelMatrix *= glm::translate(glm::vec3(psShape->connectors[0].xzy()));
+						localModelMatrix *= glm::translate(glm::vec3(psShape->connectors[0].xzy()) * wvSt);
 						localHeightAboveTerrain += psShape->connectors[0].z;
 					}
 					// MOD (18.11.): GDI Juggernaut - Turm der mittleren Kanone am Drehpunkt der Rohre (dreht mit, neigt sich nicht)
@@ -1847,7 +1853,8 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					// We have a weapon so we draw it and a muzzle flash from weapon connector
 					if (psShape)
 					{
-						if (pie_Draw3DShape(psShape, 0, wcol, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+						const glm::mat4 gunMatrix = localModelMatrix * wvStM;   // MOD (10.12.): Form der Waffen-Variante
+						if (pie_Draw3DShape(psShape, 0, wcol, brightness, pieFlag, iPieData, gunMatrix, viewMatrix, -localHeightAboveTerrain))
 						{
 							didDrawSomething = true;
 						}
@@ -1858,14 +1865,14 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 						}
 						if (!bButton && psDroid->shieldPoints > 0)
 						{
-							if (pie_Draw3DShape(psShape, 0, wcol, brightness, shieldPieFlag, iShieldPieData, localModelMatrix, viewMatrix, -localHeightAboveTerrain))
+							if (pie_Draw3DShape(psShape, 0, wcol, brightness, shieldPieFlag, iShieldPieData, gunMatrix, viewMatrix, -localHeightAboveTerrain))
 							{
 								didDrawSomething = true;
 							}
 						}
 						auto flashBaseModel = MUZZLE_FLASH_PIE(psDroid, i);
 						const iIMDShape *pMuzzleFlash = (flashBaseModel) ? flashBaseModel->displayModel() : nullptr;
-						drawMuzzleFlash(psDroid->asWeaps[i], psShape, pMuzzleFlash, brightness, pieFlag, iPieData, localModelMatrix, viewMatrix, localHeightAboveTerrain);
+						drawMuzzleFlash(psDroid->asWeaps[i], psShape, pMuzzleFlash, brightness, pieFlag, iPieData, gunMatrix, viewMatrix, localHeightAboveTerrain);
 					}
 					else if (!bButton && psDroid->droidType == DROID_WEAPON && !psDroid->isVtol() && !modcombot::isModular(psDroid)
 					         && asWeaponStats[psDroid->asWeaps[i].nStat].weaponSubClass != WSC_BOMB
