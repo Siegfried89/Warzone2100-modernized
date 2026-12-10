@@ -25,6 +25,7 @@ namespace
 {
 
 Levels s_current = presetLevels(PRESET_DEFAULT);
+int s_terrainStyle = 0;   // (10.12.) 0 Remastered, 1 Klassisch
 
 // ---------------------------------------------------------------- Stufen-Tabellen
 struct TextureLevel { int size; int lodBias; };
@@ -56,7 +57,9 @@ const TerrainLevel TERRAIN_LEVELS[] = {
 struct EffectLevel { BLOOM_MODE bloom; bool perPixel; bool muzzle; bool projectile; SSAO_MODE ssao; };
 const EffectLevel EFFECT_LEVELS[] = {
 	{ BLOOM_MODE::OFF, false, false, false, SSAO_MODE::OFF },
-	{ BLOOM_MODE::LOW, false, true, true, SSAO_MODE::OFF },
+	// (10.12.) Mittel mit Punktlichtern je Bildpunkt: Scheinwerferkegel, Kristall- und Pilzlicht waren ueber die Lichtkarte (ein Wert je
+	// Feld) nur verwaschene Flecken - der Kegel "fehlte Richtung Rumpf" (Nutzer 22:42, gespielt wird "Mittel")
+	{ BLOOM_MODE::LOW, true, true, true, SSAO_MODE::OFF },
 	{ BLOOM_MODE::MEDIUM, true, true, true, SSAO_MODE::LOW },
 	{ BLOOM_MODE::HIGH, true, true, true, SSAO_MODE::NORMAL },
 };
@@ -87,6 +90,7 @@ int clampLevel(Category c, int level)
 
 TerrainShaderQuality terrainAppearance()
 {
+	if (s_terrainStyle == 1) { return TerrainShaderQuality::CLASSIC; }
 	return isSupportedTerrainShaderQualityOption(TerrainShaderQuality::NORMAL_MAPPING) ? TerrainShaderQuality::NORMAL_MAPPING : TerrainShaderQuality::MEDIUM;
 }
 
@@ -245,6 +249,34 @@ int currentPreset()
 	return PRESET_CUSTOM;
 }
 
+int terrainStyle()
+{
+	return s_terrainStyle;
+}
+
+const char *terrainStyleName(int style)
+{
+	return style == 1 ? "Klassisch (WZ)" : "Remastered (HQ)";
+}
+
+void setTerrainStyleConfig(int style)
+{
+	s_terrainStyle = std::clamp(style, 0, TERRAIN_STYLE_COUNT - 1);
+}
+
+bool setTerrainStyleLive(int style)
+{
+	const int old = s_terrainStyle;
+	s_terrainStyle = std::clamp(style, 0, TERRAIN_STYLE_COUNT - 1);
+	const TerrainShaderQuality want = terrainAppearance();
+	if (getTerrainShaderQuality() != want && !setTerrainShaderQuality(want))
+	{
+		s_terrainStyle = old;
+		return false;
+	}
+	return true;
+}
+
 bool onlyOutsideGame(Category c)
 {
 	return c == Category::Textures || c == Category::Terrain || c == Category::Effects;
@@ -268,7 +300,7 @@ void applyConfig(const Levels &levels)
 
 	const TerrainLevel &tr = TERRAIN_LEVELS[s_current[Category::Terrain]];
 	// vor dem Grafikstart darf die Unterstuetzung noch nicht abgefragt werden - die Engine faellt beim Start selbst zurueck
-	setTerrainShaderQuality(TerrainShaderQuality::NORMAL_MAPPING);
+	setTerrainShaderQuality(s_terrainStyle == 1 ? TerrainShaderQuality::CLASSIC : TerrainShaderQuality::NORMAL_MAPPING);
 	setTerrainMappingTexturesMaxSize(tr.shading);
 	setTerrainMeshSubdivision(tr.mesh);
 

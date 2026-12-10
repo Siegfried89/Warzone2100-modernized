@@ -111,6 +111,7 @@
 #include "modcybpower.h"
 #include "modcable3d.h"
 #include "moddecals.h"
+#include "modcrystals.h"   // MOD (10.12.)
 #include "modfxparticles.h"
 #include "modheathaze.h"
 #include "modbigmap.h"
@@ -817,6 +818,7 @@ void interfaceShutDown()
 	modcybpower::reset();    // MOD (06.12.): Strom der Cyborgs
 	modcable3d::reset();     // MOD (06.12.): 3D-Kabel
 	moddecals::reset();      // MOD (07.12.): Boden-Decals
+	modcrystals::reset();    // MOD (10.12.): Kristalle + Klangfeld (sonst klingt die Hoehle im Menue weiter)
 	modai::reset();          // MOD
 	modpointdef::reset();    // MOD: Punktverteidigung
 	modshield::reset();      // MOD: Schildkuppeln
@@ -1418,6 +1420,11 @@ INT_RETVAL intRunWidgets()
 			break;
 
 		case IDRET_INTEL_MAP:
+			// MOD (Wunsch 10.12. 22:26): in einer Schlacht der Eroberungskarte fuehrt der Weltkarten-Knopf zurueck zur Karte (mit Rueckfrage)
+			if (modconquest::battleActive() && intAddConquestReturn())
+			{
+				break;
+			}
 			// check if RMB was clicked
 			if (widgGetButtonKey_DEPRECATED(psWScreen) == WKEY_SECONDARY)
 			{

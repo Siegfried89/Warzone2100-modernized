@@ -735,6 +735,21 @@ bool isUsableShaft(const BASE_OBJECT *obj, int player)
 	return s->status == SS_BUILT && isShaft(s->pStructureType) && aiCheckAlliances(s->player, player);
 }
 
+STRUCTURE *shaftAtTile(int tileX, int tileY)
+{
+	if (s_current != UNDERGROUND) { return nullptr; }
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		for (STRUCTURE *s : gameWorld.objects.structures[p])
+		{
+			if (s->died != 0 || s->status != SS_BUILT || !isShaft(s->pStructureType) || layerOf(s).planet() != s_current.planet()) { continue; }
+			const StructureBounds b = getStructureBounds(s);
+			if (tileX >= b.map.x && tileX < b.map.x + std::max(1, b.size.x) && tileY >= b.map.y && tileY < b.map.y + std::max(1, b.size.y)) { return s; }
+		}
+	}
+	return nullptr;
+}
+
 bool canUseShaft(const DROID *d)
 {
 	const Layer l = d != nullptr ? layerOfId(d->id) : HOME;

@@ -1567,7 +1567,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	avUpdateTiles(gameWorld.map);
 	emitProjectileLights(lightData);
 	emitUndergroundLights(lightData);
-	modguard::run("modcrystallights", [&] { modcrystals::emitLights(lightData); });   // MOD (10.12.): violettes Licht der Kristallhoehlen
+	modguard::run("modcrystallights", [&] { modcrystals::emitLights(lightData); });   // MOD (10.12.): gruenes Licht der Kristallhoehlen
 	modguard::run("modfxparticles", [] { modfxparticles::beginFrame(); });   // MOD (06.12.): Partikel der Hull-Forge-Effekte weiterbewegen
 	modguard::run("modminelights", [&] { modmines::emitLights(lightData); });   // MOD (06.12.): Minen-Leuchten auf dem Boden
 	wzPerfEnd(PERF_EFFECTS);
@@ -2127,9 +2127,14 @@ static void emitUndergroundLights(LightingData &lightData)
 			// Schaechte stehen in beiden Ebenen (Aufzug unten)
 			if (modlayer::layerOf(psStruct) == modlayer::UNDERGROUND || modlayer::isShaftStats(psStruct->pStructureType))
 			{
-				// (10.12.) die farbigen Lichtlachen der Rock-Raiders-Gebaeude zeichnet modrrstyle::drawGlows - farbige Punktlichter hier
-				// machten einzelne Fahrzeuge in der Naehe fast schwarz
-				push(psStruct, DIST_TILE * 8, warm);
+				// (10.12. 22:26 "Gibt es da keine bessere Loesung??") farbiges Licht der Rock-Raiders-Gebaeude als echtes Punktlicht: je Kanal
+				// mindestens das warme Grundlicht (max), dadurch faellt keine Farbe weg - ein gruenes Licht toent ein rotes Fahrzeug nur noch,
+				// statt es schwarz zu machen (das feste Hoehlen-Grundlicht aus modweather traegt den Rest)
+				PIELIGHT c = warm;
+				unsigned tiles = 8;
+				modrrstyle::ambientLight(psStruct, c, tiles);
+				const PIELIGHT mixed = pal_RGBA(std::max(c.byte.r, warm.byte.r), std::max(c.byte.g, warm.byte.g), std::max(c.byte.b, warm.byte.b), 255);
+				push(psStruct, DIST_TILE * std::max(8u, tiles), mixed);
 			}
 		}
 	}
@@ -2441,6 +2446,71 @@ std::unique_ptr<ValueTracker> playerBlueprintY = std::make_unique<ValueTracker>(
 std::unique_ptr<ValueTracker> playerBlueprintZ = std::make_unique<ValueTracker>();
 std::unique_ptr<ValueTracker> playerBlueprintDirection = std::make_unique<ValueTracker>();
 
+// MOD (Wunsch 10.12. 22:26 "Bei jeder Gebaeudeplatzierung nicht nur das vorschaublild, sondern auch das Quadrat/Tile mit einem leuchtenden
+// streifen am Rand anzeigen"): jedes Feld der Grundflaeche bekommt einen leuchtenden Rahmen am Boden (Gelaendehoehe je Punkt, mit Tiefentest),
+// gruen = baubar, rot = nicht baubar; zwei Lagen (breiter Schein + heller Kern), leicht pulsierend
+static void modDrawPlacementTiles(const std::vector<Blueprint> &bps, const glm::mat4 &viewMatrix)
+{
+	static std::vector<Vector3f> coreOk, haloOk, coreBad, haloBad;
+	coreOk.clear(); haloOk.clear(); coreBad.clear(); haloBad.clear();
+	const int mapW = gameWorld.map.width * TILE_UNITS - 1, mapH = gameWorld.map.height * TILE_UNITS - 1;
+	auto groundAt = [&](float x, float z) -> float {
+		return static_cast<float>(map_Height(gameWorld.map, std::clamp(static_cast<int>(x), 0, mapW), std::clamp(static_cast<int>(z), 0, mapH))) + 3.f;
+	};
+	// ein Randstreifen von (x0,z0) nach (x1,z1), nach innen (nx,nz) um w breit, in 4 Stuecken dem Gelaende folgend
+	auto addEdge = [&](std::vector<Vector3f> &v, float x0, float z0, float x1, float z1, float nx, float nz, float w) {
+		const int n = 4;
+		for (int k = 0; k <= n; ++k)
+		{
+			const float t = static_cast<float>(k) / static_cast<float>(n);
+			const float x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
+			const Vector3f a(x, groundAt(x, z), -z), b(x + nx * w, groundAt(x + nx * w, z + nz * w), -(z + nz * w));
+			// Streifen durch zwei doppelte Punkte getrennt (gerade Anzahl -> Paare bleiben fuer die Gegenrichtung ausgerichtet)
+			if (k == 0 && !v.empty()) { v.push_back(v.back()); v.push_back(a); }
+			v.push_back(a);
+			v.push_back(b);
+		}
+	};
+	for (const Blueprint &bp : bps)
+	{
+		if (bp.player != selectedPlayer || bp.stats == nullptr || (bp.state != SS_BLUEPRINT_VALID && bp.state != SS_BLUEPRINT_INVALID)) { continue; }
+		const StructureBounds b = getStructureBounds(bp.stats, bp.pos.xy(), bp.dir);
+		const bool ok = bp.state == SS_BLUEPRINT_VALID;
+		for (int j = 0; j < std::max(1, b.size.y); ++j)
+		{
+			for (int i = 0; i < std::max(1, b.size.x); ++i)
+			{
+				const float x0 = static_cast<float>(world_coord(b.map.x + i)) + 2.f, z0 = static_cast<float>(world_coord(b.map.y + j)) + 2.f;
+				const float x1 = x0 + static_cast<float>(TILE_UNITS) - 4.f, z1 = z0 + static_cast<float>(TILE_UNITS) - 4.f;
+				for (int layer = 0; layer < 2; ++layer)
+				{
+					std::vector<Vector3f> &v = layer == 0 ? (ok ? haloOk : haloBad) : (ok ? coreOk : coreBad);
+					const float w = layer == 0 ? 14.f : 3.f;
+					addEdge(v, x0, z0, x1, z0, 0.f, 1.f, w);
+					addEdge(v, x1, z0, x1, z1, -1.f, 0.f, w);
+					addEdge(v, x1, z1, x0, z1, 0.f, -1.f, w);
+					addEdge(v, x0, z1, x0, z0, 1.f, 0.f, w);
+				}
+			}
+		}
+	}
+	if (coreOk.empty() && coreBad.empty()) { return; }
+	const float pulse = 0.8f + 0.2f * std::sin(static_cast<float>(realTime % 100000u) * 0.006f);
+	auto drawBoth = [&](std::vector<Vector3f> &v, PIELIGHT c) {
+		if (v.size() < 3) { return; }
+		pie_TransColouredTriangleStrip(v.data(), v.size(), c, viewMatrix);
+		for (size_t k = 0; k + 1 < v.size(); k += 2) { std::swap(v[k], v[k + 1]); }
+		pie_TransColouredTriangleStrip(v.data(), v.size(), c, viewMatrix);
+	};
+	auto scaled = [&](int r, int g, int bl, int a) {
+		return pal_RGBA(static_cast<uint8_t>(r * pulse), static_cast<uint8_t>(g * pulse), static_cast<uint8_t>(bl * pulse), static_cast<uint8_t>(a));
+	};
+	drawBoth(haloOk, scaled(30, 110, 40, 110));
+	drawBoth(coreOk, scaled(150, 255, 160, 255));
+	drawBoth(haloBad, scaled(120, 25, 20, 110));
+	drawBoth(coreBad, scaled(255, 120, 100, 255));
+}
+
 void displayBlueprints(const glm::mat4 &viewMatrix, const glm::mat4 &perspectiveViewMatrix)
 {
 	blueprints.clear();  // Delete old blueprints and draw new ones.
@@ -2599,6 +2669,7 @@ void displayBlueprints(const glm::mat4 &viewMatrix, const glm::mat4 &perspective
 	{
 		blueprint.renderBlueprint(viewMatrix, perspectiveViewMatrix);
 	}
+	modDrawPlacementTiles(blueprints, viewMatrix);   // MOD (10.12. 22:26): leuchtender Rand um jedes Feld der Bauvorschau
 
 	// MOD (Wunsch 16.11. 21:01): Wegpunktmarker der ausgewaehlten Einheiten erscheinen wieder, solange Shift (oder Strg) gehalten
 	// wird - auch nach dem Ab- und wieder Anwaehlen (vorher nur einmal beim Setzen des Wegpunkts). Nur Anzeige.

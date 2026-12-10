@@ -506,15 +506,15 @@ vec4 main_bumpMapping() {
 	return doBumpMapping(bump, modLight, modHalf);
 }
 
-// MOD (Wunsch 16.11.): Terrain etwas heller (im Anzeige-Farbraum). (Nutzer 06.12. 23:45 "Aus den Bodentexturen Saettigung rausnehmen und
-// ein ganz ganz kleines bisschen Kontrast"): Saettigung unter das Original (0,85 statt 1,25/1,10), Kontrastkurve schwaecher
+// MOD (Wunsch 16.11.): Terrain strahlender - etwas heller, kraeftigere Farben, leicht mehr Kontrast (im Anzeige-Farbraum)
+// (Nutzer 10.12. 22:26 "genau wieder zurueckstellen"): die Entsaettigung vom 06.12. (0,85) ist exakt zurueckgenommen
 vec3 modGradeDisplay(vec3 c)
 {
 	c *= 1.12;
 	float l = dot(c, vec3(0.299, 0.587, 0.114));
-	c = mix(vec3(l), c, 0.85);
+	c = mix(vec3(l), c, 1.25);
 	c = clamp(c, 0.0, 1.0);   // MOD (05.12.): erst begrenzen - die Kontrastkurve faltet Werte ueber 1,5 zurueck (ueberstrahltes Rot wurde tuerkis)
-	c = mix(c, c * c * (3.0 - 2.0 * c), 0.12);
+	c = mix(c, c * c * (3.0 - 2.0 * c), 0.18);
 	return clamp(c, 0.0, 1.0);
 }
 vec4 modGrade(vec4 c)

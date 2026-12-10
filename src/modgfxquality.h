@@ -60,4 +60,13 @@ bool applyPresetLive(int preset);
 /// Stufen, die nur ausserhalb einer Partie geaendert werden koennen (Texturen, Terrain, Effekte)
 bool onlyOutsideGame(Category c);
 
+/// MOD (Nutzer 10.12. 22:26 "Das WZ classic Texturenset fuers Gelaende (unsere aktuellste Version davon!) wieder in die Optionen
+/// reinnehmen"): Gelaendestil neben den Stufen - 0 = Remastered (Normal-/Glanzkarten), 1 = Klassisch (die WZ-Kacheln mit weichen
+/// Uebergaengen). Gehoert zu keiner Voreinstellung (die Voreinstellungen aendern ihn nicht).
+constexpr int TERRAIN_STYLE_COUNT = 2;
+int terrainStyle();
+const char *terrainStyleName(int style);
+void setTerrainStyleConfig(int style);   // beim Laden der Einstellungen (vor applyConfig)
+bool setTerrainStyleLive(int style);     // im Menue (ausserhalb einer Partie)
+
 } // namespace modgfxquality

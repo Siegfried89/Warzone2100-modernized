@@ -348,6 +348,14 @@ static bool runInGameConfirmQuit(UDWORD id)
 		case INTINGAMEOP_QUIT:
 			return true;
 
+		case INTINGAMEOP_CQ_DRAW:   // MOD (10.12.): Rueckfrage des Weltkarten-Knopfs - Waffenstillstand, dann zur Eroberungskarte
+			modconquest::declareDraw();
+			return true;
+
+		case INTINGAMEOP_RESUME:    // MOD (10.12.): Rueckfrage des Weltkarten-Knopfs - weiterspielen
+			intCloseInGameOptions(false, true);
+			break;
+
 		case INTINGAMEOP_GO_BACK:
 			intReopenMenuWithoutUnPausing();
 			break;
@@ -357,6 +365,38 @@ static bool runInGameConfirmQuit(UDWORD id)
 	}
 
 	return false;
+}
+
+// MOD (Wunsch 10.12. 22:26 "Der hexagonale WZ Button mit der Weltkarte in der linken unteren Rosette soll im Conquestmodus, wenn man sich in
+// der 3D-Ansicht auf dem Schlachtfeld befindet, einen zurueck zur Conquestmoduskarte fuehren (mit Nachfrage ob man die Mission abbrechen will)"):
+// Spielmenue oeffnen (pausiert) und gleich die Rueckfrage zeigen - Mission abbrechen (Rueckzug), Waffenstillstand oder weiterspielen
+bool intAddConquestReturn()
+{
+	if (!modconquest::battleActive()) { return false; }
+	if (widgGetFromID(psWScreen, INTINGAMEOP) == nullptr && !_intAddInGameOptions()) { return false; }
+	widgDelete(psWScreen, INTINGAMEOP);
+	auto const &parent = psWScreen->psForm;
+	auto ingameOp = std::make_shared<IntFormAnimated>();
+	parent->attach(ingameOp);
+	ingameOp->id = INTINGAMEOP;
+	int row = 1;
+	auto label = std::make_shared<W_LABEL>();
+	ingameOp->attach(label);
+	label->setGeometry(INTINGAMEOP_2_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP4_OP_W, INTINGAMEOP_OP_H);
+	label->setString(WzString::fromUtf8("Zurück zur Eroberungskarte - Mission abbrechen?"));
+	label->setTextAlignment(WLAB_ALIGNCENTRE);
+	label->setFont(font_medium, WZCOL_YELLOW);
+	row++;
+	addIGTextButton(INTINGAMEOP_QUIT, INTINGAMEOP_2_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP4_OP_W, "Mission abbrechen (Rückzug)", OPALIGN);
+	row++;
+	addIGTextButton(INTINGAMEOP_CQ_DRAW, INTINGAMEOP_2_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP4_OP_W, _("Ceasefire (draw)"), OPALIGN);
+	row++;
+	addIGTextButton(INTINGAMEOP_RESUME, INTINGAMEOP_2_X, INTINGAMEOPAUTO_Y_LINE(row), INTINGAMEOP4_OP_W, "Weiterspielen", OPALIGN);
+	ingameOp->setCalcLayout([row](WIDGET *psWidget) {
+		psWidget->setGeometry(INTINGAMEOP4_X, INTINGAMEOPAUTO_Y(row), INTINGAMEOP4_W, INTINGAMEOPAUTO_H(row));
+	});
+	isInGameConfirmQuitUp = true;
+	return true;
 }
 
 //
