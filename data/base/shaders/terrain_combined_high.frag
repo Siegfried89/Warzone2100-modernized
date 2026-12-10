@@ -192,9 +192,11 @@ void modcSetup()
 // MOD (07.12., Supreme-Commander-Studie "Upper Albedo" + Gelaendenormale): je Karte gebackene Makrokarte (src/modterrainmacro.cpp),
 // bikubisch gelesen (B-Spline aus vier bilinearen Abtastungen). R = Helligkeit (0,5 = 1), G = kuehl/feucht .. warm/trocken,
 // B/A = Normale x/z der geglaetteten Gelaendehoehe. Ersetzt das fruehere prozedurale Rauschen.
-vec4 modmSample(vec2 uv)
+// (10.12.) Die Textur ist doppelt breit: links die Makrokarte, rechts die Stranddaten (off = 0 / 0,5). Abtastpunkte bleiben in
+// ihrer Haelfte (keine Mischung an der Naht).
+vec4 modmSampleAt(vec2 uv, float off)
 {
-	vec2 texSize = vec2(textureSize(modMacroTex, 0));
+	vec2 texSize = vec2(textureSize(modMacroTex, 0)) * vec2(0.5, 1.0);
 	vec2 st = uv * texSize - 0.5;
 	vec2 i = floor(st);
 	vec2 f = st - i;
@@ -206,8 +208,19 @@ vec4 modmSample(vec2 uv)
 	vec2 g0 = wm1 + w0, g1 = w1 + w2;
 	vec2 p0 = (i - 1.0 + w0 / g0 + 0.5) / texSize;
 	vec2 p1 = (i + 1.0 + w2 / g1 + 0.5) / texSize;
+	float lo = 0.5 / texSize.x, hi = 1.0 - 0.5 / texSize.x;
+	p0.x = clamp(p0.x, lo, hi) * 0.5 + off; p1.x = clamp(p1.x, lo, hi) * 0.5 + off;
 	return g0.y * (g0.x * textureLod(modMacroTex, p0, 0.0) + g1.x * textureLod(modMacroTex, vec2(p1.x, p0.y), 0.0))
 	     + g1.y * (g0.x * textureLod(modMacroTex, vec2(p0.x, p1.y), 0.0) + g1.x * textureLod(modMacroTex, p1, 0.0));
+}
+vec4 modmSample(vec2 uv) { return modmSampleAt(uv, 0.0); }
+// Wertrauschen fuer die Strandkante (wild hin und her, klar statt verschwommen)
+float modbHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float modbNoise(vec2 p)
+{
+	vec2 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(modbHash(i), modbHash(i + vec2(1.0, 0.0)), f.x), mix(modbHash(i + vec2(0.0, 1.0)), modbHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 #endif
 
@@ -425,8 +438,29 @@ vec4 main_bumpMapping() {
 	vec3 modLight = groundLightDir, modHalf = groundHalfVec;
 	if (modMacro.z > 0.5)
 	{
-		vec4 m = modmSample(vec2(posModelSpace.x, -posModelSpace.z) / 128.0 * modMacro.xy);
+		vec2 modmUv = vec2(posModelSpace.x, -posModelSpace.z) / 128.0 * modMacro.xy;
+		vec4 m = modmSample(modmUv);
 		bump.color.rgb *= m.r * 2.0 * mix(vec3(0.965, 1.0, 1.035), vec3(1.035, 1.0, 0.965), m.g);
+		// (Wunsch 07.12. 17:47 "den strandbereich so nah wie moeglich an den screenshot heranzubekommen" - Supreme Commander 1):
+		// breiter heller Sandstrand am Wasser, zum Bewuchs eine gezackte, klare Kante mit dunklem Saum, an der Wasserlinie nasser Sand;
+		// unter Wasser bleibt der Sand (schimmert tuerkis durch)
+		if (modMacro.w > 0.5)
+		{
+			vec4 e = modmSampleAt(modmUv, 0.5);
+			vec2 wp = vec2(posModelSpace.x, -posModelSpace.z);
+			float nz = modbNoise(wp / 150.0) * 0.55 + modbNoise(wp / 46.0) * 0.30 + modbNoise(wp / 14.0) * 0.15;
+			float edge = e.r + (nz - 0.5) * 0.55;
+			float sand = smoothstep(0.48, 0.52, edge);
+			float lip = smoothstep(0.38, 0.47, edge) * (1.0 - smoothstep(0.47, 0.50, edge));
+			float grain = modbNoise(wp / 6.0) * 0.6 + modbNoise(wp / 23.0) * 0.4;
+			vec3 sandCol = modMacro.w < 1.5 ? vec3(0.74, 0.68, 0.56) : vec3(0.56, 0.56, 0.54);
+			sandCol *= 0.92 + 0.14 * grain;
+			vec3 wetCol = sandCol * (modMacro.w < 1.5 ? vec3(0.70, 0.66, 0.60) : vec3(0.72, 0.72, 0.74));
+			float wet = smoothstep(0.35, 0.85, e.g + (nz - 0.5) * 0.3);
+			sandCol = mix(sandCol, wetCol, wet);
+			bump.color.rgb = mix(bump.color.rgb * (1.0 - 0.38 * lip), sandCol, sand);
+			bump.gloss = mix(bump.gloss, 0.04 + 0.30 * wet, sand);
+		}
 		// geglaettete Gelaendenormale statt der Eckennormale des Netzes (an Klippen bleibt die scharfe Netznormale)
 		vec2 nxz = m.ba * 2.0 - 1.0;
 		vec3 nMacro = normalize(vec3(nxz.x, sqrt(max(1.0 - dot(nxz, nxz), 0.0)), nxz.y));

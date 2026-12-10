@@ -70,12 +70,24 @@ vec4 main_bumpMapping()
 	// MOD (07.12., Supreme-Commander-Wasser): Dicke des Wassers an jedem Bildpunkt aus der Bodenhoehen-Textur - die Kuestenlinie folgt
 	// dem Gelaende statt den Feldern (weich auslaufend), Brandung und Tiefenfarbe ebenso; ohne Textur grob je Feld wie bisher
 	float thick = wdepRaw * 96.0;
+	float modShoreDist = 1e5;
 	if (bedParams.z > 0.5)
 	{
 		vec2 bedUv = (vec2(frag.posModelSpace.x, -frag.posModelSpace.z) / 128.0 + 0.5) * bedParams.xy;
 		thick = frag.posModelSpace.y - (texture(bedHeight, bedUv, 0.0).r * bedParams.z - bedParams.w);
+		// (Wunsch 07.12. 17:47 "Unser Tuerkiser Wasserstreifen ist ... immer sehr duenn. In supreme commander ist er etwas weiter"):
+		// waagerechte Entfernung zur Kueste aus Dicke / Bodengefaelle - der helle Flachwasserstreifen ist so gut zwei Felder breit,
+		// auch wo das Bett steil abfaellt (WZ-Ufer fallen innerhalb eines Feldes ab)
+		vec2 bts = 1.0 / vec2(textureSize(bedHeight, 0));
+		float b0 = texture(bedHeight, bedUv, 0.0).r;
+		float bx = texture(bedHeight, bedUv + vec2(bts.x, 0.0), 0.0).r, by = texture(bedHeight, bedUv + vec2(0.0, bts.y), 0.0).r;
+		float texelWorld = 128.0 * bts.x / max(bedParams.x, 1e-6);
+		float slopeW = length(vec2(bx - b0, by - b0)) * bedParams.z / max(texelWorld, 1.0);
+		modShoreDist = max(thick, 0.0) / max(slopeW, 0.03);
 	}
 	float wdep = clamp(thick / 96.0, 0.0, 1.0);
+	// flach: Tiefe ODER Naehe zur Kueste - beides muss "tief" sagen, damit es dunkelblau wird
+	float deepness = min(smoothstep(0.04, 0.8, wdep), smoothstep(170.0, 520.0, modShoreDist));
 	// Brandung wie die Kuestenwellen in Supreme Commander: Schaumbaender laufen auf die Kueste zu und brechen im flachen Wasser,
 	// vom Wellenrauschen zerrissen; direkt an der Wasserlinie ein heller nasser Saum
 	float shoreBand = 1.0 - smoothstep(3.0, 46.0, thick);
@@ -87,7 +99,7 @@ vec4 main_bumpMapping()
 	// Display values, picked by eye
 	vec3 shallowCol, deepCol, skyCol;
 	modWaterStyle(int(waterStyle + 0.5), shallowCol, deepCol, skyCol);
-	vec3 waterColor = mix(shallowCol, deepCol, smoothstep(0.04, 0.8, wdep));
+	vec3 waterColor = mix(shallowCol, deepCol, deepness);
 	vec3 fresnelTint = skyCol;
 	// Water is a mirror rather than a rough surface, so a point light on it should be mostly highlight.
 	// (But capped to keep the broader shape from washing out.)
@@ -103,7 +115,7 @@ vec4 main_bumpMapping()
 	specularFactor = (specularFactor + r) * 0.5;
 
 	// flach durchsichtig (der Sandboden schimmert tuerkis durch), tief fast deckend; zur Kuestenlinie weich auslaufend
-	float alpha = clamp(mix(0.40, 0.93, smoothstep(0.0, 0.6, wdep)) + fresnel_alpha * 0.35, 0.0, 0.97) * smoothstep(0.0, 22.0, thick);
+	float alpha = clamp(mix(0.40, 0.93, smoothstep(0.0, 0.75, deepness)) + fresnel_alpha * 0.35, 0.0, 0.97) * smoothstep(0.0, 22.0, thick);
 	alpha = max(alpha, clamp(foam * 1.4, 0.0, 0.85) * smoothstep(-1.0, 3.0, thick));   // der Schaum bleibt bis an die Wasserlinie sichtbar
 	vec4 lightmap = texture(lightmap_tex, uvLightmap, 0.0);
 	vec3 color;
