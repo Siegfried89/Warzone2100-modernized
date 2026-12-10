@@ -76,6 +76,7 @@
 #include "modcraterdecal.h"
 #include "modgrass.h"
 #include "modcrystals.h"
+#include "modrrstyle.h"
 #include "moddebugmenu.h"
 #include "modspacemap.h"
 #include "keybind.h"
@@ -3673,6 +3674,15 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 		strImd = getFactionDisplayIMD(faction, fortImd);
 		modelMatrix = glm::translate(glm::vec3(dv.x, modfort::displayHeight(psStructure, dv.y), dv.z));   // tief: auf Originalboden
 	}
+	// MOD (Wunsch 07.12. 17:47 "Tiefenbasen ... Gebaeude, die alle denselben stil haben"): im Untergrund der Rock-Raiders-Stil (nur Anzeige,
+	// eigene Bodenplatte, so gross wie die Original-Modelle)
+	const iIMDShape *modRRImd = (modFortConnImd == nullptr) ? modrrstyle::displayModel(psStructure) : nullptr;
+	if (modRRImd != nullptr)
+	{
+		strImd = modRRImd;
+		modelMatrix = glm::translate(glm::vec3(dv)) * glm::rotate(UNDEG(-psStructure->rot.direction), glm::vec3(0.f, 1.f, 0.f))
+		              * glm::scale(glm::vec3(modrrstyle::displayScale(psStructure, modRRImd)));
+	}
 	// If the structure is not truly visible, but we know there is something there, we will instead draw a blip
 	UBYTE visibilityAmount = psStructure->visibleForLocalDisplay();
 	if (visibilityAmount < UBYTE_MAX && visibilityAmount > 0)
@@ -3734,7 +3744,7 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 	if (!defensive)
 	{
 		/* Draw the building's base first */
-		if (psStructure->pStructureType->pBaseIMD != nullptr && !modconcrete::replacesBasePlate(psStructure))   // MOD (18.11.): Beton mit weichem Rand statt Platte
+		if (psStructure->pStructureType->pBaseIMD != nullptr && !modconcrete::replacesBasePlate(psStructure) && modRRImd == nullptr)   // MOD (18.11.): Beton mit weichem Rand statt Platte
 		{
 			if (psStructure->isBlueprint())
 			{
@@ -3764,7 +3774,7 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 	//first check if partially built - ANOTHER HACK!
 	if (psStructure->status == SS_BEING_BUILT)
 	{
-		if (psStructure->prebuiltImd != nullptr)
+		if (psStructure->prebuiltImd != nullptr && modRRImd == nullptr)
 		{
 			// strImd is a module, so render the already-built part at full height.
 			const iIMDBaseShape *imd = psStructure->prebuiltImd;

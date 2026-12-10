@@ -1,0 +1,67 @@
+{
+    "id": "CompBody_RRTwinDrill",
+    "name": "Doppelbohrer",
+    "unlock": [
+        "Body5REC"
+    ],
+    "parts": [
+        {
+            "body": "ModRRTwinDrill",
+            "pos": [
+                0,
+                0,
+                0
+            ]
+        },
+        {
+            "body": "ModRRDrill",
+            "pos": [
+                -17,
+                32,
+                -53
+            ],
+            "motion": {
+                "type": 2,
+                "axis": 2,
+                "when": 1,
+                "amount": 0,
+                "speed": 1.5
+            }
+        },
+        {
+            "body": "ModRRDrill",
+            "pos": [
+                17,
+                32,
+                -53
+            ],
+            "motion": {
+                "type": 2,
+                "axis": 2,
+                "when": 1,
+                "amount": 0,
+                "speed": -1.5
+            }
+        }
+    ],
+    "mounts": [
+        [
+            0,
+            50,
+            22,
+            0
+        ]
+    ],
+    "drives": [
+        {
+            "pos": [
+                0,
+                0,
+                0
+            ],
+            "body": "ModRRDrive",
+            "prop": "tracked01",
+            "scale": 1.1
+        }
+    ]
+}

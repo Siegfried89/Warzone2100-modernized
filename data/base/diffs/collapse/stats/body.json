@@ -90,5 +90,116 @@
                 "left": "modcybtransport_trk.pie"
             }
         }
+    },
+    "ModRRDrive": {
+        "modInherit": "Body5REC",
+        "id": "ModRRDrive",
+        "name": "RR Laufwerke",
+        "model": "modrr_tracks.pie",
+        "designable": 0,
+        "propulsionExtraModels": {
+            "tracked01": {
+                "left": "modrr_tracks.pie"
+            },
+            "HalfTrack": {
+                "left": "modrr_tracks.pie"
+            },
+            "wheeled01": {
+                "left": "modrr_wheels.pie"
+            },
+            "hover01": {
+                "left": "modrr_hoverskirt.pie"
+            }
+        }
+    },
+    "ModRRGrinder": {
+        "modInherit": "Body5REC",
+        "id": "ModRRGrinder",
+        "name": "RR Granite Grinder",
+        "model": "modrr_grinder.pie",
+        "designable": 0
+    },
+    "ModRRLoader": {
+        "modInherit": "Body5REC",
+        "id": "ModRRLoader",
+        "name": "RR Lader",
+        "model": "modrr_loader.pie",
+        "designable": 0
+    },
+    "ModRRTractor": {
+        "modInherit": "Body5REC",
+        "id": "ModRRTractor",
+        "name": "RR Zugmaschine",
+        "model": "modrr_tractor.pie",
+        "designable": 0
+    },
+    "ModRRTwinDrill": {
+        "modInherit": "Body5REC",
+        "id": "ModRRTwinDrill",
+        "name": "RR Doppelbohrer",
+        "model": "modrr_twindrill.pie",
+        "designable": 0
+    },
+    "ModRRCrusher": {
+        "modInherit": "Body11ABT",
+        "id": "ModRRCrusher",
+        "name": "RR Chrome Crusher",
+        "model": "modrr_crusher.pie",
+        "designable": 0
+    },
+    "ModRRTipper": {
+        "modInherit": "Body1REC",
+        "id": "ModRRTipper",
+        "name": "RR Kipplaster",
+        "model": "modrr_tipper.pie",
+        "designable": 0
+    },
+    "ModRRHover": {
+        "modInherit": "Body1REC",
+        "id": "ModRRHover",
+        "name": "RR Hovercraft",
+        "model": "modrr_hover.pie",
+        "designable": 0
+    },
+    "ModRRTrailer": {
+        "modInherit": "Body1REC",
+        "id": "ModRRTrailer",
+        "name": "RR Anhaenger (Dreieck-Container)",
+        "model": "modrr_trailer.pie",
+        "designable": 0,
+        "hitpoints": 120,
+        "weight": 600,
+        "buildPower": 25,
+        "buildPoints": 120
+    },
+    "ModRRDrill": {
+        "modInherit": "Body1REC",
+        "id": "ModRRDrill",
+        "name": "RR Chrom-Bohrer",
+        "model": "modrr_drill.pie",
+        "designable": 0,
+        "hitpoints": 40,
+        "armourKinetic": 6,
+        "armourHeat": 4,
+        "weight": 150,
+        "buildPower": 10,
+        "buildPoints": 40,
+        "powerOutput": 0,
+        "size": "LIGHT"
+    },
+    "ModRRRareDish": {
+        "modInherit": "Body1REC",
+        "id": "ModRRRareDish",
+        "name": "RR Schuessel mit Laser (selten)",
+        "model": "modrr_raredish.pie",
+        "designable": 0,
+        "hitpoints": 40,
+        "armourKinetic": 6,
+        "armourHeat": 4,
+        "weight": 150,
+        "buildPower": 10,
+        "buildPoints": 40,
+        "powerOutput": 0,
+        "size": "LIGHT"
     }
 }

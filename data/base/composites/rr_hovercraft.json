@@ -1,0 +1,37 @@
+{
+    "id": "CompBody_RRHovercraft",
+    "name": "Hovercraft",
+    "unlock": [
+        "Body1REC"
+    ],
+    "parts": [
+        {
+            "body": "ModRRHover",
+            "pos": [
+                0,
+                0,
+                0
+            ]
+        }
+    ],
+    "mounts": [
+        [
+            0,
+            28,
+            14,
+            0
+        ]
+    ],
+    "drives": [
+        {
+            "pos": [
+                0,
+                0,
+                0
+            ],
+            "body": "ModRRDrive",
+            "prop": "hover01",
+            "scale": 0.8
+        }
+    ]
+}

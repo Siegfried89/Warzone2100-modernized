@@ -36,7 +36,9 @@ constexpr unsigned MAX_SLOTS = 30;
 // B: Bewegungs-Bausteine je Teil (Bein, Drehen, Wippen, Pumpen, Pendeln); A: Posen je Ablauf (Fahren, Stehen, Feuern), weich ineinander
 // uebergeblendet. Alles nur Anzeige - Werte und Spiellogik bleiben unberuehrt.
 enum AnimClip { CLIP_MOVING = 0, CLIP_STANDING, CLIP_FIRING, CLIP_COUNT };
-enum MotionType { MOT_NONE = 0, MOT_LEG, MOT_SPIN, MOT_BOB, MOT_PUMP, MOT_SWAY, MOT_COUNT };
+/// MOT_TRAIL (10.12., Wunsch 07.12. 17:47 "Den Langen transportwagen mit mehreren anhaengern"): das Teil ist ein Anhaenger - es folgt der
+/// gefahrenen Spur des Fahrzeugs (Abstand = seine Ruhelage hinter dem Fahrgestell), statt starr mitzudrehen (nur Anzeige)
+enum MotionType { MOT_NONE = 0, MOT_LEG, MOT_SPIN, MOT_BOB, MOT_PUMP, MOT_SWAY, MOT_TRAIL, MOT_COUNT };
 enum MotionWhen { WHEN_ALWAYS = 0, WHEN_MOVING, WHEN_STANDING, WHEN_FIRING, WHEN_COUNT };
 constexpr int MAX_POSES = 8;
 struct Motion
@@ -296,6 +298,8 @@ struct AnimCtx
 	float fireAge = 1e9f;    ///< Sekunden seit dem letzten Schuss
 };
 bool hasAnim(const Def &d);
+/// (10.12.) Anhaenger-Teile eines Verbundrumpfes: Teilnummer und Ruhelage (Modellkoordinaten, z = hinten)
+void trailerParts(size_t bodyIdx, std::vector<std::pair<int, glm::vec3>> &out);
 /// Drehpunkt des Teils im Modellraum (Ruhelage)
 glm::vec3 pivotOf(const Part &p);
 /// Drehpunkt-Vorgabe im Raum des Teils: 0 = unten Mitte, 1 = Mitte, 2 = oben Mitte (Mitte des Grundrisses)

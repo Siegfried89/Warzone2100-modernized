@@ -1,0 +1,68 @@
+{
+    "id": "CompBody_RRChromeCrusher",
+    "name": "Chrome Crusher",
+    "unlock": [
+        "Body11ABT"
+    ],
+    "parts": [
+        {
+            "body": "ModRRCrusher",
+            "pos": [
+                0,
+                0,
+                0
+            ]
+        },
+        {
+            "body": "ModRRDrill",
+            "pos": [
+                0,
+                28,
+                -58
+            ],
+            "scale": 1.3,
+            "motion": {
+                "type": 2,
+                "axis": 2,
+                "when": 1,
+                "amount": 0,
+                "speed": 1.2
+            }
+        },
+        {
+            "body": "ModRRRareDish",
+            "pos": [
+                -9,
+                50,
+                34
+            ],
+            "motion": {
+                "type": 2,
+                "axis": 1,
+                "when": 0,
+                "amount": 0,
+                "speed": 0.08
+            }
+        }
+    ],
+    "mounts": [
+        [
+            6,
+            50,
+            24,
+            0
+        ]
+    ],
+    "drives": [
+        {
+            "pos": [
+                0,
+                0,
+                0
+            ],
+            "body": "ModRRDrive",
+            "prop": "wheeled01",
+            "scale": 1.25
+        }
+    ]
+}

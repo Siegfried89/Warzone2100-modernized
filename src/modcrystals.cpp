@@ -241,7 +241,20 @@ void draw(const glm::mat4 &viewMatrix)
 		if (dx * dx + dy * dy > VIEW_RADIUS * VIEW_RADIUS) { continue; }
 		const iIMDShape *sh = shapes[it.kind];
 		if (sh == nullptr) { continue; }
-		MAPTILE *tile = mapTile(m, std::clamp(map_coord(static_cast<int>(it.x)), 0, m.width - 1), std::clamp(map_coord(static_cast<int>(it.y)), 0, m.height - 1));
+		const int tx = std::clamp(map_coord(static_cast<int>(it.x)), 0, m.width - 1), ty = std::clamp(map_coord(static_cast<int>(it.y)), 0, m.height - 1);
+		MAPTILE *tile = mapTile(m, tx, ty);
+		// (10.12.) nicht durch Gebaeude stechen: die Rock-Raiders-Gebaeude (modrrstyle) sind groesser als ihre Grundflaeche - auch die
+		// Nachbarfelder eines Gebaeudes bleiben frei
+		bool built = false;
+		for (int oy = -1; oy <= 1 && !built; ++oy)
+		{
+			for (int ox = -1; ox <= 1 && !built; ++ox)
+			{
+				const int nx = tx + ox, ny = ty + oy;
+				built = nx >= 0 && ny >= 0 && nx < m.width && ny < m.height && TileHasStructure(mapTile(m, nx, ny));
+			}
+		}
+		if (built) { continue; }
 		PIELIGHT tint = WZCOL_WHITE;
 		if (!hasSensorOnTile(tile, selectedPlayer)) { tint.byte.r /= 2; tint.byte.g /= 2; tint.byte.b /= 2; }
 		const glm::mat4 mm = glm::translate(glm::vec3(it.x, it.h, -it.y)) * glm::rotate(it.yaw, glm::vec3(0.f, 1.f, 0.f))

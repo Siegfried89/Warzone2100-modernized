@@ -1,0 +1,7 @@
+{
+    "id": "WeapVar_RRMiningLaser",
+    "name": "Mining Laser (Rock Raiders)",
+    "effect": "Laser3BEAMMk1",
+    "model": "ModRRMiningLaser",
+    "beams": 1
+}
