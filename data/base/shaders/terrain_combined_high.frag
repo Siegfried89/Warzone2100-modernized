@@ -442,7 +442,10 @@ float modugHeight(vec2 w)
 {
 	return modugFbm(w / 60.0 + 3.7) * 0.6 + modugNoise(w / 9.0) * 0.25 - modugCrack(w) * 0.5;
 }
-void modugApply(inout BumpData b, vec3 P, mat3 MT)
+// (Nutzer 10.12. 22:26 "Den alten [grauen Boden] bitte aber auch behalten ... Vielleicht den Grauen eher in den Kristallhoehlen verwenden
+// (aber nur selten!)" / "Die Waende bitte nicht mit dem neuen Boden texturieren, die bleiben wie sie waren"): das Gestein nur auf dem Boden;
+// in seltenen grossen Flecken (in Kristallhoehlen etwas haeufiger, crystal = Makrokarte zweite Haelfte .a) bleibt die alte graue Kachel
+void modugApply(inout BumpData b, vec3 P, mat3 MT, float crystal)
 {
 	vec3 n = transpose(MT)[2];
 	n *= inversesqrt(max(dot(n, n), 1e-8));
@@ -468,6 +471,12 @@ void modugApply(inout BumpData b, vec3 P, mat3 MT)
 		c = mix(c, light * 1.15, peb * 0.5);
 	}
 	c *= 1.0 - 0.55 * crack;
+	vec2 wf = vec2(P.x, -P.z);
+	float grey = max(smoothstep(0.66, 0.74, modugNoise(wf / 900.0 + 31.7)) * 0.9,
+	                 crystal * smoothstep(0.50, 0.62, modugNoise(wf / 420.0 + 12.9)));
+	float keep = smoothstep(0.72, 0.9, n.y) * (1.0 - grey);   // 1 = neues Gestein, 0 = alte Kachel (Waende, graue Flecken)
+	if (keep <= 0.0) { return; }
+	vec3 oldColor = b.color.rgb; float oldGloss = b.gloss; vec3 oldN = b.N;
 	b.color.rgb = c;
 	b.gloss = (0.06 + 0.10 * fine) * (1.0 - crack);
 	// Relief: Gefaelle der Hoehe entlang der Kartenrichtungen
@@ -476,6 +485,9 @@ void modugApply(inout BumpData b, vec3 P, mat3 MT)
 	float gy = (modugHeight(w + vec2(0.0, 2.5)) - h0) / 2.5;
 	vec3 np = normalize(n - 9.0 * (gx * e1 + gy * e2));
 	b.N = normalize(MT * np);
+	b.color.rgb = mix(oldColor, b.color.rgb, keep);
+	b.gloss = mix(oldGloss, b.gloss, keep);
+	b.N = normalize(mix(oldN, b.N, keep));
 }
 
 vec4 main_bumpMapping() {
@@ -527,7 +539,14 @@ vec4 main_bumpMapping() {
 	}
 	// Every lighting term below assumes unit length - but a weighted sum of unit normals is shorter than unit when they disagree (so normalize)
 	bump.N = normalize(bump.N);
-	if (modMacro.w < -0.5) { modugApply(bump, posModelSpace, ModelTangentMatrix); }   // MOD (10.12.): Untergrund-Gestein
+	if (modMacro.w < -0.5)   // MOD (10.12.): Untergrund-Gestein
+	{
+		float modugCr = 0.0;
+#ifdef NEWGL
+		if (modMacro.z > 0.5) { modugCr = modmSampleAt(vec2(posModelSpace.x, -posModelSpace.z) / 128.0 * modMacro.xy, 0.5).a; }
+#endif
+		modugApply(bump, posModelSpace, ModelTangentMatrix, modugCr);
+	}
 #ifdef NEWGL
 	vec3 modLight = groundLightDir, modHalf = groundHalfVec;
 	if (modMacro.z > 0.5)

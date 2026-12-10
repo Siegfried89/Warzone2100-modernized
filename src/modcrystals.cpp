@@ -33,12 +33,17 @@ namespace modcrystals
 namespace
 {
 // (10.12. 22:26 "wie in Blackreach blau leuchtende Pilze hinzufuegen"): die Pilze gehoeren mit zur Hoehlen-Ausstattung (SHROOM_*)
-enum Kind : uint8_t { CLUSTER1 = 0, CLUSTER2, CLUSTER3, PILLAR1, PILLAR2, WALL1, WALL2, SINGLE1, SINGLE2, SHROOM_SMALL, SHROOM_MEDIUM, SHROOM_GIANT, KIND_COUNT };
+// (10.12. 22:26 "an den Raendern immer Felsbrocken unterschiedlicher Groesse und in Gruppen ... auf dem Boden ab und zu") BOULDER_*
+enum Kind : uint8_t { CLUSTER1 = 0, CLUSTER2, CLUSTER3, PILLAR1, PILLAR2, WALL1, WALL2, SINGLE1, SINGLE2, SHROOM_SMALL, SHROOM_MEDIUM, SHROOM_GIANT,
+                      BOULDER_S1, BOULDER_S2, BOULDER_S3, BOULDER_G1, BOULDER_G2, BOULDER_G3, KIND_COUNT };
 const char *const MODELS[KIND_COUNT] = { "modcrystal_cluster1.pie", "modcrystal_cluster2.pie", "modcrystal_cluster3.pie",
                                          "modcrystal_pillar1.pie", "modcrystal_pillar2.pie", "modcrystal_wall1.pie", "modcrystal_wall2.pie",
                                          "modcrystal_single1.pie", "modcrystal_single2.pie",
-                                         "modshroom_small.pie", "modshroom_medium.pie", "modshroom_giant.pie" };
-bool isShroom(Kind k) { return k >= SHROOM_SMALL; }
+                                         "modshroom_small.pie", "modshroom_medium.pie", "modshroom_giant.pie",
+                                         "modboulder_s1.pie", "modboulder_s2.pie", "modboulder_s3.pie", "modboulder_g1.pie", "modboulder_g2.pie",
+                                         "modboulder_g3.pie" };
+bool isShroom(Kind k) { return k >= SHROOM_SMALL && k <= SHROOM_GIANT; }
+bool isBoulder(Kind k) { return k >= BOULDER_S1; }
 constexpr int ROCK_HEIGHT = 64;           // Untergrund: Felsfelder liegen bei 300, Boden bei 8 (modlayermap)
 constexpr float VIEW_RADIUS = 16.f * 128.f;
 
@@ -135,6 +140,34 @@ void place(const WorldMapState &m)
 					it.light = true;
 					it.phase = r01(s) * 6.28f;
 					s_items.push_back(it);
+				}
+			}
+			// Felsbrocken: an jedem Wandfuss (eins bis zwei, verschiedene Groessen, oft Gruppen), auf freiem Boden selten kleine Gruppen
+			{
+				auto addBoulder = [&](Kind k, float ox, float oy, float scale) {
+					Item it;
+					it.x = cx + ox; it.y = cy + oy; it.h = 4.f;
+					it.yaw = r01(s) * 6.2831853f; it.tilt = 0.f; it.scale = scale;
+					it.kind = k; it.light = false; it.phase = 0.f;
+					s_items.push_back(it);
+				};
+				if (nRock > 0 && (wdx != 0 || wdy != 0))
+				{
+					const int nb = 1 + (r01(s) < 0.45f ? 1 : 0);
+					for (int k = 0; k < nb; ++k)
+					{
+						const float pk = r01(s);
+						const Kind kind = pk < 0.18f ? BOULDER_S1 : (pk < 0.34f ? BOULDER_S2 : (pk < 0.46f ? BOULDER_S3 : (pk < 0.68f ? BOULDER_G1 : (pk < 0.86f ? BOULDER_G2 : BOULDER_G3))));
+						const float along = (r01(s) - 0.5f) * 100.f;
+						const float len = std::sqrt(static_cast<float>(wdx * wdx + wdy * wdy));
+						const float ux = static_cast<float>(wdx) / len, uy = static_cast<float>(wdy) / len;
+						const float into = 22.f + r01(s) * 24.f;   // am Wandfuss, ganz auf dem Boden (die Wand beginnt am Feldrand bei 64)
+						addBoulder(kind, 64.f + ux * into - uy * along, 64.f + uy * into + ux * along, 0.9f + 0.7f * r01(s));
+					}
+				}
+				else if (nRock == 0 && r01(s) < 0.025f)
+				{
+					addBoulder(r01(s) < 0.5f ? BOULDER_G1 : BOULDER_S1, 20.f + r01(s) * 88.f, 20.f + r01(s) * 88.f, 0.6f + 0.4f * r01(s));
 				}
 			}
 			// Pilze (Blackreach): kleine Gruppen am Wandfuss in allen Gaengen, mittlere seltener, Riesenpilze nur auf freien Flaechen (kein Fels
@@ -293,6 +326,7 @@ void tickSound(bool on)
 			case CLUSTER3: weight += 2.f; break;
 			case CLUSTER1: case CLUSTER2: weight += 1.f; break;
 			case SHROOM_SMALL: case SHROOM_MEDIUM: case SHROOM_GIANT: break;
+			case BOULDER_S1: case BOULDER_S2: case BOULDER_S3: case BOULDER_G1: case BOULDER_G2: case BOULDER_G3: break;
 			default: weight += 0.4f; break;
 			}
 		}
@@ -355,7 +389,7 @@ void draw(const glm::mat4 &viewMatrix)
 		for (int k = 0; k < KIND_COUNT; ++k)
 		{
 			anchors[k].clear();
-			if (shapes[k] == nullptr || shapes[k]->points.empty() || isShroom(static_cast<Kind>(k))) { continue; }
+			if (shapes[k] == nullptr || shapes[k]->points.empty() || isShroom(static_cast<Kind>(k)) || isBoulder(static_cast<Kind>(k))) { continue; }
 			std::vector<Vector3f> pts = shapes[k]->points;
 			std::sort(pts.begin(), pts.end(), [](const Vector3f &a, const Vector3f &b) { return a.y > b.y; });
 			const size_t top = std::max<size_t>(1, pts.size() * 6 / 10);

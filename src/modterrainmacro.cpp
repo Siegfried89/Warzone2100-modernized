@@ -26,6 +26,7 @@
 #include "map.h"
 #include "modterrain.h"
 #include "terrain_surface.h"
+#include "modlayermap.h"   // (10.12.) Kristallhoehlen in der Makrokarte
 #include <cstring>
 
 #include "lib/framework/frame.h"
@@ -264,6 +265,8 @@ void bakeRegion(MacroImage &img, MacroImage &extra, int imgX0, int imgY0, int tx
 		}
 	}
 	const float texelWorld = 128.f / TPT;
+	const bool undergroundNow = terrainSurface::undergroundWalls();
+	const int planet = undergroundNow ? modlayermap::resident().planet() : 0;
 	for (int ty = ty0; ty < ty1; ty++)
 	{
 		for (int tx = tx0; tx < tx1; tx++)
@@ -308,7 +311,17 @@ void bakeRegion(MacroImage &img, MacroImage &extra, int imgX0, int imgY0, int tx
 			e[0] = enc(beach);
 			e[1] = enc(wetB);
 			e[2] = enc(water / static_cast<float>(WATER_DIST_MAX));
-			e[3] = 255;
+			// (10.12.) im Untergrund: A = Kristallhoehle (0 aussen .. 1 tief innen) - der Gelaende-Shader laesst dort oefter die alte graue
+			// Bodenkachel stehen (Nutzer 22:26 "den Grauen eher in den Kristallhoehlen verwenden (aber nur selten!)")
+			if (undergroundNow)
+			{
+				const float zone = modlayermap::crystalZone(planet, static_cast<int>(u), static_cast<int>(v));
+				e[3] = enc(std::clamp((zone - modlayermap::CRYSTAL_POCKET + 0.03f) / 0.09f, 0.f, 1.f));
+			}
+			else
+			{
+				e[3] = 255;
+			}
 		}
 	}
 }

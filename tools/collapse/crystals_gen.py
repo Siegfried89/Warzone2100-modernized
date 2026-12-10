@@ -180,11 +180,12 @@ def write_pie(m, name):
          'POINTS %d' % len(m.P)]
     L += ['\t%.2f %.2f %.2f' % p for p in m.P]
     L.append('NORMALS %d' % len(m.F))
-    # (10.12.) Normalen nach aussen: cross(b-a, c-a) zeigt beim WZ-Umlaufsinn (Vorderseite) nach innen - die Facetten waren von der
-    # beleuchteten Seite her dunkel und verschwanden vor dem dunklen Boden ("wie gefaltetes Papier")
+    # (10.12.) Normalen nach aussen (die erzeugten Dreiecke laufen innen herum - cross zeigt nach innen, daher -n)
     L += ['\t' + ' '.join('%.4f %.4f %.4f' % tuple(-n) for _ in range(3)) for (_, _, _, _, n) in m.F]
     L.append('POLYGONS %d' % len(m.F))
-    L += ['\t200 3 %d %d %d ' % (a, b, c) + ' '.join('%.5f %.5f' % uv for uv in uvs) for (a, b, c, uvs, _) in m.F]
+    # (10.12.) Umlaufsinn umgedreht: WZ-Modelle sind aussen gegen den Uhrzeigersinn (cross(b-a, c-a) nach aussen, Volumen positiv) - die
+    # Kristalle waren innen nach aussen gekehrt (man sah die Rueckseiten: "duenn", "wie gefaltetes Papier")
+    L += ['\t200 3 %d %d %d ' % (a, c, b) + ' '.join('%.5f %.5f' % uv for uv in (uvs[0], uvs[2], uvs[1])) for (a, b, c, uvs, _) in m.F]
     path = os.path.join(ROOT, 'data', 'base', 'features', name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, 'w').write('\n'.join(L) + '\n')

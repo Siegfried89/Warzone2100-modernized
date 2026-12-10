@@ -102,7 +102,7 @@ def lathe(m, profile, urange, origin, bend, seg=14, vrange=(0.0, 1.0)):
         for k in range(seg):
             (a, ua), (b, ub) = rings[i][k], rings[i][k + 1]
             (c, uc), (d, ud) = rings[i + 1][k + 1], rings[i + 1][k]
-            m.F.append((a, b, c, (ua, ub, uc)))   # Umlaufsinn wie crystals_gen (Vorderseite = Profil-Normale)
+            m.F.append((a, b, c, (ua, ub, uc)))   # beim Schreiben umgedreht (write_pie)
             m.F.append((a, c, d, (ua, uc, ud)))
 
 
@@ -128,9 +128,10 @@ def write_pie(m, name):
          "POINTS %d" % len(m.P)]
     L += ["\t%.2f %.2f %.2f" % p for p in m.P]
     L.append("NORMALS %d" % len(m.F))
-    L += ["\t" + " ".join("%.4f %.4f %.4f" % m.N[i] for i in (a, b, c)) for (a, b, c, _) in m.F]
+    # WZ-Vorderseite: aussen gegen den Uhrzeigersinn (Volumen positiv) - die Dreiecke oben laufen andersherum, daher (a, c, b)
+    L += ["\t" + " ".join("%.4f %.4f %.4f" % m.N[i] for i in (a, c, b)) for (a, b, c, _) in m.F]
     L.append("POLYGONS %d" % len(m.F))
-    L += ["\t200 3 %d %d %d " % (a, b, c) + " ".join("%.5f %.5f" % uv for uv in uvs) for (a, b, c, uvs) in m.F]
+    L += ["\t200 3 %d %d %d " % (a, c, b) + " ".join("%.5f %.5f" % uv for uv in (uvs[0], uvs[2], uvs[1])) for (a, b, c, uvs) in m.F]
     path = os.path.join(ROOT, "features", name)
     open(path, "w").write("\n".join(L) + "\n")
     print(name, "Punkte", len(m.P), "Dreiecke", len(m.F))
