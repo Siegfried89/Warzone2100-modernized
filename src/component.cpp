@@ -23,6 +23,7 @@
 */
 
 #include <physfs.h>   // MOD (21.11.)
+#include <deque>
 #include <unordered_map>
 #include "lib/framework/frame.h"
 #include "lib/framework/trig.h"
@@ -830,6 +831,88 @@ struct ModCompAnim
 };
 static std::unordered_map<uint32_t, ModCompAnim> s_modCompAnim;
 static uint32_t s_modCompAnimPrune = 0;
+// MOD (10.12., Wunsch 07.12. 17:47 "Den Langen transportwagen mit mehreren anhaengern auch machen"): Anhaenger-Teile (Bewegung "Trail")
+// folgen der gefahrenen Spur: je Fahrzeug die letzten Wegpunkte, der Anhaenger steht auf der Spur im Abstand seiner Ruhelage hinter dem
+// Fahrgestell und zeigt entlang der Spur. Nur Anzeige.
+struct ModTrail
+{
+	std::deque<Vector2i> pts;   // Spielkoordinaten, neuester vorn
+	uint32_t seen = 0;
+};
+static std::unordered_map<uint32_t, ModTrail> s_modTrail;
+static uint32_t s_modTrailPrune = 0;
+
+static Vector2f modTrailPoint(const ModTrail &t, const Vector2i &now, float dist, const Vector2f &back)
+{
+	Vector2f prev(static_cast<float>(now.x), static_cast<float>(now.y));
+	float acc = 0.f;
+	for (const Vector2i &q : t.pts)
+	{
+		const Vector2f cur(static_cast<float>(q.x), static_cast<float>(q.y));
+		const float seg = glm::length(cur - prev);
+		if (seg > 1e-3f && acc + seg >= dist) { return prev + (cur - prev) * ((dist - acc) / seg); }
+		acc += seg;
+		prev = cur;
+	}
+	return prev + back * (dist - acc);   // Spur zu kurz: gerade weiter nach hinten
+}
+
+static void modTrailers(const DROID *psDroid, size_t bodyIdx, std::vector<glm::mat4> &partW)
+{
+	std::vector<std::pair<int, glm::vec3>> tr;
+	modcompbody::trailerParts(bodyIdx, tr);
+	if (tr.empty()) { return; }
+	float maxZ = 0.f;
+	for (const auto &e : tr) { maxZ = std::max(maxZ, e.second.z); }
+	const float dirRad = UNDEG(-psDroid->rot.direction);
+	// Rueckwaerts in Spielkoordinaten (Modell-Vorn ist -z, Spiel-y = -Render-z)
+	const Vector2f back(std::sin(dirRad), -std::cos(dirRad));
+	const Vector2i now(psDroid->pos.x, psDroid->pos.y);
+	ModTrail &t = s_modTrail[psDroid->id];
+	if (t.pts.empty() || graphicsTime - t.seen > 3000)   // neu (oder lange nicht gesehen): gerade Spur hinter dem Fahrzeug
+	{
+		t.pts.clear();
+		for (float dd = 16.f; dd <= maxZ + 160.f; dd += 16.f)
+		{
+			t.pts.push_back(Vector2i(now.x + static_cast<int>(back.x * dd), now.y + static_cast<int>(back.y * dd)));
+		}
+	}
+	t.seen = graphicsTime;
+	const Vector2i &last = t.pts.front();
+	if (std::abs(now.x - last.x) + std::abs(now.y - last.y) > 8) { t.pts.push_front(now); }
+	// Laenge begrenzen
+	float acc = 0.f;
+	for (size_t i = 1; i < t.pts.size(); ++i)
+	{
+		acc += glm::length(Vector2f(t.pts[i] - t.pts[i - 1]));
+		if (acc > maxZ + 200.f) { t.pts.resize(i + 1); break; }
+	}
+	if (graphicsTime - s_modTrailPrune > 15000)
+	{
+		s_modTrailPrune = graphicsTime;
+		for (auto it = s_modTrail.begin(); it != s_modTrail.end();) { it = graphicsTime - it->second.seen > 15000 ? s_modTrail.erase(it) : std::next(it); }
+	}
+	const float cs = std::cos(-dirRad), sn = std::sin(-dirRad);
+	for (const auto &e : tr)
+	{
+		if (e.first < 0 || static_cast<size_t>(e.first) >= partW.size()) { continue; }
+		const float rz = e.second.z;
+		const Vector2f q = modTrailPoint(t, now, rz, back);
+		const Vector2f qf = modTrailPoint(t, now, std::max(0.f, rz - 36.f), back);
+		const Vector2f qb = modTrailPoint(t, now, rz + 36.f, back);
+		// Render-Raum relativ zum Fahrzeug (x, Hoehe, -y), dann in den Fahrzeugraum (Gieren zurueckdrehen)
+		const glm::vec3 dW(q.x - static_cast<float>(now.x), 0.f, -(q.y - static_cast<float>(now.y)));
+		const glm::vec3 dL(cs * dW.x + sn * dW.z, 0.f, -sn * dW.x + cs * dW.z);
+		const glm::vec3 fW((qf - qb).x, 0.f, -(qf - qb).y);
+		const glm::vec3 fL(cs * fW.x + sn * fW.z, 0.f, -sn * fW.x + cs * fW.z);
+		const float yaw = (glm::length(fL) > 1e-3f) ? std::atan2(-fL.x, -fL.z) : 0.f;
+		const int qx = std::clamp(static_cast<int>(q.x), 0, world_coord(gameWorld.map.width) - 1), qy = std::clamp(static_cast<int>(q.y), 0, world_coord(gameWorld.map.height) - 1);
+		const float dh = static_cast<float>(map_Height(gameWorld.map, qx, qy) - psDroid->pos.z);
+		partW[static_cast<size_t>(e.first)] = glm::translate(glm::vec3(dL.x + e.second.x, dh, dL.z)) * glm::rotate(yaw, glm::vec3(0.f, 1.f, 0.f))
+		                                      * glm::translate(glm::vec3(-e.second.x, 0.f, -e.second.z));
+	}
+}
+
 static modcompbody::AnimCtx modCompAnimCtx(const DROID *psDroid, bool bButton)
 {
 	modcompbody::AnimCtx c;
@@ -1294,6 +1377,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 	std::vector<glm::mat4> modAnimW;
 	const size_t modBodyIdx = psDroid->asBits[COMP_BODY];
 	const bool modAnim = modcompbody::animated(modBodyIdx) && modcompbody::animate(modBodyIdx, modCompAnimCtx(psDroid, bButton), modAnimW);
+	if (modAnim && !bButton) { modTrailers(psDroid, modBodyIdx, modAnimW); }   // MOD (10.12.): Anhaenger folgen der Spur
 	auto modPartMatrix = [&](int part, const glm::mat4 &m) { return (modAnim && part >= 0 && part < static_cast<int>(modAnimW.size())) ? m * modAnimW[static_cast<size_t>(part)] : m; };
 
 	if (!bButton && psDroid->shieldPoints > 0 && droidGetMaxShieldPoints(psDroid) > 0)

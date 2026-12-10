@@ -2,5 +2,13 @@
     "ZNULLWEAPON": {
         "mountModel": "modholoturret.pie",
         "model": null
+    },
+    "ModRRMiningLaser": {
+        "modInherit": "Laser3BEAMMk1",
+        "id": "ModRRMiningLaser",
+        "name": "Mining Laser",
+        "model": "modrr_laser.pie",
+        "mountModel": "modrr_lasermount.pie",
+        "designable": 0
     }
 }

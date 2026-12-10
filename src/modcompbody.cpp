@@ -473,6 +473,15 @@ void classify(BodyInfo &b, const std::string &cls, const std::string &model)
 	}
 	// (Wunsch 01.12. 18:46) Anbauteile (Duesentriebwerke, w/jetengine.py) ganz oben in der Liste
 	if (startsWith(id, "ModPart")) { b.source = "Anbauteile"; b.sourceRank = 0; b.group = "Triebwerke"; b.groupRank = 0; return; }
+	// (Wunsch 07.12. 17:47 "Erstelle eine ganze Flotte wie hier", tools/collapse/rr_vehicles_gen.py) Rock-Raiders-Teile: eigener Reiter
+	if (startsWith(id, "ModRR"))
+	{
+		b.source = "Rock Raiders"; b.sourceRank = 1;
+		if (id == "ModRRDrive") { b.group = "Laufwerke"; b.groupRank = 2; }
+		else if (id == "ModRRDrill" || id == "ModRRRareDish" || id == "ModRRTrailer") { b.group = "Teile"; b.groupRank = 1; }
+		else { b.group = "Fahrzeuge"; b.groupRank = 0; }
+		return;
+	}
 	// (Nutzer 06.12. 18:22 "riesiger Klemmbausteinkatalog ohne Noppen") Bausteine (tools/modbricks/gen_bricks.py): eigener Reiter, Gruppe aus
 	// der Kennung "ModBrick<Gruppe>_..."
 	if (startsWith(id, "ModBrick"))
@@ -1441,6 +1450,7 @@ Motion defaultMotion(int type)
 	case MOT_BOB: m.axis = 1; m.when = WHEN_MOVING; m.amount = 2.f; m.speed = 2.f; break;
 	case MOT_PUMP: m.axis = 2; m.when = WHEN_FIRING; m.amount = 4.f; m.speed = 3.f; break;
 	case MOT_SWAY: m.axis = 2; m.when = WHEN_STANDING; m.amount = 4.f; m.speed = 0.3f; break;
+	case MOT_TRAIL: m.axis = 1; m.when = WHEN_ALWAYS; m.amount = 0.f; m.speed = 1.f; break;
 	default: break;
 	}
 	return m;
@@ -1448,7 +1458,7 @@ Motion defaultMotion(int type)
 
 const char *motionName(int type)
 {
-	static const char *const N[MOT_COUNT] = { "None", "Leg", "Spin", "Bob", "Pump", "Sway" };
+	static const char *const N[MOT_COUNT] = { "None", "Leg", "Spin", "Bob", "Pump", "Sway", "Trail" };
 	return N[std::clamp(type, 0, MOT_COUNT - 1)];
 }
 
@@ -1501,6 +1511,17 @@ void evalAnim(const Def &d, const AnimCtx &c, std::vector<glm::mat4> &partW)
 bool animated(size_t bodyIdx)
 {
 	return isComposite(bodyIdx) && s_slots[bodyIdx - s_first].anim;
+}
+
+void trailerParts(size_t bodyIdx, std::vector<std::pair<int, glm::vec3>> &out)
+{
+	out.clear();
+	if (!animated(bodyIdx)) { return; }
+	const Def &d = s_slots[bodyIdx - s_first].animDef;
+	for (size_t i = 0; i < d.parts.size(); ++i)
+	{
+		if (d.parts[i].motion.type == MOT_TRAIL) { out.emplace_back(static_cast<int>(i), d.parts[i].pos); }
+	}
 }
 
 bool animate(size_t bodyIdx, const AnimCtx &c, std::vector<glm::mat4> &partW)

@@ -3334,7 +3334,7 @@ void buildScreen()
 		// Bewegungs-Bausteine
 		for (int k = 0; k < MOT_COUNT; ++k)
 		{
-			addBtn0(parent, AM_X + 4 + k * 33.5f, AM_Y + 52, 32, 14, -1, motionName(k), "Motion of the selected part", [k]() { animSetMotion(k); },
+			addBtn0(parent, AM_X + 4 + k * 29.f, AM_Y + 52, 28, 14, -1, motionName(k), k == MOT_TRAIL ? "Trailer: the part follows the track of the vehicle (distance = its place behind the hull)" : "Motion of the selected part", [k]() { animSetMotion(k); },
 			        [k, selP]() { const Part *p = selP(); return p != nullptr && p->motion.type == k; });
 		}
 		s_axisBtn = s_btns.size();

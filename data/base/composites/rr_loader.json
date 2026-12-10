@@ -1,0 +1,36 @@
+{
+    "id": "CompBody_RRLoader",
+    "name": "Loader Dozer",
+    "unlock": [
+        "Body5REC"
+    ],
+    "parts": [
+        {
+            "body": "ModRRLoader",
+            "pos": [
+                0,
+                0,
+                0
+            ]
+        }
+    ],
+    "mounts": [
+        [
+            0,
+            46,
+            25,
+            0
+        ]
+    ],
+    "drives": [
+        {
+            "pos": [
+                0,
+                0,
+                0
+            ],
+            "body": "ModRRDrive",
+            "prop": "wheeled01"
+        }
+    ]
+}
