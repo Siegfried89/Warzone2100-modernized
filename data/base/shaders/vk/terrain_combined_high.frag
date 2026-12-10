@@ -331,6 +331,99 @@ vec4 doBumpMapping(BumpData b, vec3 groundLightDir, vec3 groundHalfVec) {
 	return vec4(res.rgb * lightmap_vec4.a, b.color.a);
 }
 
+// MOD (Wunsch 07.12. 15:38 "unregelmaessige Grabenwaende", 10.12.): im Untergrund laeuft die Felswand nach oben ins Schwarze - nach der
+// Hoehe des (verformten) Wandpunkts mit gezackter Grenze statt nach der kachelgeraden Lichtkarte; Boden bleibt voll, Felsdecke schwarz
+float modugHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+float modugNoise(vec2 p)
+{
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(modugHash(i), modugHash(i + vec2(1.0, 0.0)), f.x), mix(modugHash(i + vec2(0.0, 1.0)), modugHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float modugFade(vec3 P)
+{
+	if (modMacro.w > -0.5) { return 1.0; }
+	vec2 w = vec2(P.x, -P.z);
+	float n = modugNoise(w / 170.0) * 0.6 + modugNoise(w / 47.0) * 0.3 + modugNoise(w / 13.0) * 0.1;
+	float top = 190.0 + (n - 0.5) * 130.0;   // dunkle Felswaende (Wunschbild): unten vom Boden beleuchtet, ab halber Hoehe schwarz
+	return 1.0 - smoothstep(max(top - 165.0, 16.0), top, P.y);
+}
+
+// MOD (Wunsch 07.12. 17:47 "braunes gestein", 06.12. "HQ-Steintexturen" fuer den Untergrund): Gestein des Untergrunds direkt im Shader -
+// braun-grauer Fels mit Flecken, feinem Korn, Rissen (Zellgrenzen) und auf den Waenden waagerechten Schichten; Relief in der Normalen.
+// Ersetzt die verpixelte Untergrund-Kachel (nur Gelaende-Qualitaet "Hoch"; die anderen Stufen behalten die Kachel).
+float modugFbm(vec2 p)
+{
+	float s = 0.0, a = 0.5;
+	for (int i = 0; i < 4; ++i) { s += a * modugNoise(p); p = p * 2.03 + vec2(17.1, 9.3); a *= 0.5; }
+	return s / 0.9375;
+}
+float modugCells(vec2 p)
+{
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	float d1 = 8.0, d2 = 8.0;
+	for (int y = -1; y <= 1; ++y)
+	{
+		for (int x = -1; x <= 1; ++x)
+		{
+			vec2 g = vec2(float(x), float(y));
+			vec2 o = vec2(modugHash(i + g), modugHash(i + g + vec2(5.2, 1.3)));
+			float d = length(g + o - f);
+			if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
+		}
+	}
+	return d2 - d1;
+}
+// Risse: nur ein Teil der Zellgrenzen (vom Rauschen ausgewaehlt), duenn, mit verbogenem Verlauf - kein gleichmaessiges Pflaster
+float modugCrack(vec2 w)
+{
+	vec2 warp = vec2(modugNoise(w / 40.0), modugNoise(w / 40.0 + 7.3)) * 26.0;
+	float e = modugCells((w + warp) / 150.0);
+	float sel = smoothstep(0.42, 0.62, modugNoise(w / 110.0 + 2.1));
+	return (1.0 - smoothstep(0.012, 0.045, e)) * sel;
+}
+float modugHeight(vec2 w)
+{
+	return modugFbm(w / 60.0 + 3.7) * 0.6 + modugNoise(w / 9.0) * 0.25 - modugCrack(w) * 0.5;
+}
+void modugApply(inout BumpData b, vec3 P, mat3 MT)
+{
+	vec3 n = transpose(MT)[2];
+	n *= inversesqrt(max(dot(n, n), 1e-8));
+	vec2 w; vec3 e1; vec3 e2;
+	if (abs(n.y) > 0.6) { w = vec2(P.x, -P.z); e1 = vec3(1.0, 0.0, 0.0); e2 = vec3(0.0, 0.0, -1.0); }
+	else if (abs(n.x) > abs(n.z)) { w = vec2(-P.z, P.y); e1 = vec3(0.0, 0.0, -1.0); e2 = vec3(0.0, 1.0, 0.0); }
+	else { w = vec2(P.x, P.y); e1 = vec3(1.0, 0.0, 0.0); e2 = vec3(0.0, 1.0, 0.0); }
+	float big = modugFbm(w / 260.0);
+	float mid = modugFbm(w / 60.0 + 3.7);
+	float fine = modugNoise(w / 9.0) * 0.6 + modugNoise(w / 3.5) * 0.4;
+	float crack = modugCrack(w);
+	vec3 dark = vec3(0.25, 0.19, 0.15), light = vec3(0.50, 0.41, 0.32), warm = vec3(0.56, 0.36, 0.21);
+	vec3 c = mix(dark, light, smoothstep(0.25, 0.75, mid * 0.7 + big * 0.3));
+	c = mix(c, warm, smoothstep(0.55, 0.85, big) * 0.35);
+	c *= 0.84 + 0.26 * fine;
+	float dust = smoothstep(0.6, 0.85, modugFbm(w / 140.0 + 5.5));
+	c = mix(c, vec3(0.46, 0.40, 0.34), dust * 0.35);
+	if (abs(n.y) <= 0.6) { c *= 0.9 + 0.1 * sin(P.y / 9.0 + big * 6.0); }
+	// kleine Kiesel auf dem Boden
+	if (abs(n.y) > 0.6)
+	{
+		float peb = smoothstep(0.78, 0.86, modugNoise(w / 5.0 + 11.0));
+		c = mix(c, light * 1.15, peb * 0.5);
+	}
+	c *= 1.0 - 0.55 * crack;
+	b.color.rgb = c;
+	b.gloss = (0.06 + 0.10 * fine) * (1.0 - crack);
+	// Relief: Gefaelle der Hoehe entlang der Kartenrichtungen
+	float h0 = modugHeight(w);
+	float gx = (modugHeight(w + vec2(2.5, 0.0)) - h0) / 2.5;
+	float gy = (modugHeight(w + vec2(0.0, 2.5)) - h0) / 2.5;
+	vec3 np = normalize(n - 9.0 * (gx * e1 + gy * e2));
+	b.N = normalize(MT * np);
+}
+
 vec4 main_bumpMapping() {
 	BumpData bump;
 	bump.color = vec4(0);
@@ -372,6 +465,7 @@ vec4 main_bumpMapping() {
 	}
 	// Every lighting term below assumes unit length - but a weighted sum of unit normals is shorter than unit when they disagree (so normalize)
 	bump.N = normalize(bump.N);
+	if (modMacro.w < -0.5) { modugApply(bump, frag.posModelSpace, ModelTangentMatrix); }   // MOD (10.12.): Untergrund-Gestein
 	vec3 modLight = frag.groundLightDir, modHalf = frag.groundHalfVec;
 	if (modMacro.z > 0.5)
 	{
@@ -430,25 +524,6 @@ vec4 modGrade(vec4 c)
 		return vec4(wzSrgbToLinear(modGradeDisplay(wzLinearToSrgb(c.rgb))), c.a);
 	}
 	return vec4(modGradeDisplay(c.rgb), c.a);
-}
-
-// MOD (Wunsch 07.12. 15:38 "unregelmaessige Grabenwaende", 10.12.): im Untergrund laeuft die Felswand nach oben ins Schwarze - nach der
-// Hoehe des (verformten) Wandpunkts mit gezackter Grenze statt nach der kachelgeraden Lichtkarte; Boden bleibt voll, Felsdecke schwarz
-float modugHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
-float modugNoise(vec2 p)
-{
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(modugHash(i), modugHash(i + vec2(1.0, 0.0)), f.x), mix(modugHash(i + vec2(0.0, 1.0)), modugHash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-float modugFade(vec3 P)
-{
-	if (modMacro.w > -0.5) { return 1.0; }
-	vec2 w = vec2(P.x, -P.z);
-	float n = modugNoise(w / 170.0) * 0.6 + modugNoise(w / 47.0) * 0.3 + modugNoise(w / 13.0) * 0.1;
-	float top = 190.0 + (n - 0.5) * 130.0;   // dunkle Felswaende (Wunschbild): unten vom Boden beleuchtet, ab halber Hoehe schwarz
-	return 1.0 - smoothstep(max(top - 165.0, 16.0), top, P.y);
 }
 
 void main()
