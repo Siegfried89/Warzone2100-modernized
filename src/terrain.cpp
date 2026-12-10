@@ -550,6 +550,7 @@ static void setSectorGeometry(const WorldMapState& mapState, int sx, int sy,
 		const float step = static_cast<float>(TILE_UNITS) / N;
 		const auto hMode = groundHeightMode();
 		const int gridSize = sectorSize * N;
+		const bool ugWalls = terrainSurface::undergroundWalls();
 		for (int gx = 0; gx <= gridSize; gx++)
 		{
 			for (int gy = 0; gy <= gridSize; gy++)
@@ -565,6 +566,10 @@ static void setSectorGeometry(const WorldMapState& mapState, int sx, int sy,
 				const Vector2f off = terrainSurface::outlineOffsetAt(mapState, wx, wy);
 				geometry[(*geometrySize)++].pos = Vector3f(wx + off.x, groundY, -(wy + off.y));
 				geometry[*geometrySize - 1].normal = terrainSurface::worldNormalAt(mapState, wx, wy, hMode);
+				if (ugWalls)   // MOD (10.12.): unregelmaessige Felswaende im Untergrund (gleiche Rechnung wie im Decal-Netz)
+				{
+					terrainSurface::undergroundWallVertex(mapState, wx, wy, hMode, geometry[*geometrySize - 1].pos, geometry[*geometrySize - 1].normal);
+				}
 				water[(*waterSize)++] = glm::vec4(wx + off.x, (terrainShaderQuality != TerrainShaderQuality::CLASSIC) ? waterY : groundY, -(wy + off.y), waterY - groundY);
 			}
 		}
@@ -864,6 +869,7 @@ static void setTileDecalVertex_Subdivided(WorldMapState& mapState, int i, int j,
 	const float step = static_cast<float>(TILE_UNITS) / N;
 	const auto hMode = groundHeightMode();
 	const TileDecalInfo info = getTileDecalInfo(mapState, i, j);
+	const bool ugWalls = terrainSurface::undergroundWalls();
 
 	gfx_api::TerrainDecalVertex vs[(MAX_TERRAIN_MESH_SUBDIVISION + 1) * (MAX_TERRAIN_MESH_SUBDIVISION + 1)];
 	for (int a = 0; a <= N; a++)
@@ -883,6 +889,10 @@ static void setTileDecalVertex_Subdivided(WorldMapState& mapState, int i, int j,
 			// normals are sampled over a fixed world-space radius (independent of
 			// the mesh density) so lighting stays consistent across detail levels
 			v.normal = terrainSurface::worldNormalAt(mapState, wx, wy, hMode);
+			if (ugWalls)   // MOD (10.12.): unregelmaessige Felswaende im Untergrund (gleiche Rechnung wie setSectorGeometry)
+			{
+				terrainSurface::undergroundWallVertex(mapState, wx, wy, hMode, v.pos, v.normal);
+			}
 			// bilinear decal UV between the tile's (flip/rotated) corner UVs
 			const Vector2f uvB = info.uv[0][0] + (info.uv[1][0] - info.uv[0][0]) * tx;
 			const Vector2f uvT = info.uv[0][1] + (info.uv[1][1] - info.uv[0][1]) * tx;

@@ -24,6 +24,8 @@
  */
 
 #include "terrain_surface.h"
+#include "modlayermap.h"
+#include "modlayer.h"
 #include "modterrain.h"
 #include "terrain_surface_math.h"
 #include "map.h"
@@ -513,6 +515,90 @@ Vector3f worldNormalAt(const WorldMapState& mapState, float worldX, float worldY
 	const float hy = (heightAt(mapState, worldX, worldY + eps, mode) - heightAt(mapState, worldX, worldY - eps, mode)) / (2.f * eps);
 	// renderer world space: world x = map x, world z = -map y, +y up
 	return glm::normalize(Vector3f(-hx, 1.f, hy));
+}
+
+// MARK: - MOD (10.12.) unregelmaessige Felswaende im Untergrund
+
+namespace
+{
+inline float wHash(int x, int y, uint32_t seed)
+{
+	uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u + seed * 2246822519u;
+	h = (h ^ (h >> 13)) * 1274126177u;
+	return static_cast<float>((h ^ (h >> 16)) & 0xffffu) / 65535.f;
+}
+float wNoise(float u, float v, uint32_t seed)
+{
+	const int x = static_cast<int>(std::floor(u)), y = static_cast<int>(std::floor(v));
+	float tx = u - static_cast<float>(x), ty = v - static_cast<float>(y);
+	tx = tx * tx * (3.f - 2.f * tx);
+	ty = ty * ty * (3.f - 2.f * ty);
+	const float a = wHash(x, y, seed), b = wHash(x + 1, y, seed), c = wHash(x, y + 1, seed), d = wHash(x + 1, y + 1, seed);
+	return (a * (1.f - tx) + b * tx) * (1.f - ty) + (c * (1.f - tx) + d * tx) * ty;
+}
+constexpr float UG_FLOOR = 8.f, UG_TOP = 300.f;
+
+/// Verschiebung (x, Hoehe, y in Kartenrichtung) eines Wandpunkts
+Vector3f wallOffset(const WorldMapState& mapState, float wx, float wy, float h, HeightMode mode)
+{
+	const float t = (h - UG_FLOOR) / (UG_TOP - UG_FLOOR);
+	if (t <= 0.01f || t > 1.02f) { return Vector3f(0.f, 0.f, 0.f); }
+	// seitlich: ab dem Wandfuss voll bis zur Oberkante (auch die Kante zur schwarzen Felsdecke wird unregelmaessig, nicht kachelgerade);
+	// in der Hoehe nur mitten in der Wand
+	const float bell = std::clamp(t / 0.22f, 0.f, 1.f);
+	const float mid = std::sin(3.14159265f * std::clamp(t, 0.f, 1.f));
+	// Wandrichtung aus dem Hoehengefaelle (zeigt bergauf = in den Fels)
+	const float r = 46.f;   // weit genug, dass auch die Kante der flachen Felsdecke eine Richtung bekommt
+	const float gx = heightAt(mapState, wx + r, wy, mode) - heightAt(mapState, wx - r, wy, mode);
+	const float gy = heightAt(mapState, wx, wy + r, mode) - heightAt(mapState, wx, wy - r, mode);
+	const float gl = std::sqrt(gx * gx + gy * gy);
+	if (gl < 1e-3f) { return Vector3f(0.f, 0.f, 0.f); }
+	const float ox = -gx / gl, oy = -gy / gl;                        // aus der Wand heraus (zum Boden)
+	const float big = wNoise(wx / 150.f, wy / 150.f, 11u);           // Ausbuchtungen
+	const float chunk = wNoise(wx / 52.f, wy / 52.f, 23u);           // Brocken
+	const float fine = wNoise(wx / 19.f, wy / 19.f, 37u);
+	const float holeN = wNoise(wx / 64.f + 3.1f, wy / 64.f + 7.7f, 51u);
+	const float hole = std::clamp((holeN - 0.74f) / 0.12f, 0.f, 1.f);   // vereinzelte Loecher
+	// waagerechte Furchen (Schichten im Fels), mit dem grossen Rauschen verbogen
+	const float furrow = std::sin(h / 21.f + big * 7.f + chunk * 2.f);
+	float lateral = 58.f * (big - 0.5f) + 34.f * (chunk - 0.5f) + 9.f * (fine - 0.5f) + 7.f * furrow - 52.f * hole * hole;
+	lateral *= bell;
+	const float lift = mid * (16.f * (chunk - 0.5f) + 5.f * furrow);
+	return Vector3f(ox * lateral, lift, oy * lateral);
+}
+
+Vector3f wallPos(const WorldMapState& mapState, float wx, float wy, HeightMode mode)
+{
+	const float h = heightAt(mapState, wx, wy, mode);
+	const Vector2f off = outlineOffsetAt(mapState, wx, wy);
+	const Vector3f d = wallOffset(mapState, wx, wy, h, mode);
+	return Vector3f(wx + off.x + d.x, h + d.y, -(wy + off.y + d.z));
+}
+}
+
+bool undergroundWalls()
+{
+	return modlayermap::worldsExist() && modlayermap::resident() == modlayer::UNDERGROUND;
+}
+
+void undergroundWallVertex(const WorldMapState& mapState, float worldX, float worldY, HeightMode mode, Vector3f &pos, Vector3f &normal)
+{
+	pos = wallPos(mapState, worldX, worldY, mode);
+	const float h = pos.y;
+	const float t = (h - UG_FLOOR) / (UG_TOP - UG_FLOOR);
+	if (t <= 0.f || t > 1.05f)
+	{
+		normal = worldNormalAt(mapState, worldX, worldY, mode);
+		return;
+	}
+	// Normale der verformten Wand (Kreuzprodukt der Nachbarpunkte), damit Brocken und Furchen im Licht plastisch werden
+	const float e = 14.f;
+	const Vector3f px = wallPos(mapState, worldX + e, worldY, mode) - wallPos(mapState, worldX - e, worldY, mode);
+	const Vector3f py = wallPos(mapState, worldX, worldY + e, mode) - wallPos(mapState, worldX, worldY - e, mode);
+	Vector3f n = glm::cross(py, px);
+	if (n.y < 0.f) { n = -n; }
+	const float ln = glm::length(n);
+	normal = ln > 1e-4f ? n / ln : worldNormalAt(mapState, worldX, worldY, mode);
 }
 
 // MARK: - Cliff outline rounding
