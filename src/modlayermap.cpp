@@ -435,17 +435,11 @@ static void shadeUnderground(WorldMapState &m, int x1, int y1, int x2, int y2)
 		for (int x = x1; x < x2; ++x)
 		{
 			MAPTILE *t = mapTile(m, x, y);
-			if (t->height > 64)
-			{
-				t->illumination = 8;
-				t->ambientOcclusion = 0;
-			}
-			else
-			{
-				constexpr float f = 0.8f;   // Grundhelligkeit des Bodens fern jeder Lampe (MF-Bild: ~75 % der Helligkeit an der Einheit)
-				t->illumination = static_cast<uint8_t>(std::min(255.f, t->illumination * f));
-				t->ambientOcclusion = static_cast<uint8_t>(std::clamp(t->ambientOcclusion * f, 1.f, 254.f));   // die Gelaende-Lichtkarte nutzt diesen Wert
-			}
+			// (10.12.) die Felsdecke ist nur im Radar dunkel (illumination); im Bild blenden die Gelaende-Shader die Wand nach ihrer Hoehe
+			// ins Schwarze (modugFade) - mit gezackter Grenze statt der kachelgeraden Lichtkarte
+			constexpr float f = 0.8f;   // Grundhelligkeit des Bodens fern jeder Lampe (MF-Bild: ~75 % der Helligkeit an der Einheit)
+			t->illumination = t->height > 64 ? 8 : static_cast<uint8_t>(std::min(255.f, t->illumination * f));
+			t->ambientOcclusion = static_cast<uint8_t>(std::clamp(t->ambientOcclusion * f, 1.f, 254.f));   // die Gelaende-Lichtkarte nutzt diesen Wert
 		}
 	}
 }

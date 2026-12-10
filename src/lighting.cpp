@@ -38,8 +38,6 @@
 
 #include "map.h"
 #include "lighting.h"
-#include "modlayer.h"
-#include "modlayermap.h"
 #include "modbiome.h"
 #include "modspacemap.h"
 #include "lib/framework/wzparallel.h"
@@ -267,7 +265,6 @@ static void colourTile(LightMap& lightmap, SDWORD xIndex, SDWORD yIndex, PIELIGH
 
 void rendering1999::LightingManager::ComputeFrameData(const LightingData& data, LightMap& lightmap, const glm::mat4& worldViewProjectionMatrix, const LightingSceneInfo&)
 {
-	const bool underground = modlayermap::viewLayer() == modlayer::UNDERGROUND;
 	for (const auto& light : data.lights)
 	{
 		const auto* psLight = &light;
@@ -304,9 +301,6 @@ void rendering1999::LightingManager::ComputeFrameData(const LightingData& data, 
 				auto position = psLight->position;
 				int distToCorner = calcDistToTile(i, j, &position);
 
-				// MOD (04.12. "harte schwarze Kante" im Untergrund): die Felsdecke bekommt kein Licht - die Wand laeuft vom beleuchteten Boden
-				// ins Schwarze, die Decke bleibt schwarz (sonst hellten die Lampen der Einheiten sie grau auf)
-				if (underground && mapTile(gameWorld.map, i, j)->height > 64) { continue; }
 				/* If we're inside the range of the light */
 				if (distToCorner < (SDWORD)psLight->range)
 				{

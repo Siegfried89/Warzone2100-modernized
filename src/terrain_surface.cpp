@@ -542,7 +542,7 @@ constexpr float UG_FLOOR = 8.f, UG_TOP = 300.f;
 Vector3f wallOffset(const WorldMapState& mapState, float wx, float wy, float h, HeightMode mode)
 {
 	const float t = (h - UG_FLOOR) / (UG_TOP - UG_FLOOR);
-	if (t <= 0.01f || t > 1.02f) { return Vector3f(0.f, 0.f, 0.f); }
+	if (t <= 0.01f || t > 1.1f) { return Vector3f(0.f, 0.f, 0.f); }   // die Felsdecke (300..311) gehoert dazu: ihre Kante wird gezackt
 	// seitlich: ab dem Wandfuss voll bis zur Oberkante (auch die Kante zur schwarzen Felsdecke wird unregelmaessig, nicht kachelgerade);
 	// in der Hoehe nur mitten in der Wand
 	const float bell = std::clamp(t / 0.22f, 0.f, 1.f);
@@ -553,6 +553,7 @@ Vector3f wallOffset(const WorldMapState& mapState, float wx, float wy, float h, 
 	const float gy = heightAt(mapState, wx, wy + r, mode) - heightAt(mapState, wx, wy - r, mode);
 	const float gl = std::sqrt(gx * gx + gy * gy);
 	if (gl < 1e-3f) { return Vector3f(0.f, 0.f, 0.f); }
+	const float onWall = std::clamp((gl - 15.f) / 40.f, 0.f, 1.f);   // mitten auf der Felsdecke (Hoehen 300..311 ohne Richtung) bleibt alles stehen
 	const float ox = -gx / gl, oy = -gy / gl;                        // aus der Wand heraus (zum Boden)
 	const float big = wNoise(wx / 150.f, wy / 150.f, 11u);           // Ausbuchtungen
 	const float chunk = wNoise(wx / 52.f, wy / 52.f, 23u);           // Brocken
@@ -562,7 +563,7 @@ Vector3f wallOffset(const WorldMapState& mapState, float wx, float wy, float h, 
 	// waagerechte Furchen (Schichten im Fels), mit dem grossen Rauschen verbogen
 	const float furrow = std::sin(h / 21.f + big * 7.f + chunk * 2.f);
 	float lateral = 58.f * (big - 0.5f) + 34.f * (chunk - 0.5f) + 9.f * (fine - 0.5f) + 7.f * furrow - 52.f * hole * hole;
-	lateral *= bell;
+	lateral *= bell * onWall;
 	const float lift = mid * (16.f * (chunk - 0.5f) + 5.f * furrow);
 	return Vector3f(ox * lateral, lift, oy * lateral);
 }
