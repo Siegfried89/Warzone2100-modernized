@@ -21,14 +21,15 @@ float pointLightConeFactor(vec3 toFragment, vec4 directionAndCos)
 	}
 	// A wide falloff, because a hard rim on the ground makes a cone read as a hard beam rather than as something glowing.
 	// (At 0.5 a 60 degree cone fades from about 40 degrees.)
-	const float coneSoftness = 0.5f;
+	// MOD (Nutzer 10.12. 22:42 "so weich an den Kanten" wie im KKND-/Dune-2000-3D-Remake): breiterer Uebergang (vorher 0,5)
+	const float coneSoftness = 0.78f;
 	float cosOuter = directionAndCos.w;
 	float cosInner = mix(cosOuter, 1.f, coneSoftness);
 	float alignment = dot(toFragment, directionAndCos.xyz);
 	// MOD (Nutzer 03.12. "Scheinwerfer nur leicht softer - keine ultrascharfe Kante, aber noch Kante"): der Rand laeuft ein Stueck
 	// ausserhalb des Kegels aus (ein Viertel mehr Winkel), und der Uebergang wird weich ausgerundet - helle Kegel (HDR) zeigen sonst
 	// eine harte Saettigungskante
-	float cosOuterSoft = cosOuter - (1.f - cosOuter) * 0.25f;
+	float cosOuterSoft = cosOuter - (1.f - cosOuter) * 0.45f;   // (10.12.) laeuft weiter aus (vorher 0,25)
 	float t = smoothstep(cosOuterSoft, cosInner, alignment);
 	return t * t * (3.f - 2.f * t);
 }
@@ -73,7 +74,7 @@ vec4 processPointLight(vec3 WorldFragPos, vec3 fragNormal, vec3 surfaceNormal, v
 	float energy = distanceFalloff * coneFalloff * pointLightIntensity;
 
 	// For cone lights, have the spread lose its blue and then its green toward the rim and toward the edge of the cone.
-	const vec3 coolestTint = vec3(1.f, 0.78f, 0.5f);
+	const vec3 coolestTint = vec3(1.f, 0.9f, 0.76f);   // MOD (10.12.): Scheinwerfer weiss wie bisher - Rand nur leicht waermer (vorher 0,78/0,5)
 	float hasCone = (pointLightDirectionAndCos.w > -1.f) ? 1.f : 0.f;
 	float coolness = hasCone * (1.f - distanceFalloff * coneFalloff);
 	vec4 lightColor = vec4(pointLightColor * mix(vec3(1.f), coolestTint, coolness) * energy, 1.f); //to-do: pick average color from effect's texture
@@ -95,6 +96,10 @@ vec4 processPointLight(vec3 WorldFragPos, vec3 fragNormal, vec3 surfaceNormal, v
 	float flatLambert = dot(shadingNormal, pointLightDir);
 	float softenedLambert = max((flatLambert + grazingWrap) / (1.f + grazingWrap), 0.f);
 	float pointLightLambert = mix(max(dot(fragNormal, pointLightDir), 0.f), softenedLambert, grazing);
+	// MOD (Nutzer 10.12. 22:42 Scheinwerfer "wie eine Mischung aus dem KKND 3D Remake und dem Dune 2000 3D Remake"): Kegel-Lichter
+	// treffen den Boden sehr flach (Lampen nur ~20 hoch) - die Lichtflaeche war kaum zu sehen. Fuer Kegel eine Mindesthelligkeit auf
+	// Flaechen, die zum Licht zeigen (wie die gemalten Lichtflaechen der Remakes), zu abgewandten hin weich auf 0
+	pointLightLambert = max(pointLightLambert, hasCone * 0.42 * clamp(flatLambert * 4.0 + 0.5, 0.0, 1.0));
 	vec3 pointLightHalfVec = wzPLSafeNormalize(pointLightDir + viewVector);
 	// pow(..., 16.f) is four multiplies, and the base is already clamped into range
 	float specBase = max(dot(shadingNormal, pointLightHalfVec), 0.f);

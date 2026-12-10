@@ -1525,7 +1525,7 @@ void processGestureInput()
 		{
 			if (panDeltaUpdate.value().deltaX != 0.f || panDeltaUpdate.value().deltaY != 0.f)
 			{
-				const double panZoomFactor = 1.0 + ((getViewDistance() - MINDISTANCE) / static_cast<double>(MAXDISTANCE - MINDISTANCE));
+				const double panZoomFactor = 1.0 + ((getViewDistance() - MINDISTANCE) / 5000.0)   /* MOD (10.12.): fester Bezug (alte Zoomgrenze), damit das Schwenken bei gleicher Hoehe gleich schnell bleibt */;
 
 				const double worldDeltaX = panDeltaUpdate.value().deltaX * panZoomFactor;
 				const double worldDeltaY = panDeltaUpdate.value().deltaY * panZoomFactor;
@@ -1580,7 +1580,7 @@ void processGamepadCameraInput()
 	else if ((rightX != 0.f || rightY != 0.f) && !gamepadRightStickConsumedByUI())
 	{
 		// pan in the stick direction, faster when zoomed out
-		const double panZoomFactor = 1.0 + ((getViewDistance() - MINDISTANCE) / static_cast<double>(MAXDISTANCE - MINDISTANCE));
+		const double panZoomFactor = 1.0 + ((getViewDistance() - MINDISTANCE) / 5000.0)   /* MOD (10.12.): fester Bezug (alte Zoomgrenze), damit das Schwenken bei gleicher Hoehe gleich schnell bleibt */;
 		const double worldDeltaX = static_cast<double>(rightX) * realTimeAdjustedIncrement(GAMEPAD_CAMERA_PAN_SPEED) * panZoomFactor;
 		const double worldDeltaY = static_cast<double>(rightY) * realTimeAdjustedIncrement(GAMEPAD_CAMERA_PAN_SPEED) * panZoomFactor;
 
@@ -1652,7 +1652,7 @@ static inline bool shouldProcessEdgeScroll()
 static void handleCameraScrolling()
 {
 	int	xDif, yDif;
-	double scroll_zoom_factor = 1.0 + 2.0 * ((getViewDistance() - MINDISTANCE) / ((float)(MAXDISTANCE - MINDISTANCE)));
+	double scroll_zoom_factor = 1.0 + 2.0 * ((getViewDistance() - MINDISTANCE) / 5000.0)   /* MOD (10.12.): fester Bezug, siehe oben */;
 
 	double scaled_max_scroll_speed = scroll_zoom_factor * war_GetCameraSpeed();   // MOD: volle Geschwindigkeit ohne Traegheit
 	// MOD (Wunsch 30.11. "Kamera bewegen + Shift gibt einen Schnelligkeitsboost (wie in Rome Total War)"): mit gehaltener Umschalttaste
@@ -2028,6 +2028,10 @@ BASE_OBJECT *mouseTarget()
 	if (psReturn == nullptr)
 	{
 		psReturn = getTileBlueprintStructure(mouseTileX, mouseTileY);
+	}
+	if (psReturn == nullptr)
+	{
+		psReturn = modlayer::shaftAtTile(mouseTileX, mouseTileY);   // MOD (10.12. 22:26): Schacht im Untergrund anklickbar (Rueckweg nach oben)
 	}
 	if (psReturn == nullptr)
 	{
@@ -3276,6 +3280,10 @@ static MOUSE_TARGET	itemUnderMouse(BASE_OBJECT **ppObjectUnderMouse)
 	if (psNotDroid == nullptr)
 	{
 		psNotDroid = getTileBlueprintStructure(mouseTileX, mouseTileY);
+	}
+	if (psNotDroid == nullptr)
+	{
+		psNotDroid = modlayer::shaftAtTile(mouseTileX, mouseTileY);   // MOD (10.12. 22:26): Schacht im Untergrund (Einsteige-Zeiger + Befehl)
 	}
 	if (psNotDroid == nullptr)
 	{

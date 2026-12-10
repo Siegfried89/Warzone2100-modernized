@@ -765,6 +765,8 @@ bool loadConfig()
 				levels[c] = value.value();
 			}
 		}
+		// MOD (10.12. 22:26 "Das WZ classic Texturenset fuers Gelaende wieder in die Optionen reinnehmen"): Gelaendestil (0 Remastered, 1 Klassisch)
+		modgfxquality::setTerrainStyleConfig(iniGetIntegerOpt("modTerrainStyle").value_or(0));
 		modgfxquality::applyConfig(levels);
 	}
 
@@ -970,6 +972,7 @@ bool saveConfig()
 		const auto c = static_cast<modgfxquality::Category>(i);
 		iniSetInteger(modgfxquality::configKey(c), modgfxquality::level(c));
 	}
+	iniSetInteger("modTerrainStyle", modgfxquality::terrainStyle());   // MOD (10.12.): Gelaendestil
 	iniSetInteger("renderResolution", (int)war_getRenderResolutionPercent());
 	iniSetString("defaultSkirmishAI", getDefaultSkirmishAI());
 	iniSetBool("audioCueGroupReporting", war_getPlayAudioCue_GroupReporting());

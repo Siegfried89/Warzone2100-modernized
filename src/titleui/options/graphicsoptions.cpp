@@ -113,6 +113,26 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 	addQualityOption(result, Category::Textures, "gfx.qTextures", "Auflösung und Schärfe der Texturen. Wirkt nach einem Neustart.");
 	addQualityOption(result, Category::Shadows, "gfx.qShadows", "Schatten von Einheiten, Gebäuden und Gelände: Auflösung und weiche Kanten.");
 	addQualityOption(result, Category::Terrain, "gfx.qTerrain", "Gelände mit Normal- und Glanzkarten: Texturschärfe und wie fein und rund das Geländegitter ist.");
+	{
+		// MOD (Nutzer 10.12. 22:26): das klassische WZ-Kachelset (aktuelle Fassung mit weichen Uebergaengen) wieder waehlbar
+		auto optionInfo = OptionInfo("gfx.terrainStyle", "Geländestil", "Remastered: Gelände mit Normal- und Glanzkarten (Untergrund mit Gestein). Klassisch: die WZ-Bodenkacheln mit weichen Übergängen.");
+		optionInfo.addAvailabilityCondition(IsNotInGame);
+		auto valueChanger = OptionsDropdown<int>::make(
+			[]() {
+				OptionChoices<int> result;
+				for (int st = 0; st < modgfxquality::TERRAIN_STYLE_COUNT; ++st)
+				{
+					result.choices.push_back({ WzString::fromUtf8(modgfxquality::terrainStyleName(st)), "", st });
+				}
+				result.setCurrentIdxForValue(modgfxquality::terrainStyle());
+				return result;
+			},
+			[](const auto &newValue) -> bool {
+				return modgfxquality::setTerrainStyleLive(newValue);
+			}, true
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
 	addQualityOption(result, Category::Effects, "gfx.qEffects", "Leuchten (Bloom), Lichter von Mündungsfeuer und Geschossen, Umgebungsverdeckung.");
 	addQualityOption(result, Category::Water, "gfx.qWater", "Spiegelkarte für Wasser und Pfützen (Gelände, Einheiten und Gebäude spiegeln sich).");
 	addQualityOption(result, Category::Antialiasing, "gfx.qAntialiasing", "Glättet Treppenkanten der 3D-Welt.");

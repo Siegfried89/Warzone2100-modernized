@@ -36,16 +36,19 @@ def page():
         n = (n - n.min()) / (n.max() - n.min() + 1e-6)
         veins = np.abs(np.sin((yy[sl] * 0.035 + u * (2 + f) + n * 4.0) * 3.0)) < 0.08
         tip = 1 - v[sl]
-        base = np.array([0.30, 0.16, 0.55]) * (1 - tip[..., None]) + np.array([0.78, 0.66, 0.98]) * tip[..., None]
-        shade = 0.82 + 0.18 * f / (FACETS - 1)                      # Facetten unterschiedlich hell (wirkt geschliffen)
+        # (Nutzer 10.12. 22:26 "Ale Kristalle sollen dieses leuchtende gruen sein"): Energiekristall-Gruen (Rock Raiders), Fuss tief
+        # smaragdgruen, Spitze hell gelbgruen
+        base = np.array([0.04, 0.32, 0.10]) * (1 - tip[..., None]) + np.array([0.60, 1.00, 0.52]) * tip[..., None]
+        shade = (0.55, 1.0, 0.68, 0.92, 0.6, 0.85)[f]               # (10.12.) Facetten deutlich unterschiedlich hell (geschliffen, nicht wie Blaetter)
         c = base * shade * (0.88 + 0.24 * n[..., None])
-        c = np.where(veins[..., None], c * 1.25 + 0.05, c)
+        c = np.where(veins[..., None], c * 1.12 + 0.03, c)   # (10.12.) Adern dezenter (auf Gruen wirkten sie wie weisse Kritzel)
         # helle Kante an den Facettenraendern
         edge = np.clip(1 - np.minimum(u, 1 - u) / 0.06, 0, 1)
         c = c + edge[..., None] * 0.18
         col[sl] = c
         spec[sl] = 0.55 + 0.35 * tip + 0.25 * edge
-        glow[sl] = np.array([0.36, 0.16, 0.62]) * (0.25 + 0.55 * (1 - tip[..., None]) * (0.6 + 0.4 * n[..., None])) + veins[..., None] * np.array([0.25, 0.12, 0.40])
+        # Leuchtkarte: leuchtet kraeftig von innen (im Fuss am staerksten), Adern hell - "schoen leuchtend gruen"
+        glow[sl] = np.array([0.10, 0.78, 0.22]) * (0.28 + 0.50 * (1 - tip[..., None]) * (0.6 + 0.4 * n[..., None])) + veins[..., None] * np.array([0.30, 0.65, 0.25]) + edge[..., None] * np.array([0.10, 0.30, 0.10])
     # Fels (Sockel): dunkelbraungrau, koernig
     sl = (slice(None), slice(768, 1024))
     n = gaussian_filter(rng.standard_normal((TH, 256)).astype(np.float32), 2.0)
@@ -168,7 +171,7 @@ def pillar(seed, height, radius, tilt):
         ang = r.uniform(0, 2 * math.pi)
         rad = radius * r.uniform(1.4, 2.4)
         b = (math.cos(ang) * rad, 0, math.sin(ang) * rad)
-        shard(m, b, (math.cos(ang) * 0.6, 1.0, math.sin(ang) * 0.6), r.uniform(12, 30), r.uniform(3, 6), spin=r.uniform(0, 6.28))
+        shard(m, b, (math.cos(ang) * 0.6, 1.0, math.sin(ang) * 0.6), r.uniform(10, 22), r.uniform(6, 10), spin=r.uniform(0, 6.28))   # (10.12.) dicker/kuerzer
     return m
 
 
@@ -177,7 +180,9 @@ def write_pie(m, name):
          'POINTS %d' % len(m.P)]
     L += ['\t%.2f %.2f %.2f' % p for p in m.P]
     L.append('NORMALS %d' % len(m.F))
-    L += ['\t' + ' '.join('%.4f %.4f %.4f' % tuple(n) for _ in range(3)) for (_, _, _, _, n) in m.F]
+    # (10.12.) Normalen nach aussen: cross(b-a, c-a) zeigt beim WZ-Umlaufsinn (Vorderseite) nach innen - die Facetten waren von der
+    # beleuchteten Seite her dunkel und verschwanden vor dem dunklen Boden ("wie gefaltetes Papier")
+    L += ['\t' + ' '.join('%.4f %.4f %.4f' % tuple(-n) for _ in range(3)) for (_, _, _, _, n) in m.F]
     L.append('POLYGONS %d' % len(m.F))
     L += ['\t200 3 %d %d %d ' % (a, b, c) + ' '.join('%.5f %.5f' % uv for uv in uvs) for (a, b, c, uvs, _) in m.F]
     path = os.path.join(ROOT, 'data', 'base', 'features', name)
@@ -187,11 +192,17 @@ def write_pie(m, name):
 
 
 if __name__ == '__main__':
+    # (Nutzer 10.12. 22:26 "Kristalle sollen weniger langezogen und duenn sein, sondern eher dicker und etwas kuerzer"): Laenge ~0,62,
+    # Dicke ~1,7 gegenueber der ersten Fassung
     page()
-    write_pie(cluster(11, 9, 26, 22, 58, 5, 10), 'modcrystal_cluster1.pie')
-    write_pie(cluster(12, 14, 40, 14, 44, 4, 9), 'modcrystal_cluster2.pie')
-    write_pie(cluster(13, 6, 18, 28, 70, 6, 12, lean=0.35), 'modcrystal_cluster3.pie')
-    write_pie(pillar(21, 330, 26, 0.32), 'modcrystal_pillar1.pie')
-    write_pie(pillar(22, 250, 22, 0.42), 'modcrystal_pillar2.pie')
-    write_pie(cluster(31, 8, 30, 16, 46, 4, 9, wall=True), 'modcrystal_wall1.pie')
-    write_pie(cluster(32, 12, 44, 12, 36, 3, 8, wall=True), 'modcrystal_wall2.pie')
+    write_pie(cluster(11, 8, 28, 14, 36, 9, 17), 'modcrystal_cluster1.pie')
+    write_pie(cluster(12, 12, 42, 10, 28, 7, 15), 'modcrystal_cluster2.pie')
+    write_pie(cluster(13, 6, 20, 18, 44, 11, 20, lean=0.35), 'modcrystal_cluster3.pie')
+    write_pie(pillar(21, 210, 42, 0.30), 'modcrystal_pillar1.pie')
+    write_pie(pillar(22, 165, 36, 0.40), 'modcrystal_pillar2.pie')
+    write_pie(cluster(31, 7, 30, 11, 30, 7, 15, wall=True), 'modcrystal_wall1.pie')
+    write_pie(cluster(32, 10, 44, 9, 24, 6, 13, wall=True), 'modcrystal_wall2.pie')
+    # (Nutzer 10.12. 22:26 "Ausserdem fehlen immer noch einzelne Kristalle in den Waenden"): einzelne dicke Kristalle (1-2 Splitter) fuer
+    # alle Felswaende des Untergrunds
+    write_pie(cluster(41, 1, 4, 26, 34, 13, 16, wall=True), 'modcrystal_single1.pie')
+    write_pie(cluster(42, 2, 10, 18, 30, 10, 14, wall=True), 'modcrystal_single2.pie')

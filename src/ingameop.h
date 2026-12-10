@@ -26,6 +26,7 @@
 
 // functions
 bool intAddInGameOptions();
+bool intAddConquestReturn();   // MOD (10.12.): Weltkarten-Knopf in der Feldzug-Schlacht - Rueckfrage, dann zur Eroberungskarte
 void intReopenMenuWithoutUnPausing();
 bool intCloseInGameOptions(bool bPutUpLoadSave, bool bResetMissionWidgets);
 void intCloseInGameOptionsNoAnim();

@@ -128,6 +128,9 @@ bool isPortalTile(int player, int tileX, int tileY);
 /// (26.11.) ist dieses Objekt ein fertiger Schacht, den der Spieler benutzen darf? (prueft das Objekt selbst, nicht die Kachel der
 /// gerade aktiven Karte - im Untergrund liegt der Schacht nicht in der Untergrund-Karte, ist dort aber zu sehen und anklickbar)
 bool isUsableShaft(const BASE_OBJECT *obj, int player);
+/// (10.12. 22:26 "Im Schachtgebaeude im Untergrund fehlt noch der Einsteigecursor und Funktion"): die Schaechte stehen nur in der
+/// Oberflaechenkarte in den Feldern - in der Untergrund-Ansicht findet die Maus sie hierueber (fertiger Schacht auf dem Feld, sonst nullptr)
+STRUCTURE *shaftAtTile(int tileX, int tileY);
 /// Schacht-Bauwerk (A0LayerShaft...)
 bool isShaftStats(const STRUCTURE_STATS *st);
 /// (26.11.) kann diese Einheit ueberhaupt durch einen Schacht? (kein VTOL/Transporter/Fracht-Lkw, nicht im Orbit)

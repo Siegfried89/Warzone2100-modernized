@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <vector>
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
@@ -42,7 +43,8 @@ namespace
 constexpr size_t DOUBLE_LIT = 40;    // so viele Fahrzeuge (die naechsten zur Kamera) werfen zwei Lichtkegel
 constexpr size_t SINGLE_LIT = 60;    // die naechsten danach einen gemeinsamen
 constexpr float TILT = 0.16f;        // Kegel leicht nach unten (ca. 9 Grad)
-constexpr float BEAM_TILT = 0.04f;   // sichtbarer Lichtkegel: fast waagerecht (ca. 2 Grad) - verblasst, bevor er im Boden versinkt
+constexpr float BEAM_TILT = 0.0f;    // sichtbarer Lichtkegel waagerecht: (10.12.) vorher 2 Grad nach unten - das Ende schnitt sich in den Boden
+                                     // (Gitterstreifen, fehlende Stuecke "Richtung Rumpf" bei Fahrzeugen mit tiefen Lampen)
 
 /// MOD (03.12. 20:32): Cyborgs mit Armen tragen zwei Mini-Scheinwerfer auf der Brust (wie die Space Marines)
 bool armsCyborg(const DROID *d)
@@ -84,11 +86,70 @@ glm::mat4 droidMatrix(const DROID *d)
 		glm::rotate(UNDEG(st.rot.roll), glm::vec3(0.f, 0.f, 1.f));
 }
 
-/// rechte Lampe im Modell (die linke ist gespiegelt): aus body.json, sonst aus den Abmessungen des Rumpfs (vorn = -z)
+/// (Nutzer 10.12. 22:42 "den Ausgangspunkt an die Scheinwerfer anpassen, dass es immer passt"): Vorderflaeche des gezeichneten Modells an
+/// (x, y) - kleinstes z (vorn = -z) aller Dreiecke, die ein Strahl entlang +z trifft; false = kein Treffer
+bool frontZ(const iIMDShape *imd, float x, float y, float &zOut)
+{
+	bool hit = false;
+	float best = 1e9f;
+	for (const iIMDShape *lv = imd; lv != nullptr; lv = lv->next.get())
+	{
+		const size_t np = lv->points.size();
+		for (const iIMDPoly &p : lv->polys)
+		{
+			if (p.pindex[0] >= np || p.pindex[1] >= np || p.pindex[2] >= np) { continue; }
+			const Vector3f &a = lv->points[p.pindex[0]], &b = lv->points[p.pindex[1]], &c = lv->points[p.pindex[2]];
+			const float den = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+			if (std::fabs(den) < 1e-5f) { continue; }
+			const float w0 = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / den;
+			const float w1 = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / den;
+			const float w2 = 1.f - w0 - w1;
+			if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) { continue; }
+			const float z = w0 * a.z + w1 * b.z + w2 * c.z;
+			if (z < best) { best = z; hit = true; }
+		}
+	}
+	if (hit) { zOut = best; }
+	return hit;
+}
+
+/// Lampe auf die Vorderflaeche des gezeichneten Modells setzen (Varianten, Grafikpakete und andere Modelle als beim Ablesen der Lage):
+/// liegt (x, y) neben dem Umriss, rueckt sie nach innen/unten, bis die Front getroffen wird. Je Modell und Lage einmal gerechnet.
+glm::vec3 fitToModel(const iIMDShape *imd, glm::vec3 L)
+{
+	if (imd == nullptr || imd->points.empty()) { return L; }
+	struct Key { const iIMDShape *m; int x, y, z; bool operator==(const Key &o) const { return m == o.m && x == o.x && y == o.y && z == o.z; } };
+	struct KeyHash { size_t operator()(const Key &k) const { return std::hash<const void *>()(k.m) ^ (static_cast<size_t>(k.x * 73856093) ^ static_cast<size_t>(k.y * 19349663) ^ static_cast<size_t>(k.z * 83492791)); } };
+	static std::unordered_map<Key, glm::vec3, KeyHash> s_cache;
+	static unsigned s_gen = 0;
+	if (modelCacheStale(s_gen)) { s_cache.clear(); }
+	const Key key{imd, static_cast<int>(std::lround(L.x * 4.f)), static_cast<int>(std::lround(L.y * 4.f)), static_cast<int>(std::lround(L.z * 4.f))};
+	const auto it = s_cache.find(key);
+	if (it != s_cache.end()) { return it->second; }
+	glm::vec3 out = L;
+	float z = 0.f;
+	bool ok = frontZ(imd, L.x, L.y, z);
+	// neben dem Umriss: schrittweise zur Mitte und nach unten (Lampen sitzen eher unten an der Front)
+	for (int k = 1; k <= 12 && !ok; ++k)
+	{
+		const float f = static_cast<float>(k) / 12.f;
+		const float x = L.x * (1.f - 0.6f * f);
+		const float y = L.y - (L.y - static_cast<float>(imd->min.y)) * 0.5f * f;
+		if (frontZ(imd, x, y, z)) { out.x = x; out.y = y; ok = true; }
+	}
+	// die Front gehoert zum vorderen Teil des Modells (sonst traf der Strahl einen Aufbau weiter hinten - dann die gelesene Tiefe behalten)
+	if (ok && z <= static_cast<float>(imd->min.z) + 0.45f * static_cast<float>(imd->max.z - imd->min.z)) { out.z = z; }
+	s_cache.emplace(key, out);
+	return out;
+}
+
+/// rechte Lampe im Modell (die linke ist gespiegelt): aus body.json, sonst aus den Abmessungen des Rumpfs (vorn = -z); immer auf die
+/// Vorderflaeche des tatsaechlich gezeichneten Modells gesetzt
 glm::vec3 lampLocal(const DROID *d, float &halfWidth)
 {
 	const BODY_STATS *b = d->getBodyStats();
-	const iIMDShape *imd = (b != nullptr && b->pIMD != nullptr) ? b->pIMD->displayModel() : nullptr;
+	const iIMDBaseShape *picked = (b != nullptr) ? b->pickIMD(d->id) : nullptr;
+	const iIMDShape *imd = picked != nullptr ? picked->displayModel() : ((b != nullptr && b->pIMD != nullptr) ? b->pIMD->displayModel() : nullptr);
 	halfWidth = 12.f;
 	if (armsCyborg(d))
 	{
@@ -102,7 +163,7 @@ glm::vec3 lampLocal(const DROID *d, float &halfWidth)
 	}
 	if (b != nullptr && b->hasHeadlight)
 	{
-		return glm::vec3(std::abs(b->headlight[0]), b->headlight[1], b->headlight[2]);
+		return fitToModel(imd, glm::vec3(std::abs(b->headlight[0]), b->headlight[1], b->headlight[2]));
 	}
 	if (imd == nullptr)
 	{
@@ -110,7 +171,7 @@ glm::vec3 lampLocal(const DROID *d, float &halfWidth)
 	}
 	// wie beim Ausfahren aus dem Tunnel im WZ-Intro: halbe Rumpfbreite, oberer Teil der Frontplatte
 	const float y = static_cast<float>(imd->min.y) + 0.66f * static_cast<float>(imd->max.y - imd->min.y);
-	return glm::vec3(0.5f * halfWidth, y, static_cast<float>(imd->min.z) + 1.f);
+	return fitToModel(imd, glm::vec3(0.5f * halfWidth, y, static_cast<float>(imd->min.z) + 1.f));
 }
 
 /// Ruecklicht rechts im Modell (hinten = +z): aussen, halbe Hoehe
@@ -155,7 +216,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 	{
 		s_shape = modelGet(WzString::fromUtf8("modheadlamp.pie"));
 		s_tail = modelGet(WzString::fromUtf8("modtaillamp.pie"));
-		s_beam = modelGet(WzString::fromUtf8("modheadbeam.pie"));
+		s_beam = modelGet(WzString::fromUtf8("modheadbeam_soft.pie"));   // (10.12.) weicher Kegel ohne Staubrauschen (headbeam_gen.py)
 	}
 	const iIMDShape *shape = s_shape != nullptr ? s_shape->displayModel() : nullptr;
 	const iIMDShape *tail = s_tail != nullptr ? s_tail->displayModel() : nullptr;
@@ -223,8 +284,17 @@ void draw3D(const glm::mat4 &viewMatrix)
 					if (glm::dot(side, side) < 1e-6f) { side = glm::mat3(M) * glm::vec3(1.f, 0.f, 0.f); }
 					side = glm::normalize(side);
 					const glm::vec3 up = glm::cross(side, axis);   // Faecher-Normale (zur Kamera)
+					// (10.12.) von steil oben liegt der Faecher flach ueber dem Boden und verdoppelt nur die Lichtflaeche - dort schwaecher (wie im
+					// Dune-2000-3D-Remake: von oben vor allem das Licht am Boden), von schraeg/flach (KKND) der volle Kegel in der Luft
+					const float flatView = std::fabs(glm::normalize(up).y);
+					const int viewAlpha = static_cast<int>(static_cast<float>(beamAlpha) * (1.f - 0.6f * std::clamp((flatView - 0.55f) / 0.4f, 0.f, 1.f)));
 					const glm::mat4 bm = glm::translate(origin) * glm::mat4(glm::mat3(side, up * 0.05f, -axis)) * glm::scale(glm::vec3(len, len, len));
-					pie_Draw3DShape(beam, 0, 0, WZCOL_WHITE, pie_ADDITIVE, beamAlpha, bm, viewMatrix, 0.f, true);
+					// (Nutzer 10.12. 22:42 "wie eine Mischung aus dem KKND 3D Remake und dem Dune 2000 3D Remake, wo sie softer sind ... weich an
+					// den Kanten"): ein schmaler Kern und ein breiter, schwacher Schein (Volumen), dazu ein dritter noch breiterer Hauch - die
+					// Kanten laufen dadurch weich aus statt an einer Faecherkante zu enden
+					pie_Draw3DShape(beam, 0, 0, WZCOL_WHITE, pie_ADDITIVE, viewAlpha * 6 / 10, bm, viewMatrix, 0.f, true);
+					const glm::mat4 bmHalo = glm::translate(origin) * glm::mat4(glm::mat3(side, up * 0.05f, -axis)) * glm::scale(glm::vec3(len * 1.8f, len, len * 0.9f));
+					pie_Draw3DShape(beam, 0, 0, WZCOL_WHITE, pie_ADDITIVE, viewAlpha * 3 / 10, bmHalo, viewMatrix, 0.f, true);
 				}
 			}
 			// zwei rote Ruecklichter hinten (wie am Lkw im Intro), kleiner, ohne Lichtwurf
@@ -302,26 +372,38 @@ void draw3D(const glm::mat4 &viewMatrix)
 	{
 		const Cand &c = cands[i];
 		const glm::vec3 dg(c.dir.x, c.dir.y, -c.dir.z);
+		// (Nutzer 10.12. 22:42 "diesmal komplett (kein Teil vom Lichtkegel fehlt Richtung Rumpf)"): der Kegel beginnt an der Lampe in
+		// Lampenhoehe - der Boden direkt vor der Front lag ausserhalb (bei ~40 Grad unterer Kante erst nach gut 1,2 x Lampenhoehe). Die
+		// Lichtquelle sitzt deshalb so weit hinter der Lampe (im Rumpf, dort beleuchtet sie nur Flaechen, die nach hinten zeigen - keine),
+		// dass die untere Kegelkante den Boden genau unter der Lampe trifft; der Kegel ist dort so breit wie das Fahrzeug
+		const glm::vec3 flat = glm::normalize(glm::vec3(c.dir.x, 0.f, c.dir.z) + glm::vec3(1e-6f, 0.f, 0.f));
+		auto pulledBack = [&](const glm::vec3 &lamp) {
+			const float ground = static_cast<float>(map_Height(gameWorld.map, std::clamp(static_cast<int>(lamp.x), 0, gameWorld.map.width * TILE_UNITS - 1),
+			                                                     std::clamp(static_cast<int>(-lamp.z), 0, gameWorld.map.height * TILE_UNITS - 1)));
+			const float h = std::clamp(lamp.y - ground, 4.f, 80.f);
+			constexpr float LOWER_EDGE_TAN = 0.95f;   // tan(Neigung 9 Grad + halber Kegel 31 Grad + weicher Rand) ~ tan(43,5 Grad)
+			return lamp - flat * (h / LOWER_EDGE_TAN);
+		};
 		auto spot = [&](const glm::vec3 &pos, float intensity, unsigned range)
 		{
 			LIGHT l;
-			l.position = toGame(pos);
+			l.position = toGame(pulledBack(pos));
 			l.range = range;
-			l.colour = pal_Colour(255, 238, 205);   // Halogen, warmweiss
+			l.colour = pal_Colour(255, 248, 236);   // (10.12. "die Farbe bleibt gleich (weiss wie bisher)") fast weiss, vorher 255/238/205
 			l.intensity = intensity * k;
 			l.direction = Vector3f(dg.x, dg.y, dg.z);
 			l.cosOuter = 0.86f;                       // halber Oeffnungswinkel ca. 31 Grad (Intro: breiter Lichtkegel)
 			lights.push_back(l);
 		};
-		const unsigned range = static_cast<unsigned>(std::clamp(460.f * (0.8f + c.scale), 380.f, 760.f));
+		const unsigned range = static_cast<unsigned>(std::clamp(460.f * (0.8f + c.scale), 380.f, 760.f)) + 60u;   // +60: die Quelle sitzt weiter hinten
 		if (i < DOUBLE_LIT)
 		{
-			spot(c.lamp[0], 1.35f, range);
-			spot(c.lamp[1], 1.35f, range);
+			spot(c.lamp[0], 2.0f, range);   // (10.12.) kraeftigere Lichtflaeche am Boden (Dune-2000-3D-Remake), vorher 1,35
+			spot(c.lamp[1], 2.0f, range);
 		}
 		else
 		{
-			spot((c.lamp[0] + c.lamp[1]) * 0.5f, 1.9f, range);
+			spot((c.lamp[0] + c.lamp[1]) * 0.5f, 2.8f, range);
 		}
 	}
 }

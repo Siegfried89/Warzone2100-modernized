@@ -411,7 +411,10 @@ void calcDroidIllumination(DROID *psDroid)
 	// fast schwarz); das Licht machen dort die Lampen der Einheiten, Gebaeude und Kristalle
 	if (modlayer::layerOf(psDroid) == modlayer::UNDERGROUND)
 	{
-		lightVal = 235;
+		// (10.12. 23:30) sofort, ohne das langsame Angleichen: neu gebaute/eingefahrene Fahrzeuge starteten bei 0 und waren unten
+		// einige Sekunden lang schwarz
+		psDroid->illumination = 235;
+		return;
 	}
 	/* Saturation */
 	if (lightVal > 255)

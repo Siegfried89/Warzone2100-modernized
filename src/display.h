@@ -238,8 +238,8 @@ bool	getRotActive();
 #define MAX_PLAYER_X_ANGLE	(-1)
 #define MIN_PLAYER_X_ANGLE	(-88) // -90 breaks some things on Vulkan...
 
-#define MAXDISTANCE_REPLAY	(7000)
-#define MAXDISTANCE	(5000)
+#define MAXDISTANCE_REPLAY	(14000)   // MOD (10.12. 22:26 "Zoomfaktor um das doppelte erhoehen"): vorher 7000
+#define MAXDISTANCE	(10000)   // MOD (10.12. 22:26 "Zoomfaktor um das doppelte erhoehen bevor es in die Mapansicht uebergeht"): vorher 5000
 #define MINDISTANCE	(0)
 #define MINDISTANCE_CONFIG (1600)
 #define MAP_ZOOM_CONFIG_STEP (200)
