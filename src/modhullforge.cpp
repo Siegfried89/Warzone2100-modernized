@@ -2057,19 +2057,13 @@ void listFrame(int x, int y, int w, int h)
 	iV_Box(x, y, x + w - 1, y + h - 1, WZCOL_FORM_LIGHT);
 }
 
+/// (Wunsch 07.12. 17:47 "bring diesen holoturret wieder ... der aus der WZ 2100 PS1 Version ... Nur noch den verwenden"): eckiger
+/// Holo-Turm (tools/collapse/holoturret_gen.py) statt des PC-Platzhalters znullturret + znullgun
 const iIMDShape *nullTurret()
 {
 	static iIMDBaseShape *s = nullptr;
 	static unsigned gen = 0;
-	if (modelCacheStale(gen)) { s = modelGet("znullturret.pie"); }
-	return s ? s->displayModel() : nullptr;
-}
-
-const iIMDShape *nullGun()
-{
-	static iIMDBaseShape *s = nullptr;
-	static unsigned gen = 0;
-	if (modelCacheStale(gen)) { s = modelGet("znullgun.pie"); }
+	if (modelCacheStale(gen)) { s = modelGet("modholoturret.pie"); }
 	return s ? s->displayModel() : nullptr;
 }
 
@@ -2348,8 +2342,8 @@ void drawBay(const Ctx &c)
 			wzText("D" + std::to_string(i + 1), sp.x + c.L(5), sp.y - c.L(9), dsel ? pal_RGBA(255, 255, 255, 255) : pal_RGBA(140, 240, 180, 255), TK_ROW, c.S);
 		}
 	}
-	// Waffenplaetze: der gelbe WZ-Platzhalter-Turm (znullturret + znullgun) in der Blickrichtung des Platzes
-	const iIMDShape *nt = nullTurret(), *ng = nullGun();
+	// Waffenplaetze: der Holo-Turm (PS1-Fassung) in der Blickrichtung des Platzes
+	const iIMDShape *nt = nullTurret();
 	for (size_t i = 0; i < s_def.mounts.size(); ++i)
 	{
 		const Mount &m = s_def.mounts[i];
@@ -2363,9 +2357,6 @@ void drawBay(const Ctx &c)
 			const int mteam = m.paint >= 0 ? m.paint : team;   // (05.12.) eigene Farbe des Turms
 			const bool mfx = modcompbody::fxBegin(&m.fx, realTime);
 			pie_Draw3DShape(nt, 0, mteam, WZCOL_WHITE, pie_BUTTON, 0, mm, view);
-			glm::mat4 gm = mm;
-			if (!nt->connectors.empty()) { gm *= glm::translate(glm::mat4(1.f), glm::vec3(nt->connectors[0].xzy())); }
-			if (ng != nullptr) { pie_Draw3DShape(ng, 0, mteam, WZCOL_WHITE, pie_BUTTON, 0, gm, view); }
 			if (mfx) { modcompbody::fxEnd(); }
 		}
 		Vector2i sp;
