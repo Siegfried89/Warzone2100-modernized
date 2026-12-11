@@ -43,5 +43,22 @@
     },
     "A0LightFactory": {
         "modDisplayScale": 0.75
+    },
+    "A0ModMineLamp": {
+        "id": "A0ModMineLamp",
+        "name": "Mine Lamp",
+        "type": "GENERIC",
+        "strength": "MEDIUM",
+        "armour": 5,
+        "thermal": 5,
+        "hitpoints": 150,
+        "width": 1,
+        "breadth": 1,
+        "height": 1,
+        "buildPoints": 60,
+        "buildPower": 20,
+        "structureModel": [
+            "modrr_minelamp.pie"
+        ]
     }
 }

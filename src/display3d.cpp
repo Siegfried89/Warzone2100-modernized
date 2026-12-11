@@ -78,6 +78,7 @@
 #include "modcrystals.h"
 #include "modrrstyle.h"
 #include "modrubble.h"
+#include "modceiling.h"
 #include "moddebugmenu.h"
 #include "modspacemap.h"
 #include "keybind.h"
@@ -1451,8 +1452,22 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 
 	/* ---------------------------------------------------------------- */
 
+	// MOD (Nutzer 10.12. 22:26 Hoehlen-Decke "die Decke Kollision mit der Kamera haben lassen"): bei flacher Kamera bleibt das Auge im
+	// Untergrund unter der Decke - die wirksame Entfernung wird gekuerzt (die eingestellte Zoomstufe bleibt)
+	float camDistance = distance;
+	{
+		const glm::mat4 rot = glm::rotate(UNDEG(player->r.z), glm::vec3(0.f, 0.f, 1.f)) * glm::rotate(UNDEG(player->r.x), glm::vec3(1.f, 0.f, 0.f))
+		                      * glm::rotate(UNDEG(player->r.y), glm::vec3(0.f, 1.f, 0.f));
+		const glm::vec3 back = glm::vec3(glm::inverse(rot) * glm::vec4(0.f, 0.f, -1.f, 0.f));   // vom Blickziel zum Auge
+		const float pitchDown = glm::degrees(std::asin(std::clamp(back.y, -1.f, 1.f)));
+		const float maxH = modceiling::maxCameraHeight(pitchDown, static_cast<float>(player->p.y));
+		if (maxH >= 0.f && back.y > 0.01f)
+		{
+			camDistance = std::min(camDistance, maxH * (pie_GetResScalingFactor() / 100.f) / back.y);
+		}
+	}
 	const glm::mat4 baseViewMatrix =
-		glm::translate(glm::vec3(0.f, 0.f, distance)) *
+		glm::translate(glm::vec3(0.f, 0.f, camDistance)) *
 		glm::scale(glm::vec3(pie_GetResScalingFactor() / 100.f)) *
 		glm::rotate(UNDEG(player->r.z), glm::vec3(0.f, 0.f, 1.f)) *
 		glm::rotate(UNDEG(player->r.x), glm::vec3(1.f, 0.f, 0.f)) *
@@ -1465,7 +1480,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	std::vector<Cascade> shadowCascades;
 	if (currShadowMode == ShadowMode::Shadow_Mapping)
 	{
-		calculateShadowCascades(player, distance, baseViewMatrix, lightInvDir, numShadowCascades, shadowCascades);
+		calculateShadowCascades(player, camDistance, baseViewMatrix, lightInvDir, numShadowCascades, shadowCascades);
 	}
 
 	// Incorporate all the view transforms into viewMatrix
@@ -1479,7 +1494,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	actualCameraPosition = Vector3i(0, 0, 0);
 
 	/* Set the camera position */
-	actualCameraPosition.z -= static_cast<int>(distance);
+	actualCameraPosition.z -= static_cast<int>(camDistance);
 
 	// Now, scale the world according to what resolution we're running in
 	actualCameraPosition.z /= std::max<int>(static_cast<int>(pie_GetResScalingFactor() / 100.f), 1);
@@ -1638,6 +1653,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
 	modguard::run("modcrystals", [&] { modcrystals::draw(viewMatrix); });   // MOD (10.12.): Kristallhoehlen im Untergrund
 	modguard::run("modrubble", [&] { modrubble::draw(viewMatrix); });   // MOD (10.12.): Abbau-Brocken
+	modguard::run("modceiling", [&] { modceiling::draw(viewMatrix); });   // MOD (10.12.): Felsdecke im Untergrund (nur von unten)
 	modguard::run("modrrglow", [&] { modrrstyle::drawGlows(viewMatrix); });   // MOD (10.12.): farbige Lichtlachen unter den Rock-Raiders-Gebaeuden
 	modguard::run("modbridge", [&] { modbridge::drawMapBridges(viewMatrix); });   // MOD (06.12.): Bruecken auf den Daemmen der Zufallskarten
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
@@ -2132,6 +2148,20 @@ static void emitUndergroundLights(LightingData &lightData)
 				// (10.12. 22:26 "Gibt es da keine bessere Loesung??") farbiges Licht der Rock-Raiders-Gebaeude als echtes Punktlicht: je Kanal
 				// mindestens das warme Grundlicht (max), dadurch faellt keine Farbe weg - ein gruenes Licht toent ein rotes Fahrzeug nur noch,
 				// statt es schwarz zu machen (das feste Hoehlen-Grundlicht aus modweather traegt den Rest)
+				// (10.12. "Minen-Lampenpfosten, um die Tunnel und Basen auszuleuchten"): Minenlampe - warmweisses Licht am Lampenkopf
+				if (modrrstyle::isMineLamp(psStruct->pStructureType))
+				{
+					if (psStruct->status == SS_BUILT && psStruct->visibleForLocalDisplay())
+					{
+						LIGHT lamp;
+						lamp.position = Vector3i(psStruct->pos.x, psStruct->pos.z + 72, psStruct->pos.y);
+						lamp.range = DIST_TILE * 9;
+						lamp.colour = pal_RGBA(78, 70, 56, 255);
+						lamp.intensity = 1.5f;
+						lightData.lights.push_back(lamp);
+					}
+					continue;
+				}
 				PIELIGHT c = warm;
 				unsigned tiles = 8;
 				modrrstyle::ambientLight(psStruct, c, tiles);
@@ -5854,6 +5884,8 @@ static float calculateCameraHeight(float averageTerrainHeight)
 	float n = std::min(1.0f, std::max(0.0f, distance / 600.0f));
 	n = n * n * (3.0f - 2.0f * n);
 	lift = 3.0f + (lift - 3.0f) * n;
+	// MOD (10.12.): unter der Hoehlen-Decke bleibt der Drehpunkt tief (sonst laege er bei mittlerer Zoomstufe schon ueber der Decke)
+	if (modceiling::active()) { lift = std::min(lift, 110.f); }
 	return averageTerrainHeight + lift;
 }
 

@@ -484,7 +484,7 @@ void pie_SetModelFx(PIELIGHT glowColour, int glowAlpha, int glassAlpha, int glas
 	s_modFxGlow = glowColour;
 	s_modFxGlowAlpha = std::clamp(glowAlpha, 0, 255);
 	s_modFxGlassAlpha = std::clamp(glassAlpha, 0, 255);
-	s_modFxCrystal = std::clamp(glassMode, 0, 2);
+	s_modFxCrystal = std::clamp(glassMode, 0, 3);   // (10.12.) 3 = Hoehlen-Decke (fast kein Grundlicht, Teamfarben-Alpha 8/255)
 	s_modFxActive = s_modFxGlowAlpha > 0 || s_modFxGlassAlpha < 255 || s_modFxCrystal != 0;
 }
 
@@ -493,7 +493,7 @@ static PIELIGHT modCrystalTeam(PIELIGHT teamcolour)
 {
 	if (!s_modFxActive || s_modFxCrystal == 0) { return teamcolour; }
 	PIELIGHT c = s_modFxGlow;
-	c.byte.a = s_modFxCrystal == 2 ? 7 : 6;
+	c.byte.a = s_modFxCrystal == 3 ? 8 : (s_modFxCrystal == 2 ? 7 : 6);
 	return c;
 }
 

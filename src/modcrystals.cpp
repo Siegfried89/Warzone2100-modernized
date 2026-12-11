@@ -200,7 +200,7 @@ void place(const WorldMapState &m)
 					bool open = true;
 					const int R2 = 2 * kSplit;
 					for (int oy = -R2; oy <= R2 && open; ++oy) { for (int ox = -R2; ox <= R2 && open; ++ox) { open = !rock(m, tx + ox, ty + oy); } }
-					if (open) { addShroom(SHROOM_GIANT, 64.f * U, 64.f * U, 0.85f + 0.35f * r01(s), true); }
+					if (open) { addShroom(SHROOM_GIANT, 64.f * U, 64.f * U, 0.72f + 0.2f * r01(s), true); }   // (10.12.) bleibt unter der Hoehlen-Decke (modceiling)
 				}
 			}
 			// Wandkristalle: in der Hoehle oft, sonst ab und zu ("ab und zu kristallen in den Waenden"); (10.12. 22:26 "Ausserdem fehlen immer

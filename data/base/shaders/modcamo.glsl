@@ -300,6 +300,11 @@ vec4 modCrystalShade(vec3 N, vec3 L, vec3 V, vec3 p, vec3 tint, float baseAlpha)
 }
 // (06.12.) Klarglas (Teamfarben-Alpha 7/255): das beleuchtete Teil bleibt sichtbar, halb durchsichtig; Glanzkanten (Fresnel) und
 // Glanzpunkte im Farbton. lit = fertige Farbe im Anzeige-Farbraum.
+// MOD (10.12.) Hoehlen-Decke (Teamfarben-Alpha 8/255): fast kein Grund-/Sonnenlicht - hell nur dort, wo Punktlichter sie treffen
+bool modCaveActive(vec4 teamColour)
+{
+	return teamColour.a >= 0.0295 && teamColour.a < 0.0335;
+}
 bool modClearGlassActive(vec4 teamColour)
 {
 	return teamColour.a >= 0.0255 && teamColour.a < 0.0295;
