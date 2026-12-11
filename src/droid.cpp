@@ -62,6 +62,7 @@
 #include "modbuild.h"
 #include "modtempo.h"   // MOD (01.12.): schnelles Gefechts-Tempo
 #include "modwreck.h"
+#include "modburrow.h"
 #include "modparts.h"
 #include "modmorale.h"
 #include "modvariant.h"
@@ -378,6 +379,7 @@ int32_t droidDamage(GameWorld& world, DROID *psDroid, PROJECTILE *psProjectile, 
 	if (psProjectile != nullptr)
 	{
 		damage = modparts::scaleDamage(psDroid, damage);   // MOD: liegt der Rumpf frei (Turm und Laufwerk weg), 50 % mehr Schaden
+		damage = modburrow::scaleDamage(psDroid, damage);  // MOD (11.12.): eingegrabener Grabepanzer nimmt 35 %
 	}
 	const UDWORD modBodyBefore = psDroid->body;
 	relativeDamage = objDamage(psDroid, psProjectile, damage, psDroid->originalBody, weaponClass, weaponSubClass, isDamagePerSecond, minDamage, empRadiusHit);

@@ -24,6 +24,7 @@
 #include "hci.h"
 #include "intdisplay.h"
 #include "intorder.h"
+#include "modburrow.h"
 #include "modcarpet.h"   // MOD (11.12.)
 #include "modrosette.h"   // MOD (26.11.): Mod-Befehle im Befehlsfenster
 #include "uiobjectrefs.h"
@@ -842,6 +843,12 @@ bool intAddOrder(BASE_OBJECT *psObj)
 			    && std::all_of(SelectedDroids.begin(), SelectedDroids.end(), [](const DROID *d) { return modcarpet::supported(d); }))
 			{
 				sButInit.pTip = _("Carpet Bombing: the whole load is released in one run as many small bombs along a long, wide strip");
+			}
+			// MOD (11.12.): Grabepanzer - derselbe Knopf graebt ein, der Minenraeumer-Knopf bohrt den Tunnel
+			if (!SelectedDroids.empty() && std::all_of(SelectedDroids.begin(), SelectedDroids.end(), [](const DROID *d) { return modburrow::isBurrower(d); }))
+			{
+				if (OrderButtons[OrdIndex].Order == DSO_ARTILLERY) { sButInit.pTip = _("Dig in: the tank burrows into the ground on the spot (only the turret stays up) and takes far less damage. Click again or give a move order to dig out"); }
+				if (OrderButtons[OrdIndex].Order == DSO_MINECLEAR) { sButInit.pTip = _("Tunnel: drill straight down into the underground (or up to the surface) and come out at the same spot"); }
 			}
 			sButInit.width = (UWORD)GetImageWidth(IntImages, OrderButtons[OrdIndex].ButImageID[i]);
 			sButInit.height = (UWORD)GetImageHeight(IntImages, OrderButtons[OrdIndex].ButImageID[i]);

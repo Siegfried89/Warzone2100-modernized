@@ -42,6 +42,7 @@
 #include "modicbm.h"
 #include "modrecover.h"
 #include "modsalvage.h"
+#include "modburrow.h"
 #include "modparts.h"
 #include "modrail.h"   // MOD (21.11.): Zuege
 #include "modfuel.h"
@@ -1907,6 +1908,7 @@ SDWORD moveCalcDroidSpeed(DROID *psDroid)
 	CHECK_DROID(psDroid);
 
 	if (modparts::immobile(psDroid)) { return 0; }   // MOD: Laufwerk zerstoert
+	if (modburrow::frozen(psDroid)) { return 0; }    // MOD (11.12.): Grabepanzer graebt sich ein/aus oder ist eingegraben
 
 	// NOTE: This screws up since the transporter is offscreen still (on a mission!), and we are trying to find terrainType of a tile (that is offscreen!)
 	if (psDroid->droidType == DROID_SUPERTRANSPORTER && missionIsOffworld())

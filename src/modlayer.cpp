@@ -47,6 +47,7 @@
 #include <cmath>
 #include <memory>
 #include <string>
+#include "modburrow.h"
 #include "modlayerdig.h"
 #include <unordered_map>
 #include <unordered_set>
@@ -780,6 +781,7 @@ void gameTick()
 {
 	modrrstyle::ensureLampAvailable();   // (10.12.) Minenlampe baubar (Untergrund, nachts auch oben)
 	modtrailer::tick(gameWorld);         // (10.12.) Anhaenger: unter Beschuss abgeschossen (auch ohne Untergrund)
+	modburrow::tick(gameWorld);          // (11.12.) Grabepanzer: eingraben (auch ohne Untergrund), Tunnel nach unten/oben
 	if (!modlayermap::worldsExist()) { return; }
 	modrubble::tick(gameWorld);     // (10.12.) Abbau-Brocken: Radlader raeumen weg
 	modlayerdig::tick(gameWorld);   // Bohrfahrzeuge   // ohne Zusatzkarten gibt es keinen Schacht-Verkehr
@@ -1103,6 +1105,7 @@ void applyLoadedState()
 void resetState()
 {
 	modlayerdig::reset();
+	modburrow::reset();   // (11.12.)
 	s_layerOf.clear();
 	s_cool.clear();
 	s_flyReq.clear();

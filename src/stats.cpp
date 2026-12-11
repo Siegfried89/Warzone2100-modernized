@@ -887,7 +887,8 @@ static void modTrackVariantModels()
 {
 	struct V { const char *id; const char *pie; };
 	static const V vars[] = { { "TrackTrapezLow", "modtrk_tzl_m.pie" }, { "TrackTrapezHigh", "modtrk_tzh_m.pie" },
-	                          { "TrackRhomboid", "modtrk_rho_m.pie" }, { "TrackTapered", "modtrk_tap_m.pie" } };
+	                          { "TrackRhomboid", "modtrk_rho_m.pie" }, { "TrackTapered", "modtrk_tap_m.pie" },
+	                          { "ModBurrowTracks", "modtrk_rho_m.pie" } };   // (11.12.) Grabepanzer: Rhomboid-Ketten, vorn der Bohrkopf (modburrow)
 	auto propIdx = [](const char *id) -> int {
 		for (size_t i = 0; i < asPropulsionStats.size(); ++i) { if (asPropulsionStats[i].id == WzString::fromUtf8(id)) { return static_cast<int>(i); } }
 		return -1;

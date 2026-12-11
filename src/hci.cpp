@@ -59,6 +59,7 @@
 #include "hci.h"
 #include "moddebugmenu.h"
 #include "modguard.h"
+#include "modburrow.h"
 #include "modlayerdig.h"
 #include "modcombot.h"
 #include "modduel.h"
@@ -879,6 +880,7 @@ void interfaceShutDown()
 	modduel::reset();        // MOD (30.11.): Nahkampf-Duelle (wurden nie geleert - Kennungen des naechsten Spiels erbten sie)
 	modcombot::resetState(); // MOD (30.11.): Combot-Teile-Schaden ebenso
 	modlayerdig::reset();    // MOD (30.11.): Bohrer-Ziele
+	modburrow::reset();      // MOD (11.12.): Grabepanzer
 	modgrid::reset();        // MOD
 	intRemoveIntelMapNoAnim(); // always call to ensure overlay screen is destroyed
 

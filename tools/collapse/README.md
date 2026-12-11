@@ -19,6 +19,8 @@ Eigene Inhalte (frei nutzbar, keine Fremdassets). Aufruf ohne Argument schreibt 
   Cybran-Panzermetall, Teamfarbe, rote Lampen, eingebackene Verdeckung (`components/prop/modspider*`, `modtex/page-2988*`, `page-2989*`)
 - `squarejet_gen.py` – quadratische Duesen-Gondeln (UEF-Art) als VTOL-Antrieb; die Engine setzt sie je Rumpf an dessen Seiten
   (`components/prop/modsqjet_m.pie`, `modtex/page-2990*`)
+- `burrow_gen.py` – Bohrkopf des Grabepanzers (gerillter Chrom-Bohrkegel, Hartmetall-Schneiden, Lagerkragen, Hydraulik)
+  (`components/prop/modburrowdrill.pie`, `modtex/page-2991*`)
 - `anim_preview.py` – Schnellansicht fuer Modelle mit mehreren Ebenen und ANIMOBJECT (Bild waehlbar)
 - `cable_sounds.py` – synthetisierte Sci-Fi-Klaenge: Anheben, Anklappen mit Funken, Abspringen (`audio/mod/modcable_*.ogg`)
 

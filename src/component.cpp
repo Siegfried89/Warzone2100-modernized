@@ -70,6 +70,7 @@
 #include "modduel.h"
 #include "modrecoil.h"
 #include "modflail.h"   // MOD (17.11. 20:06): Minenraeumer vor dem Bug
+#include "modburrow.h"
 #include "modparts.h"
 #include "modrecover.h"
 #include "modpick.h"
@@ -1464,6 +1465,7 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 		glm::mat4 hoverMat(1.f);
 		if (!bButton && modrecoil::hover(psDroid, graphicsTime, hoverMat)) { modifiedModelMatrix *= hoverMat; }
 		if (!bButton && modparts::slump(psDroid, hoverMat)) { modifiedModelMatrix *= hoverMat; }   // MOD: Laufwerk zerstoert - Fahrzeug sackt ab
+		if (!bButton && modburrow::sink(psDroid, hoverMat)) { modifiedModelMatrix *= hoverMat; }   // MOD (11.12.): Grabepanzer sinkt in den Boden
 	}
 	// MOD: Rueckstoss-Wackeln - Ketten/Beine und Rumpf (mit Turm und Waffen) schwingen nach jedem Schuss getrennt nach
 	glm::mat4 propMatrix = modifiedModelMatrix;
@@ -1682,6 +1684,11 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 		}
 		// MOD (Wunsch 23.11. 04:23): Fahrzeuge einer Kommandeurs-Gruppe tragen hinten eine Antenne mit blinkender roter Lampe
 		if (!bButton && psShapeBody != nullptr && modcmdantenna::draw(psDroid, psShapeBody, bodyMatrix, viewMatrix, colour, brightness, pieFlag, iPieData, psDroid->heightAboveMap))
+		{
+			didDrawSomething = true;
+		}
+		// MOD (11.12.): Bohrkopf des Grabepanzers vorn am Rumpf
+		if (psShapeBody != nullptr && modburrow::drawDrill(psDroid, bButton, psShapeBody, bodyMatrix, viewMatrix, static_cast<int>(colour), brightness, pieFlag, iPieData, -(psDroid->heightAboveMap)))
 		{
 			didDrawSomething = true;
 		}

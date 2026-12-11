@@ -1418,7 +1418,7 @@ void loadParts()
 		if (ends("-Scav") || ends("-SCAVS") || starts("Baba") || starts("Scav") || starts("scav")
 		    || oneOf({"Helicopter", "WreckBall"})) { p.origin = "Scavengers"; }   // Hubschrauber: Ultimate Scavengers; Abrissbirne am Scav-Bagger
 		else if (oneOf({"MechWalker", "OwnLegs", "AMS-AssaultGun", "AMS-Laser", "CollectiveLaserGunner", "MineFlail", "NukeTEL", "ShieldEmitterMobile",
-		                "ModSpiderWalker", "ModAmphibLegs", "ModSquareJets"}))
+		                "ModSpiderWalker", "ModAmphibLegs", "ModSquareJets", "ModBurrowTracks"}))
 		{
 			p.origin = "Custom";   // eigene Bauten dieses Mods (Mech-Beine des Mechbauprojekts, AMS, Kollektiv-Schuetze, Minenraeumer, Atomrakete, Schild,
 			                       // 11.12.: Spinnenbeine, amphibische Spinnenbeine, Duesen-Gondeln)
