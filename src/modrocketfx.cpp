@@ -80,6 +80,22 @@ float hash01(uint32_t s)
 	return static_cast<float>(s & 0xFFFFFF) / 16777216.f;
 }
 
+/// (Nutzer 11.12. 19:02 "Die Raketen sollen wie die raketenwerfer in supreme commander zuerst langsamer sein, dann an geschwindigkeit
+/// zunehmen"; Gemini: erst traege, dann starker Schub): angezeigter Streckenanteil zum Zeitanteil f - Start mit 1/4 der mittleren
+/// Geschwindigkeit, am Ende 2,5-fach (Abschuss, Einschlagpunkt und Flugzeit bleiben die der Spiellogik)
+float accelOf(float f) { return 0.25f * f + 0.75f * f * f * f; }
+float speedOf(float f) { return 0.25f + 2.25f * f * f; }
+
+/// Anteil der zurueckgelegten Strecke (Spiellogik) einer Rakete, -1 bei zu kurzer Strecke
+float progressOf(const PROJECTILE *p, const Spacetime &st)
+{
+	const float dx = static_cast<float>(p->dst.x - p->src.x), dy = static_cast<float>(p->dst.y - p->src.y);
+	const float dist2 = dx * dx + dy * dy;
+	if (dist2 < 64.f * 64.f) { return -1.f; }
+	const float gx = static_cast<float>(st.pos.x - p->src.x), gy = static_cast<float>(st.pos.y - p->src.y);
+	return std::clamp((gx * dx + gy * dy) / dist2, 0.f, 1.f);
+}
+
 /// Raketenbahn: f = Anteil der Strecke (0..1) -> Lage (Karte x, y, Hoehe)
 glm::vec3 arcAt(const PROJECTILE *p, float f, float peak)
 {
@@ -97,12 +113,21 @@ glm::vec3 arcAt(const PROJECTILE *p, float f, float peak)
 
 Spacetime displaySpacetime(const PROJECTILE *p, const Spacetime &st)
 {
-	if (p == nullptr || !steepRocket(p)) { return st; }
-	const float dx = static_cast<float>(p->dst.x - p->src.x), dy = static_cast<float>(p->dst.y - p->src.y);
-	const float dist = std::sqrt(dx * dx + dy * dy);
-	if (dist < 64.f) { return st; }
-	const float gx = static_cast<float>(st.pos.x - p->src.x), gy = static_cast<float>(st.pos.y - p->src.y);
-	const float f = std::clamp((gx * dx + gy * dy) / (dist * dist), 0.f, 1.f);
+	if (p == nullptr || !isRocket(p->psWStats)) { return st; }
+	const float f0 = progressOf(p, st);
+	if (f0 < 0.f) { return st; }
+	const float f = accelOf(f0);
+	if (!steepRocket(p))
+	{
+		// gerade/gelenkte Bahn: die Strecke ab dem Abschusspunkt wird nach der Beschleunigung gestaucht
+		if (f0 < 1e-3f) { Spacetime out = st; out.pos = p->src; return out; }
+		const float k = f / f0;
+		Spacetime out = st;
+		out.pos = Position(p->src.x + static_cast<int>(static_cast<float>(st.pos.x - p->src.x) * k),
+		                   p->src.y + static_cast<int>(static_cast<float>(st.pos.y - p->src.y) * k),
+		                   p->src.z + static_cast<int>(static_cast<float>(st.pos.z - p->src.z) * k));
+		return out;
+	}
 	const float vz = static_cast<float>(p->vZ);
 	const float peak = std::max(200.f, vz * vz / (2.f * static_cast<float>(ACC_GRAVITY)));
 	const glm::vec3 c = arcAt(p, f, peak);
@@ -114,6 +139,29 @@ Spacetime displaySpacetime(const PROJECTILE *p, const Spacetime &st)
 	out.rot.direction = iAtan2(static_cast<int>(d.x * 64.f), static_cast<int>(d.y * 64.f));
 	out.rot.pitch = iAtan2(static_cast<int>(d.z * 64.f), static_cast<int>(std::sqrt(d.x * d.x + d.y * d.y) * 64.f));
 	return out;
+}
+
+bool drawProjectileModel(const PROJECTILE *p, const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix)
+{
+	// (Nutzer 11.12. 19:02 "Alle Raketen bekommen richtige raketenprojektile statt nur sprites"): eigenes Flugkoerper-Modell
+	// (tools/collapse/rocket_gen.py) statt der flachen Flammen-Bildchen; Duesenstrahl, Licht und Rauch kommen aus draw()
+	if (p == nullptr || !isRocket(p->psWStats)) { return false; }
+	static const iIMDShape *s_body = nullptr;
+	static unsigned s_bodyGen = 0;
+	if (modelCacheStale(s_bodyGen))
+	{
+		const iIMDBaseShape *b = modelGet(WzString::fromUtf8("modrocket_proj.pie"));
+		s_body = b != nullptr ? b->displayModel() : nullptr;
+	}
+	if (s_body == nullptr) { return false; }
+	const WEAPON_STATS *st = p->psWStats;
+	const bool missile = st->weaponSubClass == WSC_MISSILE || st->weaponSubClass == WSC_SLOWMISSILE;
+	const float scale = missile ? 1.15f : 0.8f;
+	// Drall um die Laengsachse (wie die Leitwerke es vorgeben)
+	const float spin = static_cast<float>(graphicsTime % 100000u) * 0.0045f + hash01(p->id) * 6.2831853f;
+	pie_Draw3DShape(s_body, 0, p->player, WZCOL_WHITE, 0, 0, modelMatrix * glm::rotate(spin, glm::vec3(0.f, 0.f, 1.f)) * glm::scale(glm::vec3(scale)),
+	                viewMatrix, 0.f, true);
+	return true;
 }
 
 void emitSmoke(const Vector3i &mapPos, uint32_t time, uint32_t key)
@@ -165,7 +213,10 @@ void draw(const glm::mat4 &viewMatrix)
 		const float yaw = UNDEG(st.rot.direction), pitch = UNDEG(st.rot.pitch);
 		const glm::vec3 fwd(std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch));
 		const float flick = 0.85f + 0.3f * hash01(p->id * 31u + graphicsTime / 30u);
-		const glm::vec3 tail = head - fwd * (34.f * flick);
+		// Flamme waechst mit dem Schub (Gemini: beim Start kurz, bei vollem Schub 3-5-fach)
+		const float f0 = progressOf(p, interpolateObjectSpacetime(p, graphicsTime));
+		const float thrust = f0 < 0.f ? 1.f : std::clamp(0.3f + 0.35f * speedOf(f0), 0.38f, 1.15f);
+		const glm::vec3 tail = head - fwd * (34.f * flick * thrust);
 		const glm::vec3 d = head - tail;
 		const float len = glm::length(d);
 		if (len < 1.f) { continue; }

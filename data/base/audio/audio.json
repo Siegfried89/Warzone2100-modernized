@@ -530,6 +530,8 @@
             { "fileName": "modricochet2.ogg", "loop": false, "range": 2400, "volume": 100 },
             { "fileName": "modricochet3.ogg", "loop": false, "range": 2400, "volume": 100 },
             { "fileName": "modarty_elevate.ogg", "loop": false, "range": 1800, "volume": 95 },
+            { "fileName": "modrocket_launch.ogg", "loop": false, "range": 2200, "volume": 100 },
+            { "fileName": "modmissile_launch.ogg", "loop": false, "range": 2600, "volume": 100 },
             { "fileName": "modsensor_pip.ogg", "loop": false, "range": 1600, "volume": 70 },
             { "fileName": "modbio_spray.ogg", "loop": false, "range": 1800, "volume": 95 },
             { "fileName": "modcable_clamp.ogg", "loop": false, "range": 1600, "volume": 100 },

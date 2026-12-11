@@ -180,6 +180,9 @@ void update()
 			if (!d->visibleForLocalDisplay()) { s_last.erase(d->id); continue; }
 			// nur an der Oberflaeche (Untergrund-Gaenge und Orbit-Plattformen haben keinen weichen Boden)
 			if (modlayer::layerOf(d) != modlayer::SURFACE) { s_last.erase(d->id); continue; }
+			// (12.12.) ein Bohrer unter der Oberflaeche (freies Graben im Fels) hinterlaesst oben keine Spur - sonst schwebten im Tunnel
+			// riesige Kettenabdruecke an der Gelaendeflaeche ueber der Kamera
+			if (static_cast<float>(d->pos.z) < static_cast<float>(map_Height(gameWorld.map, d->pos.x, d->pos.y)) - 20.f) { s_last.erase(d->id); continue; }
 			auto it = s_last.find(d->id);
 			if (it == s_last.end())
 			{
@@ -220,6 +223,13 @@ void update()
 
 void draw3D(const glm::mat4 &viewMatrix)
 {
+	// (12.12.) Kamera unter der Gelaendeflaeche (Bohrer-Tunnel): die Spuren liegen oben auf dem Boden und waeren von unten als
+	// riesige Baender ueber der Kamera zu sehen
+	{
+		const glm::vec3 eye(glm::inverse(viewMatrix)[3]);
+		const int ex = static_cast<int>(eye.x), ey = static_cast<int>(-eye.z);
+		if (worldOnMap(gameWorld.map, ex, ey) && eye.y < static_cast<float>(map_Height(gameWorld.map, ex, ey)) - 4.f) { return; }
+	}
 	// je Art 4 Stuecke = die 4 Viertel der WZ-Kettenkachel (tracks.py)
 	static iIMDBaseShape *pieces[3][4] = {};
 	static bool tried = false, ok = false;

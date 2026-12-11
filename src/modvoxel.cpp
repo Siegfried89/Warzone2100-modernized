@@ -359,8 +359,19 @@ void meshChunk(modlayer::Layer l, const Vol &v, int cx, int cy, int cz, MeshOut 
 						const glm::vec3 nn = glm::cross(B - A, C - A);
 						if (glm::length(nn) < 1e-4f) { return; }
 						if (!visibleTri(ta, tb, tc)) { return; }
-						if (glm::dot(nn, airDir) >= 0.f) { out.tris.push_back({ta, tb, tc}); }
+						const bool fwd = glm::dot(nn, airDir) >= 0.f;
+						if (fwd) { out.tris.push_back({ta, tb, tc}); }
 						else { out.tris.push_back({ta, tc, tb}); }
+						// (12.12. schwarze Spalten im Tunnel): durch Rundung und Versatz der Eckpunkte klappen einzelne Dreiecke um - von der
+						// Luftseite sieht man dann ihre Rueckseite (weggeschnitten, man blickt ins Leere). Weicht die Flaeche stark von der
+						// Richtung zur Luft (Gradient an den Ecken) ab, wird sie zusaetzlich andersherum eingetragen (beidseitig sichtbar).
+						const glm::vec3 gN = out.nrm[static_cast<size_t>(ta)] + out.nrm[static_cast<size_t>(tb)] + out.nrm[static_cast<size_t>(tc)];
+						const glm::vec3 oN = (fwd ? nn : -nn) / glm::length(nn);
+						if (glm::length(gN) > 1e-4f && glm::dot(oN, gN / glm::length(gN)) < 0.25f)
+						{
+							if (fwd) { out.tris.push_back({ta, tc, tb}); }
+							else { out.tris.push_back({ta, tb, tc}); }
+						}
 					};
 					emit(q[0], q[1], q[2]);
 					emit(q[0], q[2], q[3]);

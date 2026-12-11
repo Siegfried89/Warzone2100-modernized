@@ -2311,6 +2311,8 @@ void	renderProjectile(PROJECTILE *psCurr, const glm::mat4 &viewMatrix, const glm
 		glm::rotate(UNDEG(-st.rot.direction), glm::vec3(0.f, 1.f, 0.f)) *
 		glm::rotate(UNDEG(st.rot.pitch), glm::vec3(1.f, 0.f, 0.f));
 
+	if (modrocketfx::drawProjectileModel(psCurr, modelMatrix_base, viewMatrix)) { return; }   // MOD (Nutzer 11.12. 19:02): echte Raketen
+
 #ifdef DEBUG
 	bool anyPartGlowed = false;
 	const iIMDShape *pFirstIMD = pIMD;

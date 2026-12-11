@@ -453,7 +453,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 250
 	},
 	"BabaPitRocketAT": {
@@ -493,7 +493,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 500
 	},
 	"BabaRocket": {
@@ -534,7 +534,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 100
 	},
 	"BabaRocket8": {
@@ -575,7 +575,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 100
 	},
 	"BabaTowerMG": {
@@ -1355,7 +1355,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "MISSILE",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modmissile_launch.ogg",
 		"weight": 120
 	},
 	"Cyb-Wpn-Laser": {
@@ -1662,7 +1662,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "SLOW ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 120
 	},
 	"CyborgRocket02": {
@@ -1702,7 +1702,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "SLOW ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 120
 	},
 	"CyborgRotMG": {
@@ -2802,7 +2802,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "MISSILE",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modmissile_launch.ogg",
 		"weight": 400
 	},
 	"Missile-HvyArt": {
@@ -2846,7 +2846,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ARTILLERY ROUND",
 		"weaponSubClass": "MISSILE",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modmissile_launch.ogg",
 		"weight": 10000
 	},
 	"Missile-HvySAM": {
@@ -2890,7 +2890,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI AIRCRAFT",
 		"weaponSubClass": "MISSILE",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modmissile_launch.ogg",
 		"weight": 600
 	},
 	"Missile-LtSAM": {
@@ -2934,7 +2934,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI AIRCRAFT",
 		"weaponSubClass": "MISSILE",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modmissile_launch.ogg",
 		"weight": 400
 	},
 	"Missile-MdArt": {
@@ -2977,7 +2977,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ARTILLERY ROUND",
 		"weaponSubClass": "MISSILE",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modmissile_launch.ogg",
 		"weight": 1000
 	},
 	"Missile-VTOL-AT": {
@@ -3022,7 +3022,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "MISSILE",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modmissile_launch.ogg",
 		"weight": 750
 	},
 	"Mortar1Mk1": {
@@ -3291,7 +3291,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "MISSILE",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modmissile_launch.ogg",
 		"weight": 120
 	},
 	"NX-CyborgPulseLas": {
@@ -3688,7 +3688,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "BUNKER BUSTER",
 		"weaponSubClass": "SLOW ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 250
 	},
 	"Rocket-HvyA-T": {
@@ -3729,7 +3729,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "SLOW ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 250
 	},
 	"Rocket-IDF": {
@@ -3771,7 +3771,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "SLOW ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 10000
 	},
 	"Rocket-LtA-T": {
@@ -3812,7 +3812,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "SLOW ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 250
 	},
 	"Rocket-MRL": {
@@ -3856,7 +3856,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ARTILLERY ROUND",
 		"weaponSubClass": "ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 250
 	},
 	"Rocket-Pod": {
@@ -3897,7 +3897,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 200
 	},
 	"Rocket-VTOL-BB": {
@@ -3937,7 +3937,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "BUNKER BUSTER",
 		"weaponSubClass": "SLOW ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 750
 	},
 	"Rocket-VTOL-HvyA-T": {
@@ -3980,7 +3980,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "SLOW ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 750
 	},
 	"Rocket-VTOL-LtA-T": {
@@ -4023,7 +4023,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI TANK",
 		"weaponSubClass": "SLOW ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 250
 	},
 	"Rocket-VTOL-Pod": {
@@ -4068,7 +4068,7 @@
 		"weaponClass": "KINETIC",
 		"weaponEffect": "ANTI AIRCRAFT",
 		"weaponSubClass": "ROCKET",
-		"weaponWav": "rocket.ogg",
+		"weaponWav": "modrocket_launch.ogg",
 		"weight": 3000
 	},
 	"SpyTurret01": {
