@@ -271,6 +271,7 @@ void main()
 		}
 	}
 
+	if (modCaveActive(teamcolour)) { light.rgb *= 0.07; }   // MOD (10.12.): Hoehlen-Decke - Grundlicht fast weg, Punktlichter bleiben
 #if WZ_POINT_LIGHT_ENABLED == 1
 	vec2 clipSpaceCoord = gl_FragCoord.xy / vec2(float(viewportWidth), float(viewportHeight));
 	light += iterateOverAllPointLights(clipSpaceCoord, posModelSpace, N, normalize(normal), normalize(halfVec - lightDir), diffuseMap, pointLightSpecularMap);

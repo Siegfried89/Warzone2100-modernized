@@ -26,6 +26,7 @@
 #include "lib/ivis_opengl/pietypes.h"   // PIELIGHT
 
 struct STRUCTURE;
+struct STRUCTURE_STATS;
 struct iIMDShape;
 
 namespace modrrstyle
@@ -36,6 +37,11 @@ const iIMDShape *displayModel(const STRUCTURE *psStructure);
 float displayScale(const STRUCTURE *psStructure, const iIMDShape *rrModel);
 /// farbiges Umgebungslicht des Rock-Raiders-Gebaeudes (Kristalle gruen, Rundumleuchten orange); unveraendert, wenn es keines ist
 void ambientLight(const STRUCTURE *psStructure, PIELIGHT &colour, unsigned &rangeTiles);
-/// farbige Lichtlachen am Boden unter den Rock-Raiders-Gebaeuden (additiv, nach den Gebaeuden im 3D-Bild aufrufen)
+/// (10.12.) Minenlampe (A0ModMineLamp)?
+bool isMineLamp(const STRUCTURE_STATS *st);
+/// (10.12.) Minenlampe fuer alle Spieler baubar machen (jeden Spielschritt, billig)
+void ensureLampAvailable();
+/// farbige Lichtlachen am Boden unter den Rock-Raiders-Gebaeuden (additiv, nach den Gebaeuden im 3D-Bild aufrufen); (10.12.) dazu der
+/// Lichtschein der Minenlampen
 void drawGlows(const glm::mat4 &viewMatrix);
 }

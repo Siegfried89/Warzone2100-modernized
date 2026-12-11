@@ -516,6 +516,34 @@ def habitat():
     return p
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Minenlampe (Nutzer 10.12. 22:26 "Minen-Lampenpfosten, um die Tunnel und Basen auszuleuchten. Sie sollen eher klein sein und zum Rock
+# Raiders Thema passen"): kleiner Pfosten auf gelb-schwarzem Fuss, oben ein gelber Kaefig mit warmweisser Lampe und kurzem Ausleger,
+# 1 x 1 Feld (die Engine gibt ihr ein warmes Punktlicht und einen Lichtschein).
+# ---------------------------------------------------------------------------------------------------------------------------------
+def minelamp():
+    S = 5.0
+    p = k.RRPart('modrr_minelamp', S)
+    k.box(p, 'dgrey', (-13, 0, -13), (13, 5, 13), bevel=1.2, flags=())
+    k.box(p, 'hazard', (-11, 5, -11), (11, 9, 11), bevel=0.5, flags=())
+    k.box(p, 'black', (-6, 9, -6), (6, 13, 6), bevel=0.6, flags=())
+    # Pfosten (grau), auf halber Hoehe gelbe Schelle
+    k.cyl(p, 'lgrey', (0, 13, 0), 2.6, 52.0, sides=12)
+    k.cyl(p, 'yellow', (0, 38, 0), 3.4, 4.0, sides=12)
+    # Kopf: gelbes Gehaeuse, Kaefig aus schwarzen Staeben, Lampe warmweiss (leuchtet)
+    k.box(p, 'yellow', (-6, 64, -6), (6, 68, 6), bevel=0.8, flags=())
+    k.cyl(p, 'lamp_white', (0, 68, 0), 4.2, 9.0, sides=14, r2=3.4)
+    for a in range(4):
+        ang = a * math.pi / 2 + math.pi / 4
+        x, z = math.cos(ang) * 5.2, math.sin(ang) * 5.2
+        k.bar(p, 'black', (x, 67, z), (x, 78, z), 0.7, 6)
+    k.box(p, 'yellow', (-6, 78, -6), (6, 81, 6), bevel=0.8, flags=())
+    # kurzer Ausleger mit roter Warnleuchte
+    k.bar(p, 'dgrey', (0, 56, 0), (0, 56, -10), 1.2, 8)
+    k.light(p, (0, 54, -11.5), 1.6, 'lamp_red', h=2.4)
+    return p
+
+
 BUILDINGS = {
     'hq': (hq, 'page-2930-modrrhq', 'data/base/structs/modrr_hq.pie', 1024),
     'power': (power, 'page-2931-modrrpower', 'data/base/structs/modrr_power.pie', 1024),
@@ -529,6 +557,7 @@ BUILDINGS = {
     'tower': (tower, 'page-2939-modrrtower', 'data/base/structs/modrr_tower.pie', 512),
     'charger': (charger, 'page-2940-modrrcharger', 'data/base/structs/modrr_charger.pie', 512),
     'habitat': (habitat, 'page-2941-modrrhabitat', 'data/base/structs/modrr_habitat.pie', 1024),
+    'minelamp': (minelamp, 'page-2943-modrrminelamp', 'data/base/structs/modrr_minelamp.pie', 256),
 }
 
 

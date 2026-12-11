@@ -31,6 +31,7 @@
 #include "modlayer.h"
 #include "structure.h"
 #include "structuredef.h"
+#include "stats.h"
 
 #include <algorithm>
 #include <array>
@@ -154,9 +155,60 @@ float displayScale(const STRUCTURE *psStructure, const iIMDShape *rrModel)
 	return std::clamp(actual / std::max(1.f, std::round(nominal)), 0.5f, 1.f);
 }
 
+bool isMineLamp(const STRUCTURE_STATS *st)
+{
+	return st != nullptr && st->id == "A0ModMineLamp";
+}
+
+void ensureLampAvailable()
+{
+	static int s_idx = -2;
+	static const STRUCTURE_STATS *s_base = nullptr;
+	if (s_idx == -2 || s_base != asStructureStats)
+	{
+		s_base = asStructureStats;
+		s_idx = -1;
+		for (unsigned i = 0; i < numStructureStats; ++i) { if (asStructureStats[i].id == "A0ModMineLamp") { s_idx = static_cast<int>(i); break; } }
+	}
+	if (s_idx < 0) { return; }
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		if (apStructTypeLists[p] != nullptr && apStructTypeLists[p][s_idx] != AVAILABLE) { apStructTypeLists[p][s_idx] = AVAILABLE; }
+	}
+}
+
 void drawGlows(const glm::mat4 &viewMatrix)
 {
 	if (modlayer::current() != modlayer::UNDERGROUND) { return; }
+	// Minenlampen: warmer Schein am Lampenkopf und eine schwache warme Lichtlache am Boden
+	{
+		static const iIMDBaseShape *s_halo = nullptr, *s_pool = nullptr;
+		static unsigned s_lgen = 0;
+		if (modelCacheStale(s_lgen))
+		{
+			s_halo = modelGet(WzString::fromUtf8("modcrystal_mote.pie"));
+			s_pool = modelGet(WzString::fromUtf8("modrr_glowpool.pie"));
+		}
+		const glm::mat4 bill(glm::transpose(glm::mat3(viewMatrix)));
+		for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+		{
+			for (const STRUCTURE *s : gameWorld.objects.structures[p])
+			{
+				if (s->died || s->status != SS_BUILT || !isMineLamp(s->pStructureType) || s->visibleForLocalDisplay() != UBYTE_MAX) { continue; }
+				const glm::vec3 head(static_cast<float>(s->pos.x), static_cast<float>(s->pos.z) + 72.f, -static_cast<float>(s->pos.y));
+				if (s_halo != nullptr && s_halo->displayModel() != nullptr)
+				{
+					pie_Draw3DShape(s_halo->displayModel(), 0, 0, pal_RGBA(255, 226, 170, 255), pie_ADDITIVE, 200, glm::translate(head) * bill * glm::scale(glm::vec3(0.9f)), viewMatrix, 0.f, true);
+					pie_Draw3DShape(s_halo->displayModel(), 0, 0, pal_RGBA(255, 190, 110, 255), pie_ADDITIVE, 70, glm::translate(head) * bill * glm::scale(glm::vec3(2.6f)), viewMatrix, 0.f, true);
+				}
+				if (s_pool != nullptr && s_pool->displayModel() != nullptr)
+				{
+					const glm::mat4 m = glm::translate(glm::vec3(head.x, static_cast<float>(s->pos.z) + 3.f, head.z)) * glm::scale(glm::vec3(5.0f, 1.f, 5.0f));
+					pie_Draw3DShape(s_pool->displayModel(), 0, 0, pal_RGBA(255, 214, 150, 255), pie_ADDITIVE, 70, m, viewMatrix, 0.f, true);
+				}
+			}
+		}
+	}
 	static const iIMDBaseShape *s_glow = nullptr;
 	static unsigned s_gen = 0;
 	if (modelCacheStale(s_gen)) { s_glow = modelGet(WzString::fromUtf8("modrr_glowpool.pie")); }
