@@ -450,7 +450,9 @@ bool contains(const std::string &s, const char *p) { return s.find(p) != std::st
 bool usableAsPart(const std::string &id, const std::string &cls, const std::string &model)
 {
 	if (id.empty() || startsWith(id, "ZNULL") || startsWith(id, "CompBody") || startsWith(id, "B1") || startsWith(id, "MFT_")) { return false; }
-	if (cls == "Cyborgs" || cls == "Babas_Person") { return false; }
+	// (Nutzer 11.12. 03:54 "Cyborgs auch in die Hull Forge bringen (vielleicht will man einen Cyborg aus der Panzerluke gucken lassen,
+	// oder einfach einen grossen bauen, oder auch Verzierungen am Ruecken anbringen)"): Cyborg-Koerper sind jetzt auch Teile
+	if (cls == "Babas_Person") { return false; }
 	if (model.empty() || model == "mfproxy.pie" || startsWith(model, "exbloke")) { return false; }
 	return true;
 }
@@ -530,6 +532,7 @@ void classify(BodyInfo &b, const std::string &cls, const std::string &model)
 		return;
 	}
 	if (id == "RigBody" || id == "PitbullBody" || id == "MammothBody" || id == "HarvesterBody") { b.source = "C&C 3"; b.sourceRank = 8; b.group = "GDI"; return; }
+	if (cls == "Cyborgs") { b.source = "Cyborgs"; b.sourceRank = 4; b.group = "Cyborgs"; b.groupRank = 0; return; }   // (11.12.) Cyborg-Koerper als Teile
 	if (startsWith(id, "NTWShip") || id == "Body101") { b.source = "Naval"; b.sourceRank = 9; b.group = "Ships"; return; }   // (24.11.) Zerstoerer (morefort) zu den Schiffen
 	if (startsWith(id, "UEF")) { b.source = "Supreme Commander"; b.sourceRank = 10; b.group = "UEF - Air"; b.groupRank = 1; return; }
 	// (Wunsch 27.11. 19:27 "saemtliche 3d Einheiten, Modelle von SupCom in den SupCom-Ordner in der Hull Forge") Kennung "SC_" + SupCom-Code
