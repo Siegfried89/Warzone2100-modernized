@@ -3,6 +3,7 @@
 #include <nlohmann/json.hpp> // Must come before WZ includes
 
 #include "modsave.h"
+#include "modcarpet.h"
 #include "modbiome.h"
 #include "modguard.h"
 #include "modlava.h"
@@ -490,6 +491,7 @@ static void resetSimState()
 	modmines::reset(); modfuel::reset(); modcybpower::reset(); modcable3d::reset(); modai::reset(); modshield::reset(); modmobilefactory::reset(); modairwar::reset();
 	modgdiart::reset(); modarty::reset(); modapc::reset(); modrail::reset(); modroad::reset(); modnuke::reset(); modicbm::reset(); modscfx::reset();
 	modsat::reset(); modbeam::reset(); modarms::reset(); modinvade::reset(); modlava::reset(); modsalvage::reset(); modlayerdig::reset(); modrubble::reset(); modduel::reset();
+	modcarpet::reset();
 	modcombot::resetState(); modMoveClearState();
 }
 

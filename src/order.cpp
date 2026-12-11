@@ -39,6 +39,7 @@
 #include "modfuel.h"
 #include "modicbm.h"
 #include "modarty.h"
+#include "modcarpet.h"   // MOD (11.12.)
 #include "modcybpower.h"
 #include "modauto.h"
 #include "modmines.h"   // MOD: Minenraeumer-Walze
@@ -3758,7 +3759,7 @@ bool secondarySupported(const DROID *psDroid, SECONDARY_ORDER sec)
 		break;
 
 	case DSO_ARTILLERY:   // MOD: nur Bodenfahrzeuge/Laeufer mit normaler Kanone; (06.12.) Cyborgtransporter: Stromkasten absetzen
-		supported = modarty::supported(psDroid) || modcybpower::isCybTransport(psDroid);
+		supported = modarty::supported(psDroid) || modcybpower::isCybTransport(psDroid) || modcarpet::supported(psDroid);   // (11.12.) Teppichbombardement
 		break;
 
 	case DSO_FULLAUTO:   // MOD: bewaffnete Einheiten (keine Transporter); (30.11.) Bohrfahrzeuge: selbstaendig bohren
