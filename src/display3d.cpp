@@ -110,6 +110,9 @@
 #include "message.h"
 #include "component.h"
 #include "warcam.h"
+#include "modpilot.h"   // MOD (11.12.)
+#include "modburrow.h"  // MOD (11.12.)
+#include "modvoxel.h"   // MOD (11.12.)
 #include "order.h"
 #include "scores.h"
 #include "multiplay.h"
@@ -742,6 +745,8 @@ float interpolateAngleDegrees(int a, int b, float t)
 	return a + d * t;
 }
 
+int modAnimWrapBlock = 0;
+
 // Berechnet die Animationsmatrix einer einzelnen Ebene; false = Ebene in diesem Bild ausgeblendet
 static bool levelAnimMatrix(const iIMDShape *lvl, UDWORD timeAnimationStarted, glm::mat4 &modelMatrix)
 {
@@ -768,7 +773,11 @@ static bool levelAnimMatrix(const iIMDShape *lvl, UDWORD timeAnimationStarted, g
 	if (lvl->interpolate == 1)
 	{
 		const float frameFraction = static_cast<float>(fmod(elapsed / (float)lvl->objanimtime, lvl->objanimframes) - frame);
-		const int nextFrame = (frame + 1) % lvl->objanimframes;
+		int nextFrame = (frame + 1) % lvl->objanimframes;
+		if (modAnimWrapBlock > 0 && lvl->objanimframes % modAnimWrapBlock == 0)   // MOD (11.12.): Gang-Zyklus bleibt in seiner Stufe
+		{
+			nextFrame = (frame / modAnimWrapBlock) * modAnimWrapBlock + (frame % modAnimWrapBlock + 1) % modAnimWrapBlock;
+		}
 		const ANIMFRAME &nextState = lvl->objanimdata.at(nextFrame);
 
 		modelMatrix *=
@@ -1467,9 +1476,29 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 
 	/* ---------------------------------------------------------------- */
 
+	// MOD (Nutzer 11.12. 19:02 "mit WASD 3rd Person selbst durch den Boden graben"): graebt die gesteuerte Einheit frei, sitzt die Kamera
+	// hinter ihr in der Roehre (Drehpunkt, Richtung und Abstand vom Grabepanzer; die eingestellte Kamera bleibt fuer danach)
+	iView tunnelView;
+	bool tunnelCam = false;
+	if (modpilot::active())
+	{
+		float d = 0.f;
+		int yaw = 0, pitch = 0;
+		Vector3i piv;
+		if (modburrow::tunnelCamera(getTrackingDroid(), piv, yaw, pitch, d))
+		{
+			tunnelView = *player;
+			tunnelView.p = piv;
+			tunnelView.r = Vector3i(pitch, yaw, 0);
+			player = &tunnelView;
+			tunnelCam = true;
+		}
+	}
 	// MOD (Nutzer 10.12. 22:26 Hoehlen-Decke "die Decke Kollision mit der Kamera haben lassen"): bei flacher Kamera bleibt das Auge im
 	// Untergrund unter der Decke - die wirksame Entfernung wird gekuerzt (die eingestellte Zoomstufe bleibt)
 	float camDistance = distance;
+	if (tunnelCam) { camDistance = 190.f * (pie_GetResScalingFactor() / 100.f); }
+	else
 	{
 		const glm::mat4 rot = glm::rotate(UNDEG(player->r.z), glm::vec3(0.f, 0.f, 1.f)) * glm::rotate(UNDEG(player->r.x), glm::vec3(1.f, 0.f, 0.f))
 		                      * glm::rotate(UNDEG(player->r.y), glm::vec3(0.f, 1.f, 0.f));
@@ -1663,6 +1692,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayStaticObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented
 	displayFeatures(viewMatrix, perspectiveViewMatrix);
 	displayOrbitAsteroids(viewMatrix);   // MOD: echte MF-Asteroiden unter den Orbit-Inseln
+	modguard::run("modvoxel", [&] { modvoxel::draw(viewMatrix); });   // MOD (11.12.): Blockvolumen (gegrabene Gaenge)
 	if (modspacemap::active()) { modguard::run("modspacemap", [&] { modspacemap::drawGrates(viewMatrix); }); }   // MOD (02.12.): Gitter-Stege im Weltraum
 	displayCraters(viewMatrix);          // MOD (04.12.): Mars-Krater als Bodenbild (modcraterdecal) und Schuetzenloecher
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom

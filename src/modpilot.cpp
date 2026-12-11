@@ -11,6 +11,7 @@
 #include "droid.h"
 #include "game_world.h"
 #include "map.h"
+#include "modburrow.h"
 #include "modlayer.h"
 #include "objmem.h"
 #include "order.h"
@@ -20,6 +21,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace modpilot
 {
@@ -32,6 +34,14 @@ unsigned s_lastFrame = 0;
 bool s_moving = false;
 bool s_active = false;
 bool s_hinted = false;
+bool s_digHinted = false;
+std::map<uint32_t, int> s_alt;   // (11.12.) eigene Flughoehe je Einheit
+constexpr int ALT_MIN = -200, ALT_MAX = 2600, ALT_RATE = 420;   // Welt-Einheiten, je Sekunde
+bool flies(const DROID *d)
+{
+	const PROPULSION_STATS *ps = d->getPropulsionStats();
+	return d->isVtol() || (ps != nullptr && (ps->spaceDrive || ps->alwaysFlying || ps->propulsionType == PROPULSION_TYPE_LIFT));
+}
 
 DROID *pilotDroid()
 {
@@ -91,6 +101,20 @@ bool active()
 	return s_active;
 }
 
+int flightOffset(const DROID *d)
+{
+	if (d == nullptr || s_alt.empty()) { return 0; }
+	const auto it = s_alt.find(d->id);
+	return it != s_alt.end() ? it->second : 0;
+}
+
+void reset()
+{
+	s_alt.clear();
+	s_active = false;
+	s_droid = 0;
+}
+
 void frame()
 {
 	DROID *d = pilotDroid();
@@ -99,6 +123,12 @@ void frame()
 	s_lastFrame = now;
 	if (d == nullptr)
 	{
+		// (11.12.) Grabepanzer: Eingaben sofort beenden (sonst wirkten sie noch bis zu 3 s)
+		if (s_active && s_droid != 0)
+		{
+			BASE_OBJECT *old = getBaseObjFromId(s_droid);
+			if (old != nullptr && old->type == OBJ_DROID) { modburrow::pilotInput(static_cast<DROID *>(old), 0.f, 0.f, 0.f); }
+		}
 		s_active = false;
 		s_droid = 0;
 		s_moving = false;
@@ -113,11 +143,30 @@ void frame()
 		if (!s_hinted)
 		{
 			s_hinted = true;
-			addConsoleMessage(_("Pilot mode: W thrust, S brake, A/D turn, Ctrl fire at the target ahead - Space ends the follow camera"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+			addConsoleMessage(_("Pilot mode: W thrust, S brake, A/D turn, Q/E down/up, Ctrl fire at the target ahead - Space ends the follow camera"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
 		}
 	}
 	const bool w = keyDown(KEY_W), s = keyDown(KEY_S), a = keyDown(KEY_A), dd = keyDown(KEY_D);
 	const bool fire = keyDown(KEY_LCTRL) || keyDown(KEY_RCTRL);
+	const bool qDown = keyDown(KEY_Q), eUp = keyDown(KEY_E);
+	// (Nutzer 11.12. 19:02) Grabepanzer: Q neigt den Bohrer hinab (an der Oberflaeche beginnt das freie Graben), E hinauf; im Fels
+	// steuern alle Tasten den Bohrer direkt (keine Fahrbefehle)
+	if (modburrow::isBurrower(d))
+	{
+		modburrow::pilotInput(d, w ? 1.f : (s ? -1.f : 0.f), a ? 1.f : (dd ? -1.f : 0.f), qDown ? -1.f : (eUp ? 1.f : 0.f));
+		if (!s_digHinted)
+		{
+			s_digHinted = true;
+			addConsoleMessage(_("Burrowing tank: Q tilts the drill down and digs into the ground, E up - W/S/A/D drive through the rock"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+		}
+		if (modburrow::digging3d(d)) { s_moving = false; return; }
+	}
+	// (Nutzer 11.12. 19:02) Flieger/Raumschiffe: Q/E hinab/hinauf - frei in der Hoehe
+	if ((qDown || eUp) && flies(d))
+	{
+		int &alt = s_alt[d->id];
+		alt = std::clamp(alt + static_cast<int>(std::lround((eUp ? 1.f : -1.f) * static_cast<float>(ALT_RATE) * dt)), ALT_MIN, ALT_MAX);
+	}
 	// drehen: Flieger schneller als Bodeneinheiten
 	const float turnRate = (d->isVtol() || d->getPropulsionStats()->spaceDrive || d->getPropulsionStats()->alwaysFlying) ? 2.0f : 1.3f;
 	// WZ-Richtung waechst gegen den Uhrzeigersinn (von oben, Norden oben) = nach links aus Sicht der Einheit

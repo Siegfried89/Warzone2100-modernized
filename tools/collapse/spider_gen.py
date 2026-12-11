@@ -365,7 +365,9 @@ class Writer:
         anims['swim'] = [[(np.eye(3), drop)]] + [[(R, o + drop)] for (R, o) in seg_frames(spec, pose(spec, swim=True))]
         total = 0
         for kind, fname in self.out.items():
-            o = ['PIE 3', 'TYPE %d' % (10200 if tc else 200), 'INTERPOLATE 0', 'TEXTURE 0 %s.png 0 0' % page, 'NORMALMAP 0 %s_nm.png' % page,
+            # (11.12.) Gang weich zwischen den Bildern (die Engine bleibt am Zyklusende in der Gangstufe, display3d modAnimWrapBlock)
+            o = ['PIE 3', 'TYPE %d' % (10200 if tc else 200), 'INTERPOLATE %d' % (1 if kind == 'run' else 0), 'TEXTURE 0 %s.png 0 0' % page,
+                 'NORMALMAP 0 %s_nm.png' % page,
                  'SPECULARMAP 0 %s_spec.png' % page]
             if kind == 'std' and 'run' in self.out:
                 o.append('EVENT 1 %s' % self.out['run'])

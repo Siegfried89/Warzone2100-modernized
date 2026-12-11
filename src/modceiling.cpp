@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD (10.12.): Felsdecke im Untergrund - siehe modceiling.h
 #include "modceiling.h"
+#include "modvoxel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -64,7 +65,8 @@ unsigned s_gen = 0;
 
 bool open(const WorldMapState &m, int x, int y)
 {
-	return x >= 0 && y >= 0 && x < m.width && y < m.height && mapTile(m, x, y)->height <= ROCK_HEIGHT;
+	// (11.12.) durchbrochene Deckenfelder (Grabepanzer von oben, modvoxel) bleiben offen
+	return x >= 0 && y >= 0 && x < m.width && y < m.height && mapTile(m, x, y)->height <= ROCK_HEIGHT && !modvoxel::ceilingHole(x, y);
 }
 
 /// Pruefsumme eines Abschnitts (offen/Fels je Feld; aendert sich beim Bohren)

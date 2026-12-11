@@ -686,7 +686,7 @@ bool modDroidPropulsionSpan(const DROID *psDroid, float &leftCenter, float &left
 // Hoechstgeschwindigkeit (geglaettet, mit Schaltschwelle); die Phase laeuft mit dem Weg der Einheit durch die Schrittlaenge der Stufe.
 namespace
 {
-struct ModGait { int32_t x = 0, y = 0; double phase = 0.0; float spd = 0.f; float blend = 0.f; int level = 0; uint32_t seen = 0; uint32_t moved = 0; };
+struct ModGait { int32_t x = 0, y = 0; double phase = 0.0; float spd = 0.f; float blend = 0.f; int level = 0; uint32_t seen = 0; uint32_t moved = 0; double acc = 0.0; };
 std::unordered_map<uint32_t, ModGait> s_modGait;
 uint32_t s_modGaitPrune = 0;
 }
@@ -754,7 +754,11 @@ static void modGaitUpdate(const DROID *psDroid, const ModGaitP &gp)
 			g.level = 0;
 		}
 		g.phase = std::fmod(g.phase + step / std::max(1.0, modGaitStrideOf(gp, g.level)), 1.0);
-		if (step > 0.5) { g.moved = graphicsTime; }
+		// (Nutzer 11.12. 19:02 "Im Spiel sieht sie SEHR stockend aus"): "faehrt" nach der aufsummierten Strecke - vorher zaehlte nur ein
+		// Schritt ueber 0,5 je Bild. Bei hoher Bildrate (z. B. 144 Bilder/s) legt ein langsamer Mech je Bild weniger zurueck: er galt immer
+		// wieder als stehend und sprang zwischen Stand-Modell und Laufzyklus hin und her
+		g.acc += step;
+		if (g.acc >= 1.0) { g.moved = graphicsTime; g.acc = 0.0; }
 	}
 	g.x = ipos.x; g.y = ipos.y; g.seen = graphicsTime;
 }
@@ -775,9 +779,13 @@ static UDWORD modGaitAnimStartP(const DROID *psDroid, const ModGaitP &gp, const 
 	const int perLevel = animShape->objanimframes / levels;
 	if (perLevel <= 0) { return fallback; }
 	const int level = std::clamp(g.level, 0, levels - 1);
-	const int frame = std::clamp(static_cast<int>(g.phase * perLevel), 0, perLevel - 1);
+	// (11.12.) Zwischenstellung zwischen zwei Bildern (Skelett-Animationen mit INTERPOLATE blenden weich; Blaetter-Animationen zeigen
+	// ohnehin ein ganzes Bild) - vorher stand der Bruchteil fest auf der Mitte, die Beine sprangen von Bild zu Bild
+	const double fpos = std::clamp(g.phase, 0.0, 0.999999) * perLevel;
+	const int frame = std::clamp(static_cast<int>(fpos), 0, perLevel - 1);
+	const int frac = std::clamp(static_cast<int>((fpos - frame) * animShape->objanimtime), 0, static_cast<int>(animShape->objanimtime) - 1);
 	const int idx = level * perLevel + frame;
-	return graphicsTime - static_cast<UDWORD>(idx * animShape->objanimtime + animShape->objanimtime / 2);
+	return graphicsTime - static_cast<UDWORD>(idx * animShape->objanimtime + frac);
 }
 static UDWORD modGaitAnimStart(const DROID *psDroid, const iIMDShape *animShape, UDWORD fallback)
 {
@@ -1574,6 +1582,11 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 			const iIMDShape *vis = modVisibleFlipLevel(legShape, legStart);
 			if (vis != nullptr && !vis->connectors.empty()) { hip = vis->connectors[0]; }
 		}
+		// (11.12.) Gang-Zyklus: weich zwischen den Bildern, am Ende des Zyklus zurueck zu seinem Anfang (nicht in die naechste Gangstufe)
+		modAnimWrapBlock = (legShape != legs && legShape->objanimframes > 0) ? legShape->objanimframes / std::max(1, gp.blends) : 0;
+		// (11.12.) Gang-Bloecke: die Zwischenstellung bleibt in der eigenen Stufe (Gehen/Rennen)
+		const int gaitBlocks = std::max(1, gp.blends);
+		modAnimWrapBlock = (legShape != legs && legShape->objanimframes > 0 && legShape->objanimframes % gaitBlocks == 0) ? legShape->objanimframes / gaitBlocks : 0;
 		for (const iIMDShape *lv = legShape; lv != nullptr; lv = lv->next.get())
 		{
 			if (drawShape(lv, legStart, colour, brightness, pieFlag, iPieData, propMatrix, viewMatrix, -(psDroid->heightAboveMap)))
@@ -1582,6 +1595,8 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 			}
 			if (lv->next && lv->next->objanimframes > 0) { break; }   // Blaetter-Animation: drawShape hat alle Ebenen gezeichnet
 		}
+		modAnimWrapBlock = 0;
+		modAnimWrapBlock = 0;
 		modifiedModelMatrix *= glm::translate(glm::vec3(static_cast<float>(hip.x), static_cast<float>(hip.z), static_cast<float>(hip.y)));
 		if (!bButton)
 		{

@@ -43,6 +43,7 @@
 #include "modrecover.h"
 #include "modsalvage.h"
 #include "modburrow.h"
+#include "modpilot.h"   // MOD (11.12.): eigene Flughoehe
 #include "modparts.h"
 #include "modrail.h"   // MOD (21.11.): Zuege
 #include "modfuel.h"
@@ -2531,6 +2532,13 @@ static void moveAdjustVtolHeight(DROID *psDroid, int32_t iMapHeight)
 		iLevelHeight = 140;
 		iMaxHeight   = 215;
 	}
+	else if (const int off = modpilot::flightOffset(psDroid))
+	{
+		// MOD (Nutzer 11.12. 19:02 "Komplett frei im 3 Dimensionalen Raum"): eigene Flughoehe aus dem Pilot-Modus (Q/E)
+		iMinHeight   = std::max(40, iMinHeight + off);
+		iLevelHeight = std::max(60, iLevelHeight + off);
+		iMaxHeight   = std::max(90, iMaxHeight + off);
+	}
 
 	if (psDroid->pos.z >= (iMapHeight + iMaxHeight))
 	{
@@ -3088,6 +3096,10 @@ void moveUpdateDroid(DROID *psDroid)
 	{
 		modrail::updateTrain(psDroid);   // MOD (21.11.): Zug faehrt entlang der Schienen (Lok bewegt den ganzen Zug)
 		return;
+	}
+	if (modburrow::tunnelDrive(psDroid))
+	{
+		return;   // MOD (11.12.): Grabepanzer graebt frei durchs Blockvolumen (Lage setzt modburrow)
 	}
 
 	// Run the blocked watchdog before this update's movement as well as after it, so a block whose time

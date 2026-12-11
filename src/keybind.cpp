@@ -1053,6 +1053,7 @@ void cameraRotate(int deltaYaw, int deltaPitch)
 /* Spins the world round left */
 void	kf_RotateLeft()
 {
+	if (modpilot::active()) { return; }   // MOD (11.12.): im Pilot-Modus sind Q/E hinab/hinauf
 	int rotAmount = static_cast<int>(realTimeAdjustedIncrement(MAP_SPIN_RATE));
 
 	cameraRotate(rotAmount, 0);
@@ -1062,6 +1063,7 @@ void	kf_RotateLeft()
 /* Spins the world right */
 void	kf_RotateRight()
 {
+	if (modpilot::active()) { return; }   // MOD (11.12.): im Pilot-Modus sind Q/E hinab/hinauf
 	int rotAmount = static_cast<int>(realTimeAdjustedIncrement(MAP_SPIN_RATE));
 
 	cameraRotate(-rotAmount, 0);

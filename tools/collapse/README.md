@@ -10,6 +10,8 @@ Eigene Inhalte (frei nutzbar, keine Fremdassets). Aufruf ohne Argument schreibt 
   (Strahlen gegen Modell + Fahrzeugdach), Farb-/Normalen-/Glanz-/TC-/Leuchtkarte 2048x2048 (`modtex/page-2924-*`), ~8 Minuten
 - `concrete_gen.py` – Betonboden unter Gebaeuden: 47 Kacheln (voller Beton + 46 Randformen) 256x256 mit Plattenfugen, Zuschlag,
   Haarrissen, Oelflecken, weichem Rand, Normalen- und Glanzkarte (`modtex/concrete/`), ersetzt die alten 128er aus dem Paket
+- `voxrock_gen.py` – Felstextur des Blockvolumens (`modtex/page-2993-voxrock*`, gegrabene Tunnel; das Bild liegt 2 x 2-mal in der Seite, der
+  Modell-Shader traegt es aus drei Richtungen nach der Weltlage auf)
 - `planets_aaa_gen.py` + `planetgen.c` – Planeten im Weltraum (`modtex/space-*`): Gasriesen als Stroemungs-Simulation (Jets, Wirbel wie der
   Grosse Rote Fleck, Wirbelrauschen; Rueckwaerts-Karte statt Farbverschiebung -> scharfe Filamente), Saturn mit Polsechseck, Mars/Mond
   mit Hoehenfeld im Alpha (Krater nach Potenzgesetz, Vulkane, Grabenbruch, Maria, Strahlenkrater), Sonne mit Granulation, Ringe mit
