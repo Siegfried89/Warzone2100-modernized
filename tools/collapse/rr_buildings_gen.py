@@ -544,6 +544,36 @@ def minelamp():
     return p
 
 
+# ---------------------------------------------------------------------------------------------------------------------------------
+# Kristall-Schildgenerator (Nutzer 10.12. 22:26 "Supreme Commander Kuppelschild: eine leuchtend gruene Variante hinzufuegen (ist powered
+# durch die gruenen Kristalle)"): dunkler achteckiger Sockel mit Warnstreifen, vier gruene Kristallsaeulen im Ring, in der Mitte ein hoher
+# Kristall in einem tuerkisen Fuehrungsring (Kuppel-Sender), Kabelkaesten. 2 x 2 Felder.
+# ---------------------------------------------------------------------------------------------------------------------------------
+def shieldcrystal():
+    S = 10.0
+    p = k.RRPart('modrr_shieldcrystal', S)
+    base_plate(p, 112, 112)
+    k.box(p, 'dgrey', (-92, 6, -92), (92, 14, 92), bevel=2.0)
+    k.box(p, 'hazard', (-88, 14, -88), (88, 18, 88), bevel=0.6, flags=())
+    k.box(p, 'black', (-60, 18, -60), (60, 30, 60), bevel=1.5)
+    for i in range(4):
+        a = i * math.pi / 2 + math.pi / 4
+        x, z = math.cos(a) * 62, math.sin(a) * 62
+        k.cyl(p, 'dgrey', (x, 18, z), 12.0, 8.0, sides=10)
+        k.crystal(p, 'crystal', (x, 26, z), 9.0, 48.0, tilt=0.12, yaw=a)
+        k.box(p, 'teal', (x * 0.55 - 6, 30, z * 0.55 - 6), (x * 0.55 + 6, 42, z * 0.55 + 6), bevel=1.0)
+    # Mitte: hoher Kristall in einem Fuehrungsring
+    k.cyl(p, 'lgrey', (0, 30, 0), 22.0, 10.0, sides=16)
+    k.crystal(p, 'crystal', (0, 40, 0), 13.0, 92.0, tilt=0.0, yaw=0.3)
+    k.cyl(p, 'teal', (0, 82, 0), 26.0, 6.0, sides=20, r2=26.0)
+    k.cyl(p, 'black', (0, 82, 0), 20.0, 6.2, sides=20)
+    for i in range(3):
+        a = i * 2 * math.pi / 3
+        k.bar(p, 'lgrey', (math.cos(a) * 22, 30, math.sin(a) * 22), (math.cos(a) * 23, 82, math.sin(a) * 23), 2.0, 8)
+    corner_lights(p, 92, 92, 18, 8, 'glass', 3.0)
+    return p
+
+
 BUILDINGS = {
     'hq': (hq, 'page-2930-modrrhq', 'data/base/structs/modrr_hq.pie', 1024),
     'power': (power, 'page-2931-modrrpower', 'data/base/structs/modrr_power.pie', 1024),
@@ -558,6 +588,7 @@ BUILDINGS = {
     'charger': (charger, 'page-2940-modrrcharger', 'data/base/structs/modrr_charger.pie', 512),
     'habitat': (habitat, 'page-2941-modrrhabitat', 'data/base/structs/modrr_habitat.pie', 1024),
     'minelamp': (minelamp, 'page-2943-modrrminelamp', 'data/base/structs/modrr_minelamp.pie', 256),
+    'shieldcrystal': (shieldcrystal, 'page-2944-modrrshieldcrystal', 'data/base/structs/modrr_shieldcrystal.pie', 1024),
 }
 
 

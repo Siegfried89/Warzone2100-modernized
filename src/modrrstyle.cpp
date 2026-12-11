@@ -35,6 +35,8 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
+#include <unordered_map>
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
@@ -237,4 +239,46 @@ void drawGlows(const glm::mat4 &viewMatrix)
 		}
 	}
 }
+}
+
+// (Nutzer 10.12. 22:26 "Bitte um eine Bezeichnung der neuen Untergrund-Minengebaeude"): im Untergrund der Rock-Raiders-Name des Aussehens,
+// dahinter in Klammern der gewohnte Name (Werte und Rolle bleiben die des Gebaeudes)
+const char *modLocalizedStatsName(const BASE_STATS *psStats)
+{
+	if (psStats == nullptr || psStats->name.isEmpty()) { return ""; }
+	const char *base = gettext(psStats->name.toUtf8().c_str());
+	const STRUCTURE_STATS *st = castStructureStats(psStats);
+	if (st == nullptr || modlayer::current() != modlayer::UNDERGROUND || modlayer::isShaftStats(st)) { return base; }
+	const char *rr = nullptr;
+	if (modrrstyle::isMineLamp(st)) { return base; }
+	if (modlava::isUraniumStore(st)) { rr = std::max(st->baseWidth, st->baseBreadth) <= 1 ? "Kristall-Ladestation" : "Wohncontainer"; }
+	else
+	{
+		switch (st->type)
+		{
+		case REF_HQ: rr = "Werkzeuglager"; break;
+		case REF_POWER_GEN: rr = "Kristall-Kraftwerk"; break;
+		case REF_RESEARCH: rr = "Ausbau-Station"; break;
+		case REF_FACTORY: rr = "Fahrzeug-Werkstatt"; break;
+		case REF_CYBORG_FACTORY: rr = "Teleport-Plattform"; break;
+		case REF_VTOL_FACTORY: rr = "Landeplattform"; break;
+		case REF_COMMAND_CONTROL: rr = "Funkstation"; break;
+		case REF_REPAIR_FACILITY: rr = "Versorgungsstation"; break;
+		case REF_REARM_PAD: rr = "Auftankplatz"; break;
+		case REF_RESOURCE_EXTRACTOR: rr = "Kristall-Foerderturm"; break;
+		case REF_DEFENSE:
+		{
+			const WzString &id = st->id;
+			if (st->baseWidth == 1 && st->baseBreadth == 1 && id.contains("Tower") && !id.contains("WallTower") && !id.contains("Cooling") && !id.contains("LookOut")) { rr = "Gitter-Wachturm"; }
+			break;
+		}
+		default: break;
+		}
+	}
+	if (rr == nullptr) { return base; }
+	static std::unordered_map<const BASE_STATS *, std::string> s_names;
+	std::string &out = s_names[psStats];
+	const std::string want = std::string(rr) + " (" + base + ")";
+	if (out != want) { out = want; }
+	return out.c_str();
 }

@@ -91,6 +91,7 @@ struct Hit
 	uint32_t t;                 // Anzeigezeit
 	uint32_t shieldId;
 	float size;
+	bool green = false;         // (10.12.) Kristall-Schild
 };
 
 std::map<uint32_t, State> s_state;          // nach Bau-ID geordnet (gleiche Reihenfolge auf allen Rechnern)
@@ -158,6 +159,13 @@ void forEachSource(F &&f)
 }
 
 int64_t dropOf(const Params &P) { return int64_t(P.radius) * P.drop / 1000; }
+
+/// (10.12.) Kristall-Schildgenerator: gruene Kuppel
+bool isGreen(const BASE_OBJECT *o)
+{
+	return o != nullptr && o->type == OBJ_STRUCTURE && static_cast<const STRUCTURE *>(o)->pStructureType != nullptr
+	       && static_cast<const STRUCTURE *>(o)->pStructureType->id.contains("Crystal");
+}
 
 int track(int &cache, const char *name)
 {
@@ -310,8 +318,34 @@ inline float fractf(double x) { return static_cast<float>(x - std::floor(x)); }
 
 } // namespace
 
+/// (10.12.) Kristall-Schildgenerator baubar, sobald der Schildgenerator erforscht ist (je Spieler)
+static void unlockCrystalShield()
+{
+	static int s_gen = -2, s_cry = -2;
+	static const STRUCTURE_STATS *s_base = nullptr;
+	if (s_base != asStructureStats || s_gen == -2)
+	{
+		s_base = asStructureStats;
+		s_gen = s_cry = -1;
+		for (unsigned i = 0; i < numStructureStats; ++i)
+		{
+			if (asStructureStats[i].id == "A0ShieldGen") { s_gen = static_cast<int>(i); }
+			if (asStructureStats[i].id == "A0ShieldGenCrystal") { s_cry = static_cast<int>(i); }
+		}
+	}
+	if (s_gen < 0 || s_cry < 0) { return; }
+	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+	{
+		if (apStructTypeLists[p] != nullptr && apStructTypeLists[p][s_gen] == AVAILABLE && apStructTypeLists[p][s_cry] != AVAILABLE)
+		{
+			apStructTypeLists[p][s_cry] = AVAILABLE;
+		}
+	}
+}
+
 void tick()
 {
+	unlockCrystalShield();
 	s_active.clear();
 	const uint32_t dt = deltaGameTime;
 	// Zustand fuer jede Schildquelle (fertiges Schild-Bauwerk, Fahrzeug mit Schild-Systemturm); verschwundene werden unten entfernt
@@ -448,6 +482,7 @@ bool tryAbsorb(PROJECTILE *proj)
 		h.t = graphicsTime;
 		h.shieldId = best->s->id;
 		h.size = std::clamp(18.f + static_cast<float>(dmg) * 0.35f, 18.f, 90.f);
+		h.green = isGreen(best->s);
 		if (s_hits.size() > 96) { s_hits.erase(s_hits.begin()); }
 		s_hits.push_back(h);
 	}
@@ -512,7 +547,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 			const PIELIGHT team = pal_GetTeamColour(getPlayerColour(s->player));
 			// Kuppelfarbe: helles Blau mit etwas Spielerfarbe
 			const int cr = std::clamp(70 + team.byte.r / 4, 0, 255), cg = std::clamp(150 + team.byte.g / 6, 0, 255), cb = 255;
-			const PIELIGHT tint = pal_RGBA(static_cast<UBYTE>(cr), static_cast<UBYTE>(cg), static_cast<UBYTE>(cb), 255);
+			const PIELIGHT tint = isGreen(s) ? pal_RGBA(90, 255, 120, 255) : pal_RGBA(static_cast<UBYTE>(cr), static_cast<UBYTE>(cg), static_cast<UBYTE>(cb), 255);
 			// Helligkeit: schwach im Ruhezustand, heller bei Treffern, flackert bei wenig Punkten
 			const float sinceHit = now - static_cast<float>(S.lastHit);
 			const float hitBoost = S.lastHit != 0 && sinceHit < 450.f ? (1.f - sinceHit / 450.f) : 0.f;
@@ -635,6 +670,7 @@ void drawDomes(const glm::mat4 &perspectiveMatrix, const glm::mat4 &viewMatrix)
 			cb.ModelViewMatrix = mv;
 			const float frac = std::clamp(static_cast<float>(S.hp) / static_cast<float>(std::max(1, P.hp)), 0.f, 1.f);
 			cb.params = glm::vec4(pulseSlow, pulseFast, frac, 0.f);
+			cb.params2.z = isGreen(s) ? 1.f : 0.f;
 			if (!bound)
 			{
 				gfx_api::ModShieldDomePSO::get().bind();
@@ -673,7 +709,7 @@ void drawDomes(const glm::mat4 &perspectiveMatrix, const glm::mat4 &viewMatrix)
 		cb.shiftA = glm::vec4(-0.003f * ti, -0.15f + (-0.1f + 0.015f * ti / 2.f) * ti, 0.f, 0.f);
 		cb.shiftB = glm::vec4(0.f);
 		cb.params = glm::vec4(0.f, 0.f, 1.f, 1.f);
-		cb.params2 = glm::vec4(std::clamp(1.f - (ti - 2.f) * 0.2f, 0.f, 1.f), linear ? 1.f : 0.f, 0.f, 0.f);
+		cb.params2 = glm::vec4(std::clamp(1.f - (ti - 2.f) * 0.2f, 0.f, 1.f), linear ? 1.f : 0.f, h.green ? 1.f : 0.f, 0.f);
 		if (!bound)
 		{
 			gfx_api::ModShieldImpactPSO::get().bind();

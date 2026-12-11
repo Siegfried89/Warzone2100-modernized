@@ -60,5 +60,29 @@
         "structureModel": [
             "modrr_minelamp.pie"
         ]
+    },
+    "A0ShieldGenCrystal": {
+        "id": "A0ShieldGenCrystal",
+        "name": "Crystal Shield Generator",
+        "type": "DEFENSE",
+        "strength": "HARD",
+        "armour": 20,
+        "thermal": 14,
+        "resistance": 150,
+        "hitpoints": 1300,
+        "width": 2,
+        "breadth": 2,
+        "height": 2,
+        "buildPoints": 700,
+        "buildPower": 450,
+        "requiresPower": true,
+        "shieldHP": 5000,
+        "shieldRadius": 896,
+        "shieldRecharge": 12000,
+        "shieldRegen": 1000,
+        "shieldRegenDelay": 8000,
+        "structureModel": [
+            "modrr_shieldcrystal.pie"
+        ]
     }
 }
