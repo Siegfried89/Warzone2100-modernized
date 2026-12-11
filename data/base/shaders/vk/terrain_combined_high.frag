@@ -624,6 +624,10 @@ vec4 modGrade(vec4 c)
 
 void main()
 {
+	// MOD (Nutzer 11.12. 18:01 "mach mal diese schwarze Flaeche da weg die die Erde abschneidet. Brauchen wir die im Hochorbit
+	// ueberhaupt?"): nein - Weltraum-Leere und Gitter-Steg zeichnen nichts (wie schon im klassischen Gelaende-Shader); vorher malten sie
+	// hier schwarz (Lichtkarte 0) und verdeckten Sterne und Planeten unter dem Horizont
+	if (fragf.tileNo == MODV_TILE + 1 || fragf.tileNo == 2047) { discard; }
 	vec4 fragColor = (fragf.tileNo == MODV_TILE) ? vec4(modvColor(frag.posModelSpace), 1.0) : modGrade(main_bumpMapping());   // MOD: Orbit-Leere
 
 	fragColor.rgb *= modugFade(frag.posModelSpace);   // MOD (10.12.): Untergrund-Wand nach oben ins Schwarze

@@ -615,6 +615,9 @@ void buildAll()
 	rules.push_back({"Ebenen (je Planet)", {{"Untergrund", 0}, {"Orbit", 1}, {"Hochorbit", 2}}, [] { return 0; },
 		[layerFlag](int v) { modlayer::WorldConfig c = modlayer::chosenConfig(); bool &b = layerFlag(c, v); b = !b; modlayer::chooseConfig(c); },
 		[layerFlag](int v) { modlayer::WorldConfig c = modlayer::chosenConfig(); return layerFlag(c, v); }});
+	// (Nutzer 11.12. 03:54 "Space battles koennen im komplett leeren Raum stattfinden mit der Erde ... die sich unter ihnen dreht")
+	rules.push_back({"Hochorbit", {{"Asteroiden", 0}, {"Leerer Raum", 1}}, [] { return modlayer::chosenConfig().emptySpace ? 1 : 0; },
+		[](int v) { modlayer::WorldConfig c = modlayer::chosenConfig(); c.emptySpace = (v == 1); if (c.emptySpace) { c.highOrbit = true; } modlayer::chooseConfig(c); }});
 	const int rulesTop = top + 30, rulesBottom = PH - L.footH - 6;   // (03.12.) "Bau-Grenzen" sitzt jetzt unter der Karte - mehr Platz fuer die Regeln
 	const int groupH = std::clamp((rulesBottom - rulesTop) / static_cast<int>(rules.size()), 28, 62);
 	const int labH = groupH < 48 ? 14 : 16, optH = std::clamp(groupH - labH - 5, 16, 30);   // Luft, damit die Ueberschrift nicht an der Zeile darueber klebt

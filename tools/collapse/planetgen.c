@@ -874,12 +874,113 @@ static void make_rings(uint8_t *out)
 	}
 }
 
+/* ------------------------------------------------------------------ Erde (Heimat): Kontinente, Klimazonen, Eis, Staedte bei Nacht, Wolken */
+static float land_height(const float *p)
+{
+	float q[3] = { p[0] + 0.35f * fbm(p[0] * 1.6f + 7, p[1] * 1.6f, p[2] * 1.6f, 4, 0.5f), p[1] + 0.35f * fbm(p[0] * 1.6f, p[1] * 1.6f + 3, p[2] * 1.6f, 4, 0.5f),
+	               p[2] + 0.35f * fbm(p[0] * 1.6f, p[1] * 1.6f, p[2] * 1.6f + 5, 4, 0.5f) };
+	return fbm(q[0] * 1.9f, q[1] * 1.9f, q[2] * 1.9f, 9, 0.55f) - 0.09f;
+}
+static void make_earth(uint8_t *out)
+{
+	noise_seed(0xE4u);
+	#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < H; ++y)
+		for (int x = 0; x < W; ++x)
+		{
+			size_t i = (size_t)y * W + x;
+			float p[3]; pix_dir(x, y, p);
+			float lat = asinf(p[1]) * 180 / PI, al = fabsf(lat);
+			float h = land_height(p);
+			float r, g, b, lights = 0, seaIce = 0;
+			if (h < 0)
+			{
+				/* Meer: Flachwasser an den Kuesten tuerkis, tief dunkelblau */
+				float dpt = smooth(0.0f, 0.07f, -h);
+				r = lerpf(34, 6, dpt); g = lerpf(104, 26, dpt); b = lerpf(140, 68, dpt);
+				float n = fbm(p[0] * 30, p[1] * 30, p[2] * 30, 3, 0.5f);
+				r *= 1 + 0.05f * n; g *= 1 + 0.05f * n; b *= 1 + 0.04f * n;
+				/* Meereis in hohen Breiten */
+				float ice = smooth(68, 78, al + 6 * fbm(p[0] * 8, p[1] * 8, p[2] * 8, 4, 0.5f));
+				r = lerpf(r, 226, ice); g = lerpf(g, 234, ice); b = lerpf(b, 240, ice);
+				seaIce = ice;
+			}
+			else
+			{
+				/* Klimazonen nach Breite + Rauschen: Tropen gruen, Wuestengurtel ~25 Grad, gemaessigt, Taiga, Tundra, Eis */
+				float n1 = fbm(p[0] * 5 + 11, p[1] * 5, p[2] * 5, 5, 0.5f), n2 = fbm(p[0] * 22, p[1] * 22, p[2] * 22, 4, 0.55f);
+				float alj = al + 9 * n1;
+				float desert = expf(-powf((alj - 24) / 9.0f, 2)) * smooth(0.0f, 0.25f, n1 + 0.15f);
+				float trop = 1 - smooth(8, 20, alj);
+				float boreal = smooth(48, 58, alj) * (1 - smooth(64, 70, alj));
+				float tundra = smooth(62, 70, alj);
+				float ice = smooth(72, 80, alj) + smooth(0.30f, 0.42f, h) * 0.8f;   /* Polkappen, Gletscher im Hochgebirge */
+				r = 96; g = 120; b = 62;                                    /* gemaessigt */
+				r = lerpf(r, 40, trop); g = lerpf(g, 92, trop); b = lerpf(b, 38, trop);
+				r = lerpf(r, 32, boreal); g = lerpf(g, 66, boreal); b = lerpf(b, 40, boreal);
+				r = lerpf(r, 128, tundra); g = lerpf(g, 122, tundra); b = lerpf(b, 102, tundra);
+				r = lerpf(r, 206, desert); g = lerpf(g, 170, desert); b = lerpf(b, 118, desert);
+				float mount = smooth(0.18f, 0.34f, h + 0.06f * ridged(p[0] * 9, p[1] * 9, p[2] * 9, 5));
+				r = lerpf(r, 112, mount * 0.7f); g = lerpf(g, 98, mount * 0.7f); b = lerpf(b, 84, mount * 0.7f);
+				ice = clampf(ice, 0, 1);
+				r = lerpf(r, 236, ice); g = lerpf(g, 240, ice); b = lerpf(b, 244, ice);
+				float f = 1 + 0.10f * n2;
+				r *= f; g *= f; b *= f;
+				/* Staedte: Kuestennaehe, gemaessigte/subtropische Breiten, Ballungen + Verbindungslinien */
+				float coast = 1 - smooth(0.0f, 0.12f, h);
+				float clim = (1 - smooth(55, 65, al)) * (1 - 0.7f * desert) * (1 - ice);
+				float cl = fbm(p[0] * 26 + 5, p[1] * 26, p[2] * 26, 5, 0.6f);
+				float dots = powf(clampf(fbm(p[0] * 140, p[1] * 140, p[2] * 140, 3, 0.5f) + 0.35f, 0, 1), 2.5f);
+				float roads = expf(-powf(fbm(p[0] * 40 + 1, p[1] * 40, p[2] * 40, 4, 0.5f) / 0.025f, 2)) * 0.35f;
+				lights = clampf((smooth(0.0f, 0.30f, cl) * (0.4f + 0.6f * coast) * 2.4f) * (dots * 1.6f + roads), 0, 1) * clim;
+			}
+			out[i * 4] = (uint8_t)clampf(r, 0, 255); out[i * 4 + 1] = (uint8_t)clampf(g, 0, 255); out[i * 4 + 2] = (uint8_t)clampf(b, 0, 255);
+			/* Alpha: Meer 0 (spiegelt), Land/Meereis 0,25 .. 1 = Lichter der Staedte bei Nacht (mod_planet.glsl Art 9) */
+			float a = (h < 0) ? 0.25f * smooth(0.3f, 0.7f, seaIce) : 0.25f + 0.75f * lights;
+			out[i * 4 + 3] = (uint8_t)clampf(a * 255 + 0.5f, 0, 255);
+		}
+}
+static void make_clouds(uint8_t *out)
+{
+	noise_seed(0xC10u);
+	#pragma omp parallel for schedule(dynamic, 8)
+	for (int y = 0; y < H; ++y)
+		for (int x = 0; x < W; ++x)
+		{
+			size_t i = (size_t)y * W + x;
+			float p[3]; pix_dir(x, y, p);
+			float lat = asinf(p[1]) * 180 / PI, al = fabsf(lat);
+			/* Wirbel: Drehung der Abtastung um Tiefdruckzentren in den mittleren Breiten (Spiralen) */
+			float q[3] = { p[0], p[1], p[2] };
+			for (int k = 0; k < 9; ++k)
+			{
+				float clon = (k * 41.0f + 13) * PI / 180, clat = ((k & 1) ? 1 : -1) * (38 + (k * 7) % 20) * PI / 180;
+				float c[3] = { cosf(clat) * cosf(clon), sinf(clat), cosf(clat) * sinf(clon) };
+				float d = acosf(clampf(p[0] * c[0] + p[1] * c[1] + p[2] * c[2], -1, 1));
+				float ang = ((k & 1) ? 1 : -1) * 1.5f * expf(-d * d / 0.045f);
+				if (fabsf(ang) < 1e-3f) continue;
+				/* Drehung von q um die Achse c (Rodrigues) */
+				float cs = cosf(ang), sn = sinf(ang), dt = q[0] * c[0] + q[1] * c[1] + q[2] * c[2];
+				float cr[3] = { c[1] * q[2] - c[2] * q[1], c[2] * q[0] - c[0] * q[2], c[0] * q[1] - c[1] * q[0] };
+				for (int j = 0; j < 3; ++j) q[j] = q[j] * cs + cr[j] * sn + c[j] * dt * (1 - cs);
+			}
+			float n = fbm(q[0] * 3.2f, q[1] * 6.5f, q[2] * 3.2f, 8, 0.55f);
+			float fine = fbm(q[0] * 30, q[1] * 50, q[2] * 30, 4, 0.55f);
+			/* Bewoelkung nach Breite: Tropen-Band (ITCZ), Subtropen klarer, Sturmbahnen 45-65 Grad */
+			float band = 0.10f * expf(-powf(lat / 7.0f, 2)) - 0.10f * expf(-powf((al - 24) / 8.0f, 2)) + 0.12f * expf(-powf((al - 55) / 10.0f, 2));
+			float c = smooth(-0.04f, 0.30f, n + band + 0.10f * fine);
+			c *= 0.85f + 0.15f * fine;
+			out[i * 4] = 255; out[i * 4 + 1] = 255; out[i * 4 + 2] = 255;
+			out[i * 4 + 3] = (uint8_t)clampf(c * 235, 0, 255);
+		}
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 5) { fprintf(stderr, "planetgen KIND OUT.raw W H\n"); return 1; }
 	const char *kind = argv[1];
 	W = atoi(argv[3]); H = atoi(argv[4]);
-	int ch = (!strcmp(kind, "mars") || !strcmp(kind, "moon") || !strcmp(kind, "rings")) ? 4 : 3;
+	int ch = (!strcmp(kind, "mars") || !strcmp(kind, "moon") || !strcmp(kind, "rings") || !strcmp(kind, "earth") || !strcmp(kind, "clouds")) ? 4 : 3;
 	uint8_t *out = calloc((size_t)W * H * ch, 1);
 	if (!strcmp(kind, "jupiter")) make_jupiter(out);
 	else if (!strcmp(kind, "saturn")) make_saturn(out);
@@ -889,6 +990,8 @@ int main(int argc, char **argv)
 	else if (!strcmp(kind, "moon")) make_moon(out);
 	else if (!strcmp(kind, "sun")) make_sun(out);
 	else if (!strcmp(kind, "rings")) make_rings(out);
+	else if (!strcmp(kind, "earth")) make_earth(out);
+	else if (!strcmp(kind, "clouds")) make_clouds(out);
 	else { fprintf(stderr, "unbekannt: %s\n", kind); return 1; }
 	FILE *f = fopen(argv[2], "wb"); fwrite(out, 1, (size_t)W * H * ch, f); fclose(f);
 	free(out);

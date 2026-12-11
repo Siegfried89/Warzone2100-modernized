@@ -18,6 +18,7 @@
 #include "modconcrete.h"
 #include "modclouds.h"
 #include "modlayer.h"
+#include "modspacemap.h"
 #include "modterrain.h"
 #include "scene_effect_surfaces.h"
 
@@ -284,9 +285,11 @@ void tick(const WorldMapState &mapState)
 glm::vec4 uniform()
 {
 	const float t = static_cast<float>(graphicsTime % 3600000u) / 1000.f;
-	if (modlayer::current() == modlayer::UNDERGROUND)
+	// unter der Erde regnet es nicht; (11.12.) im Orbit und im Weltraum auch nicht - vorher legte der Bodennebel bei Regen (mod_clouds.glsl)
+	// dort einen weissen Schleier ueber die tief haengenden Asteroiden
+	if (modlayer::current() != modlayer::SURFACE || modspacemap::active())
 	{
-		return glm::vec4(0.f, 0.f, t, 0.f);   // unter der Erde regnet es nicht
+		return glm::vec4(0.f, 0.f, t, 0.f);
 	}
 	return glm::vec4(s_wet, s_puddle, t, s_rain);
 }

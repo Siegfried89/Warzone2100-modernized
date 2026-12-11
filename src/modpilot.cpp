@@ -61,7 +61,7 @@ BASE_OBJECT *targetAhead(const DROID *d)
 	if (d->numWeaps == 0) { return nullptr; }
 	int range = 0;
 	for (unsigned w = 0; w < d->numWeaps; ++w) { range = std::max(range, proj_GetLongRange(*d->getWeaponStats(static_cast<int>(w)), d->player)); }
-	range = std::max(range, TILE_UNITS * 4);
+	range = std::max(range, DIST_TILE * 4);
 	const float h = headingOf(d);
 	const float fx = std::sin(h), fy = std::cos(h);
 	BASE_OBJECT *best = nullptr;
@@ -138,7 +138,7 @@ void frame()
 	if (steer && now - s_lastOrder > 300u)
 	{
 		// Schub: Ziel gut drei Felder voraus (die Einheit beschleunigt und lenkt dorthin); nur Drehen: ein kurzes Stueck
-		const int dist = w ? TILE_UNITS * 3 + TILE_UNITS / 2 : TILE_UNITS;
+		const int dist = w ? DIST_TILE * 3 + DIST_TILE / 2 : DIST_TILE;
 		const Vector2i p = ahead(d, s_heading, dist);
 		orderDroidLoc(d, DORDER_MOVE, static_cast<UDWORD>(p.x), static_cast<UDWORD>(p.y), ModeImmediate);
 		s_lastOrder = now;
@@ -147,7 +147,7 @@ void frame()
 	else if (s && now - s_lastOrder > 300u)
 	{
 		// bremsen; gedrueckt halten: ein Stueck zuruecksetzen
-		const Vector2i p = ahead(d, s_heading + 3.1415927f, TILE_UNITS);
+		const Vector2i p = ahead(d, s_heading + 3.1415927f, DIST_TILE);
 		if (s_moving) { orderDroid(d, DORDER_STOP, ModeImmediate); s_moving = false; }
 		else { orderDroidLoc(d, DORDER_MOVE, static_cast<UDWORD>(p.x), static_cast<UDWORD>(p.y), ModeImmediate); }
 		s_lastOrder = now;

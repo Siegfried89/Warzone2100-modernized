@@ -5824,6 +5824,13 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 		wind = std::remainder(wind + graphicsTimeAdjustedIncrement(windSpeed), 360.0f);
 	}
 
+	// MOD (11.12.): Dunstfarbe beim Wechsel in den Hochorbit bzw. zurueck neu setzen - vorher blieb nach dem Ebenen-Wechsel der Dunst der
+	// Karte (z. B. Stadt-Grau) und faerbte die Asteroiden im leeren Raum weisslich
+	{
+		static int s_fogSpace = -1;
+		const int sp = modspacemap::active() ? 1 : 0;
+		if (sp != s_fogSpace) { s_fogSpace = sp; setDefaultFogColour(); }
+	}
 	// MOD (16.11. 18:20): im Untergrund gibt es keinen Himmel - dort bleibt es oben dunkel (Hoehlendecke)
 	if (modlayermap::viewLayer() == modlayer::UNDERGROUND)
 	{
@@ -5836,6 +5843,7 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 		auto bodyOfP = [mh](int planet) {
 			switch (modlayer::planetKind(planet))
 			{
+			case modlayer::PK_HOME: return 6;   // (11.12.) die Heimat ist die Erde
 			case modlayer::PK_MARS: return 4;
 			case modlayer::PK_MOON: return 5;
 			default: return static_cast<int>((mh + static_cast<uint32_t>(planet)) % 4);
@@ -5854,10 +5862,14 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 		// (Nutzer 03.12. 15:23) Gasriese weit unten, ferne Sonne - welcher Gasriese, haengt fest an Karte und Planet
 		uint32_t mapHash = 2166136261u;   // FNV-1a: auf allen Systemen gleich
 		for (const char *c = game.map; *c != '\0'; ++c) { mapHash = (mapHash ^ static_cast<uint8_t>(*c)) * 16777619u; }
-		// (03.12.) Planeten-Art: Mars und Mond zeigen sich selbst unten, Heimat/Felswelt einen Gasriesen; die anderen Planeten klein am Himmel
+		// (03.12.) Planeten-Art: Mars und Mond zeigen sich selbst unten, Felswelt einen Gasriesen; die anderen Planeten klein am Himmel
+		// (Nutzer 11.12. 03:54 "Space battles koennen im komplett leeren Raum stattfinden mit der Erde oder ein anderer Planet der sich unter
+		// ihnen dreht"): unter dem Hochorbit der Heimat dreht sich jetzt die Erde (Wolken, Meer mit Sonnenglanz, Stadtlichter auf der
+		// Nachtseite); ihr bisheriger Gasriese steht stattdessen klein am Himmel
 		auto bodyOf = [mapHash](int planet) {
 			switch (modlayer::planetKind(planet))
 			{
+			case modlayer::PK_HOME: return 6;
 			case modlayer::PK_MARS: return 4;
 			case modlayer::PK_MOON: return 5;
 			default: return static_cast<int>((mapHash + static_cast<uint32_t>(planet)) % 4);
@@ -5866,6 +5878,7 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 		const int curPlanet = modlayermap::viewLayer().planet();
 		unsigned smallMask = 0;
 		for (int p = 0; p < modlayer::config().planets && p < modlayer::MAX_PLANETS; ++p) { if (p != curPlanet) { smallMask |= 1u << bodyOf(p); } }
+		if (modlayer::planetKind(curPlanet) == modlayer::PK_HOME) { smallMask |= 1u << ((mapHash + static_cast<uint32_t>(curPlanet)) % 4); }
 		pie_DrawSpaceBodies(bodyOf(curPlanet), smallMask, skybox_scale * 0.98f, static_cast<float>(graphicsTime) / 1000.f, projectionMatrix, skyboxViewMatrix);
 		return;
 	}

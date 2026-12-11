@@ -1253,16 +1253,22 @@ std::unique_ptr<MAPTILE[]> genHighOrbit(int planet, uint32_t pseed)
 		}
 		return best;
 	};
-	const int wanted = std::clamp((W / TILE_SPLIT) * (H / TILE_SPLIT) / 1800, 4, 9);
+	// (Nutzer 11.12. 03:54 "Space battles koennen im komplett leeren Raum stattfinden"): leerer Raum - nur zwei, drei kleine
+	// Andock-Plattformen (fuer Lufttransporter), weit auseinander und ohne Stege; dazwischen kaempfen Flieger und Raumschiffe
+	const bool empty = modlayer::config().emptySpace;
+	const int bigTiles = (W / TILE_SPLIT) * (H / TILE_SPLIT);
+	const int wanted = empty ? std::clamp(bigTiles / 6000, 2, 3) : std::clamp(bigTiles / 1800, 4, 9);
 	for (int tries = 0; tries < 600 && static_cast<int>(centers.size()) < wanted; ++tries)
 	{
-		const int SCF = (tries < 250 && !fitBy[2].empty()) ? 2 : 1;
+		const int SCF = (!empty && tries < 250 && !fitBy[2].empty()) ? 2 : 1;
 		const std::vector<int> &fit = fitBy[SCF];
 		const int SC = SCF * TILE_SPLIT;   // (Kachel-Viertelung) Feinfelder je Formfeld
 		if (fit.empty()) { break; }
 		const int bigPool = std::max(1, static_cast<int>(fit.size()) / 3);
 		const int pool = static_cast<int>(centers.size()) < 2 ? bigPool : static_cast<int>(fit.size());
-		const IslandShape &sh = lib[static_cast<size_t>(fit[static_cast<size_t>(r.range(pool))])];
+		// leerer Raum: aus dem kleinsten Drittel der Formen (die Liste ist nach Flaeche absteigend sortiert)
+		const size_t pick = empty ? fit.size() - 1 - static_cast<size_t>(r.range(bigPool)) : static_cast<size_t>(r.range(pool));
+		const IslandShape &sh = lib[static_cast<size_t>(fit[pick])];
 		const int sw = sh.w * SC, shh = sh.h * SC;
 		int bx = -1, by = -1, bestGap = -1;
 		for (int c = 0; c < 80; ++c)
@@ -1272,7 +1278,7 @@ std::unique_ptr<MAPTILE[]> genHighOrbit(int planet, uint32_t pseed)
 			const int gap = gapTo(cx, cy, sw, shh);
 			if (gap > bestGap) { bestGap = gap; bx = cx; by = cy; }
 		}
-		if (bx < 0 || bestGap < 6 * TILE_SPLIT) { continue; }
+		if (bx < 0 || bestGap < (empty && tries < 300 ? 24 : 6) * TILE_SPLIT) { continue; }
 		placed.push_back({bx, by, bx + sw, by + shh});
 		for (int y = 0; y < shh; ++y)
 		{
@@ -1299,7 +1305,7 @@ std::unique_ptr<MAPTILE[]> genHighOrbit(int planet, uint32_t pseed)
 	// Gitter-Stege: Spannbaum (Prim) + Querverbindungen, damit jede Plattform mindestens zwei Stege hat
 	const size_t n = centers.size();
 	std::vector<std::pair<size_t, size_t>> edges;
-	if (n > 1)
+	if (n > 1 && !empty)
 	{
 		std::vector<bool> inn(n, false);
 		std::vector<long> dist(n, LONG_MAX);
