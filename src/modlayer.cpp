@@ -102,6 +102,7 @@ const char *layerName(Kind k)
 	case HIGHORBIT: return "HIGH ORBIT";
 	case ORBIT: return "ORBIT";
 	case SURFACE: return "SURFACE";
+	case DEEP: return "DEEP";
 	default: return "UNDERGROUND";
 	}
 }
@@ -113,6 +114,7 @@ const char *layerTip(Kind k)
 	case HIGHORBIT: return "High orbit (space): asteroid platforms between the planets. Spaceships and air transports go here: select them and press this button; with spaceships selected, a planet button below jumps to that planet. With a rocket silo selected: its rockets fly here";
 	case ORBIT: return "Orbit layer: floating asteroids and solar panels, only fliers go here: select Hoverjets (or VTOLs) and press this button to climb, press Surface to descend. With a rocket silo selected: its rockets fly here";
 	case SURFACE: return "Surface layer: the battlefield. With a rocket silo selected: the rocket destination is chosen automatically again";
+	case DEEP: return "Deep underground: below the underground, hot magma rock. Units get here through a Shaft built in the underground, or a Burrowing tank tunnels down";
 	default: return "Underground layer: units that drive into a Shaft (build one with a truck) travel here unseen; right-click a Shaft to enter or leave";
 	}
 }
@@ -124,6 +126,7 @@ PIELIGHT veilColour(Layer l, unsigned char a)
 	case HIGHORBIT: return pal_RGBA(0, 0, 6, a);
 	case ORBIT: return pal_RGBA(2, 8, 28, a);
 	case UNDERGROUND: return pal_RGBA(24, 10, 2, a);
+	case DEEP: return pal_RGBA(36, 6, 0, a);
 	default: return pal_RGBA(0, 0, 0, a);
 	}
 }
@@ -344,12 +347,12 @@ void drawButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	const int y0 = static_cast<int>(yOffset) + psWidget->y();
 	const int w = static_cast<int>(BTN_W * s), h = static_cast<int>(BTN_H * s);
 	const W_BUTTON *b = static_cast<const W_BUTTON *>(psWidget);
-	const bool active = (s_busy ? s_target : s_current) == l;
+	const bool active = (s_busy ? s_target : s_current).kind() == l;   // (11.12.) genau die Art (Tief-Untergrund ist nicht "Untergrund")
 	const bool down = (b->getState() & WBUT_DOWN) != 0;
 	const bool hl = (b->getState() & WBUT_HIGHLIGHT) != 0;
 
 	const modui::Img img = (l == ORBIT || l == HIGHORBIT) ? (active ? modui::L_ORBIT_ON : modui::L_ORBIT)
-	                       : ((l == UNDERGROUND) ? (active ? modui::L_UNDER_ON : modui::L_UNDER) : (active ? modui::L_SURFACE_ON : modui::L_SURFACE));
+	                       : ((l == UNDERGROUND || l == DEEP) ? (active ? modui::L_UNDER_ON : modui::L_UNDER) : (active ? modui::L_SURFACE_ON : modui::L_SURFACE));
 	if (!modui::has(img))
 	{
 		modui::wzButton(x0, y0, w, h, layerName(l), active, hl, down, modui::sizeClassFor(s));   // MOD (16.11. Punkt 1): WZ-Stil
@@ -369,6 +372,13 @@ void drawButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 			const int sz = std::max(1, static_cast<int>(s + 0.5f)) + (k % 3 == 0 ? 1 : 0);
 			pie_BoxFill(sx, sy, sx + sz, sy + sz, pal_RGBA(sc[k][0], sc[k][1], sc[k][2], 255));
 		}
+	}
+	else if (l == DEEP)
+	{
+		// (11.12.) Tief-Untergrund: das Untergrund-Symbol, darueber ein Hauch Magma-Rot und eine Glutlinie unten
+		modui::drawSized(img, x0 + o, y0 + o, w, h, 255);
+		pie_UniTransBoxFill(static_cast<float>(x0 + o), static_cast<float>(y0 + o), static_cast<float>(x0 + o + w), static_cast<float>(y0 + o + h), pal_RGBA(150, 30, 0, 90));
+		pie_BoxFill(x0 + o + 2, y0 + o + h - 4, x0 + o + w - 2, y0 + o + h - 2, pal_RGBA(255, 110, 20, 255));
 	}
 	else
 	{
@@ -416,7 +426,7 @@ void ensureScreen()
 	s_buttons.clear();
 	s_planetButtons.clear();
 	// von oben nach unten: Hochorbit, Orbit, Oberflaeche, Untergrund (nur die eingeschalteten Arten), darunter die Planeten
-	const Kind order[4] = { HIGHORBIT, ORBIT, SURFACE, UNDERGROUND };
+	const Kind order[5] = { HIGHORBIT, ORBIT, SURFACE, UNDERGROUND, DEEP };
 	for (const Kind k : order)
 	{
 		if (!kindEnabled(k)) { continue; }
@@ -524,6 +534,7 @@ bool kindEnabled(Kind k)
 	case UNDERGROUND: return s_config.underground;
 	case ORBIT: return s_config.orbit;
 	case HIGHORBIT: return s_config.highOrbit;
+	case DEEP: return s_config.underground && s_config.deep;
 	}
 	return false;
 }
@@ -557,7 +568,7 @@ std::string planetName(int planet)
 
 std::string displayName(Layer l)
 {
-	static const char *const names[KINDS] = { "Underground", "Surface", "Orbit", "High orbit" };
+	static const char *const names[KINDS] = { "Underground", "Surface", "Orbit", "High orbit", "Deep underground" };
 	const std::string n = names[l.kind()];
 	return s_config.planets > 1 ? planetName(l.planet()) + " " + n : n;
 }
@@ -690,8 +701,10 @@ bool hiddenInView(const BASE_OBJECT *obj)
 	// Schaechte verbinden Oberflaeche und Untergrund: in beiden sichtbar, im Orbit nicht (30.11.: vorher auch dort)
 	if (obj->type == OBJ_STRUCTURE && isShaft(static_cast<const STRUCTURE *>(obj)->pStructureType))
 	{
+		// (11.12.) sichtbar in seiner Ebene und in der darunter (Oberflaeche/Untergrund bzw. Untergrund/Tief-Untergrund)
 		const Layer sl = layerOf(obj);
-		return !(s_current.planet() == sl.planet() && (s_current == SURFACE || s_current == UNDERGROUND));
+		const Layer below = sl.kind() == UNDERGROUND ? sl.with(DEEP) : sl.with(UNDERGROUND);
+		return !(s_current == sl || s_current == below);
 	}
 	return layerOf(obj) != s_current;
 }
@@ -747,6 +760,9 @@ STRUCTURE *shaftAtTile(int tileX, int tileY)
 		for (STRUCTURE *s : gameWorld.objects.structures[p])
 		{
 			if (s->died != 0 || s->status != SS_BUILT || !isShaft(s->pStructureType) || layerOf(s).planet() != s_current.planet()) { continue; }
+			// (11.12.) nur Schaechte, die von oben in die angezeigte Ebene fuehren
+			const Layer sl = layerOf(s);
+			if (!((sl.kind() == SURFACE && s_current.kind() == UNDERGROUND) || (sl.kind() == UNDERGROUND && s_current.kind() == DEEP))) { continue; }
 			const StructureBounds b = getStructureBounds(s);
 			if (tileX >= b.map.x && tileX < b.map.x + std::max(1, b.size.x) && tileY >= b.map.y && tileY < b.map.y + std::max(1, b.size.y)) { return s; }
 		}
@@ -805,7 +821,10 @@ void gameTick()
 	{
 		if (s_openedShafts.insert(s->id).second)
 		{
-			modlayermap::openSite(layerOf(s).with(UNDERGROUND), map_coord(s->pos.x), map_coord(s->pos.y), s->player, 1, 3);
+			// (11.12.) ein Schacht im Untergrund fuehrt in den Tief-Untergrund
+			const Layer sl = layerOf(s);
+			const Layer below = sl.kind() == UNDERGROUND ? sl.with(DEEP) : sl.with(UNDERGROUND);
+			if (sl.kind() == SURFACE || sl.kind() == UNDERGROUND) { modlayermap::openSite(below, map_coord(s->pos.x), map_coord(s->pos.y), s->player, 1, 3); }
 		}
 	}
 
@@ -844,10 +863,16 @@ void gameTick()
 				if (iHypot(target - s->pos.xy()) > PORTAL_ORDER_RANGE) { continue; }
 				const int dist = iHypot(d->pos.xy() - s->pos.xy());
 				if (dist > reach) { continue; }
-				const Layer next = dl.with(dl == SURFACE ? UNDERGROUND : SURFACE);   // Schacht: Oberflaeche <-> Untergrund desselben Planeten
+				// Schacht: verbindet seine Ebene mit der darunter - an der Oberflaeche Oberflaeche <-> Untergrund, (11.12.) im Untergrund
+				// Untergrund <-> Tief-Untergrund desselben Planeten
+				const Layer sl = layerOf(s);
+				if (sl.kind() != SURFACE && sl.kind() != UNDERGROUND) { continue; }
+				const Layer below = sl.kind() == SURFACE ? sl.with(UNDERGROUND) : sl.with(DEEP);
+				if (!(dl == sl) && !(dl == below)) { continue; }
+				const Layer next = dl == sl ? below : sl;
 				if (!exists(next)) { continue; }
 				// (26.11.) aus der Warteschlange vor dem Schacht: unten erst in der Aufzugskammer am Schacht wieder auftauchen
-				if (next == UNDERGROUND && dist > 160)
+				if (next == below && dist > 160)
 				{
 					const Vector2i off = d->pos.xy() - s->pos.xy();
 					d->pos.x = s->pos.x + off.x * 150 / dist;
@@ -1032,16 +1057,31 @@ void saveState(std::vector<int64_t> &objs, std::vector<int> &drills)
 	objs.clear();
 	std::vector<std::pair<uint32_t, Layer>> v(s_layerOf.begin(), s_layerOf.end());
 	std::sort(v.begin(), v.end(), [](const std::pair<uint32_t, Layer> &a, const std::pair<uint32_t, Layer> &b) { return a.first < b.first; });
+	objs.push_back(-1); objs.push_back(KINDS);   // (11.12.) Kennung: Ebenen-Nummern mit KINDS Arten je Planet (aeltere Spielstaende: 4)
 	for (const auto &e : v) { objs.push_back(e.first); objs.push_back(static_cast<int64_t>(e.second.index())); }
 	drills = modlayermap::drillLog();
+}
+
+/// (11.12.) Ebenen-Nummer aus dem Spielstand: aeltere Staende zaehlten 4 Arten je Planet
+int kindsOf(const std::vector<int64_t> &objs)
+{
+	return (objs.size() >= 2 && objs[0] == -1) ? static_cast<int>(objs[1]) : OLD_KINDS;
+}
+Layer decodeLayer(int64_t v, int kinds)
+{
+	if (kinds == KINDS || kinds <= 0) { return Layer::fromIndex(static_cast<int>(v)); }
+	const int iv = static_cast<int>(std::max<int64_t>(0, v));
+	return Layer::of(std::clamp(iv / kinds, 0, MAX_PLANETS - 1), static_cast<Kind>(iv % kinds));
 }
 
 void preloadObjectLayers(const std::vector<int64_t> &objs)
 {
 	s_preload.clear();
+	const int kinds = kindsOf(objs);
 	for (size_t i = 0; i + 1 < objs.size(); i += 2)
 	{
-		const Layer l = Layer::fromIndex(static_cast<int>(objs[i + 1]));
+		if (objs[i] == -1) { continue; }
+		const Layer l = decodeLayer(objs[i + 1], kinds);
 		if (l != HOME) { s_preload[static_cast<uint32_t>(objs[i])] = l; }
 	}
 }
@@ -1064,14 +1104,18 @@ void applyLoadedState()
 	s_loadPending = false;
 	for (size_t i = 0; i + 3 < s_loadDrills.size(); i += 4)
 	{
-		const int planet = s_loadDrills[i + 2] / 1000;   // (03.12.) Spieler + 1000 x Planet
-		modlayermap::drillTile(Layer::of(std::clamp(planet, 0, MAX_PLANETS - 1), UNDERGROUND), s_loadDrills[i], s_loadDrills[i + 1], s_loadDrills[i + 2] % 1000, s_loadDrills[i + 3]);
+		const int code = s_loadDrills[i + 2];   // (03.12.) Spieler + 1000 x Planet, (11.12.) + 100000 im Tief-Untergrund
+		const int planet = (code % 100000) / 1000;
+		const Kind k = (code / 100000) % 10 == 1 ? DEEP : UNDERGROUND;
+		modlayermap::drillTile(Layer::of(std::clamp(planet, 0, MAX_PLANETS - 1), k), s_loadDrills[i], s_loadDrills[i + 1], code % 1000, s_loadDrills[i + 3]);
 	}
 	size_t moved = 0;
+	const int kinds = kindsOf(s_loadObjs);
 	for (size_t i = 0; i + 1 < s_loadObjs.size(); i += 2)
 	{
+		if (s_loadObjs[i] == -1) { continue; }
 		const uint32_t id = static_cast<uint32_t>(s_loadObjs[i]);
-		const Layer ll = Layer::fromIndex(static_cast<int>(s_loadObjs[i + 1]));
+		const Layer ll = decodeLayer(s_loadObjs[i + 1], kinds);
 		const int l = ll.index();
 		if (ll == HOME || !exists(ll)) { continue; }
 		bool done = false;

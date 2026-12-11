@@ -33,8 +33,10 @@ enum Kind : uint8_t
 	SURFACE = 1,
 	ORBIT = 2,
 	HIGHORBIT = 3,
+	DEEP = 4,          // (Nutzer 11.12. 03:54 "Es soll noch eine zweite Untergrund-Ebene geben, die noch tiefer ist")
 };
-constexpr int KINDS = 4;
+constexpr int KINDS = 5;
+constexpr int OLD_KINDS = 4;   // Spielstaende vor dem 11.12. (ohne Tief-Untergrund): Ebenen-Nummer = Planet * 4 + Art
 constexpr int MAX_PLANETS = 8;
 constexpr int MAX_LAYERS = KINDS * MAX_PLANETS;
 
@@ -49,8 +51,13 @@ struct Layer
 	constexpr int planet() const { return id / KINDS; }
 	constexpr int index() const { return id; }
 	constexpr Layer with(Kind k) const { return of(planet(), k); }   // andere Art auf demselben Planeten
+	/// (11.12.) die Untergrund-Ebene "dieses Ortes": Tief-Untergrund bleibt Tief-Untergrund, sonst der Untergrund des Planeten
+	constexpr Layer under() const { return kind() == DEEP ? *this : with(UNDERGROUND); }
+	constexpr bool deep() const { return kind() == DEEP; }
 	constexpr bool operator==(const Layer &o) const { return id == o.id; }
-	constexpr bool operator==(Kind k) const { return kind() == k; }
+	/// Vergleich mit einer Art: (11.12.) der Tief-Untergrund IST ein Untergrund (Fels, Gaenge, Licht, Bohren ...) - "== UNDERGROUND" gilt
+	/// auch dort; genau unterscheiden mit kind()
+	constexpr bool operator==(Kind k) const { return kind() == k || (k == UNDERGROUND && kind() == DEEP); }
 };
 constexpr Layer HOME = Layer(SURFACE);   // Oberflaeche von Planet 0 = die geladene Karte (Spielschleife)
 
@@ -61,7 +68,8 @@ struct WorldConfig
 	bool underground = true;
 	bool orbit = true;
 	bool highOrbit = true;
-	bool operator==(const WorldConfig &o) const { return planets == o.planets && underground == o.underground && orbit == o.orbit && highOrbit == o.highOrbit; }
+	bool deep = true;         // (11.12.) Tief-Untergrund unter dem Untergrund (nur mit Untergrund)
+	bool operator==(const WorldConfig &o) const { return planets == o.planets && underground == o.underground && orbit == o.orbit && highOrbit == o.highOrbit && deep == o.deep; }
 };
 /// Auswahl im Gefechtsmenue (gilt fuer das naechste Gefecht)
 WorldConfig chosenConfig();

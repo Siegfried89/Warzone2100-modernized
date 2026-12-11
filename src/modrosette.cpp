@@ -346,14 +346,16 @@ std::vector<Item> itemsFor(int hex)
 	}
 	case H_LAYERS:
 	{
-		const modlayer::Layer l[3] = { modlayer::ORBIT, modlayer::SURFACE, modlayer::UNDERGROUND };
-		const char *tips[3] = {
+		const modlayer::Layer l[4] = { modlayer::ORBIT, modlayer::SURFACE, modlayer::UNDERGROUND, modlayer::DEEP };
+		const char *tips[4] = {
 			N_("Orbit layer"),
 			N_("Surface layer: the battlefield (selected fliers descend)"),
-			N_("Underground layer") };
-		for (int i = 0; i < 3; ++i)
+			N_("Underground layer"),
+			N_("Deep underground (below the underground)") };
+		for (int i = 0; i < 4; ++i)
 		{
-			Item it; it.img = C_ORBIT + i; it.tip = gettext(tips[i]);
+			if (i == 3 && !modlayer::kindEnabled(modlayer::DEEP)) { continue; }
+			Item it; it.img = C_ORBIT + std::min(i, 2); it.tip = gettext(tips[i]);
 			const modlayer::Layer ly = l[i];
 			it.action = [ly]() { modlayer::sendSelectedFliers(ly); modlayer::request(ly); };
 			it.isOn = [ly]() { return modlayer::current() == ly; };
