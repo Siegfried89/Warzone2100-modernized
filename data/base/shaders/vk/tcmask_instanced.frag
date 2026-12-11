@@ -119,6 +119,7 @@ void main()
 
 	vec4 diffuseMap;
 	bool modTri = false;
+	float modDk = 0.0;   // Fels: Abdunkelung nach Tiefe unter der Oberflaeche (Texturkoordinate v)
 	vec3 modTriN = vec3(0.0, 1.0, 0.0);
 	if (texCoord.x < -5.0)
 	{
@@ -130,6 +131,7 @@ void main()
 		diffuseMap = tw.x * modTriSample(Texture, cx) + tw.y * modTriSample(Texture, cy) + tw.z * modTriSample(Texture, cz);
 		vec3 dx = modTriSample(TextureNormal, cx).xyz * 2.0 - 1.0, dy = modTriSample(TextureNormal, cy).xyz * 2.0 - 1.0, dz = modTriSample(TextureNormal, cz).xyz * 2.0 - 1.0;
 		modTriN = normalize(nw + 0.9 * (tw.x * vec3(0.0, dx.y, dx.x) + tw.y * vec3(dy.x, 0.0, dy.y) + tw.z * vec3(dz.x, dz.y, 0.0)));
+		modDk = clamp(texCoord.y, 0.0, 0.95);
 		texCoord = vec2(0.5, 0.5);   // Glanz/Teamfarbe: fester Wert aus der Bildmitte
 	}
 	else
@@ -165,6 +167,9 @@ void main()
 	// Helligkeit"): klassisch beleuchtete Modelle haben nur Umgebungslicht - mit Schatten wurde es auf allen von der Sonne abgewandten
 	// Seiten und im Schatten ganz weggenommen (Gebaeude wirkten dunkel und gruenstichig). Jetzt dunkelt Schatten sie nur noch leicht ab.
 	visibility = mix(0.74 + 0.26 * visibility, visibility, (specularmap == 1) ? 1.0 : 0.0);
+	// (Nutzer 11.12. 23:12 "man soll quasi durch das loch theoretisch durchsehen koennen"): im Schacht faellt Himmels- und Sonnenlicht
+	// mit der Tiefe ab (wie Umgebungsverdeckung) - das Loch wirkt tief; Scheinwerfer und Lampen (Punktlichter) bleiben voll
+	if (modTri) { float modSky = 1.0 - modDk; diffuseFactor *= modSky; visibility *= modSky; }
 	vec4 lightmap_vec4 = texture(lightmap_tex, uvLightmap.xy, 0.f);
 	float distanceAboveTerrain = uvLightmap.z;
 	float lightmapFactor = 1.0f - (clamp(distanceAboveTerrain, 0.f, 300.f) / 300.f);

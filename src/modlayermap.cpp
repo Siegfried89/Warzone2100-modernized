@@ -1731,11 +1731,6 @@ void tick()
 	}
 }
 
-void rebuildLayerTerrain(Layer l)
-{
-	markLayerDirty(l);
-}
-
 int32_t heightAt(Layer l, int worldX, int worldY)
 {
 	if (!s_built || l == s_resident) { return map_Height(gameWorld.map, worldX, worldY); }

@@ -30,8 +30,11 @@ constexpr int CHUNK = 16;   // Bloecke je Brocken-Kante
 void dig(modlayer::Layer l, const glm::vec3 &p, float r);
 /// Luftanteil 0..1 (gegraben oder ueber dem Gelaende) an einem Weltpunkt, ohne Rauschen (Spielzustand)
 float openness(modlayer::Layer l, const glm::vec3 &p);
-/// Kachel der angezeigten Ebene ist durchbrochen (das Gelaende zeichnet sie nicht)
-bool holeTile(int tileX, int tileY);
+/// (11.12. 23:12) Oberflaeche: Oeffnung des Einstiegslochs an einem Weltpunkt (0 = Gelaende geschlossen .. 1 offen), mit derselben
+/// Unregelmaessigkeit wie die Felswand. Fuer die Makrokarte (Abstandsfeld, das die Gelaende-Shader verwerfen lassen).
+float surfaceOpen(modlayer::Layer l, float worldX, float worldY);
+/// gibt es in der Ebene Einstiegsloecher an der Oberflaeche?
+bool anySurfaceHoles(modlayer::Layer l);
 /// Untergrund-Ansicht: dieses Feld der Hoehlendecke ist durchbrochen (modceiling laesst es aus, das Blockvolumen zeichnet den Rand)
 bool ceilingHole(int tileX, int tileY);
 /// Geroell auf dem Tunnelboden (p = Welt-x, Welt-y, Hoehe der Auflage)

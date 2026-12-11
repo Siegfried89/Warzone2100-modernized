@@ -27,6 +27,7 @@
 #include "modterrain.h"
 #include "terrain_surface.h"
 #include "modlayermap.h"   // (10.12.) Kristallhoehlen in der Makrokarte
+#include "modvoxel.h"   // (11.12.) Einstiegsloecher des Grabepanzers
 #include "modgfxquality.h"   // (11.12.) Jahreszeit
 #include <cstring>
 
@@ -268,6 +269,43 @@ void bakeRegion(MacroImage &img, MacroImage &extra, int imgX0, int imgY0, int tx
 	const float texelWorld = 128.f / TPT;
 	const bool undergroundNow = terrainSurface::undergroundWalls();
 	const int planet = undergroundNow ? modlayermap::resident().planet() : 0;
+	// (Nutzer 11.12. 23:12 "Lochrand oben ... bitte unbedingt schoen machen"): Einstiegsloecher - offen/zu je Texel (mit Rand), daraus ein
+	// Abstandsfeld zur Lochkante im Alpha der rechten Haelfte (0,5 = Kante, 0 = 96 Einheiten innen, 1 = 96 Einheiten aussen und weiter)
+	constexpr int HM = 4;   // Rand in Texeln (128 Einheiten)
+	const modlayer::Layer holeLayer = modlayermap::viewLayer();
+	const bool holes = !undergroundNow && modvoxel::anySurfaceHoles(holeLayer);
+	const int hw = tx1 - tx0 + 2 * HM, hh = ty1 - ty0 + 2 * HM;
+	std::vector<uint8_t> openT;
+	if (holes)
+	{
+		openT.assign(static_cast<size_t>(hw) * hh, 0);
+		for (int j = 0; j < hh; ++j)
+		{
+			for (int i = 0; i < hw; ++i)
+			{
+				const float wx = (static_cast<float>(tx0 - HM + i) + 0.5f) * texelWorld, wy = (static_cast<float>(ty0 - HM + j) + 0.5f) * texelWorld;
+				openT[static_cast<size_t>(i) + static_cast<size_t>(j) * hw] = modvoxel::surfaceOpen(holeLayer, wx, wy) >= 0.5f ? 1 : 0;
+			}
+		}
+	}
+	auto holeField = [&](int tx, int ty) -> float {
+		const int ci = tx - tx0 + HM, cj = ty - ty0 + HM;
+		const uint8_t me = openT[static_cast<size_t>(ci) + static_cast<size_t>(cj) * hw];
+		float best = 1e9f;
+		for (int dj = -HM; dj <= HM; ++dj)
+		{
+			for (int di = -HM; di <= HM; ++di)
+			{
+				const int i = ci + di, j = cj + dj;
+				if (i < 0 || j < 0 || i >= hw || j >= hh) { continue; }
+				if (openT[static_cast<size_t>(i) + static_cast<size_t>(j) * hw] == me) { continue; }
+				best = std::min(best, std::sqrt(static_cast<float>(di * di + dj * dj)));
+			}
+		}
+		const float d = best > 1e8f ? 99.f : (best - 0.5f) * texelWorld;   // Weg bis zur Kante (zwischen den Texelmitten)
+		const float sd = me ? -d : d;
+		return std::clamp(0.5f + sd / 192.f, 0.f, 1.f);
+	};
 	for (int ty = ty0; ty < ty1; ty++)
 	{
 		for (int tx = tx0; tx < tx1; tx++)
@@ -328,7 +366,7 @@ void bakeRegion(MacroImage &img, MacroImage &extra, int imgX0, int imgY0, int tx
 			}
 			else
 			{
-				e[3] = 255;
+				e[3] = holes ? enc(holeField(tx, ty)) : 255;
 			}
 		}
 	}

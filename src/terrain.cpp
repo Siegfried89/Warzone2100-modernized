@@ -185,7 +185,6 @@ static gfx_api::buffer *geometryVBO = nullptr, *geometryIndexVBO = nullptr;
 static bool modOrbitVoidTile(const WorldMapState &mapState, int tx, int ty)
 {
 	if (tx < 0 || ty < 0 || tx >= mapState.width || ty >= mapState.height) { return false; }
-	if (modvoxel::holeTile(tx, ty)) { return true; }   // (11.12.) durchbrochene Kachel: das Blockvolumen zeichnet dort
 	const unsigned n = TileNumber_tile(mapTile(mapState, tx, ty)->texture);
 	return n == MOD_TILE_VOID || n == MOD_TILE_SPACEVOID || n == MOD_TILE_SPACEBRIDGE;   // (01.12.) auch Weltraum-Leere und Gitter-Stege
 }
@@ -770,9 +769,6 @@ static TileDecalInfo getTileDecalInfo(WorldMapState& mapState, int i, int j)
 	PIELIGHT grounds;
 	grounds.fromRGBA(groundsBytes[0], groundsBytes[1], groundsBytes[2], groundsBytes[3]);
 	info.grounds = grounds.rgba();
-	// MOD (Nutzer 11.12. 19:02 "durch den Boden graben"): durchbrochene Kachel zeichnet nichts (der Shader verwirft Kachel 257 wie die
-	// Weltraum-Leere) - dort zeigt das Blockvolumen (modvoxel) den Felsrand und den Gang
-	if (modvoxel::holeTile(i, j)) { info.decalNo = MOD_TILE_SPACEVOID; }
 	return info;
 }
 
@@ -2444,9 +2440,17 @@ static void drawDepthOnly(const glm::mat4 &ModelViewProjection, const glm::vec4 
 {
 	// bind the vertex buffer
 	gfx_api::TerrainDepth::get().bind();
-	gfx_api::TerrainDepth::get().bind_textures(lightmap_texture);
+	// MOD (Nutzer 11.12. 23:12 Einstiegsloecher des Grabepanzers): sind an der Oberflaeche Loecher offen, liest der Tiefen-Durchgang die
+	// Makrokarte (Abstandsfeld im Alpha der rechten Haelfte) und verwirft dort - sonst verdeckte die Gelaende-Tiefe die Roehre darunter.
+	// uv2 = Lage auf der Karte (0..1), paramx1.w / paramy1.w = Kartengroesse in Welt-Einheiten (an).
+	const bool holes = modterrainmacro::texture() != nullptr && modvoxel::anySurfaceHoles(modlayermap::viewLayer());
+	const glm::vec4 px1(paramsXLight.x, paramsXLight.y, paramsXLight.z, holes ? static_cast<float>(world_coord(gameWorld.map.width)) : 0.f);
+	const glm::vec4 py1(paramsYLight.x, paramsYLight.y, paramsYLight.z, holes ? static_cast<float>(world_coord(gameWorld.map.height)) : 0.f);
+	const glm::vec4 px2 = holes ? glm::vec4(1.f / static_cast<float>(world_coord(gameWorld.map.width)), 0.f, 0.f, 0.f) : glm::vec4(0.f);
+	const glm::vec4 py2 = holes ? glm::vec4(0.f, 0.f, -1.f / static_cast<float>(world_coord(gameWorld.map.height)), 0.f) : glm::vec4(0.f);
+	gfx_api::TerrainDepth::get().bind_textures(holes ? modterrainmacro::texture() : lightmap_texture);
 	gfx_api::TerrainDepth::get().bind_vertex_buffers(geometryVBO);
-	gfx_api::TerrainDepth::get().bind_constants({ ModelViewProjection, paramsXLight, paramsYLight, glm::vec4(0.f), glm::vec4(0.f), glm::mat4(1.f), glm::mat4(1.f),
+	gfx_api::TerrainDepth::get().bind_constants({ ModelViewProjection, px1, py1, px2, py2, glm::mat4(1.f), glm::mat4(1.f),
 	0, 0 });
 	gfx_api::context::get().bind_index_buffer(*geometryIndexVBO, gfx_api::index_type::u32);
 
