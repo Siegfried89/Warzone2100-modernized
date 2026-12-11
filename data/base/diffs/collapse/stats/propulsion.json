@@ -18,5 +18,46 @@
         "modInherit": "tracked01",
         "name": "Tapered Tracks",
         "model": "modtrk_tap_m.pie"
+    },
+    "ModSpiderWalker": {
+        "modInherit": "tracked01",
+        "name": "Spider Legs",
+        "model": "modspider6_std.pie",
+        "walkerModel": "modspider6_std.pie",
+        "gaitStride": 56,
+        "gaitRunStride": 88,
+        "gaitBlends": 2,
+        "speed": 115,
+        "weight": 900,
+        "hitpointPctOfBody": 320,
+        "buildPoints": 170,
+        "buildPower": 180,
+        "spinAngle": 40
+    },
+    "ModAmphibLegs": {
+        "modInherit": "hover01",
+        "name": "Amphibious Spider Legs",
+        "model": "modspider8_std.pie",
+        "walkerModel": "modspider8_std.pie",
+        "walkerSwimModel": "modspider8_swim.pie",
+        "gaitStride": 44,
+        "gaitRunStride": 66,
+        "gaitBlends": 2,
+        "speed": 150,
+        "weight": 520,
+        "hitpointPctOfBody": 210,
+        "buildPoints": 140,
+        "buildPower": 150,
+        "skidDeceleration": 600
+    },
+    "ModSquareJets": {
+        "modInherit": "V-Tol",
+        "name": "Square Jet Pods (VTOL)",
+        "model": "modsqjet_m.pie",
+        "speed": 640,
+        "weight": 120,
+        "hitpointPctOfBody": 130,
+        "buildPoints": 150,
+        "buildPower": 170
     }
 }

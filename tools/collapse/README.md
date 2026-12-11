@@ -10,6 +10,16 @@ Eigene Inhalte (frei nutzbar, keine Fremdassets). Aufruf ohne Argument schreibt 
   (Strahlen gegen Modell + Fahrzeugdach), Farb-/Normalen-/Glanz-/TC-/Leuchtkarte 2048x2048 (`modtex/page-2924-*`), ~8 Minuten
 - `concrete_gen.py` – Betonboden unter Gebaeuden: 47 Kacheln (voller Beton + 46 Randformen) 256x256 mit Plattenfugen, Zuschlag,
   Haarrissen, Oelflecken, weichem Rand, Normalen- und Glanzkarte (`modtex/concrete/`), ersetzt die alten 128er aus dem Paket
+- `planets_aaa_gen.py` + `planetgen.c` – Planeten im Weltraum (`modtex/space-*`): Gasriesen als Stroemungs-Simulation (Jets, Wirbel wie der
+  Grosse Rote Fleck, Wirbelrauschen; Rueckwaerts-Karte statt Farbverschiebung -> scharfe Filamente), Saturn mit Polsechseck, Mars/Mond
+  mit Hoehenfeld im Alpha (Krater nach Potenzgesetz, Vulkane, Grabenbruch, Maria, Strahlenkrater), Sonne mit Granulation, Ringe mit
+  feinem Radialprofil, einseitiger Atmosphaeren-Schein; Licht dazu in `shaders/mod_planet.glsl`; ~3 Minuten (gcc mit OpenMP)
+- `spider_gen.py` – Spinnen-Laufwerke: sechsbeinig (Monkeylord-Art, Dreifuss-Gang) und achtbeinig amphibisch (Cybran-Schiff an Land,
+  Viererschritt, eigene Schwimm-Haltung); jedes Beinglied eine Ebene mit ANIMOBJECT (inverse Kinematik, Gehen + Rennen je 32 Bilder),
+  Cybran-Panzermetall, Teamfarbe, rote Lampen, eingebackene Verdeckung (`components/prop/modspider*`, `modtex/page-2988*`, `page-2989*`)
+- `squarejet_gen.py` – quadratische Duesen-Gondeln (UEF-Art) als VTOL-Antrieb; die Engine setzt sie je Rumpf an dessen Seiten
+  (`components/prop/modsqjet_m.pie`, `modtex/page-2990*`)
+- `anim_preview.py` – Schnellansicht fuer Modelle mit mehreren Ebenen und ANIMOBJECT (Bild waehlbar)
 - `cable_sounds.py` – synthetisierte Sci-Fi-Klaenge: Anheben, Anklappen mit Funken, Abspringen (`audio/mod/modcable_*.ogg`)
 
 Benoetigt: Python 3, numpy, scipy, Pillow, ffmpeg (libvorbis).

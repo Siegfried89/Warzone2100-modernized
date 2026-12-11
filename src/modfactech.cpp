@@ -264,7 +264,9 @@ void tick()
 	{
 		static const char *const kFollow[][2] = { { "ModBioSlimer", "Flame1Mk1" }, { "TrackTrapezLow", "tracked01" }, { "TrackTrapezHigh", "tracked01" },
 		                                          { "TrackRhomboid", "tracked01" }, { "TrackTapered", "tracked01" },
-		                                          { "ModLandingCraft", "Naval" }, { "ModLandingCraft", "hover01" } };   // Landungsboot mit Schiffs-/Luftkissenantrieb
+		                                          { "ModLandingCraft", "Naval" }, { "ModLandingCraft", "hover01" },   // Landungsboot mit Schiffs-/Luftkissenantrieb
+		                                          { "ModSpiderWalker", "tracked01" }, { "ModAmphibLegs", "hover01" },   // (11.12.) Spinnenbeine
+		                                          { "ModSquareJets", "V-Tol" } };   // (11.12.) Duesen-Gondeln
 		for (const auto &f : kFollow)
 		{
 			// leise Suche (getCompFromID meldet fehlende Teile als Fehler - alte Mod-Pakete ohne das Teil)

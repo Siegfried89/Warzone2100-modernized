@@ -1417,9 +1417,11 @@ void loadParts()
 		auto oneOf = [&](std::initializer_list<const char *> l) { for (const char *x : l) { if (p.id == x) { return true; } } return false; };
 		if (ends("-Scav") || ends("-SCAVS") || starts("Baba") || starts("Scav") || starts("scav")
 		    || oneOf({"Helicopter", "WreckBall"})) { p.origin = "Scavengers"; }   // Hubschrauber: Ultimate Scavengers; Abrissbirne am Scav-Bagger
-		else if (oneOf({"MechWalker", "OwnLegs", "AMS-AssaultGun", "AMS-Laser", "CollectiveLaserGunner", "MineFlail", "NukeTEL", "ShieldEmitterMobile"}))
+		else if (oneOf({"MechWalker", "OwnLegs", "AMS-AssaultGun", "AMS-Laser", "CollectiveLaserGunner", "MineFlail", "NukeTEL", "ShieldEmitterMobile",
+		                "ModSpiderWalker", "ModAmphibLegs", "ModSquareJets"}))
 		{
-			p.origin = "Custom";   // eigene Bauten dieses Mods (Mech-Beine des Mechbauprojekts, AMS, Kollektiv-Schuetze, Minenraeumer, Atomrakete, Schild)
+			p.origin = "Custom";   // eigene Bauten dieses Mods (Mech-Beine des Mechbauprojekts, AMS, Kollektiv-Schuetze, Minenraeumer, Atomrakete, Schild,
+			                       // 11.12.: Spinnenbeine, amphibische Spinnenbeine, Duesen-Gondeln)
 		}
 		else if (starts("MF") || p.id == "DrillRig") { p.origin = "Metal Fatigue"; }
 		else if (p.id == "HarvesterTracks") { p.origin = "C&C 3"; }
@@ -1492,7 +1494,17 @@ void drawShape(const iIMDShape *shape, const glm::mat4 &m)
 {
 	for (const iIMDShape *imd = shape; imd != nullptr; imd = imd->next.get())
 	{
-		pie_Draw3DButton(imd, imd->getTeamColourForModel(0), m, glm::mat4(1.f));
+		// (11.12.) Skelett-Modelle (je Glied eine Ebene mit ANIMOBJECT, z. B. die Spinnenbeine): Ebene in der Lage ihres ersten Bildes
+		glm::mat4 lm = m;
+		if (imd->objanimframes > 0 && !imd->objanimdata.empty())
+		{
+			const ANIMFRAME &f = imd->objanimdata[0];
+			if (f.scale.x == -1.0f) { continue; }
+			lm = m * glm::translate(glm::vec3(f.pos)) * glm::rotate(UNDEG(f.rot.pitch), glm::vec3(1.f, 0.f, 0.f))
+			     * glm::rotate(UNDEG(f.rot.direction), glm::vec3(0.f, 1.f, 0.f)) * glm::rotate(UNDEG(f.rot.roll), glm::vec3(0.f, 0.f, 1.f))
+			     * glm::scale(f.scale);
+		}
+		pie_Draw3DButton(imd, imd->getTeamColourForModel(0), lm, glm::mat4(1.f));
 	}
 }
 

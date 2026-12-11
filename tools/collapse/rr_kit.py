@@ -299,6 +299,25 @@ def shade(buf, ao, part):
             if mat == 'teamc':
                 Tc = np.full(n_, 230.0)
             C = C * (1 - grime[:, None]) + 50 * grime[:, None]
+        elif mat in ('gunmetal', 'gunplate', 'uefplate'):
+            # (11.12. Spinnenbeine nach Supreme-Commander-Cybran-Art, eigene Textur): dunkles, leicht blaeuliches Panzermetall mit
+            # schraegen Plattenfugen (eckig, technisch), Kantenabrieb (helles Metall an den Kanten), feine Kratzer, Schmutz nach unten
+            base = {'gunmetal': np.array([[54.0, 57, 64]]), 'gunplate': np.array([[92.0, 96, 106]]),
+                    'uefplate': np.array([[124.0, 130, 126]])}[mat]   # uefplate: helles Militaergrau (UEF-Art), Fugen gerade
+            P = max(st * 4.5, 16.0)
+            sk = 0.0 if mat == 'uefplate' else 1.0
+            a1 = (lu + 0.35 * sk * lv) / P; a2 = (lv - 0.20 * sk * lu) / (P * 0.75)
+            d1 = np.abs(a1 - np.round(a1)) * P; d2 = np.abs(a2 - np.round(a2)) * P * 0.75
+            gw = max(st * 0.06, 1.3 / max(part.texel, 1e-3))
+            seam = np.clip(1 - np.minimum(d1, d2) / gw, 0, 1)
+            scr = np.clip((ep.fbm(cu / st * 0.4, cv / st * 9.0, seed + 5, 3) - 0.68) * 5, 0, 1)
+            C = base * (1 + 0.06 * n1[:, None] + 0.025 * n2[:, None]) * (1 - 0.35 * seam[:, None]) + 30 * scr[:, None]
+            Hh = -0.05 * st * seam + 0.002 * st * n2
+            Sp = 150 + 25 * n2 - 70 * seam + 60 * scr
+            if edge:
+                C = C * 1.15 + 22
+                Sp = Sp + 70
+            C = C * (1 - grime[:, None]) + 30 * grime[:, None]
         elif mat == 'hazard':
             t = (lu + lv) / (st * 1.0)
             k = np.floor(t) % 2

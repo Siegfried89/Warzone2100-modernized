@@ -29,9 +29,27 @@ out vec4 FragColor;
 #endif
 
 #include "srgb.glsl"
+#if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))
+#define MODPL_TEX(c) texture(theTexture, c)
+#else
+#define MODPL_TEX(c) texture2D(theTexture, c)
+#endif
+#include "mod_planet.glsl"
 
 void main()
 {
+	// MOD (11.12.) Planeten, Ringe, Sonne mit Licht (mod_planet.glsl)
+	if (fog_enabled >= 3)
+	{
+		int plMode = fog_enabled >= 8 ? fog_enabled - 8 : fog_enabled;
+		vec4 plOut = modPlanetShade(plMode, fog_enabled >= 8, uv, skyPos, color, fog_color);
+		#if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))
+		FragColor = plOut;
+		#else
+		gl_FragColor = plOut;
+		#endif
+		return;
+	}
 	#if (!defined(GL_ES) && (__VERSION__ >= 130)) || (defined(GL_ES) && (__VERSION__ >= 300))
 	vec4 resultingColor = texture(theTexture, uv) * color;
 	#else

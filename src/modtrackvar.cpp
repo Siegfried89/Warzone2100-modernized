@@ -84,6 +84,61 @@ std::string transform(const std::string &src, float xc, float w, float kh, float
 	}
 	return out.str();
 }
+
+/// Gondeln: x je Seite ab dem Ausleger-Ende (POD_INNER) an den Rumpfrand, alles mit k skaliert, Hoehe/Laenge auf die Rumpfmitte
+std::string transformPods(const std::string &src, float outer, float k, float yc, float zc)
+{
+	constexpr float POD_INNER = 9.f;
+	std::istringstream in(src);
+	std::ostringstream out;
+	std::string line;
+	int pts = 0;
+	char buf[256];
+	while (std::getline(in, line))
+	{
+		if (pts > 0)
+		{
+			float x = 0, y = 0, z = 0;
+			if (std::sscanf(line.c_str(), "%f %f %f", &x, &y, &z) == 3)
+			{
+				const float side = x >= 0.f ? 1.f : -1.f;
+				std::snprintf(buf, sizeof(buf), "\t%.3f %.3f %.3f", static_cast<double>(side * (outer + (std::abs(x) - POD_INNER) * k)),
+				              static_cast<double>(yc + y * k), static_cast<double>(zc + z * k));
+				out << buf << '\n';
+			}
+			--pts;
+			continue;
+		}
+		if (line.rfind("POINTS", 0) == 0) { pts = std::atoi(line.c_str() + 6); }
+		out << line << '\n';   // Normalen bleiben (gleichmaessige Skalierung)
+	}
+	return out.str();
+}
+}
+
+iIMDBaseShape *fittedPods(const std::string &basePie, const iIMDBaseShape *body)
+{
+	if (body == nullptr) { return modelGet(WzString::fromUtf8(basePie)); }
+	const int outer = std::max(std::abs(body->min.x), std::abs(body->max.x));
+	const int len = body->max.z - body->min.z, hgt = body->max.y - body->min.y;
+	if (outer < 4 || len < 8) { return modelGet(WzString::fromUtf8(basePie)); }
+	const float k = std::clamp(static_cast<float>(len) / 64.f, 0.5f, 2.2f);
+	const float o = static_cast<float>(outer) * 0.92f;
+	const float yc = static_cast<float>(body->min.y) + 0.55f * static_cast<float>(hgt);
+	const float zc = 0.5f * static_cast<float>(body->max.z + body->min.z);
+	const std::string stem = basePie.size() > 4 ? basePie.substr(0, basePie.size() - 4) : basePie;
+	const std::string name = stem + "_pods_" + std::to_string(outer) + "_" + std::to_string(len) + "_" + std::to_string(hgt) + "_"
+	                         + std::to_string(body->min.y) + "_" + std::to_string(static_cast<int>(zc)) + ".pie";
+	static unsigned gen = 0;
+	if (modelCacheStale(gen)) { s_fit.clear(); }
+	auto it = s_fit.find(name);
+	if (it != s_fit.end()) { return it->second; }
+	const std::string &src = baseText(basePie);
+	iIMDBaseShape *shape = nullptr;
+	if (!src.empty()) { shape = modelRegisterFromText(WzString::fromUtf8(name), transformPods(src, o, k, yc, zc)); }
+	if (shape == nullptr) { shape = modelGet(WzString::fromUtf8(basePie)); }
+	s_fit[name] = shape;
+	return shape;
 }
 
 iIMDBaseShape *fitted(const std::string &basePie, const iIMDBaseShape *ref)
