@@ -228,6 +228,20 @@ void drawIcon(int id, int x, int y, int size, uint8_t alpha = 255)
 {
 	drawImg(id, x, y, size, size, alpha);
 }
+// (Wunsch 11.12. 03:54 "fuer jede Waffenart ein Icon ... beim Ladebalken und im Editor bei den Kategorien"): Waffenart-Symbole
+// (images/modweapicons.img, tools/collapse/weapon_icons_gen.py) - dieselben wie an den Ladebalken im Spiel
+IMAGEFILE *s_wicons = nullptr;
+bool s_wiconsTried = false;
+void drawWeapIcon(int id, int x, int y, int size)
+{
+	if (!s_wiconsTried)
+	{
+		s_wiconsTried = true;
+		if (PHYSFS_exists("images/modweapicons.img")) { s_wicons = iV_LoadImageFile("images/modweapicons.img"); }
+	}
+	if (s_wicons == nullptr || id < 0) { return; }
+	iV_DrawImageFileAnisotropic(s_wicons, static_cast<UWORD>(id), x, y, Vector2f(static_cast<float>(size), static_cast<float>(size)), defaultProjectionMatrix(), 255);
+}
 struct IconSpot { int id; int x, y, size; };
 std::vector<IconSpot> s_iconSpots;     // Icons auf der Tafel (relativ zur Tafel), beim Aufbau gesammelt
 
@@ -1850,8 +1864,9 @@ PIELIGHT wcatColour(int c)
 }
 const char *wcatShort(int c)
 {
-	static const char *const N[WCAT_COUNT] = {"MG", "Kanonen", "Raketen", "Artillerie", "Flak", "Energie", "Flammen", "Spezial", "Bomben", "",
-	                                          "Sensoren", "Reparatur", "Bau", "St\xc3\xb6rsender", "Kommando"};
+	// (11.12.) kurz - links im Knopf steht jetzt das Waffenart-Symbol, der volle Name im Hinweis
+	static const char *const N[WCAT_COUNT] = {"MG", "Kanone", "Rakete", "Artill.", "Flak", "Energie", "Flamme", "Spezial", "Bomben", "",
+	                                          "Sensor", "Repar.", "Bau", "St\xc3\xb6r", "Kmdo"};
 	return c >= 0 && c < WCAT_COUNT ? N[c] : "?";
 }
 const char *wcatTip(int c)
@@ -1860,6 +1875,12 @@ const char *wcatTip(int c)
 	                                          "Flugabwehr", "Energiewaffen: Laser, Schienen- und Pulswaffen", "Flammenwerfer", "Spezial: EMP, Nexus-Link, Satellit",
 	                                          "Bomben (nur Flugzeuge)", "", "Sensoren", "Reparatur", "Bau", "St\xc3\xb6rsender", "Kommando"};
 	return c >= 0 && c < WCAT_COUNT ? N[c] : "?";
+}
+/// (11.12.) Symbol der Kategorie in images/modweapicons.img (Reihenfolge wie modreloadbars, dahinter Bomben und Systemtuerme)
+int wcatIcon(int c)
+{
+	static const int I[WCAT_COUNT] = {0, 1, 2, 4, 8, 6, 5, 7, 11, -1, 12, 13, 14, 15, 16};
+	return c >= 0 && c < WCAT_COUNT ? I[c] : -1;
 }
 int partCat(const DesignPart &p)
 {
@@ -2389,7 +2410,20 @@ void displayCatChip(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	auto it = s_catHeadTexts.find("chip:" + label);
 	if (it == s_catHeadTexts.end()) { it = s_catHeadTexts.emplace("chip:" + label, WzText(WzString::fromUtf8(label), font_small)).first; }
 	WzText &tx = it->second;
-	tx.render(x0 + 6 + std::max(0, (w - 6 - tx.width()) / 2), y0 + (h - tx.lineSize()) / 2 - tx.aboveBase(), sel ? pal_RGBA(255, 255, 255, 255) : col);
+	const int isz = std::max(8, h - 6);   // (11.12.) Waffenart-Symbol links
+	drawWeapIcon(wcatIcon(c), x0 + 5, y0 + (h - isz) / 2, isz);
+	const int tx0 = x0 + 7 + isz;
+	WzText *show = &tx;
+	if (tx.width() > x0 + w - 2 - tx0)
+	{
+		// zu lang: nur die Anzahl (der Name steht im Hinweis)
+		const size_t sp = label.rfind(' ');
+		const std::string num = sp != std::string::npos ? label.substr(sp + 1) : label;
+		auto nt = s_catHeadTexts.find("chipn:" + num);
+		if (nt == s_catHeadTexts.end()) { nt = s_catHeadTexts.emplace("chipn:" + num, WzText(WzString::fromUtf8(num), font_small)).first; }
+		show = &nt->second;
+	}
+	show->render(tx0 + std::max(0, (x0 + w - tx0 - show->width()) / 2), y0 + (h - show->lineSize()) / 2 - show->aboveBase(), sel ? pal_RGBA(255, 255, 255, 255) : col);
 }
 
 void displaySlotButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
@@ -3392,5 +3426,11 @@ void shutdown()
 		s_icons = nullptr;
 	}
 	s_iconsTried = false;
+	if (s_wicons != nullptr)   // (11.12.) Waffenart-Symbole
+	{
+		iV_FreeImageFile(s_wicons);
+		s_wicons = nullptr;
+	}
+	s_wiconsTried = false;
 }
 }
