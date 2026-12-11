@@ -42,5 +42,8 @@ void main()
 	{
 		result = modShieldImpact(WZ_TEX(tex, uv + shiftA.xy), WZ_TEX(tex2, uv * 0.25), WZ_TEX(tex2, uv).a);
 	}
+	// MOD (Nutzer 10.12. 22:26 "Supreme Commander Kuppelschild: eine leuchtend gruene Variante (ist powered durch die gruenen Kristalle)"):
+	// params2.z = 1 -> Farbton von Blau nach leuchtendem Kristall-Gruen gedreht (Helligkeit und Muster bleiben)
+	if (params2.z > 0.5) { result.rgb = vec3(result.r * 0.55, max(result.b, result.g) * 1.08, result.g * 0.45); }
 	FragColor = modShieldFinish(result, posViewSpace);
 }
