@@ -2,6 +2,9 @@
 // MOD: Bohrfahrzeug (siehe modlayerdig.h)
 
 #include "modlayerdig.h"
+#include "modbeam.h"
+#include "modrubble.h"
+#include "modweapvar.h"
 
 #include "lib/framework/frame.h"
 #include "lib/gamelib/gtime.h"
@@ -40,6 +43,52 @@ namespace modlayerdig
 namespace
 {
 constexpr unsigned DIG_MS = 2000;      // Bohrzeit je Feld
+// (Nutzer 10.12. 22:26 "Bohrer: ... Die sollen tatsaechlich alle zum Bohren sein"): neben dem Bohrfahrzeug (DrillRig) bohren auch die
+// Rock-Raiders-Fahrzeuge mit Bohrern (Granite Grinder, Chrome Crusher, Doppelbohrer) und alles mit einem Minenlaser
+enum DrillKind { DK_NONE = 0, DK_RIG, DK_PARTS, DK_LASER };
+
+int miningLaserSlot(const DROID *d)
+{
+	for (unsigned i = 0; i < d->numWeaps; ++i)
+	{
+		if (d->asWeaps[i].nStat == 0) { continue; }
+		if (asWeaponStats[d->asWeaps[i].nStat].id.startsWith("ModRRMiningLaser")) { return static_cast<int>(i); }
+		// Waffen-Variante aus der Hull Forge (Wirkung = Strahl-Laser, Modell = Minenlaser)
+		const unsigned sk = modweapvar::skin(d, static_cast<int>(i));
+		const int mi = sk != 0 ? modweapvar::modelIndex(sk) : -1;
+		if (mi > 0 && static_cast<size_t>(mi) < asWeaponStats.size() && asWeaponStats[static_cast<size_t>(mi)].id.startsWith("ModRRMiningLaser")) { return static_cast<int>(i); }
+	}
+	return -1;
+}
+
+DrillKind drillKind(const DROID *d)
+{
+	if (d == nullptr || d->died) { return DK_NONE; }
+	const CONSTRUCT_STATS *cs = d->getConstructStats();
+	if (cs != nullptr && cs->id.toStdString() == "DrillRig") { return DK_RIG; }
+	const BODY_STATS *b = d->getBodyStats();
+	if (b != nullptr && (b->id.contains("RRGraniteGrinder") || b->id.contains("RRChromeCrusher") || b->id.contains("RRTwinDrill"))) { return DK_PARTS; }
+	return miningLaserSlot(d) >= 0 ? DK_LASER : DK_NONE;
+}
+
+/// Bohrzeit je Feld: Doppelbohrer am schnellsten, der kleine rote Minenlaser am langsamsten
+unsigned digMs(const DROID *d)
+{
+	const BODY_STATS *b = d->getBodyStats();
+	switch (drillKind(d))
+	{
+	case DK_PARTS:
+		if (b != nullptr && b->id.contains("RRTwinDrill")) { return 1300; }
+		if (b != nullptr && b->id.contains("RRChromeCrusher")) { return 1500; }
+		return 1700;
+	case DK_LASER:
+	{
+		const int slot = miningLaserSlot(d);
+		return (slot >= 0 && asWeaponStats[d->asWeaps[slot].nStat].id.contains("Heavy")) ? 1600 : 2400;
+	}
+	default: return DIG_MS;
+	}
+}
 constexpr int REVEAL_RAD = 4;
 constexpr int PLUNGE_DEPTH = 3;        // ab so vielen Klippenfeldern am Stueck bohrt sich das Fahrzeug in den Untergrund
 
@@ -97,6 +146,20 @@ void digEffects(const DROID *d, const Vector2i &tile)
 		if (s_tracks[k] >= 0) { audio_PlayStaticTrack(fx, fy, s_tracks[k]); }
 	}
 	if (!clipXY(fx, fy)) { return; }
+	// (Nutzer 10.12. 22:26 Minenlaser "eher schnell zucken und nicht lange draufbleiben ... pulsen"): beim Bohren mit dem Laser alle
+	// ~0,35 s ein Puls aus drei schnell verblassenden Zuckungen auf die Felswand, mit Funken an Muendung und Einschlag (modbeam)
+	const int laserSlot = miningLaserSlot(d);
+	if (laserSlot >= 0)
+	{
+		static std::map<uint32_t, unsigned> s_lastPulse;
+		unsigned &lp = s_lastPulse[d->id];
+		if (realTime - lp > 340u || lp == 0)
+		{
+			lp = std::max(1u, realTime);
+			const Vector3i hit(fx + rand() % 21 - 10, fy + rand() % 21 - 10, d->pos.z + 22 + rand() % 26);
+			modbeam::miningPulse(d, laserSlot, hit);
+		}
+	}
 	static iIMDBaseShape *s_clod = nullptr;
 	static unsigned s_clodTried = 0;
 	if (modelCacheStale(s_clodTried)) { s_clod = modelGet("moddirtclod.pie"); }
@@ -164,14 +227,15 @@ void boreSurfaceTile(int x, int y, int groundHeight, int fallbackX, int fallback
 
 bool isDrill(const DROID *d)
 {
-	if (d == nullptr || d->died) { return false; }
-	const CONSTRUCT_STATS *cs = d->getConstructStats();
-	return cs != nullptr && cs->id.toStdString() == "DrillRig";
+	return drillKind(d) != DK_NONE;
 }
 
 bool onOrder(DROID *psDroid, const DroidOrder *psOrder)
 {
 	if (psDroid == nullptr) { return false; }
+	// (10.12.) Kampffahrzeuge mit Bohrern/Minenlaser bekommen im Leerlauf automatisch "Bewachen" (Halte-Art Bewachen) - das darf die
+	// laufende Bohrfahrt nicht abbrechen (das Bohrziel haelt den Befehl auf NONE)
+	if (psOrder != nullptr && psOrder->type == DORDER_GUARD && psOrder->psObj == nullptr && s_goals.count(psDroid->id) != 0) { return true; }
 	const bool had = s_goals.erase(psDroid->id) > 0;
 	(void)had;
 	if (psOrder == nullptr || psOrder->type != DORDER_MOVE) { return false; }
@@ -409,6 +473,7 @@ void tick(GameWorld &world)
 			else
 			{
 				modlayermap::drillTile(modlayer::layerOf(d).with(modlayer::UNDERGROUND), g.digTile.x, g.digTile.y, static_cast<int>(g.player), REVEAL_RAD);
+				modrubble::spawnFromWall(modlayer::layerOf(d).planet(), g.digTile.x, g.digTile.y, d->pos.xy());   // (10.12.) Brocken fallen heraus
 			}
 		}
 		if (d->action != DACTION_NONE) { ++it; continue; }   // faehrt noch
@@ -434,7 +499,7 @@ void tick(GameWorld &world)
 		{
 			g.digging = true;
 			g.digTile = next;
-			g.digUntil = gameTime + DIG_MS;
+			g.digUntil = gameTime + digMs(d);   // (10.12.) je Bohrer
 		}
 		else
 		{

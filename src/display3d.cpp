@@ -77,6 +77,7 @@
 #include "modgrass.h"
 #include "modcrystals.h"
 #include "modrrstyle.h"
+#include "modrubble.h"
 #include "moddebugmenu.h"
 #include "modspacemap.h"
 #include "keybind.h"
@@ -1636,6 +1637,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayCraters(viewMatrix);          // MOD (04.12.): Mars-Krater als Bodenbild (modcraterdecal) und Schuetzenloecher
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
 	modguard::run("modcrystals", [&] { modcrystals::draw(viewMatrix); });   // MOD (10.12.): Kristallhoehlen im Untergrund
+	modguard::run("modrubble", [&] { modrubble::draw(viewMatrix); });   // MOD (10.12.): Abbau-Brocken
 	modguard::run("modrrglow", [&] { modrrstyle::drawGlows(viewMatrix); });   // MOD (10.12.): farbige Lichtlachen unter den Rock-Raiders-Gebaeuden
 	modguard::run("modbridge", [&] { modbridge::drawMapBridges(viewMatrix); });   // MOD (06.12.): Bruecken auf den Daemmen der Zufallskarten
 	displayDynamicObjects(viewMatrix, perspectiveViewMatrix); // may be bucket render implemented

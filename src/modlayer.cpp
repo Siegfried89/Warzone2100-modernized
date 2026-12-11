@@ -6,6 +6,7 @@
 #include "modapc.h"
 #include "lib/sound/tracklib.h"
 #include "modlayermap.h"
+#include "modrubble.h"
 #include "modspacemap.h"
 #include "modui.h"
 #include "modrosette.h"
@@ -776,6 +777,7 @@ void noteOrder(const DROID *d, int orderType, const Vector2i &pos)
 void gameTick()
 {
 	if (!modlayermap::worldsExist()) { return; }
+	modrubble::tick(gameWorld);     // (10.12.) Abbau-Brocken: Radlader raeumen weg
 	modlayerdig::tick(gameWorld);   // Bohrfahrzeuge   // ohne Zusatzkarten gibt es keinen Schacht-Verkehr
 	flierTick();                    // Flieger: Orbit <-> Oberflaeche
 

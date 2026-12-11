@@ -9,6 +9,16 @@
         "name": "Mining Laser",
         "model": "modrr_laser.pie",
         "mountModel": "modrr_lasermount.pie",
+        "designable": 0,
+        "weaponWav": "modmining_laser_red.ogg"
+    },
+    "ModRRMiningLaserHeavy": {
+        "modInherit": "Laser2PULSEMk1",
+        "id": "ModRRMiningLaserHeavy",
+        "name": "Heavy Mining Laser",
+        "model": "modrr_laser.pie",
+        "mountModel": "modrr_lasermount.pie",
+        "weaponWav": "modmining_laser_green.ogg",
         "designable": 0
     }
 }
