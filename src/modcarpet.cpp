@@ -25,9 +25,10 @@ namespace modcarpet
 namespace
 {
 int s_pendingPct = 100;
-constexpr int STRIP_LEN = 12 * TILE_UNITS;    // Laenge der Strecke (bei mittlerem Tempo)
-constexpr int STRIP_WIDTH = 4 * TILE_UNITS;   // Breite
-constexpr int LEAD = TILE_UNITS;              // Zielpunkt knapp vor dem Flieger
+// Strecken in Original-Kacheln (DIST_TILE, auch im Viertel-Raster 128 Welteinheiten)
+constexpr int STRIP_LEN = 12 * DIST_TILE;     // Laenge der Strecke
+constexpr int STRIP_WIDTH = 4 * DIST_TILE;    // Breite
+constexpr int LEAD = DIST_TILE;               // Zielpunkt knapp vor dem Flieger
 // Gesamtschaden aller Teilladungen (Prozent der verbleibenden Ladungen). Im Test (11.12., Panzergruppe, Splash-Radius der Bombe
 // 0,75 Kacheln) bekam jeder Panzer im Streifen ~3-4 Teilladungen ab. 350 %: je Einheit im Streifen etwa 1,5 ganze Bomben - in EINEM
 // Anflug auf die ganze Gruppe (normal: 2 Bomben je Anflug auf ein Ziel). 140 % waren zu schwach (wie vom Nutzer erwartet).
@@ -73,7 +74,7 @@ void release(DROID *psDroid, const Stick &st, Slot &s, int k)
 {
 	WEAPON &w = psDroid->asWeaps[s.slot];
 	const unsigned used = w.usedAmmo;   // proj_SendProjectile zaehlt jeden Schuss als Anflug - die Kette ist EIN Anflug
-	const int along = LEAD + (st.total > 1 ? k * STRIP_LEN / (st.total - 1) : 0) + static_cast<int>(gameRand(TILE_UNITS / 2)) - TILE_UNITS / 4;
+	const int along = LEAD + (st.total > 1 ? k * STRIP_LEN / (st.total - 1) : 0) + static_cast<int>(gameRand(DIST_TILE / 2)) - DIST_TILE / 4;
 	const int side = static_cast<int>(gameRand(STRIP_WIDTH)) - STRIP_WIDTH / 2;
 	Vector3i p(st.x0, st.y0, 0);
 	p.x += static_cast<int>((static_cast<int64_t>(st.dirX) * along + static_cast<int64_t>(st.dirY) * side) >> 16);
@@ -149,7 +150,7 @@ bool fire(WEAPON *psWeap, DROID *psDroid, const Vector3i &target, int weaponSlot
 	// gerade Strecke ueber das Ziel hinweg: Richtung zum Ziel (sonst Flugrichtung)
 	st.x0 = psDroid->pos.x; st.y0 = psDroid->pos.y;
 	const Vector2i toTarget(target.x - psDroid->pos.x, target.y - psDroid->pos.y);
-	const uint16_t dir = iHypot(toTarget) > TILE_UNITS / 2 ? iAtan2(toTarget) : psDroid->rot.direction;
+	const uint16_t dir = iHypot(toTarget) > DIST_TILE / 2 ? iAtan2(toTarget) : psDroid->rot.direction;
 	st.dirX = iSin(dir); st.dirY = iCos(dir);
 	// Abwurfdauer = Streckenlaenge / Grundtempo des Fliegers (die Teilladungen fallen etwa unter ihm), 0,9 .. 2,5 s
 	const int speed = std::max(1, static_cast<int>(psDroid->baseSpeed));
