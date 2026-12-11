@@ -5824,6 +5824,13 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 		wind = std::remainder(wind + graphicsTimeAdjustedIncrement(windSpeed), 360.0f);
 	}
 
+	// MOD (11.12.): Dunstfarbe beim Wechsel in den Hochorbit bzw. zurueck neu setzen - vorher blieb nach dem Ebenen-Wechsel der Dunst der
+	// Karte (z. B. Stadt-Grau) und faerbte die Asteroiden im leeren Raum weisslich
+	{
+		static int s_fogSpace = -1;
+		const int sp = modspacemap::active() ? 1 : 0;
+		if (sp != s_fogSpace) { s_fogSpace = sp; setDefaultFogColour(); }
+	}
 	// MOD (16.11. 18:20): im Untergrund gibt es keinen Himmel - dort bleibt es oben dunkel (Hoehlendecke)
 	if (modlayermap::viewLayer() == modlayer::UNDERGROUND)
 	{
