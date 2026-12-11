@@ -46,6 +46,8 @@ constexpr int TUNNEL_MS = 3200;        // senkrecht hinab/hinauf bohren
 constexpr int TUNNEL_PERMS = (SINK_TUNNEL * 1000) / TUNNEL_MS;   // Absinken je Sekunde im Tunnel
 constexpr int SINK_PERMS = (SINK_FULL * 1000) / SINK_MS;
 
+constexpr int SPLIT = DIST_TILE / TILE_UNITS;   // Viertel-Raster: Felder je grosser Kachel (sonst 1)
+
 enum Phase : int { PH_NONE = 0, PH_DOWN = 1, PH_UP = 2 };   // Tunnel: hinab/hinauf bohren, danach auftauchen (sink laeuft auf 0)
 
 struct St
@@ -123,7 +125,7 @@ Vector2i freeTileNear(const DROID *d, int tx, int ty)
 {
 	const WorldMapState &m = gameWorld.map;
 	const PROPULSION_TYPE pt = d->getPropulsionStats()->propulsionType;
-	for (int r = 0; r <= 8; ++r)
+	for (int r = 0; r <= 8 * SPLIT; ++r)
 	{
 		for (int dy = -r; dy <= r; ++dy)
 		{
@@ -150,7 +152,7 @@ void arrive(DROID *d, bool down)
 	const int tx = map_coord(d->pos.x), ty = map_coord(d->pos.y);
 	if (down)
 	{
-		modlayermap::openSite(to, tx, ty, static_cast<int>(d->player), 2, 6);   // Kammer, an das Gangnetz angebunden, aufgedeckt
+		modlayermap::openSite(to, tx, ty, static_cast<int>(d->player), 2 * SPLIT, 6 * SPLIT);   // Kammer, an das Gangnetz angebunden, aufgedeckt
 	}
 	modlayer::moveToLayer(d, to);
 	{
