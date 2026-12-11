@@ -1980,6 +1980,22 @@ static UDWORD calcDroidBaseBody(DROID *psDroid)
 	return calcBody(psDroid, psDroid->player);
 }
 
+/// MOD (10.12., Anhaenger-Erweiterung modtrailer): nach einem Rumpftausch Gewicht, Tempo und Lebenspunkte neu rechnen (Anteil bleibt)
+void modDroidRecalcBody(DROID *psDroid, bool keepAbsolute)
+{
+	if (psDroid == nullptr) { return; }
+	DROID_TEMPLATE sTemplate;
+	templateSetParts(psDroid, &sTemplate);
+	psDroid->weight = calcDroidWeight(&sTemplate);
+	psDroid->baseSpeed = calcDroidBaseSpeed(&sTemplate, psDroid->weight, psDroid->player);
+	const uint32_t prev = std::max<uint32_t>(1u, psDroid->originalBody);
+	psDroid->originalBody = std::max<uint32_t>(1u, calcDroidBaseBody(psDroid));
+	// keepAbsolute (Anhaenger abgeschossen): der Schaden steckte im verlorenen Teil - die Lebenspunkte bleiben, nur das Maximum sinkt
+	const uint64_t scaled = keepAbsolute ? static_cast<uint64_t>(psDroid->body) : static_cast<uint64_t>(psDroid->body) * psDroid->originalBody / prev;
+	psDroid->body = static_cast<uint32_t>(std::clamp<uint64_t>(scaled, 1u, psDroid->originalBody));
+	psDroid->sDisplay.imd = BODY_IMD(psDroid, psDroid->player);
+}
+
 
 /* Calculate the base speed of a droid from it's template */
 UDWORD calcDroidBaseSpeed(const DROID_TEMPLATE *psTemplate, UDWORD weight, UBYTE player)

@@ -50,12 +50,13 @@ def box(p, mat, a, b, bevel=None, M=None, skip=(), flags=('brick',), edge_mat=No
     ep.cbox(p, mat, tuple(size), c, M2, edge_mat=edge_mat, skip=skip, flags=flags)
 
 
-def prism(p, mat, prof, x0, x1, M=None, flags=('brick',), side_mat=None, smooth=False):
-    """Profil [(z, y)] laengs x von x0 bis x1 (Schraegen, Keile, Daecher)"""
+def prism(p, mat, prof, x0, x1, M=None, flags=('brick',), side_mat=None, smooth=False, side_flags=None):
+    """Profil [(z, y)] laengs x von x0 bis x1 (Schraegen, Keile, Daecher); side_flags: Kennzeichen der Laengsflaechen (Vorgabe 'edge')"""
     M2 = ep.mul(M if M is not None else ep.M_id(), ep.M_t((x0 + x1) / 2, 0, 0), ep.M_ry(math.pi / 2))
     # extrude: Profil in xy der lokalen Ebene, Dicke entlang z -> nach M_ry(90) liegt lokales z auf Modell -x, lokales x auf Modell +z
     poly = [(z, y) for (z, y) in prof]
-    ep.extrude(p, side_mat or mat, poly, abs(x1 - x0), M2, side_mat=mat, flags=flags, side_flags=('edge',) if not smooth else (), smooth_sides=smooth)
+    sf = side_flags if side_flags is not None else (('edge',) if not smooth else ())
+    ep.extrude(p, side_mat or mat, poly, abs(x1 - x0), M2, side_mat=mat, flags=flags, side_flags=sf, smooth_sides=smooth)
 
 
 def cyl(p, mat, c, r, h, axis='y', sides=16, M=None, flags=(), r2=None, bevel=None):
@@ -276,6 +277,25 @@ def shade(buf, ao, part):
                 Hh = Hh - 0.05 * st * g
                 C = C * (1 - 0.22 * g[:, None])
                 Sp = Sp - 50 * g
+            if 'rivets' in ch.flags and not edge:
+                # (Nutzer 10.12. 22:26 "genietete Platten wie beim Scav-Trike"): Blechplatten mit Fugen, entlang der Fugen Nietreihen
+                P = max(st * 3.2, 14.0)
+                pu, pv = lu % P, lv % P
+                ds = np.minimum(np.minimum(pu, P - pu), np.minimum(pv, P - pv))
+                gw = max(st * 0.06, 1.3 / max(part.texel, 1e-3))
+                seam = np.clip(1 - ds / gw, 0, 1)
+                inset, sp_, rr_ = max(st * 0.42, 1.7), max(st * 0.8, 3.6), max(st * 0.16, 1.05)
+                # naechster Niet: an den vier Raendern der Platte, entlang des Randes alle sp_
+                du = np.minimum(np.abs(pu - inset), np.abs(pu - (P - inset)))
+                dv = np.minimum(np.abs(pv - inset), np.abs(pv - (P - inset)))
+                au = np.abs((pv % sp_) - sp_ / 2)
+                av = np.abs((pu % sp_) - sp_ / 2)
+                r = np.minimum(np.hypot(du, au), np.hypot(dv, av))
+                riv = np.clip(1 - r / rr_, 0, 1)
+                bump = np.sqrt(riv)
+                Hh = Hh - 0.05 * st * seam + 0.06 * st * bump
+                C = C * (1 - 0.28 * seam[:, None]) * (1 + 0.10 * bump[:, None]) * (1 - 0.18 * ((riv > 0) & (riv < 0.3))[:, None])
+                Sp = Sp + 60 * bump - 40 * seam
             if mat == 'teamc':
                 Tc = np.full(n_, 230.0)
             C = C * (1 - grime[:, None]) + 50 * grime[:, None]

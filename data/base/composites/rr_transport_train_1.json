@@ -1,0 +1,51 @@
+{
+    "id": "CompBody_RRTransportTrain1",
+    "name": "Transportzug (1 Anhänger)",
+    "unlock": [
+        "ModTrailerUpgradeOnly"
+    ],
+    "parts": [
+        {
+            "body": "ModRRTractor",
+            "pos": [
+                0,
+                0,
+                0
+            ]
+        },
+        {
+            "body": "ModRRTrailer",
+            "pos": [
+                0,
+                0,
+                102
+            ],
+            "motion": {
+                "type": 6,
+                "axis": 1,
+                "when": 0,
+                "amount": 0,
+                "speed": 1
+            }
+        }
+    ],
+    "mounts": [
+        [
+            0,
+            40.6,
+            18,
+            0
+        ]
+    ],
+    "drives": [
+        {
+            "pos": [
+                0,
+                0,
+                0
+            ],
+            "body": "ModRRDrive",
+            "prop": "tracked01"
+        }
+    ]
+}

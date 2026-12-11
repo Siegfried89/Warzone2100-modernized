@@ -295,26 +295,38 @@ def tractor():
 
 
 def trailer():
+    # (Nutzer 10.12. 22:26 "Die dreieckigen Anhaenger etwas groesser. Die Textur mit etwas mehr Details versehen (wie die genieteten Platten
+    # beim Scav-Trike), und natuerlich eine schwere Oeffnungsluke zum Laden hinten"): ~1,25-fach, Nietplatten, schwere Heckluke mit
+    # Scharnieren, Riegeln und Griff
     p = k.RRPart('modrr_trailer', S)
-    k.box(p, 'dgrey', (-14, 14, -32), (14, 20, 32))
-    k.box(p, 'dgrey', (-2, 16, -48), (2, 20, -32))
-    k.cyl(p, 'lgrey', (0, 14, -46), 2.4, 2.0, sides=10)
-    k.box(p, 'yellow', (-15, 20, -30), (15, 22, 30), flags=())
-    # Dreieck-Container (tuerkis), Warnstreifen an den Stirnseiten
-    tri = [(-26, 22), (26, 22), (0, 52)]
-    k.prism(p, 'teal', [(z, y) for (z, y) in [(-28, 22), (28, 22), (28, 24), (0, 52), (-28, 24)]], -14, 14, flags=('brick',))
+    k.box(p, 'dgrey', (-17, 16, -40), (17, 23, 40))
+    k.box(p, 'dgrey', (-2.5, 18, -58), (2.5, 23, -40))
+    k.cyl(p, 'lgrey', (0, 16, -56), 3.0, 2.4, sides=10)
+    k.box(p, 'yellow', (-18.5, 23, -38), (18.5, 25.5, 38), flags=())
+    # Dreieck-Container (tuerkis, genietete Platten), Warnstreifen an den Seiten
+    k.prism(p, 'teal', [(z, y) for (z, y) in [(-35, 25.5), (35, 25.5), (35, 28), (0, 64), (-35, 28)]], -17.5, 17.5, flags=('rivets',), side_flags=('rivets',))
     for sx in (-1, 1):
-        k.hexa(p, 'hazard', [(sx * 14, 26, -20), (sx * 14.6, 26, -20), (sx * 14.6, 26, 20), (sx * 14, 26, 20),
-                             (sx * 14, 32, -14), (sx * 14.6, 32, -14), (sx * 14.6, 32, 14), (sx * 14, 32, 14)], flags=())
-    k.box(p, 'lgrey', (-15, 22, -2), (15, 50, 2))
+        k.hexa(p, 'hazard', [(sx * 17.5, 30, -25), (sx * 18.2, 30, -25), (sx * 18.2, 30, 25), (sx * 17.5, 30, 25),
+                             (sx * 17.5, 37, -18), (sx * 18.2, 37, -18), (sx * 18.2, 37, 18), (sx * 17.5, 37, 18)], flags=())
+    k.box(p, 'lgrey', (-18.5, 25.5, -2.5), (18.5, 61, 2.5))
+    # schwere Heckluke (hinten = +z): dicke Platte mit Rahmen, zwei Scharniere oben, Querriegel, Griff
+    k.box(p, 'dgrey', (-12, 27, 34.5), (12, 50, 37.5), bevel=0.8, flags=('rivets',))
+    k.box(p, 'lgrey', (-13.5, 26, 34), (-12, 51, 38))
+    k.box(p, 'lgrey', (12, 26, 34), (13.5, 51, 38))
+    for sx in (-1, 1):
+        k.cyl(p, 'lgrey', (sx * 7, 51.5, 36), 1.6, 5.0, axis='x', sides=10)
+        k.box(p, 'black', (sx * 9 - 2, 36, 37.5), (sx * 9 + 2, 40, 39.5), bevel=0.3)
+    k.bar(p, 'yellow', (-11, 38, 38.8), (11, 38, 38.8), 0.9, 8)
+    k.bar(p, 'lgrey', (-3, 31, 38.8), (3, 31, 38.8), 0.7, 6)
+    k.box(p, 'hazard', (-12, 25.5, 37.5), (12, 27, 38.6), flags=())
     # zwei grosse Raeder
     for sx in (-1, 1):
-        prof = [(-5.0, 0.0), (-5.0, 7.0), (-4.4, 10.4), (-3.0, 11.5), (3.0, 11.5), (4.4, 10.4), (5.0, 7.0), (5.0, 0.0)]
-        k.lathe(p, 'rubber', prof, (sx * 20, 11.5, 0), axis='x', sides=18, sharp=60.0)
-        k.cyl(p, 'lgrey', (sx * 24.9, 11.5, 0), 6.0, 1.0, axis='x' if sx > 0 else '-x', sides=14)
-    k.bar(p, 'dgrey', (-16, 11.5, 0), (16, 11.5, 0), 1.8, 8)
-    k.light(p, (12, 20, 32), 1.2, 'lamp_red', h=1.6)
-    k.light(p, (-12, 20, 32), 1.2, 'lamp_red', h=1.6)
+        prof = [(-6.0, 0.0), (-6.0, 8.5), (-5.3, 12.6), (-3.6, 14.0), (3.6, 14.0), (5.3, 12.6), (6.0, 8.5), (6.0, 0.0)]
+        k.lathe(p, 'rubber', prof, (sx * 24, 14.0, 0), axis='x', sides=20, sharp=60.0)
+        k.cyl(p, 'lgrey', (sx * 30, 14.0, 0), 7.2, 1.2, axis='x' if sx > 0 else '-x', sides=14)
+    k.bar(p, 'dgrey', (-19, 14.0, 0), (19, 14.0, 0), 2.2, 8)
+    k.light(p, (15, 23, 40), 1.4, 'lamp_red', h=1.8)
+    k.light(p, (-15, 23, 40), 1.4, 'lamp_red', h=1.8)
     return p
 
 
@@ -404,7 +416,7 @@ PARTS = {
     'loader': (loader, 'page-2957-modrrloader', 'data/base/components/bodies/modrr_loader.pie', 512),
     'twindrill': (twindrill, 'page-2958-modrrtwindrill', 'data/base/components/bodies/modrr_twindrill.pie', 512),
     'tractor': (tractor, 'page-2959-modrrtractor', 'data/base/components/bodies/modrr_tractor.pie', 512),
-    'trailer': (trailer, 'page-2960-modrrtrailer', 'data/base/components/bodies/modrr_trailer.pie', 512),
+    'trailer': (trailer, 'page-2960-modrrtrailer', 'data/base/components/bodies/modrr_trailer.pie', 1024),
     'tipper': (tipper, 'page-2961-modrrtipper', 'data/base/components/bodies/modrr_tipper.pie', 256),
     'hover': (hover, 'page-2962-modrrhover', 'data/base/components/bodies/modrr_hover.pie', 512),
     'lasermount': (laser_mount, 'page-2963-modrrlasermount', 'data/base/components/weapons/modrr_lasermount.pie', 256),

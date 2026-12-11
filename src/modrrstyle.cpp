@@ -184,12 +184,11 @@ void drawGlows(const glm::mat4 &viewMatrix)
 	if (modlayer::current() != modlayer::UNDERGROUND) { return; }
 	// Minenlampen: warmer Schein am Lampenkopf und eine schwache warme Lichtlache am Boden
 	{
-		static const iIMDBaseShape *s_halo = nullptr, *s_pool = nullptr;
+		static const iIMDBaseShape *s_halo = nullptr;
 		static unsigned s_lgen = 0;
 		if (modelCacheStale(s_lgen))
 		{
 			s_halo = modelGet(WzString::fromUtf8("modcrystal_mote.pie"));
-			s_pool = modelGet(WzString::fromUtf8("modrr_glowpool.pie"));
 		}
 		const glm::mat4 bill(glm::transpose(glm::mat3(viewMatrix)));
 		for (unsigned p = 0; p < MAX_PLAYERS; ++p)
@@ -203,11 +202,8 @@ void drawGlows(const glm::mat4 &viewMatrix)
 					pie_Draw3DShape(s_halo->displayModel(), 0, 0, pal_RGBA(255, 226, 170, 255), pie_ADDITIVE, 200, glm::translate(head) * bill * glm::scale(glm::vec3(0.9f)), viewMatrix, 0.f, true);
 					pie_Draw3DShape(s_halo->displayModel(), 0, 0, pal_RGBA(255, 190, 110, 255), pie_ADDITIVE, 70, glm::translate(head) * bill * glm::scale(glm::vec3(2.6f)), viewMatrix, 0.f, true);
 				}
-				if (s_pool != nullptr && s_pool->displayModel() != nullptr)
-				{
-					const glm::mat4 m = glm::translate(glm::vec3(head.x, static_cast<float>(s->pos.z) + 3.f, head.z)) * glm::scale(glm::vec3(5.0f, 1.f, 5.0f));
-					pie_Draw3DShape(s_pool->displayModel(), 0, 0, pal_RGBA(255, 214, 150, 255), pie_ADDITIVE, 70, m, viewMatrix, 0.f, true);
-				}
+				// (11.12.) keine flache Lichtlache mehr: die Grundflaeche liegt hoeher als das Gelaende daneben und verdeckte sie - ein dunkles
+				// Rechteck um die Lampe. Den Boden beleuchtet das echte Punktlicht der Lampe (emitUndergroundLights).
 			}
 		}
 	}

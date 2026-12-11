@@ -1,0 +1,126 @@
+{
+    "id": "CompBody_RRTransportTrain6",
+    "name": "Transportzug (6 Anhänger)",
+    "unlock": [
+        "ModTrailerUpgradeOnly"
+    ],
+    "parts": [
+        {
+            "body": "ModRRTractor",
+            "pos": [
+                0,
+                0,
+                0
+            ]
+        },
+        {
+            "body": "ModRRTrailer",
+            "pos": [
+                0,
+                0,
+                102
+            ],
+            "motion": {
+                "type": 6,
+                "axis": 1,
+                "when": 0,
+                "amount": 0,
+                "speed": 1
+            }
+        },
+        {
+            "body": "ModRRTrailer",
+            "pos": [
+                0,
+                0,
+                202
+            ],
+            "motion": {
+                "type": 6,
+                "axis": 1,
+                "when": 0,
+                "amount": 0,
+                "speed": 1
+            }
+        },
+        {
+            "body": "ModRRTrailer",
+            "pos": [
+                0,
+                0,
+                302
+            ],
+            "motion": {
+                "type": 6,
+                "axis": 1,
+                "when": 0,
+                "amount": 0,
+                "speed": 1
+            }
+        },
+        {
+            "body": "ModRRTrailer",
+            "pos": [
+                0,
+                0,
+                402
+            ],
+            "motion": {
+                "type": 6,
+                "axis": 1,
+                "when": 0,
+                "amount": 0,
+                "speed": 1
+            }
+        },
+        {
+            "body": "ModRRTrailer",
+            "pos": [
+                0,
+                0,
+                502
+            ],
+            "motion": {
+                "type": 6,
+                "axis": 1,
+                "when": 0,
+                "amount": 0,
+                "speed": 1
+            }
+        },
+        {
+            "body": "ModRRTrailer",
+            "pos": [
+                0,
+                0,
+                602
+            ],
+            "motion": {
+                "type": 6,
+                "axis": 1,
+                "when": 0,
+                "amount": 0,
+                "speed": 1
+            }
+        }
+    ],
+    "mounts": [
+        [
+            0,
+            40.6,
+            18,
+            0
+        ]
+    ],
+    "drives": [
+        {
+            "pos": [
+                0,
+                0,
+                0
+            ],
+            "body": "ModRRDrive",
+            "prop": "tracked01"
+        }
+    ]
+}
