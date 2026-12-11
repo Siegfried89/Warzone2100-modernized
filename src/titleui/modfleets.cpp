@@ -47,6 +47,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <set>
 #include <map>
 #include <string>
 #include <vector>
@@ -1124,6 +1125,11 @@ struct DesignPart
 	std::string origin = "WZ";          // andere Teile: wer sie einfuehrt - "WZ" (Grundspiel), "Scavengers", "Metal Fatigue", "C&C 3", "Naval", "Custom"
 	std::string skin;                   // (07.12.) Waffen-Variante (modweapvar-ID): id = Wirkungs-Waffe, Modell/Halterung die der Modell-Waffe
 	int beams = 1;
+	// (Wunsch 11.12. 03:54 "Auch Cyborgs und andere schon fertige Einheiten in den Unit editor bringen (dass man sie auf der Testmap testen
+	// kann)"): fertige Einheit (Vorlage aus stats/templates.json) - als Rumpf im Reiter "Ready units"; id = ihr Rumpf
+	std::string tmplKey;
+	nlohmann::json tmpl;
+	bool hidden = false;                // Teil nur fuer fertige Einheiten (Cyborg-Beine, Cyborg-Waffen ...), nicht in den Listen
 };
 std::vector<DesignPart> s_parts;
 std::map<std::string, std::pair<std::string, std::string>> s_weaponModels;   // (07.12.) alle Waffen: Modell + Halterung (fuer die Varianten)
@@ -1192,6 +1198,62 @@ std::string jsonStr(const nlohmann::json &e, const char *k)
 	return (it != e.end() && it->is_string()) ? it->get<std::string>() : std::string();
 }
 
+/// (Wunsch 11.12. 03:54) fertige Einheiten aus stats/templates.json: Cyborgs (auch Super-Cyborgs, Kampfingenieur, Mechaniker) und
+/// Plunderer-Infanterie. Je Name einmal; ihre sonst nicht waehlbaren Teile (Cyborg-Beine, Cyborg-Waffen) kommen versteckt dazu.
+void addReadyUnits(std::map<std::string, DesignPart> &spare)
+{
+	if (!PHYSFS_exists("stats/templates.json")) { return; }
+	auto j = parseJsonFile("stats/templates.json");
+	if (!j.has_value() || !j->is_object()) { return; }
+	auto have = [&](int kind, const std::string &id) -> const DesignPart * {
+		for (const DesignPart &q : s_parts) { if (q.kind == kind && q.id == id && q.skin.empty()) { return &q; } }
+		auto it = spare.find(std::to_string(kind) + "|" + id);
+		if (it == spare.end()) { return nullptr; }
+		DesignPart h = it->second;
+		h.hidden = true;
+		s_parts.push_back(h);
+		spare.erase(it);
+		return &s_parts.back();
+	};
+	std::set<std::string> names;
+	std::vector<DesignPart> ready;
+	for (auto it = j->begin(); it != j->end(); ++it)
+	{
+		const nlohmann::json &e = it.value();
+		if (!e.is_object()) { continue; }
+		const std::string type = jsonStr(e, "type");
+		if (type != "CYBORG" && type != "CYBORG_SUPER" && type != "CYBORG_CONSTRUCT" && type != "CYBORG_REPAIR" && type != "PERSON") { continue; }
+		const bool weapons = e.contains("weapons") && e["weapons"].is_array() && !e["weapons"].empty();
+		if (!weapons && jsonStr(e, "construct").empty() && jsonStr(e, "repair").empty()) { continue; }   // Zivilisten ohne Turm
+		std::string name = jsonStr(e, "name");
+		name.erase(std::remove(name.begin(), name.end(), '*'), name.end());
+		if (name.empty()) { name = it.key(); }
+		if (names.count(name)) { continue; }
+		const DesignPart *b = have(PK_BODY, jsonStr(e, "body"));
+		bool ok = b != nullptr && have(PK_PROP, jsonStr(e, "propulsion")) != nullptr;
+		if (ok && weapons) { for (const auto &w : e["weapons"]) { ok = ok && w.is_string() && have(PK_WEAPON, w.get<std::string>()) != nullptr; } }
+		if (ok && !jsonStr(e, "construct").empty()) { ok = have(PK_CONSTRUCT, jsonStr(e, "construct")) != nullptr; }
+		if (ok && !jsonStr(e, "repair").empty()) { ok = have(PK_REPAIR, jsonStr(e, "repair")) != nullptr; }
+		if (!ok) { continue; }
+		b = have(PK_BODY, jsonStr(e, "body"));   // (s_parts kann gewachsen sein)
+		DesignPart r = *b;
+		r.hidden = false;
+		r.tmplKey = it.key();
+		r.name = name;
+		// Reiter: Cyborgs (auch Super-Cyborgs, Kampfingenieur, Mechaniker) bzw. Infanterie (Plunderer)
+		r.source = type == "PERSON" ? "Infantry" : "Cyborgs";
+		r.sourceRank = type == "PERSON" ? 5 : 4;   // neben den Plunderern bzw. den WZ-Transportern
+		r.tmpl = nlohmann::json::object();
+		for (const char *k : {"type", "body", "propulsion", "weapons", "sensor", "construct", "repair", "ecm", "brain"})
+		{
+			if (e.contains(k)) { r.tmpl[k] = e[k]; }
+		}
+		names.insert(name);
+		ready.push_back(r);
+	}
+	for (DesignPart &r : ready) { s_parts.push_back(std::move(r)); }
+}
+
 void loadParts()
 {
 	if (s_partsLoaded) { return; }
@@ -1200,6 +1262,7 @@ void loadParts()
 	const Src srcs[] = {{"stats/body.json", PK_BODY}, {"stats/propulsion.json", PK_PROP}, {"stats/weapons.json", PK_WEAPON}, {"stats/sensor.json", PK_SENSOR},
 	                    {"stats/construction.json", PK_CONSTRUCT}, {"stats/repair.json", PK_REPAIR}, {"stats/ecm.json", PK_ECM}, {"stats/brain.json", PK_BRAIN}};
 	std::map<std::string, std::pair<std::string, std::string>> weaponModels;   // alle Waffen: Modell + Halterung (Kommandoturm zeigt seine Waffe)
+	std::map<std::string, DesignPart> spare;   // (11.12.) nicht waehlbare Teile ("Art|ID") - fertige Einheiten brauchen sie
 	for (const Src &src : srcs)
 	{
 		if (!PHYSFS_exists(src.file)) { continue; }
@@ -1228,6 +1291,8 @@ void loadParts()
 				if (k.size() >= 6 && k.rfind("SC_", 0) == 0 && (k[5] == 'B' || k[5] == 'C')) { want = false; }
 				// (Nutzer 06.12. 21:14 "die Lego-Bauteile sollen nur in der Hull Forge sein") Klemmbausteine sind keine Einheiten-Rumpfe
 				if (k.rfind("ModBrick", 0) == 0) { want = false; }
+				// (11.12.) Cyborg-Koerper (seit 11.12. Teile der Hull Forge) nicht als nackte Rumpfe - Cyborgs gibt es als fertige Einheiten
+				if (bi != nullptr && bi->source == "Cyborgs") { want = false; }
 			}
 			else if (src.kind == PK_PROP)
 			{
@@ -1247,7 +1312,6 @@ void loadParts()
 				// (Lage DEFAULT: Standard-Sensor, Auto-Reparatur, Fatboy-Schild - die sind kein Turm)
 				want = it.key().rfind("ZNULL", 0) != 0 && jsonStr(e, "location") != "DEFAULT";
 			}
-			if (!want) { continue; }
 			DesignPart p;
 			p.id = it.key();
 			p.kind = src.kind;
@@ -1307,9 +1371,11 @@ void loadParts()
 				p.model = jsonStr(e, "sensorModel"); p.mount = jsonStr(e, "mountModel");
 				break;
 			}
-			s_parts.push_back(p);
+			if (want) { s_parts.push_back(p); }
+			else { spare[std::to_string(src.kind) + "|" + p.id] = p; }   // (11.12.) fuer fertige Einheiten
 		}
 	}
+	addReadyUnits(spare);
 	for (DesignPart &p : s_parts)
 	{
 		if (p.kind != PK_BRAIN) { continue; }
@@ -1323,6 +1389,7 @@ void loadParts()
 	{
 		if (p.kind == PK_BODY)
 		{
+			if (!p.tmplKey.empty()) { continue; }   // (11.12.) fertige Einheit: ihr Reiter steht schon fest
 			const modcompbody::BodyInfo *bi = modcompbody::bodyInfo(p.id);
 			p.source = bi != nullptr ? bi->source : std::string("Mods");
 			p.sourceRank = bi != nullptr ? bi->sourceRank : 11;
@@ -1360,6 +1427,38 @@ void loadParts()
 
 const DesignPart *partAt(int i) { return (i >= 0 && i < static_cast<int>(s_parts.size())) ? &s_parts[static_cast<size_t>(i)] : nullptr; }
 
+/// (11.12.) gewaehlter Rumpf ist eine fertige Einheit (Vorlage)?
+const DesignPart *templateBody()
+{
+	const DesignPart *b = partAt(s_ds.body);
+	return (b != nullptr && !b->tmplKey.empty()) ? b : nullptr;
+}
+
+/// (11.12.) fertige Einheit uebernehmen: Antrieb und Tuerme genau wie in ihrer Vorlage
+void applyTemplate()
+{
+	const DesignPart *b = templateBody();
+	if (b == nullptr) { return; }
+	const nlohmann::json t = b->tmpl;
+	auto find = [](const std::string &id, int kind) {
+		if (id.empty()) { return -1; }
+		for (size_t i = 0; i < s_parts.size(); ++i) { if (s_parts[i].kind == kind && s_parts[i].id == id && s_parts[i].skin.empty() && s_parts[i].tmplKey.empty()) { return static_cast<int>(i); } }
+		return -1;
+	};
+	s_ds.prop = find(t.value("propulsion", std::string()), PK_PROP);
+	for (int &v : s_ds.slot) { v = -1; }
+	for (int &v : s_ds.driveProp) { v = -1; }
+	int k = 0;
+	if (t.contains("weapons") && t["weapons"].is_array())
+	{
+		for (const auto &w : t["weapons"]) { if (w.is_string() && k < MAX_DSLOTS) { s_ds.slot[k++] = find(w.get<std::string>(), PK_WEAPON); } }
+	}
+	if (k == 0 && !t.value("construct", std::string()).empty()) { s_ds.slot[0] = find(t.value("construct", std::string()), PK_CONSTRUCT); }
+	if (k == 0 && !t.value("repair", std::string()).empty()) { s_ds.slot[0] = find(t.value("repair", std::string()), PK_REPAIR); }
+	s_ds.cur = 0;
+	s_ds.curDrive = 0;
+}
+
 const iIMDShape *shapeOf(const std::string &model)
 {
 	if (model.empty()) { return nullptr; }
@@ -1388,6 +1487,7 @@ void refreshCompositeParts()
 {
 	auto idOf = [](int i) { const DesignPart *p = partAt(i); return p ? p->id : std::string(); };
 	const std::string keepBody = idOf(s_ds.body), keepProp = idOf(s_ds.prop);
+	const std::string keepTmpl = partAt(s_ds.body) != nullptr ? partAt(s_ds.body)->tmplKey : std::string();   // (11.12.) fertige Einheit
 	std::string keepT[MAX_DSLOTS], keepSkin[MAX_DSLOTS];
 	for (int k = 0; k < MAX_DSLOTS; ++k) { keepT[k] = idOf(s_ds.slot[k]); const DesignPart *q = partAt(s_ds.slot[k]); keepSkin[k] = q ? q->skin : std::string(); }
 	modcompbody::refreshDefs();
@@ -1448,7 +1548,13 @@ void refreshCompositeParts()
 		for (size_t i = 0; i < s_parts.size(); ++i) { if (s_parts[i].id == id && s_parts[i].kind >= kindMin && s_parts[i].kind <= kindMax) { return static_cast<int>(i); } }
 		return -1;
 	};
-	s_ds.body = find(keepBody, PK_BODY, PK_BODY);
+	s_ds.body = -1;
+	for (size_t i = 0; i < s_parts.size(); ++i)   // (11.12.) Rumpf: dieselbe fertige Einheit bzw. der Rumpf selbst (nicht ein versteckter Teil)
+	{
+		const DesignPart &q = s_parts[i];
+		if (q.kind == PK_BODY && q.id == keepBody && q.tmplKey == keepTmpl && !q.hidden) { s_ds.body = static_cast<int>(i); break; }
+	}
+	if (s_ds.body < 0) { s_ds.body = find(keepBody, PK_BODY, PK_BODY); }
 	s_ds.prop = find(keepProp, PK_PROP, PK_PROP);
 	for (int k = 0; k < MAX_DSLOTS; ++k)
 	{
@@ -1459,8 +1565,8 @@ void refreshCompositeParts()
 			if (s_parts[i].id == keepT[k] && s_parts[i].kind >= PK_WEAPON && s_parts[i].kind <= PK_BRAIN && s_parts[i].skin == keepSkin[k]) { s_ds.slot[k] = static_cast<int>(i); break; }
 		}
 	}
-	if (s_ds.body < 0) { for (size_t i = 0; i < s_parts.size(); ++i) { if (s_parts[i].kind == PK_BODY) { s_ds.body = static_cast<int>(i); break; } } }
-	if (s_ds.prop < 0) { for (size_t i = 0; i < s_parts.size(); ++i) { if (s_parts[i].kind == PK_PROP) { s_ds.prop = static_cast<int>(i); break; } } }
+	if (s_ds.body < 0) { for (size_t i = 0; i < s_parts.size(); ++i) { if (s_parts[i].kind == PK_BODY && !s_parts[i].hidden && s_parts[i].tmplKey.empty()) { s_ds.body = static_cast<int>(i); break; } } }
+	if (s_ds.prop < 0) { for (size_t i = 0; i < s_parts.size(); ++i) { if (s_parts[i].kind == PK_PROP && !s_parts[i].hidden) { s_ds.prop = static_cast<int>(i); break; } } }
 }
 bool vtolProp() { const DesignPart *p = partAt(s_ds.prop); return p != nullptr && p->ptype == "Lift"; }
 bool flyOnlyBody() { const DesignPart *b = partAt(s_ds.body); return b != nullptr && b->id == "Body-Manta"; }   // Nurfluegler: nur Senkrechtstarter
@@ -1488,7 +1594,7 @@ std::vector<std::string> factionList()
 	std::vector<std::pair<int, std::string>> v;
 	for (const DesignPart &p : s_parts)
 	{
-		if (p.kind != PK_BODY) { continue; }
+		if (p.kind != PK_BODY || p.hidden) { continue; }
 		bool have = false;
 		for (const auto &e : v) { if (e.second == p.source) { have = true; } }
 		if (!have) { v.emplace_back(p.sourceRank, p.source); }
@@ -1649,6 +1755,7 @@ int subCount(int tab)
 bool inSub(int tab, const DesignPart &p)
 {
 	const int c = s_ds.sub[std::clamp(tab, 0, 2)];
+	if (tab == 0 && !p.tmplKey.empty()) { return true; }   // (11.12.) fertige Einheiten: alle in jedem Unterreiter
 	if (tab == 0) { return bodyClass(p) == c; }
 	if (tab == 1) { return propIn(p, c); }
 	return c == 0 ? p.kind == PK_WEAPON : p.kind != PK_WEAPON;
@@ -1699,9 +1806,17 @@ void fixOwnLegs()
 std::vector<int> candidates(int tab)
 {
 	std::vector<int> out;
+	if (tab != 0 && templateBody() != nullptr)
+	{
+		// (11.12.) fertige Einheit: Antrieb und Tuerme stehen fest (wie in ihrer Vorlage) - die Listen zeigen nur sie
+		if (tab == 1 && s_ds.prop >= 0) { out.push_back(s_ds.prop); }
+		if (tab == 2) { for (int s = 0; s < MAX_DSLOTS; ++s) { if (s_ds.slot[s] >= 0) { out.push_back(s_ds.slot[s]); } } }
+		return out;
+	}
 	for (int i = 0; i < static_cast<int>(s_parts.size()); ++i)
 	{
 		const DesignPart &p = s_parts[static_cast<size_t>(i)];
+		if (p.hidden) { continue; }   // (11.12.) nur fuer fertige Einheiten
 		if (tab == 0 && p.kind == PK_BODY && inFaction(p) && inSub(0, p)) { out.push_back(i); }
 		else if (tab == 1 && p.kind == PK_PROP && inFaction(p) && (!flyOnlyBody() || p.ptype == "Lift") && inSub(1, p))
 		{
@@ -1812,6 +1927,7 @@ std::string bodyTag(const DesignPart &p)
 /// Entwurf an Rumpf/Antrieb anpassen: Antrieb mit Modell, ungueltige Tuerme weg, hoechstens ein Bau-/Reparaturturm
 void fixTurrets()
 {
+	if (templateBody() != nullptr) { return; }   // (11.12.) fertige Einheit: alles wie in der Vorlage
 	fixOwnLegs();   // (28.11.)
 	if (flyOnlyBody() && !vtolProp())
 	{
@@ -1826,7 +1942,7 @@ void fixTurrets()
 	{
 		for (int i = 0; i < static_cast<int>(s_parts.size()); ++i)
 		{
-			if (s_parts[static_cast<size_t>(i)].kind == PK_BODY && inFaction(s_parts[static_cast<size_t>(i)])) { s_ds.body = i; break; }
+			if (s_parts[static_cast<size_t>(i)].kind == PK_BODY && !s_parts[static_cast<size_t>(i)].hidden && inFaction(s_parts[static_cast<size_t>(i)])) { s_ds.body = i; break; }
 		}
 	}
 	const DesignPart *p = partAt(s_ds.prop);
@@ -1857,6 +1973,7 @@ void fixTurrets()
 /// erster Turm, wenn der Entwurf noch keinen hat (neuer Entwurf)
 void defaultTurret()
 {
+	if (templateBody() != nullptr) { return; }   // (11.12.)
 	for (int s = 0; s < bodySlots(); ++s) { if (s_ds.slot[s] >= 0) { return; } }
 	for (int pass = 0; pass < 2; ++pass)   // zuerst eine Waffe aus dem gewaehlten Reiter
 	{
@@ -1875,8 +1992,8 @@ void defaultDesign()
 	for (int i = 0; i < static_cast<int>(s_parts.size()); ++i)
 	{
 		const DesignPart &p = s_parts[static_cast<size_t>(i)];
-		if (s_ds.body < 0 && p.kind == PK_BODY && inFaction(p)) { s_ds.body = i; }
-		if (s_ds.prop < 0 && p.kind == PK_PROP && p.ptype != "Lift" && inFaction(p)) { s_ds.prop = i; }
+		if (s_ds.body < 0 && p.kind == PK_BODY && !p.hidden && p.tmplKey.empty() && inFaction(p)) { s_ds.body = i; }
+		if (s_ds.prop < 0 && p.kind == PK_PROP && !p.hidden && p.ptype != "Lift" && inFaction(p)) { s_ds.prop = i; }
 	}
 	fixTurrets();
 	defaultTurret();
@@ -1891,6 +2008,7 @@ const DesignPart *mainTurret()
 
 std::string autoName()
 {
+	if (const DesignPart *tb = templateBody()) { return tb->name; }   // (11.12.) fertige Einheit: ihr Name
 	const DesignPart *t = mainTurret(), *b = partAt(s_ds.body), *p = partAt(s_ds.prop);
 	std::string n;
 	if (t) { n += t->name; }
@@ -2438,6 +2556,8 @@ void WzUnitDesignTitleUI::build()
 				const std::string &f = fl[static_cast<size_t>(k)];
 				const std::string tip = f == "Scavengers" ? std::string(_("Scavengers: scav hulls, scav propulsion and scav turrets"))
 				                        : f == "Custom" ? std::string(_("Custom: your own super hulls from the Hull Forge - every part, also this mod's own parts"))
+				                        : f == "Cyborgs" ? std::string(_("Cyborgs: ready-made cyborg units (also super cyborgs, engineers, mechanics) - try them with Test"))
+				                        : f == "Infantry" ? std::string(_("Infantry: ready-made infantry units (scavengers) - try them with Test"))
 				                                        : astringf(_("%s hulls (with the original WZ parts)"), f.c_str());
 				auto b = wzTextButton(form, ID_D_FACTION + static_cast<unsigned>(k), 16 + k * (w + gap), 56, w, 22, factionLabel(f), tip.c_str());
 				if (f == s_ds.faction) { b->setState(WBUT_CLICKLOCK); }
@@ -2713,6 +2833,11 @@ bool designJson(nlohmann::json &t, std::string &err)
 {
 	const DesignPart *b = partAt(s_ds.body), *p = partAt(s_ds.prop);
 	if (b == nullptr || p == nullptr || mainTurret() == nullptr) { err = _("A design needs a body, a propulsion and a turret"); return false; }
+	if (!b->tmplKey.empty())
+	{
+		t = b->tmpl;   // (11.12.) fertige Einheit: genau ihre Vorlage (Art CYBORG/PERSON ..., Teile)
+		return true;
+	}
 	t = nlohmann::json::object();
 	t["body"] = b->id; t["propulsion"] = p->id;
 	nlohmann::json weapons = nlohmann::json::array(), weapConn = nlohmann::json::array(), systems = nlohmann::json::array();
@@ -2925,7 +3050,9 @@ TITLECODE WzUnitDesignTitleUI::run()
 		if (k < rows.size())
 		{
 			const int idx = rows[k];
+			const bool wasTemplate = templateBody() != nullptr;
 			if (s_ds.tab == 0) { s_ds.body = idx; s_ds.curDrive = 0; }
+			else if (templateBody() != nullptr) { /* (11.12.) fertige Einheit: Antrieb/Tuerme fest */ }
 			else if (s_ds.tab == 1 && bodyDrives() > 0 && s_ds.curDrive > 0) { s_ds.driveProp[std::clamp(s_ds.curDrive, 0, 7)] = idx; }   // (27.11.)
 			else if (s_ds.tab == 1) { s_ds.prop = idx; }
 			else
@@ -2945,6 +3072,13 @@ TITLECODE WzUnitDesignTitleUI::run()
 					}
 				}
 				s_ds.slot[std::clamp(s_ds.cur, 0, MAX_DSLOTS - 1)] = idx;
+			}
+			if (s_ds.tab == 0 && templateBody() != nullptr) { applyTemplate(); }   // (11.12.) fertige Einheit
+			else if (s_ds.tab == 0 && wasTemplate)
+			{
+				// zurueck zu einem normalen Rumpf: Antrieb und Tuerme der fertigen Einheit passen nicht - neu waehlen
+				s_ds.prop = -1;
+				for (int &v : s_ds.slot) { v = -1; }
 			}
 			fixTurrets();
 			if (s_ds.tab != 2) { defaultTurret(); }
@@ -3133,6 +3267,25 @@ void editDesign(const nlohmann::json &e, int fleet, int designIdx)
 		for (size_t k = 1; k < ms["drives"].size() && k < 8; ++k)
 		{
 			if (ms["drives"][k].is_string()) { s_ds.driveProp[k] = find(ms["drives"][k].get<std::string>(), PK_PROP); }
+		}
+	}
+	// (11.12.) fertige Einheit (Cyborg, Plunderer ...): die Vorlage mit denselben Teilen
+	{
+		const std::string type = e.value("type", std::string());
+		if (type.rfind("CYBORG", 0) == 0 || type == "PERSON")
+		{
+			for (size_t i = 0; i < s_parts.size(); ++i)
+			{
+				const DesignPart &q = s_parts[i];
+				if (q.tmplKey.empty() || q.tmpl.value("type", std::string()) != type || q.tmpl.value("body", std::string()) != e.value("body", std::string())) { continue; }
+				const nlohmann::json qw = q.tmpl.contains("weapons") ? q.tmpl["weapons"] : nlohmann::json::array();
+				const nlohmann::json ew = e.contains("weapons") ? e["weapons"] : nlohmann::json::array();
+				if (qw != ew || q.tmpl.value("construct", std::string()) != e.value("construct", std::string())
+				    || q.tmpl.value("repair", std::string()) != e.value("repair", std::string())) { continue; }
+				s_ds.body = static_cast<int>(i);
+				applyTemplate();
+				break;
+			}
 		}
 	}
 	const DesignPart *b = partAt(s_ds.body);

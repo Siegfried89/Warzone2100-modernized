@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Strato-Bomber (Wunsch 11.12. 03:54 "B52 artigen Bomber aus WZ und allen WZ Teilen in der Hull forge bauen"): Verbundrumpf nur aus
-# WZ-Rumpfteilen (Python-Rumpf, Retribution-Fluegel/Leitwerk, Viper-Doppelgondeln = 8 Triebwerke). Vorschau: composite_preview.py
+# WZ-Rumpfteilen (Python-Rumpf, Cobra-Fluegel/Leitwerk (hellgrau - im Spiel sichtbar), Viper-Doppelgondeln = 8 Triebwerke). Vorschau: composite_preview.py
 import json, math, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -31,18 +31,18 @@ for side in (1, -1):
     d = np.array((math.sin(math.radians(th)), 0, math.cos(math.radians(th))))
     root = np.array((side * 14, TOP - 4, -25))
     fl = 1 if side < 0 else 0
-    P("Body7ABT", root + d * 55, rot=(th, 0, 0), stretch=(2.6, 0.3, 1.3), flip=fl)                 # Innenfluegel
-    P("Body7ABT", root + d * 150 + np.array((0, -4, 0)), rot=(th, 0, side * 3), stretch=(1.6, 0.22, 1.25), flip=fl)   # Aussenfluegel
+    P("Body5REC", root + d * 55, rot=(th, 0, 0), stretch=(2.6, 0.3, 1.3), flip=fl)                 # Innenfluegel
+    P("Body5REC", root + d * 150 + np.array((0, -4, 0)), rot=(th, 0, side * 3), stretch=(1.6, 0.22, 1.25), flip=fl)   # Aussenfluegel
     for s in (75, 145):                                                                          # Doppelgondeln (8 Triebwerke)
         pc = root + d * s
         for off in (-6.5, 6.5):
             P("Body1REC", pc + np.array((off, -26, -34)), stretch=(0.42, 1.0, 1.05))
         P("Body1REC", pc + np.array((0, -13, -14)), stretch=(0.12, 1.1, 0.6))                    # Pylon
 # Seitenleitwerk: Retribution hochkant (Spitze oben), nach hinten geneigt
-P("Body7ABT", (0, TOP + 44, 138), rot=(0, 135, 0), stretch=(0.13, 1.7, 1.55))
+P("Body5REC", (0, TOP + 44, 138), rot=(0, 135, 0), stretch=(0.13, 1.7, 1.55))
 # Hoehenleitwerk
 for side in (1, -1):
-    P("Body7ABT", (side * 36, TOP - 6, 150), rot=(side * 60, 0, 0), stretch=(1.3, 0.22, 0.95), flip=(1 if side < 0 else 0))
+    P("Body5REC", (side * 36, TOP - 6, 150), rot=(side * 60, 0, 0), stretch=(1.3, 0.22, 0.95), flip=(1 if side < 0 else 0))
 comp = {"id": "CompBody_B52", "name": "Strato-Bomber", "unlock": ["Body11ABT"], "parts": parts,
         "mounts": [[0, 12, -40, 0], [0, 12, 20, 0]],
         "drives": [{"pos": [0, 22, 0], "scale": 0.25}]}
