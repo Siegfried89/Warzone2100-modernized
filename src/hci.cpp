@@ -112,6 +112,7 @@
 #include "modcable3d.h"
 #include "moddecals.h"
 #include "modcrystals.h"   // MOD (10.12.)
+#include "modrubble.h"   // MOD (10.12.)
 #include "modfxparticles.h"
 #include "modheathaze.h"
 #include "modbigmap.h"
@@ -819,6 +820,7 @@ void interfaceShutDown()
 	modcable3d::reset();     // MOD (06.12.): 3D-Kabel
 	moddecals::reset();      // MOD (07.12.): Boden-Decals
 	modcrystals::reset();    // MOD (10.12.): Kristalle + Klangfeld (sonst klingt die Hoehle im Menue weiter)
+	modrubble::reset();      // MOD (10.12.): Abbau-Brocken
 	modai::reset();          // MOD
 	modpointdef::reset();    // MOD: Punktverteidigung
 	modshield::reset();      // MOD: Schildkuppeln

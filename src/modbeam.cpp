@@ -18,6 +18,7 @@
 #include "lib/ivis_opengl/piedef.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/pielighting.h"
+#include "lib/sound/audio.h"
 #include "display3d.h"
 #include "game_world.h"
 #include "lighting.h"
@@ -59,8 +60,54 @@ struct Beam
 	float radius = 4.f;
 	int style = -1;           // (05.12.) SupCom-Strahl (Index in SC_STYLES), -1 = eigener Flimmerstrahl
 	modlayer::Layer layer;
+	int pulse = 0;            // (10.12.) Minenlaser: 1 rot (klein), 2 gruen (stark) - drei schnell verblassende Zuckungen statt Dauerstrahl
 };
 std::vector<Beam> s_beams;
+
+// (Nutzer 10.12. 22:26 "Partikeleffekte des Lasers an der Auftreffstelle und der Muendung ... absolut AAA hochwertige Partikeleffekte und
+// auch scharfe. Nicht zu gross und verschwommen"): kleine, scharfe Funken (duenne helle Striche in Flugrichtung, mit Schwerkraft)
+struct Spark
+{
+	glm::vec3 pos, vel;       // Zeichenkoordinaten
+	unsigned t0 = 0;          // graphicsTime
+	float life = 0.3f;        // s
+	PIELIGHT colour;
+	modlayer::Layer layer;
+};
+std::vector<Spark> s_sparks;
+
+/// drei Zuckungen im Abstand von 85 ms: kurzer Anstieg (12 ms), dann schnelles weiches Abklingen (Zeitkonstante 26 ms)
+float pulseEnvelope(int ageMs)
+{
+	float k = 0.f;
+	for (int i = 0; i < 3; ++i)
+	{
+		const int t = ageMs - i * 85;
+		if (t < 0) { continue; }
+		const float a = t < 12 ? static_cast<float>(t) / 12.f : std::exp(-static_cast<float>(t - 12) / 26.f);
+		k = std::max(k, a * (i == 0 ? 1.f : 0.85f));
+	}
+	return k;
+}
+
+void addSparks(const glm::vec3 &at, const glm::vec3 &away, int n, PIELIGHT colour, float speed, modlayer::Layer layer)
+{
+	for (int i = 0; i < n; ++i)
+	{
+		if (s_sparks.size() > 1500) { s_sparks.erase(s_sparks.begin()); }
+		Spark sp;
+		sp.pos = at;
+		glm::vec3 r(static_cast<float>(rand() % 2001 - 1000), static_cast<float>(rand() % 1001), static_cast<float>(rand() % 2001 - 1000));
+		r = glm::normalize(r + 0.001f) ;
+		glm::vec3 dir = glm::normalize(r + away * 1.2f);
+		sp.vel = dir * (speed * (0.45f + static_cast<float>(rand() % 1000) / 1000.f));
+		sp.t0 = graphicsTime;
+		sp.life = 0.16f + static_cast<float>(rand() % 1000) / 1000.f * 0.28f;
+		sp.colour = colour;
+		sp.layer = layer;
+		s_sparks.push_back(sp);
+	}
+}
 
 // (Nutzer 03.12. 18:10 "In allen Farben erstellen. Gruen, rot, blau (staerkstes) usw.") - je Laser eine Farbe, der staerkste blau;
 // (04.12. 03:34 "die Farben passend zu den Staerken verteilen"): rot (Blitzlicht, Marine) < orange (Mech) < gruen (Puls) < blau (schwer)
@@ -68,6 +115,11 @@ PIELIGHT beamColour(const WEAPON_STATS *st, float &radius)
 {
 	const WzString &id = st->id;
 	radius = 4.f;
+	if (id.startsWith("ModRRMiningLaser"))   // (10.12.) Minenlaser: klein rot, stark gruen, beide duenn
+	{
+		if (id.contains("Heavy")) { radius = 3.2f; return pal_RGBA(70, 255, 100, 255); }
+		radius = 2.4f; return pal_RGBA(255, 45, 30, 255);
+	}
 	if (id.contains("HeavyLaser")) { radius = 6.5f; return pal_RGBA(70, 140, 255, 255); }           // schwerer Laser: blau, dick (staerkster)
 	if (id.contains("PULSE") || id.contains("Pulse")) { radius = 4.5f; return pal_RGBA(60, 255, 90, 255); }    // Pulslaser gruen (auch Cyborg-/NEXUS-Puls)
 	if (id.contains("MechLaser")) { radius = 4.5f; return pal_RGBA(255, 140, 30, 255); }           // (04.12.) Mech-Laser orange (zwischen Blitzlicht und Puls)
@@ -340,6 +392,26 @@ void onFired(const PROJECTILE *psProj, const WEAPON_STATS *psStats, const SIMPLE
 		b.t0 = gameTime;
 		b.colour = beamColour(psStats, b.radius);
 		if (nBeams > 1) { b.radius *= std::max(0.55f, 1.f - 0.08f * static_cast<float>(nBeams)); }
+		const WEAPON_STATS *mining = psStats->id.startsWith("ModRRMiningLaser") ? psStats : nullptr;
+		if (mining == nullptr && skinned)
+		{
+			const int mi = modweapvar::modelIndex(modweapvar::skin(psDroid, weaponSlot));
+			if (mi > 0 && static_cast<size_t>(mi) < asWeaponStats.size() && asWeaponStats[static_cast<size_t>(mi)].id.startsWith("ModRRMiningLaser")) { mining = &asWeaponStats[static_cast<size_t>(mi)]; }
+		}
+		if (mining != nullptr)
+		{
+			b.colour = beamColour(mining, b.radius);
+			// (10.12.) auch im Kampf der zuckende Puls mit Funken (kein Dauerstrahl, kein SupCom-Strahl)
+			b.pulse = mining->id.contains("Heavy") ? 2 : 1;
+			b.layer = psAttacker != nullptr ? modlayer::layerOf(psAttacker) : modlayer::HOME;
+			const glm::vec3 A = glm::vec3(static_cast<float>(b.src.x), static_cast<float>(b.src.z), -static_cast<float>(b.src.y));
+			const glm::vec3 Z = glm::vec3(static_cast<float>(b.dst.x), static_cast<float>(b.dst.z), -static_cast<float>(b.dst.y));
+			const glm::vec3 back = glm::length(A - Z) > 1.f ? glm::normalize(A - Z) : glm::vec3(0.f, 1.f, 0.f);
+			addSparks(Z, back, b.pulse == 2 ? 14 : 9, mixWhite(b.colour, 0.45f), b.pulse == 2 ? 330.f : 260.f, b.layer);
+			addSparks(A, -back, 3, mixWhite(b.colour, 0.6f), 120.f, b.layer);
+			s_beams.push_back(b);
+			continue;
+		}
 		if (scReady())
 		{
 			b.style = scStyleFor(psStats);
@@ -354,6 +426,66 @@ void onFired(const PROJECTILE *psProj, const WEAPON_STATS *psStats, const SIMPLE
 }
 
 void drawDesignators(const glm::mat4 &viewMatrix);
+
+namespace
+{
+/// Funken: duenne helle Striche entlang der Flugrichtung (Bewegungsunschaerfe), werden zum Ende kleiner und dunkler
+void drawSparks(const glm::mat4 &viewMatrix)
+{
+	if (s_sparks.empty()) { return; }
+	const modlayer::Layer view = modlayer::current();
+	const float g = -900.f;
+	s_sparks.erase(std::remove_if(s_sparks.begin(), s_sparks.end(), [](const Spark &sp) {
+		return static_cast<float>(graphicsTime - std::min(graphicsTime, sp.t0)) / 1000.f > sp.life;
+	}), s_sparks.end());
+	if (!beamReady()) { return; }
+	for (const Spark &sp : s_sparks)
+	{
+		if (sp.layer != view) { continue; }
+		const float t = static_cast<float>(graphicsTime - std::min(graphicsTime, sp.t0)) / 1000.f;
+		const float f = t / sp.life;
+		const glm::vec3 p = sp.pos + sp.vel * t + glm::vec3(0.f, 0.5f * g * t * t, 0.f);
+		const glm::vec3 v = sp.vel + glm::vec3(0.f, g * t, 0.f);
+		const glm::vec3 tail = p - v * 0.018f;   // Strich: ~18 ms Weg
+		const int a = static_cast<int>(255.f * (1.f - f * f));
+		drawRibbon(s_core, tail, p, 0.55f * (1.f - 0.5f * f), sp.colour, a, viewMatrix, 0.f);
+	}
+}
+}
+
+void miningPulse(const DROID *psDroid, int weaponSlot, const Vector3i &hit)
+{
+	if (psDroid == nullptr || weaponSlot < 0 || weaponSlot >= static_cast<int>(psDroid->numWeaps) || psDroid->asWeaps[weaponSlot].nStat == 0) { return; }
+	const WEAPON_STATS *st = &asWeaponStats[psDroid->asWeaps[weaponSlot].nStat];
+	if (const unsigned sk = modweapvar::skin(psDroid, weaponSlot))
+	{
+		const int mi = modweapvar::modelIndex(sk);
+		if (mi > 0 && static_cast<size_t>(mi) < asWeaponStats.size()) { st = &asWeaponStats[static_cast<size_t>(mi)]; }
+	}
+	if (s_beams.size() >= MAX_BEAMS) { s_beams.erase(s_beams.begin()); }
+	Beam b;
+	Vector3i m;
+	if (modCalcDroidMuzzleVisual(psDroid, &m, weaponSlot, 0)) { b.src = m; }
+	else { b.src = psDroid->pos + Vector3i(0, 0, 30); }
+	b.dst = hit;
+	b.srcId = psDroid->id;
+	b.srcOff = b.src - psDroid->pos;
+	b.t0 = gameTime;
+	b.colour = beamColour(st, b.radius);
+	b.pulse = st->id.contains("Heavy") ? 2 : 1;
+	b.layer = modlayer::layerOf(psDroid);
+	s_beams.push_back(b);
+	const glm::vec3 A(static_cast<float>(b.src.x), static_cast<float>(b.src.z), -static_cast<float>(b.src.y));
+	const glm::vec3 Z(static_cast<float>(hit.x), static_cast<float>(hit.z), -static_cast<float>(hit.y));
+	const glm::vec3 back = glm::length(A - Z) > 1.f ? glm::normalize(A - Z) : glm::vec3(0.f, 1.f, 0.f);
+	addSparks(Z, back, b.pulse == 2 ? 12 : 8, mixWhite(b.colour, 0.45f), b.pulse == 2 ? 320.f : 250.f, b.layer);
+	addSparks(A, -back, 2, mixWhite(b.colour, 0.6f), 110.f, b.layer);
+	// Klang: eigener Minenlaser-Klang (sound_mininglaser.py), am Einschlag
+	static int s_trk[2] = { -2, -2 };
+	const int which = b.pulse == 2 ? 1 : 0;
+	if (s_trk[which] == -2) { s_trk[which] = audio_GetTrackID(which ? "modmining_laser_green.ogg" : "modmining_laser_red.ogg"); }
+	if (s_trk[which] >= 0 && modlayer::layerOf(psDroid) == modlayer::current()) { audio_PlayStaticTrack(hit.x, hit.y, s_trk[which]); }
+}
 
 void draw(const glm::mat4 &viewMatrix)
 {
@@ -382,12 +514,12 @@ void draw(const glm::mat4 &viewMatrix)
 		}
 	}
 	drawDesignators(viewMatrix);
-	if (s_beams.empty()) { return; }
+	if (s_beams.empty()) { drawSparks(viewMatrix); return; }
 	// abgelaufene Strahlen entfernen
 	s_beams.erase(std::remove_if(s_beams.begin(), s_beams.end(), [](const Beam &b) {
 		return static_cast<int>(graphicsTime) - static_cast<int>(b.t0) > static_cast<int>(HOLD_MS + FADE_MS);
 	}), s_beams.end());
-	if (s_beams.empty() || !beamReady()) { return; }
+	if (s_beams.empty() || !beamReady()) { drawSparks(viewMatrix); return; }
 	// Schuetzen und Ziele einmal je Bild nachschlagen (sie bewegen sich weiter)
 	std::unordered_set<uint32_t> want;
 	for (const Beam &b : s_beams) { if (b.srcId != 0) { want.insert(b.srcId); } if (b.dstId != 0) { want.insert(b.dstId); } }
@@ -403,15 +535,25 @@ void draw(const glm::mat4 &viewMatrix)
 	{
 		if (b.layer != view) { continue; }
 		const int age = std::max(0, static_cast<int>(graphicsTime) - static_cast<int>(b.t0));
-		const float k = age < static_cast<int>(HOLD_MS) ? 1.f : 1.f - static_cast<float>(age - static_cast<int>(HOLD_MS)) / static_cast<float>(FADE_MS);
-		if (k <= 0.f) { continue; }
+		const float k = b.pulse != 0 ? pulseEnvelope(age)
+		                             : (age < static_cast<int>(HOLD_MS) ? 1.f : 1.f - static_cast<float>(age - static_cast<int>(HOLD_MS)) / static_cast<float>(FADE_MS));
+		if (k <= 0.01f) { continue; }
 		Vector3i a = b.src, z = b.dst;
 		const auto s = found.find(b.srcId);
 		if (s != found.end()) { a = s->second->pos + b.srcOff; }
 		const auto t = found.find(b.dstId);
 		if (t != found.end()) { z = t->second->pos + Vector3i(0, 0, b.dstHeight); }
 		const glm::vec3 A = toRender(a), Z = toRender(z);
-		if (b.style >= 0 && scReady()) { drawScBeam(SC_STYLES[b.style], A, Z, b.radius, k, b.t0 * 31u + b.srcId, viewMatrix); }
+		if (b.pulse != 0)
+		{
+			// Minenlaser: duenner, sehr heller Kern, knapper Schein, kleine scharfe Lichtpunkte an Muendung und Einschlag
+			drawRibbon(s_glow, A, Z, b.radius * 2.2f, b.colour, static_cast<int>(120.f * k), viewMatrix, 0.f);
+			drawRibbon(s_core, A, Z, b.radius * 0.55f, mixWhite(b.colour, 0.7f), static_cast<int>(255.f * k), viewMatrix, 1.f);
+			drawSpark(A, b.radius * 1.6f, mixWhite(b.colour, 0.7f), static_cast<int>(255.f * k), viewMatrix);
+			drawSpark(Z, b.radius * 2.0f, mixWhite(b.colour, 0.55f), static_cast<int>(255.f * k), viewMatrix);
+			drawSpark(Z, b.radius * 4.0f, b.colour, static_cast<int>(90.f * k), viewMatrix);
+		}
+		else if (b.style >= 0 && scReady()) { drawScBeam(SC_STYLES[b.style], A, Z, b.radius, k, b.t0 * 31u + b.srcId, viewMatrix); }
 		else { drawFlickerBeam(A, Z, b.radius, b.colour, k, b.t0 * 31u + b.srcId, viewMatrix, true); }
 		// Licht an Muendung und Einschlag
 		for (const Vector3i &at : { a, z })
@@ -420,10 +562,11 @@ void draw(const glm::mat4 &viewMatrix)
 			lt.position = Vector3i(at.x, at.z + 20, at.y);
 			lt.range = 380;
 			lt.colour = b.colour;
-			lt.intensity = 1.6f * k;
+			lt.intensity = (b.pulse != 0 ? 1.1f : 1.6f) * k;
 			lights.lights.push_back(lt);
 		}
 	}
+	drawSparks(viewMatrix);
 }
 
 // (Wunsch 06.12. 14:44 "das ist aus dem urspruenglichen WZ-Briefing"): der rote Ziellaser - haarduenn, ruhig (kein Flimmern), heller
@@ -601,6 +744,7 @@ void drawTractor(const glm::vec3 &top, const glm::vec3 &bottom, float radius, fl
 
 void reset()
 {
+	s_sparks.clear();
 	s_beams.clear();
 	s_tips.clear();
 }

@@ -17,6 +17,7 @@ struct PROJECTILE;
 struct WEAPON_STATS;
 struct SIMPLE_OBJECT;
 struct BASE_OBJECT;
+struct DROID;
 
 namespace modbeam
 {
@@ -29,6 +30,9 @@ void draw(const glm::mat4 &viewMatrix);
 /// (03.12.) Traktorstrahl des Lufttransports von top nach bottom (k = Staerke 0..1)
 void drawTractor(const glm::vec3 &top, const glm::vec3 &bottom, float radius, float k, uint32_t key, const glm::mat4 &viewMatrix);
 void reset();
+/// (Nutzer 10.12. 22:26) Minenlaser beim Bohren: ein Puls (drei schnell verblassende Zuckungen) von der Muendung der Waffe slot auf hit
+/// (Weltlage x, y, Hoehe z), mit scharfen Funken an Muendung und Einschlag. Nur Anzeige.
+void miningPulse(const DROID *psDroid, int weaponSlot, const Vector3i &hit);
 /// (Wunsch 06.12. 14:44) Antennenspitze einer Einheit im Commander-Verband in diesem Bild (Zeichenkoordinaten) - Ende des Verbindungslasers
 void noteAntennaTip(uint32_t droidId, const glm::vec3 &renderPos);
 }

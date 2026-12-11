@@ -1,0 +1,7 @@
+{
+    "id": "WeapVar_RRMiningLaserHeavy",
+    "name": "Heavy Mining Laser (green, Rock Raiders)",
+    "effect": "Laser2PULSEMk1",
+    "model": "ModRRMiningLaserHeavy",
+    "beams": 1
+}
