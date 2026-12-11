@@ -533,7 +533,7 @@ void classify(BodyInfo &b, const std::string &cls, const std::string &model)
 	}
 	if (id == "RigBody" || id == "PitbullBody" || id == "MammothBody" || id == "HarvesterBody") { b.source = "C&C 3"; b.sourceRank = 8; b.group = "GDI"; return; }
 	if (cls == "Cyborgs") { b.source = "Cyborgs"; b.sourceRank = 4; b.group = "Cyborgs"; b.groupRank = 0; return; }   // (11.12.) Cyborg-Koerper als Teile
-	if (startsWith(id, "NTWShip") || id == "Body101") { b.source = "Naval"; b.sourceRank = 9; b.group = "Ships"; return; }   // (24.11.) Zerstoerer (morefort) zu den Schiffen
+	if (startsWith(id, "NTWShip") || id == "Body101" || startsWith(id, "ModLandingCraft")) { b.source = "Naval"; b.sourceRank = 9; b.group = "Ships"; return; }   // (11.12.) Landungsboot   // (24.11.) Zerstoerer (morefort) zu den Schiffen
 	if (startsWith(id, "UEF")) { b.source = "Supreme Commander"; b.sourceRank = 10; b.group = "UEF - Air"; b.groupRank = 1; return; }
 	// (Wunsch 27.11. 19:27 "saemtliche 3d Einheiten, Modelle von SupCom in den SupCom-Ordner in der Hull Forge") Kennung "SC_" + SupCom-Code
 	// (z.B. SC_UEL0401 = Fatboy): 2. Buchstabe Fraktion (E UEF, A Aeon, R Cybran, X Kampagne), 3. Buchstabe Art (L Land, A Luft, S See,

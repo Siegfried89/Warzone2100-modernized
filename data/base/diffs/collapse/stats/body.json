@@ -278,5 +278,29 @@
         "size": "MEDIUM",
         "designable": 1,
         "weaponSlots": 2
+    },
+    "ModLandingCraft": {
+        "id": "ModLandingCraft",
+        "name": "Assault Landing Craft",
+        "model": "modlandingcraft.pie",
+        "class": "Droids",
+        "size": "HEAVY",
+        "designable": 1,
+        "weaponSlots": 1,
+        "hitpoints": 260,
+        "armourKinetic": 18,
+        "armourHeat": 10,
+        "weight": 2400,
+        "powerOutput": 20000,
+        "buildPower": 110,
+        "buildPoints": 420,
+        "propulsionExtraModels": {
+            "Naval": {
+                "left": "znulltracks.pie"
+            },
+            "hover01": {
+                "left": "znulltracks.pie"
+            }
+        }
     }
 }
