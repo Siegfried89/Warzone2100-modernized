@@ -36,6 +36,7 @@
 #include "display3d.h"
 #include "range_rings.h"
 #include "edit3d.h"
+#include "modpilot.h"
 #include "keybind.h"
 #include "moddebugmenu.h"
 #include "modwasdfire.h"
@@ -1415,6 +1416,7 @@ void	kf_SeekNorth()
 MappableFunction kf_ScrollCamera(const int horizontal, const int vertical)
 {
 	return [horizontal, vertical]() {
+		if (modpilot::active()) { return; }   // MOD (11.12.): im Pilot-Modus steuern W/A/S/D die Einheit
 		scrollDirLeftRight += horizontal;
 		scrollDirUpDown += vertical;
 	};

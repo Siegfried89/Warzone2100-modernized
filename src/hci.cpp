@@ -59,6 +59,7 @@
 #include "hci.h"
 #include "moddebugmenu.h"
 #include "modguard.h"
+#include "modpilot.h"
 #include "modburrow.h"
 #include "modlayerdig.h"
 #include "modcombot.h"
@@ -1276,6 +1277,7 @@ INT_RETVAL intRunWidgets()
 
 	modguard::run("modpanel", [&] { modpanel::tick(); });      // MOD: Combot-Auswahlfeld
 	modguard::run("modlayer", [&] { modlayer::tick(); });      // MOD: Ebenen-Knoepfe
+	modguard::run("modpilot", [&] { modpilot::frame(); });     // MOD (11.12.): Pilot-Modus (Verfolger-Kamera + W/A/S/D)
 	modguard::run("modpaint", [&] { modpaint::tick(); });      // MOD: Schlachtplan (Frei malen)
 	modguard::run("modbigmap", [&] { modbigmap::tick(); });     // MOD (17.11.): strategische Karte, Knoepfe an der Minikarte
 	modguard::run("modrosette", [&] { modrosette::tick(); });    // MOD (17.11.): Mod-Rosette im WZ-Stil
