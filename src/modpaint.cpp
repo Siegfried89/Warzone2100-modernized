@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD: "Frei malen" - Schlachtfeld-Planung durch Zeichnen auf der Karte (siehe modpaint.h)
 
+#include <nlohmann/json.hpp> // vor den WZ-Headern (11.12.: eigene Bauplaene)
 #include "modpaint.h"
 #include "modclock.h"
 
@@ -37,6 +38,8 @@
 #include "modcrates.h"
 #include "modcontrol.h"
 #include "console.h"
+#include "game.h"   // (11.12.) saveJSONToFile - eigene Bauplaene
+#include "lib/framework/file.h"
 #include "feature.h"
 #include "featuredef.h"
 #include "mapgrid.h"
@@ -165,6 +168,74 @@ const char *const kTplNames[NTPL] = { N_("Firebase small"), N_("Firebase medium"
                                       N_("Concrete base: bunker ring"), N_("Concrete base: fortress"),
                                       N_("Concrete camp: notch"), N_("Concrete camp: bastion") };
 int s_tpl = 0;
+// (Nutzer 11.12. 03:54 "Die Moeglichkeit selber blueprints/templates zu erstellen ... einen quadratischen Rahmen drumherum ziehen?"):
+// unter den Vorlagen der Eintrag "New blueprint" - einen Rahmen ueber eigene Gebaeude ziehen, sie werden (Art, Lage zueinander, Drehung)
+// als eigener Bauplan gespeichert (Benutzerordner collapse_blueprints.json) und stehen dann in derselben Liste wie die Vorlagen:
+// ein Klick setzt ihn, die Bauer bauen alles. Strg + Klick auf einen eigenen Bauplan loescht ihn.
+constexpr int TPL_RECORD = NTPL;
+constexpr int MAX_USER_BP = 10;
+struct UserBpItem { std::string id; int dx = 0, dy = 0; unsigned dir = 0; };
+struct UserBp { std::string name; std::vector<UserBpItem> items; };
+std::vector<UserBp> s_userBp;
+bool s_userBpLoaded = false;
+const char *const kUserBpFile = "collapse_blueprints.json";
+void loadUserBp()
+{
+	if (s_userBpLoaded) { return; }
+	s_userBpLoaded = true;
+	s_userBp.clear();
+	std::vector<char> buf;
+	if (!PHYSFS_exists(kUserBpFile) || !loadFileToBufferVector(kUserBpFile, buf, false, true)) { return; }
+	try
+	{
+		const nlohmann::json j = nlohmann::json::parse(buf.data());
+		if (!j.is_object() || !j.contains("blueprints") || !j["blueprints"].is_array()) { return; }
+		for (const auto &b : j["blueprints"])
+		{
+			if (!b.is_object()) { continue; }
+			UserBp bp;
+			bp.name = b.value("name", std::string("Blueprint"));
+			if (b.contains("items") && b["items"].is_array())
+			{
+				for (const auto &it : b["items"])
+				{
+					if (!it.is_object()) { continue; }
+					UserBpItem i;
+					i.id = it.value("id", std::string());
+					i.dx = it.value("dx", 0); i.dy = it.value("dy", 0); i.dir = it.value("dir", 0u);
+					if (!i.id.empty()) { bp.items.push_back(i); }
+				}
+			}
+			if (!bp.items.empty() && s_userBp.size() < static_cast<size_t>(MAX_USER_BP)) { s_userBp.push_back(bp); }
+		}
+	}
+	catch (const std::exception &e)
+	{
+		debug(LOG_ERROR, "%s: %s", kUserBpFile, e.what());
+	}
+}
+void saveUserBp()
+{
+	nlohmann::json arr = nlohmann::json::array();
+	for (const UserBp &bp : s_userBp)
+	{
+		nlohmann::json items = nlohmann::json::array();
+		for (const UserBpItem &i : bp.items) { items.push_back({ { "id", i.id }, { "dx", i.dx }, { "dy", i.dy }, { "dir", i.dir } }); }
+		arr.push_back({ { "name", bp.name }, { "items", items } });
+	}
+	nlohmann::json j = nlohmann::json::object();
+	j["blueprints"] = arr;
+	if (!saveJSONToFile(j, kUserBpFile)) { debug(LOG_ERROR, "%s: konnte nicht geschrieben werden", kUserBpFile); }
+}
+int tplCount() { loadUserBp(); return NTPL + 1 + static_cast<int>(s_userBp.size()); }
+const char *tplName(int i)
+{
+	if (i < NTPL) { return gettext(kTplNames[std::max(0, i)]); }
+	if (i == TPL_RECORD) { return _("+ New blueprint (drag a frame)"); }
+	loadUserBp();
+	const size_t k = static_cast<size_t>(i - NTPL - 1);
+	return k < s_userBp.size() ? s_userBp[k].name.c_str() : "?";
+}
 constexpr int TPL_W = 150;   // (04.12.: vorher 132 - "Concrete base: bunker ring" passte nicht)
 constexpr int groupRows(int n) { return (n + COLS - 1) / COLS; }
 constexpr int groupsHeight()
@@ -475,13 +546,21 @@ void drawTplButton(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 	const Pen pen{ x0 + 4.f * s + ir, y0 + psWidget->height() * 0.5f, ir, col, ir >= 7.f };
 	if (i <= 2) { drawIcon(M_ARTYBASE, pen); }
 	else if (i <= 4) { drawIcon(M_BASE, pen); }
+	else if (i >= TPL_RECORD)
+	{
+		// (11.12.) eigener Bauplan: gestrichelter Rahmen (Aufnehmen mit Plus)
+		pen.l(-0.9f, -0.7f, -0.4f, -0.7f); pen.l(0.4f, -0.7f, 0.9f, -0.7f); pen.l(-0.9f, 0.7f, -0.4f, 0.7f); pen.l(0.4f, 0.7f, 0.9f, 0.7f);
+		pen.l(-0.9f, -0.7f, -0.9f, 0.7f); pen.l(0.9f, -0.7f, 0.9f, 0.7f);
+		if (i == TPL_RECORD) { pen.l(-0.35f, 0.f, 0.35f, 0.f); pen.l(0.f, -0.35f, 0.f, 0.35f); }
+		else { pen.dot(-0.3f, -0.15f, 0.18f); pen.dot(0.3f, 0.2f, 0.18f); }
+	}
 	else
 	{
 		pen.l(-0.9f, -0.6f, 0.9f, -0.6f); pen.l(0.9f, -0.6f, 0.9f, 0.6f); pen.l(-0.9f, -0.6f, -0.9f, 0.6f);
 		pen.l(-0.9f, 0.6f, -0.25f, 0.6f); pen.l(0.25f, 0.6f, 0.9f, 0.6f); pen.dot(-0.9f, 0.6f, 0.16f); pen.dot(0.9f, 0.6f, 0.16f);
 	}
 	const int tx = x0 + static_cast<int>(8.f * s + 2.f * ir) + static_cast<int>(3 * s);
-	modui::text(gettext(kTplNames[i]), tx, y0 + (psWidget->height() - fh) / 2 - 1, modui::buttonText(i == s_tpl || hl), sc);
+	modui::text(tplName(i), tx, y0 + (psWidget->height() - fh) / 2 - 1, modui::buttonText(i == s_tpl || hl), sc);
 }
 
 void ensureScreen()
@@ -556,14 +635,32 @@ void ensureScreen()
 	tpl->displayFunction = drawTplForm;
 	tpl->hide();
 	s_tplButtons.clear();
-	for (int i = 0; i < NTPL; ++i)
+	for (int i = 0; i < NTPL + 1 + MAX_USER_BP; ++i)
 	{
 		auto b = std::make_shared<W_BUTTON>();
 		tpl->attach(b);
 		b->displayFunction = drawTplButton;
 		b->UserData = static_cast<UDWORD>(i);
-		b->setTip(gettext(kTplNames[i]));
-		b->addOnClickHandler([i](W_BUTTON &) { widgScheduleTask([i]() { s_tpl = i; s_mode = M_BASE; s_drawing = false; s_cur.clear(); }); });
+		if (i < NTPL) { b->setTip(gettext(kTplNames[i])); }
+		else if (i == TPL_RECORD) { b->setTip(_("New blueprint: drag a frame over your buildings - they are saved as a blueprint")); }
+		else { b->setTip(_("Own blueprint - click: place (builders build everything); Ctrl + click: delete")); }
+		b->addOnClickHandler([i](W_BUTTON &) { widgScheduleTask([i]() {
+			if (i > TPL_RECORD && (keyDown(KEY_LCTRL) || keyDown(KEY_RCTRL)))
+			{
+				// (11.12.) eigenen Bauplan loeschen
+				loadUserBp();
+				const size_t k = static_cast<size_t>(i - NTPL - 1);
+				if (k < s_userBp.size())
+				{
+					addConsoleMessage((std::string(_("Blueprint deleted: ")) + s_userBp[k].name).c_str(), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+					s_userBp.erase(s_userBp.begin() + static_cast<std::ptrdiff_t>(k));
+					saveUserBp();
+				}
+				s_tpl = 0; s_drawing = false; s_cur.clear();
+				return;
+			}
+			s_tpl = i; s_mode = M_BASE; s_drawing = false; s_cur.clear();
+		}); });
 		s_tplButtons.push_back(b);
 	}
 	s_tplForm = tpl;
@@ -692,7 +789,8 @@ void layout()
 	if (s_tplForm)
 	{
 		// (26.11. 20:16) Vorlagen-Liste links neben dem Schlachtplan (passt es dort nicht: rechts daneben), auf Hoehe des Knopfes
-		const int pw = static_cast<int>(TPL_W * s), ph = static_cast<int>((2 * PAD + TITLE_H + NTPL * (BTN_H + GAP) - GAP) * s);
+		const int ntpl = tplCount();   // (11.12.) Vorlagen + "Neuer Bauplan" + eigene Bauplaene
+		const int pw = static_cast<int>((TPL_W + 40) * s), ph = static_cast<int>((2 * PAD + TITLE_H + ntpl * (BTN_H + GAP) - GAP) * s);
 		int bx = 0, by = 0;
 		buttonPos(M_BASE, bx, by);
 		int px = x - pw - static_cast<int>(4 * s);
@@ -702,6 +800,8 @@ void layout()
 		s_tplForm->setGeometry(px, py, pw, ph);
 		for (size_t i = 0; i < s_tplButtons.size(); ++i)
 		{
+			if (static_cast<int>(i) >= ntpl) { s_tplButtons[i]->hide(); continue; }
+			s_tplButtons[i]->show();
 			s_tplButtons[i]->setGeometry(static_cast<int>(PAD * s), static_cast<int>((PAD + TITLE_H + static_cast<int>(i) * (BTN_H + GAP)) * s), pw - static_cast<int>(2 * PAD * s), static_cast<int>(BTN_H * s));
 		}
 	}
@@ -1435,6 +1535,27 @@ std::vector<modbuild::Placement> concreteBasePlan(const Vector2i &centerWorld, i
 
 std::vector<modbuild::Placement> templatePlan(int tpl, const Vector2i &c)
 {
+	if (tpl == TPL_RECORD) { return {}; }
+	if (tpl > TPL_RECORD)
+	{
+		// (11.12.) eigener Bauplan: Gebaeude in ihrer gespeicherten Lage um die Mitte
+		loadUserBp();
+		std::vector<modbuild::Placement> out;
+		const size_t k = static_cast<size_t>(tpl - NTPL - 1);
+		if (k >= s_userBp.size()) { return out; }
+		const Vector2i ct(map_coord(c.x), map_coord(c.y));
+		for (const UserBpItem &it : s_userBp[k].items)
+		{
+			STRUCTURE_STATS *st = getStructStatsFromName(WzString::fromUtf8(it.id));
+			if (st == nullptr) { continue; }
+			modbuild::Placement pl;
+			pl.stats = st;
+			pl.tile = pl.tile2 = Vector2i(ct.x + it.dx, ct.y + it.dy);
+			pl.direction = it.dir;
+			out.push_back(pl);
+		}
+		return out;
+	}
 	tpl = std::clamp(tpl, 0, NTPL - 1);
 	if (tpl <= 2) { return artyBasePlan(c, tpl + 1); }
 	if (tpl <= 4) { return basePlan(c, tpl - 2); }
@@ -2227,10 +2348,66 @@ void distributePlan(const std::vector<DROID *> &builders, const std::vector<modb
 	}
 }
 
+/// (11.12.) eigene Gebaeude im Rahmen um die Zeichnung (Kacheln); fuer Vorschau und Aufnahme
+std::vector<std::pair<const STRUCTURE *, Vector2i>> structsInFrame(const std::vector<Vector2i> &raw, Vector2i &center)
+{
+	std::vector<std::pair<const STRUCTURE *, Vector2i>> out;
+	if (raw.empty() || selectedPlayer >= MAX_PLAYERS) { return out; }
+	int x0 = raw[0].x, x1 = raw[0].x, y0 = raw[0].y, y1 = raw[0].y;
+	for (const Vector2i &p : raw) { x0 = std::min(x0, p.x); x1 = std::max(x1, p.x); y0 = std::min(y0, p.y); y1 = std::max(y1, p.y); }
+	center = Vector2i(map_coord((x0 + x1) / 2), map_coord((y0 + y1) / 2));
+	for (const STRUCTURE *ps : gameWorld.objects.structures[selectedPlayer])
+	{
+		if (ps == nullptr || ps->died || ps->pStructureType == nullptr) { continue; }
+		if (ps->pos.x < x0 || ps->pos.x > x1 || ps->pos.y < y0 || ps->pos.y > y1) { continue; }
+		if (modlayer::layerOf(ps) != modlayer::SURFACE) { continue; }
+		out.emplace_back(ps, Vector2i(map_coord(ps->pos.x), map_coord(ps->pos.y)));
+	}
+	return out;
+}
+
+void recordBlueprint(const std::vector<Vector2i> &raw)
+{
+	Vector2i c(0, 0);
+	const auto found = structsInFrame(raw, c);
+	if (found.empty())
+	{
+		addConsoleMessage(_("Blueprint: no own buildings inside the frame"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+		return;
+	}
+	loadUserBp();
+	if (s_userBp.size() >= static_cast<size_t>(MAX_USER_BP))
+	{
+		addConsoleMessage(_("Blueprint: list full - delete one first (Ctrl + click)"), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+		return;
+	}
+	UserBp bp;
+	for (const auto &f : found)
+	{
+		UserBpItem it;
+		it.id = f.first->pStructureType->id.toUtf8();
+		it.dx = f.second.x - c.x; it.dy = f.second.y - c.y;
+		it.dir = f.first->rot.direction;
+		bp.items.push_back(it);
+	}
+	int n = 1;
+	for (bool clash = true; clash; ++n)
+	{
+		clash = false;
+		bp.name = std::string(_("Blueprint")) + " " + std::to_string(n) + " (" + std::to_string(bp.items.size()) + ")";
+		for (const UserBp &o : s_userBp) { if (o.name.rfind(std::string(_("Blueprint")) + " " + std::to_string(n) + " ", 0) == 0) { clash = true; } }
+	}
+	s_userBp.push_back(bp);
+	saveUserBp();
+	s_tpl = NTPL + static_cast<int>(s_userBp.size());   // gleich gewaehlt: der naechste Klick setzt ihn
+	addConsoleMessage((std::string(_("Blueprint saved: ")) + bp.name).c_str(), DEFAULT_JUSTIFY, SYSTEM_MESSAGE);
+}
+
 void applyStroke(Mode m, const std::vector<Vector2i> &raw)
 {
 	s_lastPlanned = false;
 	if (raw.empty()) { return; }
+	if (m == M_BASE && s_tpl == TPL_RECORD) { recordBlueprint(raw); return; }   // (11.12.) eigener Bauplan
 	// MOD (Wunsch 22.11. 01:11): Angriffsplaner - Zonen, Leuchtfeuer, Brueckenkopf und Tunnel immer; Angriffslinie und Angriffsvektor,
 	// wenn keine Einheit gewaehlt ist (mit Auswahl bleiben sie Sofort-Befehle wie bisher)
 	bool anySel = false;
@@ -4218,13 +4395,32 @@ bool processMouse(bool overUi, const Vector2i &worldPos)
 		if (modbuild::keysForFortify())
 		{
 			const bool up = mousePressed(MOUSE_WUP), dn = mousePressed(MOUSE_WDN);
-			if (s_mode == M_BASE) { if (up) { s_tpl = (s_tpl + 1) % NTPL; } if (dn) { s_tpl = (s_tpl + NTPL - 1) % NTPL; } }
+			if (s_mode == M_BASE) { const int nt = tplCount(); if (up) { s_tpl = (s_tpl + 1) % nt; } if (dn) { s_tpl = (s_tpl + nt - 1) % nt; } }
 			else { if (up) { s_baseSize = std::min(maxSize, s_baseSize + 1); } if (dn) { s_baseSize = std::max(1, s_baseSize - 1); } }
 		}
 		s_baseSize = std::clamp(s_baseSize, 1, maxSize);
 		static std::vector<modbuild::Placement> s_artyPreview;
 		const Vector2i at = s_drawing && !s_cur.empty() ? centroid(s_cur) : worldPos;
-		if (s_mode == M_BASE) { s_artyPreview = templatePlan(s_drawing ? templateFor(s_cur) : s_tpl, at); }
+		if (s_mode == M_BASE && s_tpl == TPL_RECORD)
+		{
+			// (11.12.) Bauplan aufnehmen: beim Ziehen die erfassten eigenen Gebaeude als Vorschau an ihrem Platz
+			s_artyPreview.clear();
+			if (s_drawing && !s_cur.empty())
+			{
+				std::vector<Vector2i> fr = s_cur;
+				fr.push_back(worldPos);
+				Vector2i c(0, 0);
+				for (const auto &f : structsInFrame(fr, c))
+				{
+					modbuild::Placement pl;
+					pl.stats = f.first->pStructureType;
+					pl.tile = pl.tile2 = f.second;
+					pl.direction = f.first->rot.direction;
+					s_artyPreview.push_back(pl);
+				}
+			}
+		}
+		else if (s_mode == M_BASE) { s_artyPreview = templatePlan(s_drawing ? templateFor(s_cur) : s_tpl, at); }
 		else { s_artyPreview = artyBasePlan(at, s_drawing ? artyBaseSize(s_cur) : s_baseSize); }
 		modbuild::clipToMap(s_artyPreview, DIST_TILE);   // (26.11.) am Kartenrand nur der baubare Teil (sonst Fehlerflut im Log)
 		modbuild::setExternalPreview(&s_artyPreview);
@@ -4407,7 +4603,7 @@ const char *activeLabel()
 	{
 		// (26.11. 20:16) Vorlagen: Name der gewaehlten Vorlage am Mauszeiger
 		static std::string s_lbl;
-		s_lbl = std::string(gettext(kTplNames[std::clamp(s_tpl, 0, NTPL - 1)])) + ": " + kModes[M_BASE].cursor;
+		s_lbl = s_tpl == TPL_RECORD ? std::string(_("New blueprint: drag a frame over your buildings")) : std::string(tplName(s_tpl)) + ": " + kModes[M_BASE].cursor;
 		return s_lbl.c_str();
 	}
 	return s_mode >= 0 ? kModes[s_mode].cursor : nullptr;
