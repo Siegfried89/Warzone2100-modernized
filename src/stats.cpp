@@ -908,6 +908,20 @@ static void modTrackVariantModels()
 			b.ppIMDList[kv + LEFT_PROP] = modtrackvar::fitted(v.pie, t);
 		}
 	}
+	// (11.12. "Quadratische Duesenantriebe ... UEF gunship"): jeder Rumpf, der fliegen kann (VTOL-Modell vorhanden), bekommt die
+	// Duesen-Gondeln an seine Seiten gesetzt
+	const int vtol = propIdx("V-Tol"), jets = propIdx("ModSquareJets");
+	if (vtol >= 0 && jets >= 0)
+	{
+		for (BODY_STATS &b : asBodyStats)
+		{
+			const size_t kb = static_cast<size_t>(vtol) * NUM_PROP_SIDES, kv = static_cast<size_t>(jets) * NUM_PROP_SIDES;
+			if (kv + RIGHT_PROP >= b.ppIMDList.size() || kb + RIGHT_PROP >= b.ppIMDList.size()) { continue; }
+			if (b.ppIMDList[kv + LEFT_PROP] != nullptr || b.ppIMDList[kv + RIGHT_PROP] != nullptr) { continue; }
+			if (b.ppIMDList[kb + LEFT_PROP] == nullptr && b.ppIMDList[kb + RIGHT_PROP] == nullptr) { continue; }   // Rumpf ohne VTOL
+			b.ppIMDList[kv + LEFT_PROP] = modtrackvar::fittedPods("modsqjet_m.pie", b.pIMD);
+		}
+	}
 }
 
 /*Load the Brain stats from the file exported from Access*/
@@ -1082,6 +1096,8 @@ bool loadPropulsionStats(WzConfig &ini)
 			psStats->gaitStride = std::clamp(ini.value("gaitStride", 40).toInt(), 1, 4096);
 			psStats->gaitRunStride = std::clamp(ini.value("gaitRunStride", 0).toInt(), 0, 4096);
 			psStats->gaitBlends = std::clamp(ini.value("gaitBlends", 1).toInt(), 1, 16);
+			// (11.12. "Cybran-Schiffe ... achtbeinig"): amphibische Beine - im Wasser eine eigene Haltung (Beine hochgeklappt)
+			if (ini.contains("walkerSwimModel")) { psStats->walkerSwimIMD = modelGet(ini.value("walkerSwimModel").toWzString()); }
 		}
 		psStats->ref = STAT_PROPULSION + i;
 		psStats->turnSpeed = ini.value("turnSpeed", DEG(1) / 3).toInt();

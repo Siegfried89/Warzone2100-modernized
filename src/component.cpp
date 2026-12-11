@@ -1557,6 +1557,15 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 			const UDWORD runStart = runShape != nullptr ? modGaitAnimStartP(psDroid, gp, runShape, psDroid->timeAnimationStarted) : legStart;
 			if (runShape != nullptr && modGaitMoving(psDroid)) { legShape = runShape; legStart = runStart; }
 		}
+		// (11.12.) amphibische Spinnenbeine: auf Wasser die Schwimm-Haltung (Beine hochgeklappt, Rumpf tief im Wasser), ohne Gang
+		if (!bButton && psPropStats->walkerSwimIMD != nullptr && psPropStats->walkerSwimIMD->displayModel() != nullptr
+		    && worldOnMap(gameWorld.map, psDroid->pos.x, psDroid->pos.y)
+		    && terrainType(mapTile(gameWorld.map, map_coord(psDroid->pos.x), map_coord(psDroid->pos.y))) == TER_WATER)
+		{
+			legs = psPropStats->walkerSwimIMD->displayModel();
+			legShape = legs;
+			legStart = psDroid->timeAnimationStarted;
+		}
 		Vector3i hip = !legs->connectors.empty() ? legs->connectors[0] : Vector3i(0, 0, 0);
 		if (legShape != legs)
 		{

@@ -14,4 +14,7 @@ namespace modtrackvar
 {
 /// Kettenform basePie (z. B. "modtrk_tzl_m.pie") eingepasst auf das Kettenlaufwerk ref; ref == nullptr: die Grundform
 iIMDBaseShape *fitted(const std::string &basePie, const iIMDBaseShape *ref);
+/// (11.12. "Quadratische Duesenantriebe ... UEF gunship"): die Duesen-Gondeln basePie (tools/collapse/squarejet_gen.py, Gondeln bei
+/// x = +-24, Ausleger bis x = +-9) an die Seiten des Rumpfes body gesetzt und mit ihm skaliert
+iIMDBaseShape *fittedPods(const std::string &basePie, const iIMDBaseShape *body);
 }

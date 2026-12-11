@@ -359,6 +359,7 @@ struct PROPULSION_STATS : public COMPONENT_STATS
 	                                ///< (kein Aufmunitionieren/Landen, schwebt beim Halt) - nur im Weltraum, gebaut in der Raumschiff-Werft
 	bool ownLegs = false;           ///< MOD (28.11.): "Own Legs" - unsichtbar, der Verbundrumpf laeuft auf seinen eigenen (animierten) Beinen
 	iIMDBaseShape *walkerIMD = nullptr;   ///< MOD (23.11. 01:35): Lauf-Beine (z.B. Mech-Beine mit Huehnergang) - der Rumpf sitzt auf ihrem Anschluss 1 (Huefte)
+	iIMDBaseShape *walkerSwimIMD = nullptr;   ///< MOD (11.12.): Haltung im Wasser (amphibische Lauf-Beine hochgeklappt, Rumpf tief im Wasser)
 	int gaitStride = 0;             ///< MOD (23.11.): Weg je Schrittzyklus der Lauf-Beine
 	int gaitRunStride = 0;          ///< MOD (23.11.): Weg je Zyklus beim Rennen
 	int gaitBlends = 1;             ///< MOD (23.11.): Stufen Gehen->Rennen in der Lauf-Animation
