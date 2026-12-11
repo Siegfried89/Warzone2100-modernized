@@ -61,6 +61,7 @@ struct PROJECTILE : public SIMPLE_OBJECT
 	UDWORD          expectedDamageCaused;   ///< Expected damage that this projectile will cause to the target.
 	int             partVisible;            ///< how much of target was visible on shooting (important for homing)
 	bool            penetratingProjectile;  ///< If the projectile is the post-impact spawned one
+	uint16_t        modDamagePct = 100;     ///< MOD (11.12.): Schaden in Prozent (Teppichbombardement: viele schwache Teilladungen)
 };
 
 typedef std::vector<PROJECTILE *>::const_iterator ProjectileIterator;

@@ -24,6 +24,7 @@
 #include "hci.h"
 #include "intdisplay.h"
 #include "intorder.h"
+#include "modcarpet.h"   // MOD (11.12.)
 #include "modrosette.h"   // MOD (26.11.): Mod-Befehle im Befehlsfenster
 #include "uiobjectrefs.h"
 #include "objects.h"
@@ -836,6 +837,12 @@ bool intAddOrder(BASE_OBJECT *psObj)
 		for (unsigned i = 0; i < OrderButtons[OrdIndex].AcNumButs; ++i)
 		{
 			sButInit.pTip = getDORDDescription(OrderButtons[OrdIndex].ButTips[i]);
+			// MOD (11.12.): bei Fliegern ist derselbe Knopf das Teppichbombardement (modcarpet)
+			if (OrderButtons[OrdIndex].Order == DSO_ARTILLERY && !SelectedDroids.empty()
+			    && std::all_of(SelectedDroids.begin(), SelectedDroids.end(), [](const DROID *d) { return modcarpet::supported(d); }))
+			{
+				sButInit.pTip = _("Carpet Bombing: the whole load is released in one run as many small bombs along a long, wide strip");
+			}
 			sButInit.width = (UWORD)GetImageWidth(IntImages, OrderButtons[OrdIndex].ButImageID[i]);
 			sButInit.height = (UWORD)GetImageHeight(IntImages, OrderButtons[OrdIndex].ButImageID[i]);
 			sButInit.UserData = PACKDWORD_TRI(OrderButtons[OrdIndex].ButGreyID[i],

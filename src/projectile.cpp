@@ -84,6 +84,7 @@
 #include "modtracer.h"   // MOD (11.12.)
 #include "modrocketfx.h"   // MOD (11.12.)
 #include "modbio.h"   // MOD (11.12.)
+#include "modcarpet.h"   // MOD (11.12.)
 
 #define VTOL_HITBOX_MODIFICATOR 100
 
@@ -526,6 +527,7 @@ static PROJECTILE* proj_SendProjectileAngledInternal(WEAPON* psWeap, SIMPLE_OBJE
 	ASSERT_OR_RETURN(nullptr, psTarget == nullptr || !psTarget->died, "Aiming at dead target!");
 
 	PROJECTILE proj(ProjectileTrackerID + ++projectileTrackerIDIncrement, player);
+	proj.modDamagePct = static_cast<uint16_t>(std::clamp(modcarpet::pendingDamagePct(), 1, 1000));   // MOD (11.12.): Teppich-Teilladung
 
 	/* get muzzle offset */
 	if (psAttacker == nullptr)
@@ -1230,7 +1232,9 @@ static void proj_radiusSweep(PROJECTILE *psObj, WEAPON_STATS *psStats, Vector3i 
 			continue;  // Target out of range.
 		}
 		// The psCurr will get damaged, at this point.
-		unsigned damage = calcDamage(weaponRadDamage(*psStats, psObj->player), psStats->weaponEffect, psCurr, psStats->energyShare);
+		// MOD (11.12.): Teppichbombardement - die vielen kleinen Teilladungen treffen mit ihrem vollen (anteiligen) Schaden im ganzen Radius
+		// (sonst zaehlte nur der schwache Splash-Schaden der Bombe - der Teppich trifft ja fast nie direkt)
+		unsigned damage = calcDamage(static_cast<unsigned>(psObj->modDamagePct != 100 ? weaponDamage(*psStats, psObj->player) : weaponRadDamage(*psStats, psObj->player)), psStats->weaponEffect, psCurr, psStats->energyShare);
 		debug(LOG_ATTACK, "Damage to object %d, player %d : %u", psCurr->id, psCurr->player, damage);
 		if (bMultiPlayer && psObj->psSource != nullptr && psCurr->type != OBJ_FEATURE)
 		{
@@ -1722,6 +1726,7 @@ void proj_UpdateAll()
 	// which will be returned from `PROJECTILE::update()`.
 	// These need to be added separately to `psProjectileList` later.
 	// Not a range-based for: projectiles may be added during the loop (for example, by script event handlers).
+	modcarpet::update();        // MOD (11.12.): Teppichbombardement - faellige Teilladungen abwerfen
 	modpointdef::beginTick();   // MOD: Punktverteidigungen dieses Spieltakts
 	const size_t projectileCount = psProjectileList.size();
 	for (size_t i = 0; i < projectileCount; ++i)

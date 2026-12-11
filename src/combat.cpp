@@ -38,6 +38,7 @@
 #include "action.h"
 #include "modtankguns.h"   // MOD
 #include "combat.h"
+#include "modcarpet.h"   // MOD (11.12.)
 #include "moddebugmenu.h"
 #include "modbldfx.h"
 #include "difficulty.h"
@@ -111,6 +112,10 @@ bool combFire(WEAPON *psWeap, BASE_OBJECT *psAttacker, BASE_OBJECT *psTarget, in
 	{
 		objTrace(psAttacker->id, "VTOL slot %d is empty", weapon_slot);
 		return false;
+	}
+	if (psAttacker->type == OBJ_DROID && modcarpet::busy(static_cast<DROID *>(psAttacker)))
+	{
+		return false;   // MOD (11.12.): Teppichbombardement laeuft - die Kette wirft selbst ab (modcarpet::update)
 	}
 
 	/* Get the stats for the weapon */
@@ -436,6 +441,14 @@ bool combFire(WEAPON *psWeap, BASE_OBJECT *psAttacker, BASE_OBJECT *psTarget, in
 	CLIP(predict.x, 0, world_coord(gameWorld.map.width - 1));
 	CLIP(predict.y, 0, world_coord(gameWorld.map.height - 1));
 
+	// MOD (Nutzer 11.12. 03:54): Teppichbombardement - Flieger im Modus startet eine Bombenkette: alle Ladungen als viele Teilladungen
+	// in diesem einen Anflug, ein langer, breiter Streifen (modcarpet; Zweitbefehl DSO_ARTILLERY)
+	if (psAttacker->type == OBJ_DROID && modcarpet::active(static_cast<DROID *>(psAttacker))
+	    && modcarpet::fire(psWeap, static_cast<DROID *>(psAttacker), predict, weapon_slot, fireTime))
+	{
+		return true;
+	}
+
 	proj_SendProjectileAngled(psWeap, psAttacker, psAttacker->player, predict, psTarget, bVisibleAnyway, weapon_slot, min_angle, fireTime);
 	return true;
 }
@@ -601,6 +614,12 @@ int32_t objDamage(BASE_OBJECT *psObj, PROJECTILE *psProjectile, unsigned damage,
 
 	// And at least MIN_WEAPON_DAMAGE points
 	actualDamage = MAX(actualDamage, MIN_WEAPON_DAMAGE);
+	// MOD (11.12.): Teppichbombardement - Teilladungen richten ihren Anteil NACH der Panzerung an (sonst fraesse die Panzerung die kleinen
+	// Teilladungen fast ganz auf)
+	if (psProjectile != nullptr && psProjectile->modDamagePct != 100)
+	{
+		actualDamage = std::max(1, actualDamage * static_cast<int>(psProjectile->modDamagePct) / 100);
+	}
 
 	debug(LOG_ATTACK, "objDamage(%d): body: %d, armour: %d, basic damage: %d, actual damage: %d", psObj->id, psObj->body, armour, damage, actualDamage);
 

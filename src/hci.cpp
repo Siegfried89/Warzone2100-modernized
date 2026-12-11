@@ -120,6 +120,7 @@
 #include "modtracer.h"   // MOD (11.12.)
 #include "modrocketfx.h"   // MOD (11.12.)
 #include "modbio.h"   // MOD (11.12.)
+#include "modcarpet.h"   // MOD (11.12.)
 #include "modreloadbars.h"   // MOD (11.12.)
 #include "modsensorblips.h"   // MOD (11.12.)
 #include "modceiling.h"   // MOD (10.12.)
@@ -840,6 +841,7 @@ void interfaceShutDown()
 	modtracer::reset();      // MOD (11.12.): Abpraller
 	modrocketfx::reset();    // MOD (11.12.): Raketen-Rauchspur
 	modbio::reset();         // MOD (11.12.): Bio-Pfuetzen
+	modcarpet::reset();      // MOD (11.12.): Teppichbombardement
 	modsensorblips::reset(); // MOD (11.12.): Sensor-Kontakte
 	modceiling::reset();     // MOD (10.12.): Felsdecke
 	modai::reset();          // MOD
