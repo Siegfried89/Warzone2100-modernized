@@ -77,6 +77,9 @@ bool isLoader(const DROID *psDroid)
 void spawnFromWall(int planet, int tileX, int tileY, const Vector2i &from)
 {
 	const int cx = world_coord(tileX) + TILE_UNITS / 2, cy = world_coord(tileY) + TILE_UNITS / 2;
+	// Kachel-Viertelung: Feinfelder sind kleiner - je Feinfeld anteilig seltener (gleiche Menge je Flaeche)
+	const int kSplit = std::max(1, 128 / static_cast<int>(TILE_UNITS));
+	if (kSplit > 1 && gameRand(static_cast<uint32_t>(kSplit)) != 0) { return; }
 	const int n = 1 + static_cast<int>(gameRand(3));   // 1-3 Haufen
 	for (int i = 0; i < n; ++i)
 	{

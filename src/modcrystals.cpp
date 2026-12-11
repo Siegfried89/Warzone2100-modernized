@@ -90,6 +90,11 @@ void place(const WorldMapState &m)
 	s_items.clear();
 	const int seed = static_cast<int>((m.width * 7919) ^ (m.height * 104729));
 	const int planet = modlayermap::resident().planet();
+	// (10.12.) unabhaengig von der Feldgroesse (Kachel-Viertelung: Feinfelder halb so breit): Lagen in Feldbruchteilen, Dichten je Flaeche
+	const float U = static_cast<float>(TILE_UNITS) / 128.f;
+	const int kSplit = std::max(1, 128 / static_cast<int>(TILE_UNITS));
+	const float areaP = 1.f / static_cast<float>(kSplit * kSplit);
+	const float edgeP = 1.f / static_cast<float>(kSplit);
 	for (int ty = 2; ty < m.height - 2; ++ty)
 	{
 		for (int tx = 2; tx < m.width - 2; ++tx)
@@ -113,9 +118,10 @@ void place(const WorldMapState &m)
 				const int n = static_cast<int>(inside * 1.8f + r01(s) * 1.0f);   // (10.12.) die dickeren Kristalle brauchen weniger je Feld
 				for (int k = 0; k < n; ++k)
 				{
+					if (r01(s) > areaP) { continue; }
 					Item it;
-					it.x = cx + 10.f + r01(s) * 108.f;
-					it.y = cy + 10.f + r01(s) * 108.f;
+					it.x = cx + (10.f + r01(s) * 108.f) * U;
+					it.y = cy + (10.f + r01(s) * 108.f) * U;
 					it.h = 4.f;
 					it.yaw = r01(s) * 6.2831853f;
 					it.tilt = 0.f;
@@ -127,11 +133,11 @@ void place(const WorldMapState &m)
 					s_items.push_back(it);
 				}
 				// Saeule an der Hoehlenwand (bleibt immer stehen - nur Anzeige)
-				if (nRock > 0 && inside > 0.4f && r01(s) < 0.10f)
+				if (nRock > 0 && inside > 0.4f && r01(s) < 0.10f * edgeP)
 				{
 					Item it;
-					it.x = cx + 64.f + static_cast<float>(wdx) * 24.f;
-					it.y = cy + 64.f + static_cast<float>(wdy) * 24.f;
+					it.x = cx + (64.f + static_cast<float>(wdx) * 24.f) * U;
+					it.y = cy + (64.f + static_cast<float>(wdy) * 24.f) * U;
 					it.h = 0.f;
 					it.yaw = r01(s) * 6.2831853f;
 					it.tilt = 0.f;
@@ -151,7 +157,7 @@ void place(const WorldMapState &m)
 					it.kind = k; it.light = false; it.phase = 0.f;
 					s_items.push_back(it);
 				};
-				if (nRock > 0 && (wdx != 0 || wdy != 0))
+				if (nRock > 0 && (wdx != 0 || wdy != 0) && r01(s) < edgeP)
 				{
 					const int nb = 1 + (r01(s) < 0.45f ? 1 : 0);
 					for (int k = 0; k < nb; ++k)
@@ -162,12 +168,12 @@ void place(const WorldMapState &m)
 						const float len = std::sqrt(static_cast<float>(wdx * wdx + wdy * wdy));
 						const float ux = static_cast<float>(wdx) / len, uy = static_cast<float>(wdy) / len;
 						const float into = 22.f + r01(s) * 24.f;   // am Wandfuss, ganz auf dem Boden (die Wand beginnt am Feldrand bei 64)
-						addBoulder(kind, 64.f + ux * into - uy * along, 64.f + uy * into + ux * along, 0.9f + 0.7f * r01(s));
+						addBoulder(kind, (64.f + ux * into - uy * along) * U, (64.f + uy * into + ux * along) * U, 0.9f + 0.7f * r01(s));
 					}
 				}
-				else if (nRock == 0 && r01(s) < 0.025f)
+				else if (nRock == 0 && r01(s) < 0.025f * areaP)
 				{
-					addBoulder(r01(s) < 0.5f ? BOULDER_G1 : BOULDER_S1, 20.f + r01(s) * 88.f, 20.f + r01(s) * 88.f, 0.6f + 0.4f * r01(s));
+					addBoulder(r01(s) < 0.5f ? BOULDER_G1 : BOULDER_S1, (20.f + r01(s) * 88.f) * U, (20.f + r01(s) * 88.f) * U, 0.6f + 0.4f * r01(s));
 				}
 			}
 			// Pilze (Blackreach): kleine Gruppen am Wandfuss in allen Gaengen, mittlere seltener, Riesenpilze nur auf freien Flaechen (kein Fels
@@ -181,24 +187,25 @@ void place(const WorldMapState &m)
 					it.kind = k; it.light = light; it.phase = r01(s) * 6.28f;
 					s_items.push_back(it);
 				};
-				if (nRock > 0 && pS < (inside > 0.f ? 0.10f : 0.055f))
+				if (nRock > 0 && pS < (inside > 0.f ? 0.10f : 0.055f) * edgeP)
 				{
-					addShroom(SHROOM_SMALL, 64.f + static_cast<float>(wdx) * 34.f, 64.f + static_cast<float>(wdy) * 34.f, 0.8f + 0.5f * r01(s), r01(s) < 0.35f);
+					addShroom(SHROOM_SMALL, (64.f + static_cast<float>(wdx) * 34.f) * U, (64.f + static_cast<float>(wdy) * 34.f) * U, 0.8f + 0.5f * r01(s), r01(s) < 0.35f);
 				}
-				else if (nRock > 0 && pM < (inside > 0.f ? 0.035f : 0.016f))
+				else if (nRock > 0 && pM < (inside > 0.f ? 0.035f : 0.016f) * edgeP)
 				{
-					addShroom(SHROOM_MEDIUM, 64.f + static_cast<float>(wdx) * 26.f, 64.f + static_cast<float>(wdy) * 26.f, 0.85f + 0.4f * r01(s), true);
+					addShroom(SHROOM_MEDIUM, (64.f + static_cast<float>(wdx) * 26.f) * U, (64.f + static_cast<float>(wdy) * 26.f) * U, 0.85f + 0.4f * r01(s), true);
 				}
-				else if (nRock == 0 && pG < (inside > 0.f ? 0.012f : 0.004f))
+				else if (nRock == 0 && pG < (inside > 0.f ? 0.012f : 0.004f) * areaP)
 				{
 					bool open = true;
-					for (int oy = -2; oy <= 2 && open; ++oy) { for (int ox = -2; ox <= 2 && open; ++ox) { open = !rock(m, tx + ox, ty + oy); } }
-					if (open) { addShroom(SHROOM_GIANT, 64.f, 64.f, 0.85f + 0.35f * r01(s), true); }
+					const int R2 = 2 * kSplit;
+					for (int oy = -R2; oy <= R2 && open; ++oy) { for (int ox = -R2; ox <= R2 && open; ++ox) { open = !rock(m, tx + ox, ty + oy); } }
+					if (open) { addShroom(SHROOM_GIANT, 64.f * U, 64.f * U, 0.85f + 0.35f * r01(s), true); }
 				}
 			}
 			// Wandkristalle: in der Hoehle oft, sonst ab und zu ("ab und zu kristallen in den Waenden"); (10.12. 22:26 "Ausserdem fehlen immer
 			// noch einzelne Kristalle in den Waenden") ausserhalb der Hoehlen haeufiger, meist einzelne dicke Kristalle
-			if (nRock > 0 && (wdx != 0 || wdy != 0) && r01(s) < (inside > 0.f ? 0.45f * inside + 0.05f : 0.07f))
+			if (nRock > 0 && (wdx != 0 || wdy != 0) && r01(s) < (inside > 0.f ? 0.45f * inside + 0.05f : 0.07f) * edgeP)
 			{
 				// die Wand steigt ueber das Felsfeld an: auf gut einem Drittel der Hoehe sitzt die Gruppe schraeg in der Wand
 				const float len = std::sqrt(static_cast<float>(wdx * wdx + wdy * wdy));
@@ -206,8 +213,8 @@ void place(const WorldMapState &m)
 				const float f = 0.25f + 0.25f * r01(s);
 				Item it;
 				// (10.12.) ein Stueck aus der Wand heraus - die unregelmaessige Wand (terrain_surface wallOffset) verschluckte sonst viele
-				it.x = cx + 64.f + ux * (64.f + f * 128.f - 12.f) + (-uy) * (r01(s) - 0.5f) * 80.f;
-				it.y = cy + 64.f + uy * (64.f + f * 128.f - 12.f) + ux * (r01(s) - 0.5f) * 80.f;
+				it.x = cx + (64.f + ux * (64.f + f * 128.f - 12.f) + (-uy) * (r01(s) - 0.5f) * 80.f) * U;
+				it.y = cy + (64.f + uy * (64.f + f * 128.f - 12.f) + ux * (r01(s) - 0.5f) * 80.f) * U;
 				it.h = 8.f + f * 292.f - 8.f;
 				it.yaw = std::atan2(-ux, -uy);          // Modell-vorn (-z) zeigt aus der Wand heraus (zum Boden)
 				it.tilt = 0.41f;                        // die Wand steigt ueber ein Feld um ~290: Gruppe ~24 Grad mit der Wand zurueckgelehnt
