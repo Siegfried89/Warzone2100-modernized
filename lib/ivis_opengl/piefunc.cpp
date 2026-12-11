@@ -408,18 +408,30 @@ void pie_DrawSkySphere(const char *texFile, float radius, const glm::mat4& proje
 // MOD (Nutzer 03.12. 15:23 "Der Planet ist natuerlich in Kugelform. Direkt sehr weit unter den Asteroiden schwebend ... Saturn (mit Ringen),
 // Jupiter, Neptun ... Dieser Planet soll sich langsam drehen. Ebenso eine weit entfernte Sonne (auch als Kugel)"):
 // alles im Himmelsraum (Kamera im Ursprung, nur Drehung) und innerhalb der Himmelskugel; Tiefe wird nicht geschrieben, daher Reihenfolge:
-// Sonne + Schein, hintere Ringhaelfte, Planet, Nachtseite, vordere Ringhaelfte.
+// Sonne + Schein, hintere Ringhaelfte, Planet, vordere Ringhaelfte.
+// (Nutzer 11.12. 03:54 "die saturnringe und alle Planeten unbedingt auf AAA Qualitaet bringen"): eigene Texturen aus
+// tools/collapse/planetgen.c in modtex/ (Stroemungs-Gasriesen, Mars/Mond mit Hoehenfeld, Sonne, Ringe mit Feinstruktur) und Licht im
+// Himmels-Shader (mod_planet.glsl): Tag-Nacht-Grenze, Randverdunkelung, Relief, Schatten der Ringe auf dem Planeten und umgekehrt.
+// Die feste Schattenkugel (page-1481) ist damit weg.
 namespace
 {
 struct SpaceTex { GFX *gfx = nullptr; std::string file; bool ok = false; };
-SpaceTex spacePlanet, spaceShadow, spaceSun, spaceGlow, spaceRingA, spaceRingB, spaceAtmo;
+SpaceTex spacePlanet, spaceSun, spaceGlow, spaceRingA, spaceRingB, spaceAtmo;
 SpaceTex spaceSmall[6];   // (03.12.) ferne Planeten des Systems
-const glm::vec3 kSpaceLight = glm::normalize(glm::vec3(-0.896f, 0.375f, 0.240f));   // links oben: der Planet ist zu gut 60 % beleuchtet - wie spacesky.py (Nachtseite)
+SpaceTex spaceSmallRingA, spaceSmallRingB;   // (11.12.) Ringe auch am kleinen Saturn
+const glm::vec3 kSpaceLight = glm::normalize(glm::vec3(-0.896f, 0.375f, 0.240f));   // links oben: der Planet ist zu gut 60 % beleuchtet
+const char *const kBodyFiles[6] = { "modtex/space-saturn.png", "modtex/space-jupiter.png", "modtex/space-neptune.png",
+                                    "modtex/space-uranus.png", "modtex/space-mars.png", "modtex/space-moon.png" };
+constexpr float kRingIn = 1.24f, kRingOut = 2.25f;   // Ring 1,24 .. 2,25 Planetenradien (wie planetgen.c)
+// Shader-Art je Koerper: Gasriesen 4 (Saturn 5 = mit Ringschatten), Felskoerper 3; Dunst am Rand
+const int kBodyMode[6] = { 5, 4, 4, 4, 3, 3 };
+const float kBodyHaze[6] = { 0.55f, 0.6f, 0.85f, 0.8f, 0.35f, 0.0f };
+const float kBodyTilt[6] = { 22.f, 8.f, 8.f, 70.f, 25.f, 6.f };
 
 // Kugel von aussen (nur Aussenseite), UV wie die Himmelskugel
 void spaceSphere(GFX *g)
 {
-	constexpr int SEG = 96, RINGS = 48;
+	constexpr int SEG = 160, RINGS = 80;
 	std::vector<Vector3f> v;
 	std::vector<Vector2f> t;
 	v.reserve(SEG * RINGS * 6);
@@ -443,7 +455,7 @@ void spaceSphere(GFX *g)
 // halber Ring (Winkel a0..a0+pi) in der xz-Ebene, Innenradius 1, Aussenradius outer; u = innen..aussen; beide Seiten
 void spaceRingHalf(GFX *g, float a0, float outer)
 {
-	constexpr int SEG = 64;
+	constexpr int SEG = 192;
 	std::vector<Vector3f> v;
 	std::vector<Vector2f> t;
 	for (int s = 0; s < SEG; ++s)
@@ -452,7 +464,7 @@ void spaceRingHalf(GFX *g, float a0, float outer)
 		const Vector3f i0(std::cos(b0), 0, std::sin(b0)), i1(std::cos(b1), 0, std::sin(b1));
 		const Vector3f o0 = i0 * outer, o1 = i1 * outer;
 		const Vector3f q[6] = { i0, o0, o1, i0, o1, i1 };
-		const Vector2f u[6] = { {0.002f, 0.5f}, {0.998f, 0.5f}, {0.998f, 0.5f}, {0.002f, 0.5f}, {0.998f, 0.5f}, {0.002f, 0.5f} };
+		const Vector2f u[6] = { {0.0005f, 0.5f}, {0.9995f, 0.5f}, {0.9995f, 0.5f}, {0.0005f, 0.5f}, {0.9995f, 0.5f}, {0.0005f, 0.5f} };
 		for (int k = 0; k < 6; ++k) { v.push_back(q[k]); t.push_back(u[k]); }
 		for (int k = 5; k >= 0; --k) { v.push_back(q[k]); t.push_back(u[k]); }
 	}
@@ -471,7 +483,8 @@ void spaceQuad(GFX *g)
 	g->buffers(static_cast<int>(v.size()), v.data(), t.data());
 }
 
-bool spaceTex(SpaceTex &st, const char *file, void (*build)(GFX *))
+/// maxW > 0: kleiner laden (ferne Koerper brauchen keine 2048er Textur)
+bool spaceTex(SpaceTex &st, const char *file, void (*build)(GFX *), int maxW = -1)
 {
 	if (st.gfx == nullptr)
 	{
@@ -483,13 +496,13 @@ bool spaceTex(SpaceTex &st, const char *file, void (*build)(GFX *))
 		st.file = file;
 		iV_Image img;
 		st.ok = iV_loadImage_PNG2(file, img, true, true) && img.width() > 0;
-		if (st.ok) { st.gfx->loadTexture(std::move(img), gfx_api::texture_type::game_texture, std::string("space:") + file); }
+		if (st.ok) { st.gfx->loadTexture(std::move(img), gfx_api::texture_type::game_texture, std::string("space:") + file, maxW, maxW > 0 ? maxW / 2 : -1); }
 		else { debug(LOG_INFO, "Weltraum: Bild fehlt (%s)", file); }
 	}
 	return st.ok;
 }
 
-/// overlay = halbdurchsichtig ueber schon Gezeichnetes (Nachtseite, Ringe, Schein, Atmosphaere): ohne den Linear-Zweig des Himmels-Shaders,
+/// overlay = halbdurchsichtig ueber schon Gezeichnetes (Schein, Atmosphaere): ohne den Linear-Zweig des Himmels-Shaders,
 /// der fuer den Himmel selbst deckend schreibt (sonst malte ein Schein-Quadrat bei Linear-Licht ein schwarzes Viereck)
 void spaceDraw(SpaceTex &st, const glm::mat4 &mvp, const glm::vec4 &colour, bool overlay = false)
 {
@@ -498,9 +511,22 @@ void spaceDraw(SpaceTex &st, const glm::mat4 &mvp, const glm::vec4 &colour, bool
 	st.gfx->draw<gfx_api::SkyboxPSO>(mvp);
 }
 
+/// (11.12.) beleuchtet zeichnen (mod_planet.glsl): Kamera und Licht in den Modellraum, Art + Linear-Licht in fog_enabled
+void spaceDrawLit(SpaceTex &st, const glm::mat4 &vp, const glm::mat4 &model, int mode, float alpha, float extra)
+{
+	const glm::mat4 inv = glm::inverse(model);
+	const glm::vec3 cam = glm::vec3(inv * glm::vec4(0.f, 0.f, 0.f, 1.f));
+	const glm::vec3 light = glm::normalize(glm::mat3(inv) * kSpaceLight);
+	const glm::mat4 mvp = vp * model;
+	const int fogMode = mode + (gfx_api::context::get().linearLightingEnabled() ? 8 : 0);
+	gfx_api::SkyboxPSO::get().bind();
+	gfx_api::SkyboxPSO::get().bind_constants({ mvp, glm::vec4(cam, alpha), glm::vec4(light, extra), fogMode, 0 });
+	st.gfx->draw<gfx_api::SkyboxPSO>(mvp);
+}
+
 void spaceShutdown()
 {
-	for (SpaceTex *st : { &spacePlanet, &spaceShadow, &spaceSun, &spaceGlow, &spaceRingA, &spaceRingB, &spaceAtmo })
+	for (SpaceTex *st : { &spacePlanet, &spaceSun, &spaceGlow, &spaceRingA, &spaceRingB, &spaceAtmo, &spaceSmallRingA, &spaceSmallRingB })
 	{
 		delete st->gfx;
 		*st = SpaceTex();
@@ -511,16 +537,13 @@ void spaceShutdown()
 		st = SpaceTex();
 	}
 }
-}
 
-namespace
-{
 /// MOD (Nutzer 03.12. 21:29 "die Planeten sollen auch leuchten wie hier" - SC1-Bild): Atmosphaeren-Saum um eine Planetenscheibe -
-/// Quadrat zur Kamera (Kamera im Ursprung), Saum in page-1489-planetglow.png (Planetenrand bei 1/1,3 des Quadrats, innen ein Hauch Dunst
-/// ueber dem Rand, aussen Schein), die helle Haelfte zeigt zum Licht
+/// Quadrat zur Kamera (Kamera im Ursprung), Schein in modtex/space-glow.png (Planetenrand bei 1/1,3 des Quadrats; 11.12.: zur Lichtseite
+/// kraeftig, auf der Nachtseite nur ein Hauch - vorher leuchtete der Rand auch auf der Nachtseite hell), die helle Seite zeigt zum Licht
 void spaceAtmosphere(const glm::mat4 &vp, const glm::vec3 &c, float r, const glm::vec4 &colour)
 {
-	if (!spaceTex(spaceAtmo, "texpages/page-1489-planetglow.png", spaceQuad)) { return; }
+	if (!spaceTex(spaceAtmo, "modtex/space-glow.png", spaceQuad)) { return; }
 	const glm::vec3 fwd = glm::normalize(-c);
 	const glm::vec3 right = glm::normalize(glm::cross(std::abs(fwd.y) > 0.98f ? glm::vec3(1.f, 0.f, 0.f) : glm::vec3(0.f, 1.f, 0.f), fwd));
 	const glm::vec3 up = glm::cross(fwd, right);
@@ -530,17 +553,44 @@ void spaceAtmosphere(const glm::mat4 &vp, const glm::vec3 &c, float r, const glm
 	spaceDraw(spaceAtmo, vp * glm::translate(c) * basis * glm::rotate(ang, glm::vec3(0.f, 0.f, 1.f)) * glm::scale(glm::vec3(r * 1.3f)), colour, true);
 }
 // Saumfarbe je Koerper (Saturn, Jupiter, Neptun, Uranus, Mars, Mond): Gasriesen kraeftig, Mars duenn rot-orange, Mond (keine Luft) kaum
-const glm::vec4 kAtmo[6] = { glm::vec4(1.0f, 0.86f, 0.58f, 0.85f), glm::vec4(1.0f, 0.74f, 0.50f, 0.85f), glm::vec4(0.36f, 0.62f, 1.0f, 1.0f),
-                             glm::vec4(0.52f, 0.95f, 1.0f, 0.95f), glm::vec4(1.0f, 0.55f, 0.36f, 0.55f), glm::vec4(0.75f, 0.78f, 0.85f, 0.18f) };
+const glm::vec4 kAtmo[6] = { glm::vec4(1.0f, 0.86f, 0.58f, 0.60f), glm::vec4(1.0f, 0.74f, 0.50f, 0.60f), glm::vec4(0.36f, 0.62f, 1.0f, 0.75f),
+                             glm::vec4(0.52f, 0.95f, 1.0f, 0.70f), glm::vec4(1.0f, 0.55f, 0.36f, 0.30f), glm::vec4(0.75f, 0.78f, 0.85f, 0.0f) };
+
+/// ein Koerper mit Ringen (falls Saturn): hintere Ringhaelfte, Kugel, vordere Ringhaelfte - Ringe drehen nicht mit (rund herum gleich)
+void spaceBody(int k, SpaceTex &sphere, SpaceTex *ringA, SpaceTex *ringB, const glm::mat4 &vp, const glm::vec3 &c, float r, float spin,
+               float alpha, int maxW)
+{
+	const glm::mat4 tilt = glm::rotate(glm::radians(kBodyTilt[k]), glm::normalize(glm::vec3(1.f, 0.f, 0.4f)));
+	const bool rings = (k == 0) && ringA != nullptr && ringB != nullptr;
+	glm::mat4 ringModel(1.f);
+	if (rings)
+	{
+		// die Haelfte zur Kamera hin vorne, die andere hinter dem Planeten
+		const glm::vec3 d = glm::vec3(glm::inverse(tilt) * glm::vec4(-c, 0.f));
+		const float a = std::atan2(d.z, d.x);
+		// Haelfte A liegt bei den Winkeln 0..pi (Mitte pi/2); nach Drehung um phi ueber y liegt ihre Mitte bei pi/2 - phi
+		ringModel = glm::translate(c) * tilt * glm::scale(glm::vec3(r * kRingIn)) * glm::rotate(1.5707963f - a, glm::vec3(0.f, 1.f, 0.f));
+		spaceTex(*ringA, "modtex/space-rings.png", [](GFX *g) { spaceRingHalf(g, 0.f, kRingOut / kRingIn); });
+		spaceTex(*ringB, "modtex/space-rings.png", [](GFX *g) { spaceRingHalf(g, 3.1415927f, kRingOut / kRingIn); });
+		if (ringB->ok) { spaceDrawLit(*ringB, vp, ringModel, 6, alpha, 1.f / kRingIn); }
+	}
+	if (spaceTex(sphere, kBodyFiles[k], spaceSphere, maxW))
+	{
+		spaceDrawLit(sphere, vp, glm::translate(c) * tilt * glm::rotate(spin, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(r)),
+		             rings ? kBodyMode[k] : (kBodyMode[k] == 5 ? 4 : kBodyMode[k]), alpha, kBodyHaze[k]);
+		if (alpha >= 0.999f) { spaceAtmosphere(vp, c, r, kAtmo[k]); }
+	}
+	if (rings && ringA->ok)
+	{
+		spaceDrawLit(*ringA, vp, ringModel, 6, alpha, 1.f / kRingIn);
+	}
+}
 }
 
 // MOD (Wunsch 04.12. N3 "andere Planeten klein am Himmel"): auch von der Oberflaeche und aus dem Orbit sieht man die anderen Planeten
-// des Systems - klein, hoch am Himmel und blass wie der Mond am Tag (ohne Sonne und Gasriesen)
+// des Systems - klein, hoch am Himmel und blass wie der Mond am Tag (ohne Sonne und Gasriesen); (11.12.) beleuchtet, Nachtseite durchsichtig
 void pie_DrawSkyPlanets(unsigned smallMask, float radius, float timeSec, float alpha, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix)
 {
-	static const char *const files[6] = { "texpages/page-1476-planet-saturn.png", "texpages/page-1477-planet-jupiter.png",
-	                                      "texpages/page-1478-planet-neptun.png", "texpages/page-1479-planet-uranus.png",
-	                                      "texpages/page-1486-planet-mars.png", "texpages/page-1487-planet-mond.png" };
 	// knapp ueber dem Horizont (die Kamera sieht den Himmel nur am oberen Bildrand)
 	static const glm::vec3 dirs[6] = { glm::vec3(-0.70f, 0.16f, -0.65f), glm::vec3(0.80f, 0.12f, -0.55f), glm::vec3(-0.30f, 0.20f, 0.85f),
 	                                   glm::vec3(0.55f, 0.18f, 0.65f), glm::vec3(-0.85f, 0.10f, 0.40f), glm::vec3(0.35f, 0.14f, -0.90f) };
@@ -550,18 +600,12 @@ void pie_DrawSkyPlanets(unsigned smallMask, float radius, float timeSec, float a
 	{
 		if (!(smallMask & (1u << k))) { continue; }
 		const glm::vec3 c = glm::normalize(dirs[k]) * (radius * 0.80f);
-		if (spaceTex(spaceSmall[k], files[k], spaceSphere))
-		{
-			spaceDraw(spaceSmall[k], vp * glm::translate(c) * glm::rotate(timeSec * 0.01f, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(radius * 0.80f * sizes[k])), glm::vec4(1.f, 1.f, 1.f, alpha), true);
-		}
+		spaceBody(k, spaceSmall[k], &spaceSmallRingA, &spaceSmallRingB, vp, c, radius * 0.80f * sizes[k], timeSec * 0.03f, std::min(alpha, 0.995f), 1024);
 	}
 }
 
 void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float timeSec, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix)
 {
-	static const char *const files[6] = { "texpages/page-1476-planet-saturn.png", "texpages/page-1477-planet-jupiter.png",
-	                                      "texpages/page-1478-planet-neptun.png", "texpages/page-1479-planet-uranus.png",
-	                                      "texpages/page-1486-planet-mars.png", "texpages/page-1487-planet-mond.png" };
 	planet = ((planet % 6) + 6) % 6;
 	const glm::mat4 vp = projectionMatrix * viewMatrix;
 	// --- (Nutzer 03.12. 18:51 "Mars und Mond ... als Hintergrund im Weltraum"): die anderen Planeten des Systems klein und fern am Himmel
@@ -573,11 +617,7 @@ void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float tim
 		{
 			if (!(smallMask & (1u << k)) || k == planet) { continue; }
 			const glm::vec3 c = glm::normalize(dirs[k]) * (radius * 0.80f);
-			if (spaceTex(spaceSmall[k], files[k], spaceSphere))
-			{
-				spaceDraw(spaceSmall[k], vp * glm::translate(c) * glm::rotate(timeSec * 0.05f, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(radius * 0.80f * sizes[k])), glm::vec4(1.f));   // (11.12.) sichtbar drehend
-				spaceAtmosphere(vp, c, radius * 0.80f * sizes[k], kAtmo[k]);
-			}
+			spaceBody(k, spaceSmall[k], &spaceSmallRingA, &spaceSmallRingB, vp, c, radius * 0.80f * sizes[k], timeSec * 0.05f, 1.f, 1024);   // (11.12.) sichtbar drehend
 		}
 	}
 	// --- ferne Sonne: kleine Kugel + Schein, in Lichtrichtung
@@ -592,49 +632,18 @@ void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float tim
 		{
 			spaceDraw(spaceGlow, vp * glm::translate(c * 1.01f) * basis * glm::scale(glm::vec3(sr * 9.f)), glm::vec4(1.f), true);
 		}
-		if (spaceTex(spaceSun, "texpages/page-1482-sun.png", spaceSphere))
+		if (spaceTex(spaceSun, "modtex/space-sun.png", spaceSphere, 1024))
 		{
-			spaceDraw(spaceSun, vp * glm::translate(c) * glm::rotate(timeSec * 0.02f, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(sr)), glm::vec4(1.f));
+			spaceDrawLit(spaceSun, vp, glm::translate(c) * glm::rotate(timeSec * 0.02f, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(sr)), 7, 1.f, 0.f);
 		}
 	}
-	// --- Gasriese weit unten, leicht seitlich
-	const glm::vec3 pc = glm::normalize(glm::vec3(0.15f, -0.75f, 0.62f)) * (radius * 0.55f);   // vor der Grundblickrichtung, gut 45 Grad unter dem Horizont
-	const float pr = radius * 0.55f * (planet >= 4 ? 0.24f : 0.30f);   // gut 17 Grad Halbmesser (Gasriesen); Ringe (bis 2,25 Radien) bleiben weit vor der Kamera
-	static const float tilts[6] = { 22.f, 8.f, 8.f, 70.f, 25.f, 6.f };   // Mars/Mond: Felskugeln, etwas kleiner (siehe pr)
-	const float tiltDeg = tilts[planet];
-	const glm::mat4 tilt = glm::rotate(glm::radians(tiltDeg), glm::normalize(glm::vec3(1.f, 0.f, 0.4f)));
-	// (Nutzer 11.12. 03:54 "warum drehen sich die jetzigen Planeten noch nicht? oder zu langsam?"): vorher 10/15 Minuten je Umdrehung (nicht
-	// zu sehen) - jetzt sichtbar, aber ruhig: Jupiter 2,5 Minuten, die anderen 3,5 Minuten
+	// --- Gasriese (bzw. Mars/Mond) weit unten, leicht seitlich, gut 45 Grad unter dem Horizont
+	const glm::vec3 pc = glm::normalize(glm::vec3(0.15f, -0.75f, 0.62f)) * (radius * 0.55f);
+	const float pr = radius * 0.55f * (planet >= 4 ? 0.24f : 0.30f);   // gut 17 Grad Halbmesser (Gasriesen); Ringe bleiben weit vor der Kamera
+	// (Nutzer 11.12. 03:54 "warum drehen sich die jetzigen Planeten noch nicht? oder zu langsam?"): sichtbar, aber ruhig - Jupiter
+	// 2,5 Minuten, die anderen 3,5 Minuten je Umdrehung
 	const float spin = timeSec * 6.2831853f / ((planet == 1) ? 150.f : 210.f);
-	const bool rings = (planet == 0);
-	const float ringIn = 1.24f;   // Ring 1,24 .. 2,25 Planetenradien
-	glm::mat4 ringNear(1.f), ringFar(1.f);
-	if (rings)
-	{
-		// Ringe sind rund herum gleich: die Haelfte zur Kamera hin vorne, die andere hinter dem Planeten
-		const glm::vec3 d = glm::vec3(glm::inverse(tilt) * glm::vec4(-pc, 0.f));
-		const float a = std::atan2(d.z, d.x);
-		const glm::mat4 base = glm::translate(pc) * tilt * glm::scale(glm::vec3(pr * ringIn));
-		// Haelfte A liegt bei den Winkeln 0..pi (Mitte pi/2); nach Drehung um phi ueber y liegt ihre Mitte bei pi/2 - phi
-		ringNear = vp * base * glm::rotate(1.5707963f - a, glm::vec3(0.f, 1.f, 0.f));
-		ringFar = ringNear;
-		spaceTex(spaceRingA, "texpages/page-1480-planet-rings.png", [](GFX *g) { spaceRingHalf(g, 0.f, 2.25f / 1.24f); });
-		spaceTex(spaceRingB, "texpages/page-1480-planet-rings.png", [](GFX *g) { spaceRingHalf(g, 3.1415927f, 2.25f / 1.24f); });
-		if (spaceRingB.ok) { spaceDraw(spaceRingB, ringFar, glm::vec4(0.80f, 0.80f, 0.80f, 1.f), true); }
-	}
-	if (spaceTex(spacePlanet, files[planet], spaceSphere))
-	{
-		spaceDraw(spacePlanet, vp * glm::translate(pc) * tilt * glm::rotate(spin, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(pr)), glm::vec4(1.f));
-		if (spaceTex(spaceShadow, "texpages/page-1481-planet-shadow.png", spaceSphere))
-		{
-			spaceDraw(spaceShadow, vp * glm::translate(pc) * glm::scale(glm::vec3(pr * 1.003f)), glm::vec4(1.f), true);
-		}
-		spaceAtmosphere(vp, pc, pr, kAtmo[planet]);
-	}
-	if (rings && spaceRingA.ok)
-	{
-		spaceDraw(spaceRingA, ringNear, glm::vec4(1.f), true);
-	}
+	spaceBody(planet, spacePlanet, &spaceRingA, &spaceRingB, vp, pc, pr, spin, 1.f, -1);
 }
 
 void pie_Skybox_Shutdown()

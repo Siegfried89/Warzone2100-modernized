@@ -573,7 +573,7 @@ namespace gfx_api
 		std::tuple<
 			gfx_vtx3, gfx_tc
 		>,
-		std::tuple<texture_description<0, gfx_api::sampler_type::bilinear_repeat, kSampler_theTexture>>,
+		std::tuple<texture_description<0, gfx_api::sampler_type::anisotropic_repeat, kSampler_theTexture>>,   // MOD (11.12.) Mipmaps: Planeten ohne Flimmern
 		SHADER_SKYBOX
 	>;
 
