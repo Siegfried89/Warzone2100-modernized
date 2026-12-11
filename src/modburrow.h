@@ -39,6 +39,17 @@ bool sink(const DROID *psDroid, glm::mat4 &out);
 /// Anzeige: Bohrkopf vorn am Rumpf (drehend beim Graben/Fahren)
 bool drawDrill(const DROID *psDroid, bool bButton, const iIMDShape *body, const glm::mat4 &bodyMatrix, const glm::mat4 &viewMatrix, int colour,
                PIELIGHT brightness, int pieFlag, int pieFlagData, float stretchDepth);
+/// MOD (Nutzer 11.12. 19:02 "mit WASD 3rd Person selbst durch den Boden graben koennen (schraeg), wie in Minecraft bis man im Untergrund
+/// ankommt"): Eingaben des Pilot-Modus fuer einen Grabepanzer (je Bild): Schub -1..1 (W/S), Drehen -1..1 (A = +1), Neigen -1..1 (Q = hinab).
+/// Q an der Oberflaeche beginnt das freie Graben: der Panzer bohrt sich in Fahrtrichtung schraeg ins Blockvolumen (modvoxel); unten
+/// angekommen (Untergrund-Tiefe) wechselt er in den Untergrund, zurueck an der Oberflaeche faehrt er wieder normal.
+void pilotInput(const DROID *psDroid, float throttle, float turn, float pitch);
+/// graebt frei (Lage kommt vom Grabepanzer selbst, nicht aus der Bewegung)
+bool digging3d(const DROID *psDroid);
+/// Spielschritt-Bewegung: true = erledigt (moveUpdateDroid ueberspringen)
+bool tunnelDrive(DROID *psDroid);
+/// Kamera beim freien Graben: Drehpunkt (Welt x, Hoehe, -y wie playerPos), Gieren/Neigen (WZ-Winkel), Abstand
+bool tunnelCamera(const DROID *psDroid, Vector3i &pivot, int &yaw, int &pitch, float &dist);
 /// neues Spiel
 void reset();
 /// Spielstand

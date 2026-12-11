@@ -65,6 +65,10 @@ extern bool showSAMPLES;
 extern bool showORDERS;
 
 extern int BlueprintTrackAnimationSpeed;
+/// MOD (Nutzer 11.12. 19:02 "ueberpruef mal die animation. Im spiel sieht sie SEHR stockend aus"): Gang-Animationen (Bild nach der Strecke)
+/// liegen in Bloecken je Gangstufe (Gehen ... Rennen). Ist der Wert > 0, blendet levelAnimMatrix vom letzten Bild eines Blocks weich zum
+/// ersten desselben Blocks (nicht in die naechste Stufe). Wird nur um das Zeichnen der Beine herum gesetzt.
+extern int modAnimWrapBlock;
 
 float getViewDistance();
 bool getIsCloseDistance();

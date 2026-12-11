@@ -18,6 +18,7 @@
 #include "game_world.h"
 #include "map.h"
 #include "modlayer.h"
+#include "modburrow.h"
 #include "modweather.h"
 #include "modwet.h"
 #include "stats.h"
@@ -205,11 +206,20 @@ Vector3i toGame(const glm::vec3 &r)
 void draw3D(const glm::mat4 &viewMatrix)
 {
 	// (10.12., Wunsch 07.12. 17:47 "schoene Ambiencebeleuchtung (auch scheinwerfer benutzen)"): im Untergrund ist immer Nacht
-	const float k = modlayer::current() == modlayer::UNDERGROUND ? 1.f : modweather::visualNight();
-	if (k < 0.05f)
+	const float kWorld = modlayer::current() == modlayer::UNDERGROUND ? 1.f : modweather::visualNight();
+	// (Nutzer 11.12. 21:32 "und scheinwerfer soll der graber natuerlich auch haben in dem moment wo er unter Tage ist"): am Tag leuchten
+	// nur die Scheinwerfer der Grabepanzer, die gerade im Fels stecken
+	const bool onlyDiggers = kWorld < 0.05f;
+	if (onlyDiggers)
 	{
-		return;
+		bool any = false;
+		for (unsigned p = 0; p < MAX_PLAYERS && !any; ++p)
+		{
+			for (const DROID *d : gameWorld.objects.droids[p]) { if (modburrow::digging3d(d)) { any = true; break; } }
+		}
+		if (!any) { return; }
 	}
+	const float k = onlyDiggers ? 1.f : kWorld;
 	static const iIMDBaseShape *s_shape = nullptr, *s_tail = nullptr, *s_beam = nullptr;
 	static unsigned s_gen = 0;
 	if (modelCacheStale(s_gen))
@@ -236,6 +246,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 			{
 				continue;
 			}
+			if (onlyDiggers && !modburrow::digging3d(d)) { continue; }
 			float halfW = 12.f;
 			const glm::vec3 L = lampLocal(d, halfW);
 			glm::mat4 M = droidMatrix(d);
@@ -321,6 +332,7 @@ void draw3D(const glm::mat4 &viewMatrix)
 		{
 			for (const STRUCTURE *st : gameWorld.objects.structures[p])
 			{
+				if (onlyDiggers) { break; }   // (11.12.) am Tag nur die Grabepanzer im Fels
 				if (st == nullptr || st->died || st->status != SS_BUILT || st->pStructureType == nullptr || st->pStructureType->id != "A0BaBaSearchlight") { continue; }
 				if (st->visibleForLocalDisplay() != UBYTE_MAX || modlayer::layerOf(st) != view) { continue; }
 				const iIMDShape *imd = st->sDisplay.imd != nullptr ? st->sDisplay.imd->displayModel() : nullptr;

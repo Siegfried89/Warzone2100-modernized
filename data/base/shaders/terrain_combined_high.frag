@@ -444,6 +444,17 @@ float modugCrack(vec2 w)
 	float sel = smoothstep(0.42, 0.62, modugNoise(w / 110.0 + 2.1));
 	return (1.0 - smoothstep(0.012, 0.045, e)) * sel;
 }
+// (Nutzer 11.12. 21:09, Bild alter_untergrundboden.png: "ich hoffe du hast diesen Boden nicht komplett rausgeworfen. Denn der war gut.
+// Meine Idee: Einfach beide benutzen und aufeinander drueberlegen (mit dem neuen). So haette man wie in den Decals von supreme commander
+// ein unregelmaessiges Muster"; 21:39 "ich dachte eher dass der gesamte Boden mit beiden ausgelegt wird"): der fruehere Plattenboden -
+// ALLE Zellgrenzen als Fugen, kleinere Platten - liegt ueber dem ganzen Boden, darueber das neue Gestein mit seinen wenigen langen
+// Rissen und Flecken. Die Fugen sind von Stelle zu Stelle verschieden kraeftig: zusammen ein unregelmaessiges Bild.
+float modugPlates(vec2 w)
+{
+	vec2 warp = vec2(modugNoise(w / 31.0 + 4.1), modugNoise(w / 31.0 + 9.7)) * 14.0;
+	float e = modugCells((w + warp) / 62.0);
+	return 1.0 - smoothstep(0.02, 0.085, e);
+}
 float modugHeight(vec2 w)
 {
 	return modugFbm(w / 60.0 + 3.7) * 0.6 + modugNoise(w / 9.0) * 0.25 - modugCrack(w) * 0.5;
@@ -463,6 +474,12 @@ void modugApply(inout BumpData b, vec3 P, mat3 MT, float crystal)
 	float mid = modugFbm(w / 60.0 + 3.7);
 	float fine = modugNoise(w / 9.0) * 0.6 + modugNoise(w / 3.5) * 0.4;
 	float crack = modugCrack(w);
+	float plate = 0.0;
+	if (abs(n.y) > 0.6)
+	{
+		plate = modugPlates(w) * (0.50 + 0.50 * smoothstep(0.25, 0.75, modugNoise(w / 240.0 + 17.3)));
+		crack = max(crack, plate);
+	}
 	vec3 dark = vec3(0.25, 0.19, 0.15), light = vec3(0.50, 0.41, 0.32), warm = vec3(0.56, 0.36, 0.21);
 	vec3 c = mix(dark, light, smoothstep(0.25, 0.75, mid * 0.7 + big * 0.3));
 	c = mix(c, warm, smoothstep(0.55, 0.85, big) * 0.35);
@@ -476,6 +493,7 @@ void modugApply(inout BumpData b, vec3 P, mat3 MT, float crystal)
 		float peb = smoothstep(0.78, 0.86, modugNoise(w / 5.0 + 11.0));
 		c = mix(c, light * 1.15, peb * 0.5);
 	}
+	if (abs(n.y) > 0.6) { c *= 1.06 - 0.10 * plate; }   // Plattenflaechen etwas heller als ihre Fugen
 	c *= 1.0 - 0.55 * crack;
 	vec2 wf = vec2(P.x, -P.z);
 	float grey = max(smoothstep(0.66, 0.74, modugNoise(wf / 900.0 + 31.7)) * 0.9,

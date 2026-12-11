@@ -73,6 +73,7 @@ int s_kindCount = 3;
 int s_planetRows = 0;
 int totalH() { return s_kindCount * BTN_H + std::max(0, s_kindCount - 1) * BTN_GAP + 2 * PAD + (s_planetRows > 0 ? s_planetRows * (PLANET_BTN + BTN_GAP) + BTN_GAP : 0); }
 constexpr UDWORD FADE_TOTAL_MS = 160;   // erste Haelfte ausblenden, in der Mitte umschalten, zweite Haelfte einblenden (03.12.: "instant", vorher 700)
+bool s_noVeil = false;                  // (11.12.) Umschalten ohne Blende (Durchbruch des Grabepanzers)
 
 std::shared_ptr<W_SCREEN> s_screen;
 std::shared_ptr<W_CLICKFORM> s_root;
@@ -312,7 +313,7 @@ void update()
 		initEffectsSystem();               // (18.11. 12:51) Rauch/Feuer/Funken der alten Ebene nicht in der neuen zeigen
 		deselectOtherLayers(s_current);
 	}
-	if (p >= 1.f) { s_busy = false; }
+	if (p >= 1.f) { s_busy = false; s_noVeil = false; }
 }
 
 // Schleier ueber das ganze Bild: Dauer-Farbton der Ebene + Ueberblendung beim Wechsel
@@ -321,7 +322,7 @@ void drawVeil()
 	const int w = static_cast<int>(screenWidth), h = static_cast<int>(screenHeight);
 	if (s_current == ORBIT) { pie_BoxFill_alpha(0, 0, w, h, pal_RGBA(10, 30, 90, 50)); }   // Hochorbit: kein Schleier (schwarzer Weltraum)
 	else if (s_current == UNDERGROUND) { pie_BoxFill_alpha(0, 0, w, h, pal_RGBA(40, 16, 0, 55)); }
-	if (s_busy)
+	if (s_busy && !s_noVeil)
 	{
 		const float p = progress();
 		const float k = p < 0.5f ? p * 2.f : (1.f - p) * 2.f;
@@ -596,6 +597,15 @@ void request(Layer target)
 	s_target = target;
 	s_start = realTime;
 	s_busy = true;
+}
+
+void requestInstant(Layer target)
+{
+	if (target == s_current || !exists(target)) { return; }
+	s_target = target;
+	s_start = realTime - FADE_TOTAL_MS;   // Ueberblendung gilt als abgelaufen: update() schaltet im naechsten Bild um
+	s_busy = true;
+	s_noVeil = true;
 }
 
 // MOD (Wunsch 14.11. Punkt 3): steht die Klangquelle (Infanterist) in einem besetzten Haus/Hochhaus? Nur Anzeige/Klang.

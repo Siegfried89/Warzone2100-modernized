@@ -61,6 +61,9 @@ bool interceptTileDirty(int tileX, int tileY);
 bool interceptAllDirty();
 /// einmal pro Bild (Zeichnen): erledigt aufgeschobene Aufgaben (Gelaende neu aufbauen nach Grabungen)
 void tick();
+/// (11.12.) Gelaende einer Ebene neu aufbauen lassen (angezeigt: zu Beginn des naechsten Bildes, sonst beim naechsten Zeigen) -
+/// fuer das Blockvolumen (durchbrochene Kacheln)
+void rebuildLayerTerrain(Layer l);
 
 /// Hoehe des Bodens der Ebene an einem Weltpunkt (unabhaengig davon, welche Karte gerade aktiv ist)
 int32_t heightAt(Layer l, int worldX, int worldY);

@@ -17,6 +17,7 @@
 #include "move.h"
 #include "modroad.h"
 #include "modburrow.h"
+#include "modvoxel.h"
 #include "modlayerdig.h"
 #include "modrubble.h"
 #include "modnestcrew.h"
@@ -226,6 +227,7 @@ static nlohmann::json buildJson()
 		{ std::vector<int64_t> st_modroad; modguard::run("modroad", [&] { modroad::saveFull(st_modroad); }); j["roads"] = st_modroad; }   // modroad
 		{ std::vector<int64_t> st_modlayerdig; modguard::run("modlayerdig", [&] { modlayerdig::saveFull(st_modlayerdig); }); j["drills"] = st_modlayerdig; }   // modlayerdig
 		{ std::vector<int64_t> st_burrow; modguard::run("modburrow", [&] { modburrow::saveFull(st_burrow); }); j["burrow"] = st_burrow; }   // (11.12.) Grabepanzer
+		{ std::vector<int64_t> st_vox; modguard::run("modvoxel", [&] { modvoxel::saveFull(st_vox); }); j["voxel"] = st_vox; }   // (11.12.) Blockvolumen (Grabungen)
 		{ std::vector<int64_t> st_rubble; modguard::run("modrubble", [&] { modrubble::saveFull(st_rubble); }); j["rubble"] = st_rubble; }   // (10.12.) Abbau-Brocken
 		{ std::vector<int64_t> st_modnestcrew; modguard::run("modnestcrew", [&] { modnestcrew::saveFull(st_modnestcrew); }); j["nestcrew"] = st_modnestcrew; }   // modnestcrew
 		{ std::vector<int64_t> st_modgdiart; modguard::run("modgdiart", [&] { modgdiart::saveFull(st_modgdiart); }); j["gdiart"] = st_modgdiart; }   // modgdiart
@@ -414,6 +416,7 @@ static void applyJson(const nlohmann::json *j)
 		modguard::run("modroad", [&] { std::vector<int64_t> st_modroad; readArray(*j, "roads", st_modroad); modroad::loadFull(st_modroad); });
 		modguard::run("modlayerdig", [&] { std::vector<int64_t> st_modlayerdig; readArray(*j, "drills", st_modlayerdig); modlayerdig::loadFull(st_modlayerdig); });
 		modguard::run("modburrow", [&] { std::vector<int64_t> st_burrow; readArray(*j, "burrow", st_burrow); modburrow::loadFull(st_burrow); });
+		modguard::run("modvoxel", [&] { std::vector<int64_t> st_vox; readArray(*j, "voxel", st_vox); modvoxel::loadFull(st_vox); });
 		modguard::run("modrubble", [&] { std::vector<int64_t> st_rubble; readArray(*j, "rubble", st_rubble); modrubble::loadFull(st_rubble); });
 		modguard::run("modnestcrew", [&] { std::vector<int64_t> st_modnestcrew; readArray(*j, "nestcrew", st_modnestcrew); modnestcrew::loadFull(st_modnestcrew); });
 		modguard::run("modgdiart", [&] { std::vector<int64_t> st_modgdiart; readArray(*j, "gdiart", st_modgdiart); modgdiart::loadFull(st_modgdiart); });

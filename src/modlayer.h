@@ -102,6 +102,9 @@ void setExtrasPlaced(bool placed);
 Layer current();
 /// Wechsel anfordern (weiche Ueberblendung ca. 0,7 s); tut nichts, wenn schon aktiv oder gerade ein Wechsel laeuft
 void request(Layer target);
+/// MOD (Nutzer 11.12. 21:41 "Ich hoffe doch dass man einfach buchstaeblich durch die Decke bricht. (und nicht ueber layerbutton ploetzlich
+/// da unten landet!)"): Ansicht ohne Blende sofort in die Ebene schalten (der Grabepanzer bricht durch - die Kamera bleibt hinter ihm)
+void requestInstant(Layer target);
 /// einmal pro Bild aus intRunWidgets() aufrufen
 void tick();
 /// waehrend der Designer offen ist, bleiben die Knoepfe unsichtbar

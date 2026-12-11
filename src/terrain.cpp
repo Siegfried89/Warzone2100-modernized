@@ -68,6 +68,7 @@
 #include "terrain.h"
 #include "lib/framework/wzparallel.h"
 #include "modterrain.h"
+#include "modvoxel.h"   // MOD (11.12.): durchbrochene Kacheln
 #include "modwet.h"   // MOD (01.12.): Naesse und Pfuetzen bei Regen
 #include "terrain_surface.h"
 #include "terrain_bake.h"
@@ -184,6 +185,7 @@ static gfx_api::buffer *geometryVBO = nullptr, *geometryIndexVBO = nullptr;
 static bool modOrbitVoidTile(const WorldMapState &mapState, int tx, int ty)
 {
 	if (tx < 0 || ty < 0 || tx >= mapState.width || ty >= mapState.height) { return false; }
+	if (modvoxel::holeTile(tx, ty)) { return true; }   // (11.12.) durchbrochene Kachel: das Blockvolumen zeichnet dort
 	const unsigned n = TileNumber_tile(mapTile(mapState, tx, ty)->texture);
 	return n == MOD_TILE_VOID || n == MOD_TILE_SPACEVOID || n == MOD_TILE_SPACEBRIDGE;   // (01.12.) auch Weltraum-Leere und Gitter-Stege
 }
@@ -752,6 +754,9 @@ static TileDecalInfo getTileDecalInfo(WorldMapState& mapState, int i, int j)
 	PIELIGHT grounds;
 	grounds.fromRGBA(groundsBytes[0], groundsBytes[1], groundsBytes[2], groundsBytes[3]);
 	info.grounds = grounds.rgba();
+	// MOD (Nutzer 11.12. 19:02 "durch den Boden graben"): durchbrochene Kachel zeichnet nichts (der Shader verwirft Kachel 257 wie die
+	// Weltraum-Leere) - dort zeigt das Blockvolumen (modvoxel) den Felsrand und den Gang
+	if (modvoxel::holeTile(i, j)) { info.decalNo = MOD_TILE_SPACEVOID; }
 	return info;
 }
 

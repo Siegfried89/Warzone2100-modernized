@@ -881,7 +881,8 @@ void interfaceShutDown()
 	modduel::reset();        // MOD (30.11.): Nahkampf-Duelle (wurden nie geleert - Kennungen des naechsten Spiels erbten sie)
 	modcombot::resetState(); // MOD (30.11.): Combot-Teile-Schaden ebenso
 	modlayerdig::reset();    // MOD (30.11.): Bohrer-Ziele
-	modburrow::reset();      // MOD (11.12.): Grabepanzer
+	modburrow::reset();      // MOD (11.12.): Grabepanzer (+ Blockvolumen)
+	modpilot::reset();       // MOD (11.12.): eigene Flughoehen
 	modgrid::reset();        // MOD
 	intRemoveIntelMapNoAnim(); // always call to ensure overlay screen is destroyed
 

@@ -102,6 +102,14 @@ float modCloudAmount(vec3 worldPos)
 	return (r >= 0.0 && r <= 1.0) ? r : 0.0;
 }
 
+// MOD (Nutzer 11.12. 20:58 "die Naehte sofort fixen" / 21:39 "wie machen das spiele wie subnautica? da sieht man nirgends naehte"):
+// Fels des Blockvolumens (modvoxel; Kennung: Texturkoordinate u < -5) - die Textur wird nach der Weltlage aus drei Richtungen
+// aufgetragen und nach der Flaechenneigung weich ueberblendet. Das Felsbild liegt 2 x 2-mal in der Seite (voxrock_gen.py): Abtastung
+// in der Mitte mit eigenem Gefaelle, so gibt es auch ohne wiederholende Abtastung keine Kanten.
+vec4 modTriSample(sampler2D s, vec2 c)
+{
+	return textureGrad(s, fract(c) * 0.5 + 0.25, dFdx(c) * 0.5, dFdy(c) * 0.5);
+}
 void main()
 {
 	// unpack inputs
@@ -109,7 +117,25 @@ void main()
 	bool ecmEffect = (packed_ecmState_alphaTest_texCoord.x > 0.f);
 	bool alphaTest = (packed_ecmState_alphaTest_texCoord.y > 0.f);
 
-	vec4 diffuseMap = texture(Texture, texCoord, WZ_MIP_LOAD_BIAS);
+	vec4 diffuseMap;
+	bool modTri = false;
+	vec3 modTriN = vec3(0.0, 1.0, 0.0);
+	if (texCoord.x < -5.0)
+	{
+		modTri = true;
+		vec3 nw = normalize(normal);
+		vec3 tw = pow(abs(nw), vec3(4.0));
+		tw /= (tw.x + tw.y + tw.z);
+		vec2 cx = posModelSpace.zy / 176.0, cy = posModelSpace.xz / 176.0, cz = posModelSpace.xy / 176.0;
+		diffuseMap = tw.x * modTriSample(Texture, cx) + tw.y * modTriSample(Texture, cy) + tw.z * modTriSample(Texture, cz);
+		vec3 dx = modTriSample(TextureNormal, cx).xyz * 2.0 - 1.0, dy = modTriSample(TextureNormal, cy).xyz * 2.0 - 1.0, dz = modTriSample(TextureNormal, cz).xyz * 2.0 - 1.0;
+		modTriN = normalize(nw + 0.9 * (tw.x * vec3(0.0, dx.y, dx.x) + tw.y * vec3(dy.x, 0.0, dy.y) + tw.z * vec3(dz.x, dz.y, 0.0)));
+		texCoord = vec2(0.5, 0.5);   // Glanz/Teamfarbe: fester Wert aus der Bildmitte
+	}
+	else
+	{
+		diffuseMap = texture(Texture, texCoord, WZ_MIP_LOAD_BIAS);
+	}
 
 	if (alphaTest && (diffuseMap.a <= 0.5))
 	{
@@ -124,6 +150,7 @@ void main()
 
 		N = wzDecodeNormalMap(normalFromMap, hasTangents, TangentSpaceMatrix, NormalMatrix);
 	}
+	if (modTri) { N = modTriN; }
 	N = normalize(N);
 
 	// Сalculate and combine final lightning

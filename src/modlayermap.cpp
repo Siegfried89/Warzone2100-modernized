@@ -1688,13 +1688,19 @@ bool interceptAllDirty()
 
 void tick()
 {
-	if (s_built && s_dirtyView && s_scopeDepth == 0) { rebuildDisplay(); }
+	// (11.12.) auch ohne Zusatzkarten: durchbrochene Kacheln des Blockvolumens (modvoxel) brauchen den Neuaufbau
+	if (s_dirtyView && s_scopeDepth == 0) { rebuildDisplay(); }
 	const int vp = s_view.planet();
 	if (s_built && s_view == modlayer::ORBIT && (s_floorStamp[vp] == 0 || realTime - s_floorStamp[vp] > 4000))   // (17.11.) Basis im Planetenboden
 	{
 		s_floorStamp[vp] = std::max(1u, realTime);
 		refreshOrbitBase(vp);
 	}
+}
+
+void rebuildLayerTerrain(Layer l)
+{
+	markLayerDirty(l);
 }
 
 int32_t heightAt(Layer l, int worldX, int worldY)
