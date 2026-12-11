@@ -69,7 +69,10 @@ struct WorldConfig
 	bool orbit = true;
 	bool highOrbit = true;
 	bool deep = true;         // (11.12.) Tief-Untergrund unter dem Untergrund (nur mit Untergrund)
-	bool operator==(const WorldConfig &o) const { return planets == o.planets && underground == o.underground && orbit == o.orbit && highOrbit == o.highOrbit && deep == o.deep; }
+	/// (Nutzer 11.12. 03:54 "Space battles koennen im komplett leeren Raum stattfinden"): Hochorbit als leerer Raum - nur zwei, drei
+	/// kleine Andock-Plattformen ohne Stege, dazwischen Leere fuer Flieger/Raumschiffe; darunter dreht sich der Planet
+	bool emptySpace = false;
+	bool operator==(const WorldConfig &o) const { return planets == o.planets && underground == o.underground && orbit == o.orbit && highOrbit == o.highOrbit && deep == o.deep && emptySpace == o.emptySpace; }
 };
 /// Auswahl im Gefechtsmenue (gilt fuer das naechste Gefecht)
 WorldConfig chosenConfig();
