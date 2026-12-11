@@ -294,7 +294,10 @@ struct BASE_STATS
 };
 
 #define getStatsName(_psStats) ((_psStats)->name.isEmpty() ? "" : (_psStats)->name.toUtf8().c_str())
-#define getLocalizedStatsName(_psStats) ((_psStats)->name.isEmpty() ? "" : gettext((_psStats)->name.toUtf8().c_str()))
+// MOD (Nutzer 10.12. 22:26 "Bitte um eine Bezeichnung der neuen Untergrund-Minengebaeude fuer besseres Verstaendnis und Nutzung"):
+// im Untergrund heissen die Gebaeude wie ihr Rock-Raiders-Aussehen (modrrstyle::localizedName), sonst wie bisher
+const char *modLocalizedStatsName(const BASE_STATS *psStats);
+#define getLocalizedStatsName(_psStats) modLocalizedStatsName(_psStats)
 #define getID(_psStats) (_psStats)->id.toUtf8().c_str()
 #define checkIfZNullStat(_psStats) ((_psStats)->id.toUtf8().find("ZNULL") != std::string::npos)
 
