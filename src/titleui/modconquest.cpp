@@ -198,7 +198,8 @@ MiniMap s_mini;
 struct MapView { float zoom = 1.f, px = 0.f, py = 0.f; };   // (05.12. M4) Karte zoomen (Mausrad) und schieben (mittlere Maustaste, Pfeiltasten)
 MapView s_view;
 bool s_freshRegion = false;    // die angezeigte Region wird zum ersten Mal besucht
-const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "fleets", "enemy", "alertSize", "alertOwner", "special", "hq", "fronts", "tunnels"};
+const char *const REGION_KEYS[] = {"strokes", "owners", "bases", "shelled", "armies", "fleets", "enemy", "alertSize", "alertOwner", "special", "hq", "fronts", "tunnels",
+                                     "roads"};
 const std::string &regionId() { static const std::string none = "westus"; return s_regions.empty() ? none : s_regions[static_cast<size_t>(s_region)].id; }
 
 // (Konzept Feldzug-Modus, Bauabschnitt 3, 04.12.): durchgehende Zeit in Tagen (L1) mit Zeitknopf, gemeinsame Kasse aus gehaltenen
@@ -266,6 +267,20 @@ struct Tunnel { int a = -1, b = -1, state = TUN_OPEN; double until = 0.0; };
 std::vector<Tunnel> s_tunnels;
 std::set<int> s_tunnelNodes;                 // Sektoren mit Tunnelzugang
 struct DeepBase { int sector = -1; double ready = 0.0; };   // ready > Tag: im Bau
+// (Nutzer 11.12. 03:54 "Idee fuer Conquest-Modus: Strassennetz ausbauen (das erscheint dann auch auf der Karte). Es ermoeglicht schnellere
+// Verlegung von Truppen. Gibt einen Wirtschaftsbonus."): Strassen zwischen benachbarten Sektoren - gebaut vom gewaehlten eigenen Sektor aus
+// (Knopf "Build road", dann den Nachbarsektor anklicken); fertige Strasse: Marsch dorthin 1 Tag statt 2 (Gebirge 1,5 statt 3), jede fertige
+// Strasse zwischen zwei eigenen Sektoren bringt Energie je Tag. Auf der Karte als Strasse mit Mittelstreifen (im Bau gestrichelt).
+struct Road { int a = -1, b = -1; double ready = 0.0; };
+std::vector<Road> s_roads;
+bool s_roadMode = false;          // Knopf gedrueckt: der naechste Klick auf einen Nachbarsektor baut die Strasse
+const int ROAD_COST = 120, ROAD_INCOME = 3;
+const double ROAD_DAYS = 1.5;
+const Road *roadBetween(int a, int b)
+{
+	for (const Road &r : s_roads) { if ((r.a == a && r.b == b) || (r.a == b && r.b == a)) { return &r; } }
+	return nullptr;
+}
 std::vector<DeepBase> s_deep;                // Tiefenbasen des Spielers
 std::set<int> s_tunnelArmies;                // Verbaende, die gerade durch die Tunnel ziehen (nur Anzeige)
 const int DEEP_COST = 650, DIG_COST = 300, CLEAR_LOSS = 25;
@@ -444,6 +459,11 @@ void saveState()
 		tn["nodes"] = nodes; tn["edges"] = edges; tn["deep"] = deep; tn["via"] = via;
 		j["tunnels"] = tn;
 	}
+	{
+		nlohmann::json rd = nlohmann::json::array();   // (11.12.) Strassennetz
+		for (const Road &r : s_roads) { rd.push_back({r.a, r.b, r.ready}); }
+		j["roads"] = rd;
+	}
 	nlohmann::json en = nlohmann::json::array();
 	for (const EnemyArmy &e : s_enemy) { en.push_back({{"from", e.from}, {"target", e.target}, {"size", e.size}, {"arrive", e.arrive}, {"strength", e.strength}, {"owner", e.owner}}); }
 	j["enemy"] = en;
@@ -564,6 +584,14 @@ void loadState()
 		if (i >= 0 && i < static_cast<int>(s_d.sectors.size())) { s_d.sectors[static_cast<size_t>(i)].shelled = std::clamp(e[1].get<int>(), 0, 60); }
 	}
 	for (Sector &q : s_d.sectors) { q.front = -1; q.frontOwner = -1; q.frontFoe = -1; }
+	s_roads.clear(); s_roadMode = false;
+	for (const auto &e : j->value("roads", nlohmann::json::array()))   // (11.12.) Strassennetz
+	{
+		if (!e.is_array() || e.size() < 3 || !e[0].is_number_integer() || !e[1].is_number_integer() || !e[2].is_number()) { continue; }
+		Road r; r.a = e[0].get<int>(); r.b = e[1].get<int>(); r.ready = e[2].get<double>();
+		const int n = static_cast<int>(s_d.sectors.size());
+		if (r.a >= 0 && r.a < n && r.b >= 0 && r.b < n && r.a != r.b && roadBetween(r.a, r.b) == nullptr) { s_roads.push_back(r); }
+	}
 	s_tunnels.clear(); s_tunnelNodes.clear(); s_deep.clear(); s_tunnelArmies.clear();
 	if (j->contains("tunnels") && (*j)["tunnels"].is_object())   // (07.12.) Tunnelnetz und Tiefenbasen
 	{
@@ -1103,6 +1131,11 @@ int incomePerDay()
 {
 	int n = 0;
 	for (const Sector &s : s_d.sectors) { if (s.owner == 1) { n += s.oil * INCOME_PER_OIL; } }
+	// (11.12.) Strassennetz: jede fertige Strasse zwischen zwei eigenen Sektoren
+	for (const Road &r : s_roads)
+	{
+		if (r.ready <= s_c.day && s_d.sectors[static_cast<size_t>(r.a)].owner == 1 && s_d.sectors[static_cast<size_t>(r.b)].owner == 1) { n += ROAD_INCOME; }
+	}
 	int oil = 0, owned = 0;
 	otherRegionsOwned(oil, owned);
 	return n + oil * INCOME_PER_OIL;
@@ -4211,6 +4244,81 @@ void drawTunnels(const Layout &l, int mxp, int myp, int sel)
 	}
 }
 
+// (11.12.) Strassennetz auf der Karte: dunkles Band mit hellen Raendern und gelbem Mittelstreifen; im Bau gestrichelt mit Fortschritt.
+// Am gewaehlten eigenen Sektor der Knopf "Build road" (dann den Nachbarsektor anklicken); im Baumodus leuchten die moeglichen Nachbarn.
+BtnRect s_roadBtn{0, 0, 0, 0};
+bool s_roadBtnValid = false;
+bool roadTargetOk(int from, int to)
+{
+	if (from < 0 || to < 0 || from == to) { return false; }
+	const Sector &a = s_d.sectors[static_cast<size_t>(from)], &b = s_d.sectors[static_cast<size_t>(to)];
+	return std::abs(a.c - b.c) <= 1 && std::abs(a.r - b.r) <= 1 && a.owner == 1 && b.owner == 1 && b.land >= 0.15f && roadBetween(from, to) == nullptr;
+}
+void drawRoads(const Layout &l, int mxp, int myp, int sel)
+{
+	s_roadBtnValid = false;
+	std::vector<glm::ivec4> band, edge, mid, building;
+	for (const Road &r : s_roads)
+	{
+		const Vector2f a = sectorCentreXY(l, r.a), b = sectorCentreXY(l, r.b);
+		const Vector2f d = b - a;
+		const float len = glm::length(d);
+		if (len < 2.f) { continue; }
+		const Vector2f u = d / len, n(-u.y, u.x);
+		if (r.ready > s_c.day)
+		{
+			// im Bau: gestrichelt, Fortschritt als durchgezogener Anfang
+			const float f = std::clamp(1.f - static_cast<float>((r.ready - s_c.day) / ROAD_DAYS), 0.f, 1.f);
+			for (float t = 0.f; t < len; t += 10.f)
+			{
+				const Vector2f p0 = a + u * t, p1 = a + u * std::min(len, t + (t < len * f ? 10.f : 5.f));
+				building.emplace_back(static_cast<int>(p0.x), static_cast<int>(p0.y), static_cast<int>(p1.x), static_cast<int>(p1.y));
+			}
+			continue;
+		}
+		for (int k = -4; k <= 4; ++k)
+		{
+			const Vector2f o = n * static_cast<float>(k);
+			(std::abs(k) == 4 ? edge : band).emplace_back(static_cast<int>(a.x + o.x), static_cast<int>(a.y + o.y), static_cast<int>(b.x + o.x), static_cast<int>(b.y + o.y));
+		}
+		for (float t = 6.f; t + 5.f < len - 4.f; t += 11.f)
+		{
+			const Vector2f p0 = a + u * t, p1 = a + u * (t + 5.f);
+			mid.emplace_back(static_cast<int>(p0.x), static_cast<int>(p0.y), static_cast<int>(p1.x), static_cast<int>(p1.y));
+		}
+	}
+	iV_Lines(band, rgba(46, 46, 50, 235));
+	iV_Lines(edge, rgba(170, 170, 160, 200));
+	iV_Lines(mid, rgba(250, 214, 70, 240));
+	iV_Lines(building, rgba(230, 210, 150, 220));
+	if (sel < 0 || sel >= static_cast<int>(s_d.sectors.size()) || s_d.sectors[static_cast<size_t>(sel)].owner != 1) { s_roadMode = false; return; }
+	// moegliche Nachbarn
+	bool any = false;
+	const Sector &ss = s_d.sectors[static_cast<size_t>(sel)];
+	for (size_t i = 0; i < s_d.sectors.size(); ++i)
+	{
+		const Sector &q = s_d.sectors[i];
+		if (std::abs(q.c - ss.c) > 1 || std::abs(q.r - ss.r) > 1 || !roadTargetOk(sel, static_cast<int>(i))) { continue; }
+		any = true;
+		if (s_roadMode)
+		{
+			const Vector2f c = sectorCentreXY(l, static_cast<int>(i));
+			const float pulse_ = 0.6f + 0.4f * std::sin(static_cast<float>(realTime % 1000) / 1000.f * 6.2831853f);
+			pie_DrawRoundedBox(c.x - 7.f, c.y - 7.f, c.x + 7.f, c.y + 7.f, rgba(60, 50, 10, static_cast<uint8_t>(160 * pulse_)), 3.f, rgba(250, 214, 70, 240), 2.f);
+		}
+	}
+	if (!any) { s_roadMode = false; return; }
+	const Vector2f c = sectorCentreXY(l, sel);
+	static WzText label;
+	label.setText(WzString::fromUtf8(s_roadMode ? std::string(_("Click a neighbouring own sector")) : astringf(_("Build road (%d)"), ROAD_COST)), font_small);
+	const float w = static_cast<float>(label.width()) + 16.f, h = static_cast<float>(iV_GetTextLineSize(font_small)) + 8.f;
+	s_roadBtn = {c.x + 14.f, c.y + 12.f, c.x + 14.f + w, c.y + 12.f + h};
+	s_roadBtnValid = true;
+	const bool over = inBtn(s_roadBtn, mxp, myp);
+	pie_DrawRoundedBox(s_roadBtn.x0, s_roadBtn.y0, s_roadBtn.x1, s_roadBtn.y1, over || s_roadMode ? rgba(90, 76, 20, 245) : rgba(44, 38, 12, 240), 3.f, rgba(250, 214, 70, 240), 1.f);
+	label.render(s_roadBtn.x0 + 8.f, s_roadBtn.y1 - 5.f, rgba(255, 240, 190, 255));
+}
+
 void drawRegionMap(const Layout &l, int mxp, int myp)
 {
 	const MiniRect r = miniRect(l);
@@ -4986,6 +5094,29 @@ TITLECODE WzConquestTitleUI::run()
 	}
 	// (07.12.) Fensterrahmen: ziehen, Reset, Sperren; F9 schaltet die Bildschirm-Aufteilung (automatisch / 1 / 2 / 4)
 	if (uiHandleInput(x, y)) { return TITLECODE_CONTINUE; }
+	// (11.12.) Strassennetz: Knopf "Build road" am gewaehlten Sektor, dann Klick auf den Nachbarsektor
+	if (mouseReleased(MOUSE_LMB) && (s_roadMode || (s_roadBtnValid && inBtn(s_roadBtn, x, y))))
+	{
+		if (s_roadBtnValid && inBtn(s_roadBtn, x, y)) { s_roadMode = !s_roadMode; return TITLECODE_CONTINUE; }
+		const int t = sectorAt(l, x, y);
+		s_roadMode = false;
+		if (t >= 0 && selected >= 0 && roadTargetOk(selected, t))
+		{
+			if (s_c.power < ROAD_COST) { showMsg(astringf(_("Not enough energy for a road (%d needed)."), ROAD_COST)); }
+			else
+			{
+				s_c.power -= ROAD_COST;
+				Road r; r.a = selected; r.b = t; r.ready = s_c.day + ROAD_DAYS;
+				s_roads.push_back(r);
+				showMsg(astringf(_("Road from %s to %s under construction - ready on day %d. Marching on it takes half the time, and it adds %d energy per day."),
+				                 s_d.sectors[static_cast<size_t>(selected)].name.c_str(), s_d.sectors[static_cast<size_t>(t)].name.c_str(),
+				                 static_cast<int>(std::ceil(r.ready)), ROAD_INCOME));
+				saveState();
+			}
+			return TITLECODE_CONTINUE;
+		}
+		if (t >= 0 && t != selected) { showMsg(_("Roads connect two neighbouring sectors that you own.")); return TITLECODE_CONTINUE; }
+	}
 	// (07.12.) Untergrund: Tiefenbasis bauen, verschuettete Tunnel freigraben, Scavenger-Sperren raeumen
 	if (topoMode == TOPO_UNDER && mouseReleased(MOUSE_LMB))
 	{
@@ -5434,12 +5565,15 @@ TITLECODE WzConquestTitleUI::run()
 				}
 				else if (std::abs(from.c - to.c) <= 1 && std::abs(from.r - to.r) <= 1)
 				{
-					// Marschbefehl in den Nachbarsektor: 2 Tage, ins Gebirge 3
+					// Marschbefehl in den Nachbarsektor: 2 Tage, ins Gebirge 3; (11.12.) auf einer fertigen Strasse 1 bzw. 1,5
+					const Road *rd = roadBetween(sa.sector, s);
+					const bool onRoad = rd != nullptr && rd->ready <= s_c.day;
 					sa.target = s;
-					sa.arrive = s_c.day + (to.terrain == "Mountains" ? 3.0 : 2.0);
+					sa.arrive = s_c.day + (to.terrain == "Mountains" ? 3.0 : 2.0) * (onRoad ? 0.5 : 1.0);
 					saveState();
 					textsFor = -2;
-					showMsg(astringf(_("%s marches to %s (arrives on day %d)."), armyName(sa).c_str(), to.name.c_str(), static_cast<int>(sa.arrive)));
+					showMsg(astringf(onRoad ? _("%s marches along the road to %s (arrives on day %d).") : _("%s marches to %s (arrives on day %d)."),
+					                 armyName(sa).c_str(), to.name.c_str(), static_cast<int>(sa.arrive)));
 				}
 				else
 				{
@@ -5691,6 +5825,9 @@ void WzConquestTitleUI::render()
 		for (int r = 1; r < s_d.rows; ++r) { const int gy = static_cast<int>(l.my + l.mh * static_cast<float>(r) / static_cast<float>(s_d.rows)); grid.push_back(glm::ivec4(static_cast<int>(l.mx), gy, static_cast<int>(l.mx + l.mw), gy)); }
 		iV_Lines(grid, rgba(232, 232, 176, 34));
 	}
+	// --- (11.12.) Strassennetz - ueber Besitz-Faerbung, Fronten und Raster, unter Anlagen und Verbaenden
+	if (built && topoMode != TOPO_UNDER) { drawRoads(l, mouseX(), mouseY(), selected); }
+	else { s_roadBtnValid = false; s_roadMode = false; }
 	// --- (05.12. M5) Rohstoffe: Oelfelder je Sektor (Bohrtuerme), Einkommen der gehaltenen, Basen
 	if (built && topoMode == TOPO_RESOURCES)
 	{
