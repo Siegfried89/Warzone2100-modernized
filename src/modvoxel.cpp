@@ -14,6 +14,7 @@
 #include "modlayermap.h"
 #include "display3d.h"
 #include "terrain.h"
+#include "modterrainmacro.h"
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
@@ -176,6 +177,7 @@ struct MeshOut
 	std::vector<glm::vec3> pts;    // PIE-Raum (x, Hoehe, -y) relativ zum Brocken-Ursprung
 	std::vector<glm::vec3> nrm;
 	std::vector<std::array<int, 3>> tris;
+	std::vector<float> dk;         // Abdunkelung je Ecke (Tiefe unter der Oberflaeche; Shader: Texturkoordinate v)
 };
 // (Nutzer 11.12. 21:32 "Nimm die Variante dreiviertel zur glatten Form und Bloecke"): die Eckpunkte liegen zu 3/4 auf der glatten
 // Flaeche, zu 1/4 in der Blockmitte; glatte Normalen
@@ -270,15 +272,21 @@ void meshChunk(modlayer::Layer l, const Vol &v, int cx, int cy, int cz, MeshOut 
 				// Welt (x, y, Hoehe) -> PIE-Raum (x, Hoehe, -y) relativ zum Brocken
 				const glm::vec3 w((static_cast<float>(a) + local.x) * BLOCK, (static_cast<float>(b) + local.y) * BLOCK, (static_cast<float>(c) + local.z) * BLOCK);
 				vid[vi(a, b, c)] = static_cast<int>(out.pts.size());
-				float sinkY = 0.f;
+				float sinkY = 0.f, dark = 0.f;
 				if (!under)
 				{
-					// Ecken der Gelaendeflaeche ausserhalb durchbrochener Kacheln knapp unter das Gelaende (es deckt sie - kein Flimmern)
+					// Ecken nahe der Gelaendeflaeche knapp darunter: wo das Gelaende steht, deckt es sie (kein Flimmern); in der Oeffnung
+					// (Gelaende verworfen) sieht man die Lippe, die in die Roehre abfaellt
 					const int px = i0 * BLOCK + static_cast<int>(w.x), py = j0 * BLOCK + static_cast<int>(w.y);
 					const float hz = static_cast<float>(k0 * BLOCK) + w.z;
-					if (std::abs(hz - static_cast<float>(modlayermap::heightAt(l, px, py))) < 9.f
-					    && v.holes.count(static_cast<uint32_t>(map_coord(py)) * 65536u + static_cast<uint32_t>(map_coord(px))) == 0) { sinkY = 5.f; }
+					const float depth = static_cast<float>(modlayermap::heightAt(l, px, py)) - hz;
+					if (std::abs(depth) < 12.f) { sinkY = 7.f; }
+					// (Nutzer 11.12. 23:12 Lochrand "man soll quasi durch das loch theoretisch durchsehen koennen"): mit der Tiefe weniger
+					// Himmelslicht - der Schacht wird nach unten dunkel, das Loch liest sich als Loch (Lippe hell, Grund fast schwarz)
+					const float t = std::clamp((depth - 10.f) / 260.f, 0.f, 1.f);
+					dark = 0.9f * t * t * (3.f - 2.f * t);
 				}
+				out.dk.push_back(dark);
 				out.pts.emplace_back(w.x, static_cast<float>(k0 * BLOCK) + w.z - sinkY, -w.y);
 				glm::vec3 gn(gsum.x, gsum.z, -gsum.y);
 				const float len = glm::length(gn);
@@ -300,12 +308,21 @@ void meshChunk(modlayer::Layer l, const Vol &v, int cx, int cy, int cz, MeshOut 
 		}
 		const float h = static_cast<float>(modlayermap::heightAt(l, static_cast<int>(wx), static_cast<int>(wy)));
 		if (m.y < h - 10.f) { return true; }
-		// Gelaendeflaeche: sobald EINE Ecke in einer durchbrochenen Kachel liegt (sonst Saegezahn-Luecken am Kachelrand)
+		// Lippe der Oeffnung (das Gelaende verwirft dort seine Bildpunkte): sobald eine Ecke im Loch oder knapp daneben liegt
+		if (v.holes.empty()) { return false; }
+		// (11.12. 23:50: schwarze Rauten am Lochrand - das Gelaende verwirft nach dem weich ueberblendeten Abstandsfeld etwas mehr Flaeche,
+		// als die Ecken hier "offen" sahen; dort fehlte jede Flaeche) -> Lippe grosszuegig zeichnen: Ecken und ein Ring von 28 Einheiten
+		// um die Mitte; unter dem Gelaende liegt sie ohnehin verdeckt (abgesenkt)
 		for (const int q : {ta, tb, tc})
 		{
 			const glm::vec3 &P = out.pts[static_cast<size_t>(q)];
-			const int px = static_cast<int>(static_cast<float>(i0 * BLOCK) + P.x), py = static_cast<int>(static_cast<float>(j0 * BLOCK) - P.z);
-			if (v.holes.count(static_cast<uint32_t>(map_coord(py)) * 65536u + static_cast<uint32_t>(map_coord(px))) > 0) { return true; }
+			const float px = static_cast<float>(i0 * BLOCK) + P.x, py = static_cast<float>(j0 * BLOCK) - P.z;
+			if (surfaceOpen(l, px, py) > 0.02f) { return true; }
+		}
+		for (int k = 0; k < 8; ++k)
+		{
+			const float a = static_cast<float>(k) * 0.7853982f;
+			if (surfaceOpen(l, wx + 28.f * std::cos(a), wy + 28.f * std::sin(a)) > 0.02f) { return true; }
 		}
 		return false;
 	};
@@ -380,8 +397,10 @@ std::string pieText(const MeshOut &m)
 		const auto &t = m.tris[ti];
 		// (Nutzer 11.12. 20:58/21:39 Naehte; "wie machen das spiele wie subnautica?"): die Textur wird im Shader aus drei Richtungen nach der
 		// Weltlage aufgetragen und nach der Flaechenneigung ueberblendet (tcmask_instanced.frag, Kennung u < -5) - keine Naehte mehr.
-		// Die Eckwerte hier sind nur die Kennung (leicht verschieden, damit die Tangentenrechnung nicht entartet).
-		snprintf(buf, sizeof(buf), "\t200 3 %d %d %d -10 0 -9.9 0 -10 0.1\n", t[0], t[1], t[2]);
+		// u ist die Kennung (leicht verschieden, damit die Tangentenrechnung nicht entartet).
+		// v traegt die Abdunkelung nach der Tiefe (die dritte Ecke +0,02, damit die Tangentenrechnung nicht entartet)
+		const float d0 = m.dk[static_cast<size_t>(t[0])], d1 = m.dk[static_cast<size_t>(t[1])], d2 = m.dk[static_cast<size_t>(t[2])] + 0.02f;
+		snprintf(buf, sizeof(buf), "\t200 3 %d %d %d -10 %.3f -9.9 %.3f -10 %.3f\n", t[0], t[1], t[2], d0, d1, d2);
 		o += buf;
 	}
 	return o;
@@ -422,41 +441,25 @@ void markHoles(modlayer::Layer l, Vol &v, const glm::vec3 &p, float r)
 	// Kacheln, in denen die Grabung die Gelaendeoberflaeche erreicht (Mitte oder eine der vier Viertelstellen offen)
 	const int tx0 = map_coord(static_cast<int>(p.x - r - FALLOFF)), tx1 = map_coord(static_cast<int>(p.x + r + FALLOFF));
 	const int ty0 = map_coord(static_cast<int>(p.y - r - FALLOFF)), ty1 = map_coord(static_cast<int>(p.y + r + FALLOFF));
+	bool any = false;
 	for (int ty = std::max(0, ty0); ty <= ty1; ++ty)
 	{
 		for (int tx = std::max(0, tx0); tx <= tx1; ++tx)
 		{
-			const uint32_t key = static_cast<uint32_t>(ty) * 65536u + static_cast<uint32_t>(tx);
-			if (v.holes.count(key)) { continue; }
-			static const float sp[5][2] = { {0.5f, 0.5f}, {0.25f, 0.25f}, {0.75f, 0.25f}, {0.25f, 0.75f}, {0.75f, 0.75f} };
-			for (const auto &s : sp)
+			const float wx = static_cast<float>(world_coord(tx) + TILE_UNITS / 2), wy = static_cast<float>(world_coord(ty) + TILE_UNITS / 2);
+			// Kachel beruehrt das Loch (grob: irgendwo in der Kachel offen) - fuer die Sichtbarkeit der Felskante
+			if (surfaceOpen(l, wx, wy) > 0.02f || surfaceOpen(l, wx - 40.f, wy - 40.f) > 0.02f || surfaceOpen(l, wx + 40.f, wy + 40.f) > 0.02f
+			    || surfaceOpen(l, wx - 40.f, wy + 40.f) > 0.02f || surfaceOpen(l, wx + 40.f, wy - 40.f) > 0.02f)
 			{
-				const int wx = world_coord(tx) + static_cast<int>(s[0] * TILE_UNITS), wy = world_coord(ty) + static_cast<int>(s[1] * TILE_UNITS);
-				const float h = static_cast<float>(modlayermap::heightAt(l, wx, wy));
-				// knapp unter der Oberflaeche frei -> die Kachel ist durchbrochen
-				if (openness(l, glm::vec3(static_cast<float>(wx), static_cast<float>(wy), h - 6.f)) >= 0.5f)
-				{
-					v.holes.insert(key);
-					// die Gelaende-Indexpuffer (Tiefe, Schatten) lassen durchbrochene Kacheln aus - sie werden nur beim Aufbau erzeugt:
-					// das Gelaende der Ebene neu aufbauen (zu Beginn des naechsten Bildes, wie nach Grabungen im Untergrund)
-					modlayermap::rebuildLayerTerrain(l);
-					// die Felskanten der Nachbarbrocken auch neu (der Rand der Oeffnung gehoert dem Blockvolumen)
-					for (int dy = -1; dy <= 1; ++dy)
-					{
-						for (int dx = -1; dx <= 1; ++dx)
-						{
-							const int ci = floorDiv(wx / BLOCK + dx * CHUNK / 2, CHUNK), cj = floorDiv(wy / BLOCK + dy * CHUNK / 2, CHUNK);
-							for (int ck = floorDiv(static_cast<int>(h) / BLOCK - 2, CHUNK); ck <= floorDiv(static_cast<int>(h) / BLOCK + 2, CHUNK); ++ck)
-							{
-								auto it = v.chunks.find(keyOf(ci, cj, ck));
-								if (it != v.chunks.end()) { it->second.dirty = true; }
-							}
-						}
-					}
-					break;
-				}
+				v.holes.insert(static_cast<uint32_t>(ty) * 65536u + static_cast<uint32_t>(tx));
+				any = true;
 			}
 		}
+	}
+	if (any && l == modlayermap::viewLayer())
+	{
+		// Abstandsfeld in der Makrokarte neu (Rand 2 Felder fuer den Ring aus aufgeworfener Erde)
+		modterrainmacro::markDirty(std::max(0, tx0 - 2), std::max(0, ty0 - 2), tx1 + 3, ty1 + 3);
 	}
 }
 
@@ -517,12 +520,24 @@ float openness(modlayer::Layer l, const glm::vec3 &p)
 	return std::max(t, dugAir(it->second, p));
 }
 
-bool holeTile(int tileX, int tileY)
+float surfaceOpen(modlayer::Layer l, float worldX, float worldY)
 {
-	if (s_vol.empty() || isUnder(modlayermap::viewLayer())) { return false; }   // im Untergrund sind es Felder der Decke
-	const auto it = s_vol.find(layerIndexOfView());
-	if (it == s_vol.end() || it->second.holes.empty()) { return false; }
-	return it->second.holes.count(static_cast<uint32_t>(tileY) * 65536u + static_cast<uint32_t>(tileX)) > 0;
+	if (isUnder(l)) { return 0.f; }
+	const auto it = s_vol.find(l.index());
+	if (it == s_vol.end() || it->second.ops.empty()) { return 0.f; }
+	const float h = static_cast<float>(modlayermap::heightAt(l, static_cast<int>(worldX), static_cast<int>(worldY)));
+	const glm::vec3 q(worldX, worldY, h - 6.f);
+	const float a = dugAir(it->second, q);
+	if (a <= 0.f) { return 0.f; }
+	// dieselbe Unregelmaessigkeit wie die Felswand (fieldOf)
+	return std::clamp(a + NOISE_AMP * rockNoise(q.x, q.y, q.z) * std::min(1.f, 4.f * a * (1.f - a) * 1.6f), 0.f, 1.f);
+}
+
+bool anySurfaceHoles(modlayer::Layer l)
+{
+	if (isUnder(l)) { return false; }
+	const auto it = s_vol.find(l.index());
+	return it != s_vol.end() && !it->second.holes.empty();
 }
 
 bool any(modlayer::Layer l)

@@ -46,6 +46,7 @@ uniform sampler2DArray decalHeight;
 
 // shadow map
 uniform sampler2DArrayShadow shadowMap;
+uniform sampler2D modMacroTex;   // MOD (11.12.): Makrokarte (Einstiegsloecher)
 
 
 // sun light colors/intensity:
@@ -282,8 +283,40 @@ float modugFade(vec3 P)
 	return 1.0 - smoothstep(max(top - 165.0, 16.0), top, P.y);
 }
 
+#ifdef NEWGL
+// MOD (Nutzer 11.12. 23:12 "Lochrand oben ... sieht noch schrecklich aus. bitte unbedingt schoen machen. man soll quasi durch das loch
+// theoretisch durchsehen koennen"; Art-Partner Gemini: elliptisches Loch, Ring aus aufgeworfener Erde 0,3-0,5 x Durchmesser, dunkle
+// rohe Erde, starke Verdeckung an der Abbruchkante): Einstiegsloecher des Grabepanzers. Die Makrokarte (rechte Haelfte, Alpha) traegt an der
+// Oberflaeche ein Abstandsfeld zur Lochkante (0,5 = Kante, 0 innen, 1 ab 96 Einheiten aussen). Innen verwirft das Gelaende jeden Bildpunkt
+// (auch im Tiefen-Durchgang, terraindepth.frag - gleiche Abtastung, gleiches Rauschen), so sieht man in die Roehre (modvoxel).
+float modHoleA(vec2 wxy)
+{
+	vec2 ts = vec2(textureSize(modMacroTex, 0));
+	vec2 m = wxy / 128.0 * modMacro.xy;
+	float hw = ts.x * 0.5;
+	float u = clamp(m.x, 0.5 / hw, 1.0 - 0.5 / hw) * 0.5 + 0.5;
+	return texture(modMacroTex, vec2(u, m.y)).a;
+}
+#endif
 void main()
 {
+#ifdef NEWGL
+	float modHoleRing = 0.0, modHoleEdge = 0.0;
+	if (modMacro.w > -0.5 && modMacro.z > 0.5)
+	{
+		vec2 hwxy = vec2(posModelSpace.x, -posModelSpace.z);
+		float ha = modHoleA(hwxy);
+		if (ha < 0.995)
+		{
+			float hn = (modugNoise(hwxy / 11.0) - 0.5) * 0.10;
+			if (ha + hn < 0.5) { discard; }
+			modHoleRing = 1.0 - smoothstep(0.5, 0.97, ha + hn * 0.5);
+			modHoleEdge = 1.0 - smoothstep(0.5, 0.6, ha + hn);
+		}
+	}
+#else
+	float modHoleRing = 0.0, modHoleEdge = 0.0;
+#endif
 #ifdef NEWGL
 	// MOD (Nutzer 11.12. 18:01 "mach mal diese schwarze Flaeche da weg die die Erde abschneidet. Brauchen wir die im Hochorbit
 	// ueberhaupt?"): nein - Weltraum-Leere und Gitter-Steg zeichnen nichts (wie schon im klassischen Gelaende-Shader); vorher malten sie
@@ -293,6 +326,15 @@ void main()
 #else
 	vec4 fragColor = modGrade(main_medium());
 #endif
+	if (modHoleRing > 0.0)
+	{
+		// aufgeworfene, dunklere rohe Erde in Klumpen, Verdeckung an der Abbruchkante
+		vec2 hw2 = vec2(posModelSpace.x, -posModelSpace.z);
+		float clump = smoothstep(0.35, 0.7, modugNoise(hw2 / 9.0) * 0.6 + modugNoise(hw2 / 3.7) * 0.4);
+		vec3 tint = mix(vec3(0.80, 0.72, 0.64), vec3(0.50, 0.40, 0.33), clump);
+		fragColor.rgb *= mix(vec3(1.0), tint, modHoleRing);
+		fragColor.rgb *= 1.0 - 0.62 * modHoleEdge;
+	}
 	fragColor.rgb *= modugFade(posModelSpace);   // MOD (10.12.): Untergrund-Wand nach oben ins Schwarze
 
 	#ifdef NEWGL

@@ -258,6 +258,26 @@ void tick(GameWorld &world)
 				s.yaw = static_cast<float>(d->rot.direction) * 6.2831853f / 65536.f;
 				s.pitch = 0.f; s.speed = 0.f;
 				orderDroid(d, DORDER_STOP, ModeImmediate);
+				// (Nutzer 11.12. 23:12 Lochrand; Gemini: "Ring aus aufgeworfener Erde ... nah am Rand grosse, unregelmaessige Brocken, nach aussen
+				// feiner"): Auswurf rund um die Einstiegsstelle - grosse Brocken am Lochrand, kleinere weiter aussen, nach hinten und zu den
+				// Seiten geworfen (der Bohrer schiebt nach vorn hinein)
+				{
+					const modlayer::Layer el = modlayer::layerOf(d);
+					const glm::vec2 fh(std::sin(s.yaw), std::cos(s.yaw));
+					const glm::vec2 c = glm::vec2(s.x, s.y) + fh * 70.f;
+					for (int k = 0; k < 26; ++k)
+					{
+						uint32_t h = (d->id * 2654435761u) ^ (static_cast<uint32_t>(k + 101) * 2246822519u);
+						h ^= h >> 13; h *= 0x5BD1E995u; h ^= h >> 15;
+						const float u1 = static_cast<float>(h & 1023u) / 1023.f, u2 = static_cast<float>((h >> 10) & 1023u) / 1023.f;
+						const float a = s.yaw + 3.1415927f * (0.35f + 1.3f * u1) * ((k & 1) ? 1.f : -1.f);   // eher seitlich und nach hinten
+						const bool big = k < 9;
+						const float r = big ? 95.f + 35.f * u2 : 140.f + 110.f * u2;
+						const glm::vec2 q = c + glm::vec2(std::sin(a), std::cos(a)) * glm::vec2(r * 0.8f, r * 1.1f);
+						const float qz = static_cast<float>(modlayermap::heightAt(el, static_cast<int>(q.x), static_cast<int>(q.y)));
+						modvoxel::addRubble(el, glm::vec3(q.x, q.y, qz - 3.f), big ? 0.45f + 0.45f * u2 : 0.14f + 0.2f * u2, h);
+					}
+				}
 				syncDebug("modburrow: droid %u beginnt freies Graben", d->id);
 			}
 			if (s.d3)
@@ -373,6 +393,13 @@ void tick(GameWorld &world)
 							const float zoff = modceiling::heightAt(p.x, p.y) + DIG_ABOVE - p.z;
 							for (const glm::vec3 &q : s.trail) { modvoxel::dig(to, q + up * (zoff + DIG_R_BODY - DIG_FLOOR), DIG_R_BODY); }
 							for (glm::vec3 &q : s.trail) { q.z += zoff; }
+							// (Nutzer 11.12. 23:12 "man soll quasi durch das Loch theoretisch durchsehen koennen"): die Roehre oben fuehrt
+							// weiter in die Tiefe (ins Dunkel) statt an der Ebenengrenze als Sackgasse zu enden
+							for (float t = 40.f; t <= 360.f; t += 40.f)
+							{
+								const glm::vec3 fwdD(fh.x * std::cos(s.pitch), fh.y * std::cos(s.pitch), std::sin(std::min(s.pitch, -0.35f)));
+								modvoxel::dig(l, p + fwdD * t + up * (DIG_R_BODY - DIG_FLOOR), DIG_R_BODY);
+							}
 							modlayer::moveToLayer(d, to);
 							p.z += zoff;
 							s.below = true;
