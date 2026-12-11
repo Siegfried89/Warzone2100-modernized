@@ -13,7 +13,8 @@ Eigene Inhalte (frei nutzbar, keine Fremdassets). Aufruf ohne Argument schreibt 
 - `planets_aaa_gen.py` + `planetgen.c` – Planeten im Weltraum (`modtex/space-*`): Gasriesen als Stroemungs-Simulation (Jets, Wirbel wie der
   Grosse Rote Fleck, Wirbelrauschen; Rueckwaerts-Karte statt Farbverschiebung -> scharfe Filamente), Saturn mit Polsechseck, Mars/Mond
   mit Hoehenfeld im Alpha (Krater nach Potenzgesetz, Vulkane, Grabenbruch, Maria, Strahlenkrater), Sonne mit Granulation, Ringe mit
-  feinem Radialprofil, einseitiger Atmosphaeren-Schein; Licht dazu in `shaders/mod_planet.glsl`; ~3 Minuten (gcc mit OpenMP)
+  feinem Radialprofil, einseitiger Atmosphaeren-Schein, Erde (Kontinente mit Klimazonen, Meer-Maske + Stadtlichter im Alpha) mit eigener
+  Wolkenhuelle (Tiefdruck-Spiralen, Tropen-Band, Sturmbahnen); Licht dazu in `shaders/mod_planet.glsl`; ~3 Minuten (gcc mit OpenMP)
 - `spider_gen.py` – Spinnen-Laufwerke: sechsbeinig (Monkeylord-Art, Dreifuss-Gang) und achtbeinig amphibisch (Cybran-Schiff an Land,
   Viererschritt, eigene Schwimm-Haltung); jedes Beinglied eine Ebene mit ANIMOBJECT (inverse Kinematik, Gehen + Rennen je 32 Bilder),
   Cybran-Panzermetall, Teamfarbe, rote Lampen, eingebackene Verdeckung (`components/prop/modspider*`, `modtex/page-2988*`, `page-2989*`)

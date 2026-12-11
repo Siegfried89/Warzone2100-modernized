@@ -4,6 +4,8 @@ alle Planeten unbedingt auf AAA Qualitaet bringen").
 Gasriesen/Felskoerper werden doppelt so gross gerechnet und verkleinert (saubere Kanten der feinen Wirbel und Krater).
   modtex/space-{saturn,jupiter,neptune,uranus}.png   2048 x 1024 RGB
   modtex/space-{mars,moon}.png                       2048 x 1024 RGBA (Alpha = Hoehe, der Shader rechnet daraus das Relief)
+  modtex/space-earth.png                             2048 x 1024 RGBA (Alpha: Meer 0 = spiegelt, Land 0,25..1 = Stadtlichter bei Nacht)
+  modtex/space-earth-clouds.png                      2048 x 1024 RGBA (weiss, Alpha = Wolkendichte; eigene Kugel knapp ueber der Erde)
   modtex/space-sun.png                               1024 x 512  RGB
   modtex/space-rings.png                             4096 x 4    RGBA (u = 1,24 .. 2,25 Planetenradien, Alpha = Deckkraft)
   modtex/space-glow.png                              512 x 512   RGBA Atmosphaeren-Schein um die Scheibe (Rand bei 1/1,3 des Quadrats),
@@ -32,7 +34,11 @@ JOBS = [
     ("moon", (4096, 2048), (2048, 1024), 4),
     ("sun", (2048, 1024), (1024, 512), 3),
     ("rings", (4096, 4), (4096, 4), 4),
+    ("earth", (4096, 2048), (2048, 1024), 4),
+    ("clouds", (4096, 2048), (2048, 1024), 4),
 ]
+# Dateiname, falls er nicht der Art entspricht
+NAMES = {"clouds": "earth-clouds"}
 
 
 def glow():
@@ -71,7 +77,7 @@ def main():
         im = Image.frombytes("RGBA" if ch == 4 else "RGB", (w, h), open(raw, "rb").read())
         if (ow, oh) != (w, h):
             im = im.resize((ow, oh), Image.LANCZOS)
-        dst = os.path.join(OUT, "space-%s.png" % kind)
+        dst = os.path.join(OUT, "space-%s.png" % NAMES.get(kind, kind))
         im.save(dst)
         os.remove(raw)
         print(dst, im.size, os.path.getsize(dst) // 1024, "KB")

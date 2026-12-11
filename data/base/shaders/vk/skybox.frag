@@ -25,8 +25,8 @@ void main()
 	// MOD (11.12.) Planeten, Ringe, Sonne mit Licht (mod_planet.glsl)
 	if (fog_enabled >= 3)
 	{
-		int plMode = fog_enabled >= 8 ? fog_enabled - 8 : fog_enabled;
-		FragColor = modPlanetShade(plMode, fog_enabled >= 8, uv, skyPos, color, fog_color);
+		int plMode = fog_enabled >= 16 ? fog_enabled - 16 : fog_enabled;
+		FragColor = modPlanetShade(plMode, fog_enabled >= 16, uv, skyPos, color, fog_color);
 		return;
 	}
 	vec4 resultingColor = texture(theTexture, uv) * color;

@@ -1,11 +1,13 @@
 // MOD (Nutzer 11.12. 03:54 "die saturnringe und alle Planeten unbedingt auf AAA Qualitaet bringen"): Licht fuer Planeten, Ringe und Sonne
 // im Himmels-Shader (skybox.frag). Vorher waren die Kugeln ungeleuchtet und die Nachtseite eine feste Schattenkugel darueber.
 //
-// fog_enabled 3..7, +8 wenn Linear-Licht an ist:
+// fog_enabled 3..7, 9, 10, +16 wenn Linear-Licht an ist (bis 11.12. +8; fuer die Erde mehr Arten noetig):
 //   3 Felskoerper: Alpha = Hoehe -> Normalen aus dem Hoehenfeld (Krater und Vulkane werfen an der Tag-Nacht-Grenze Schatten)
 //   4 Gasriese, 5 Gasriese mit Ringen (Schatten der Ringe auf der Kugel)
 //   6 Ring (Schatten des Planeten auf dem Ring, Durchlicht von der Schattenseite, Vorwaertsstreuung)
 //   7 Sonne (Randverdunkelung)
+//   9 Erde: Alpha 0 = Meer (Sonnenglanz), 0,25..1 = Land mit Stadtlichtern auf der Nachtseite; blaue Lufthuelle
+//  10 Wolkenhuelle der Erde (eigene Kugel knapp darueber, dreht etwas schneller): Alpha = Dichte, Kuppen aus dem Dichte-Gefaelle
 // Konstanten: color.xyz = Kamera im Modellraum, color.w = Deckkraft; fog_color.xyz = Lichtrichtung im Modellraum,
 //             fog_color.w = Dunst/Atmosphaere (3-5) bzw. Planetenradius in Ring-Einheiten (6).
 // Erwartet: MODPL_TEX(uv) (Textur lesen), wzSrgbToLinear/wzLinearToSrgb (srgb.glsl).
@@ -72,6 +74,55 @@ vec4 modPlanetShade(int mode, bool lin, vec2 tc, vec3 P, vec4 camW, vec4 lightW)
 		vec3 limb = vec3(1.0, 0.94 - 0.10 * m, 0.86 - 0.28 * m) * (1.0 - 0.56 * m - 0.18 * m * m);
 		col = mix(albedo, vec3(1.0, 0.97, 0.90), 0.45) * limb * 1.5;   // heiss: fast weiss, die Koernung bleibt sichtbar
 		return vec4(lin ? col : wzLinearToSrgb(col), alpha);
+	}
+
+	if (mode == 9)
+	{
+		// --- (Nutzer 11.12. 03:54 "Space battles ... mit der Erde oder ein anderer Planet der sich unter ihnen dreht"): Erde
+		float sea = 1.0 - smoothstep(0.03, 0.12, tx.a);
+		float cities = clamp((tx.a - 0.25) / 0.75, 0.0, 1.0);
+		float ndlE = max(ndlGeo, 0.0);
+		float dayE = smoothstep(-0.06, 0.10, ndlGeo);
+		float termE = smoothstep(0.0, 0.30, ndlGeo);
+		vec3 tintE = mix(vec3(1.0, 0.58, 0.36), vec3(1.0), 0.30 + 0.70 * termE);   // Licht durch viel Luft an der Grenze: waermer
+		vec3 dcol = albedo * (ndlE * 0.92 + 0.08 * dayE) * tintE * 1.15;
+		// Sonnenglanz auf dem Meer (breiter Schimmer + scharfer Kern), flacher Blick spiegelt mehr
+		vec3 Hh = normalize(L + V);
+		float nh = max(dot(N, Hh), 0.0);
+		float spec = pow(nh, 110.0) * 2.4 + pow(nh, 16.0) * 0.12;
+		float fres = 0.02 + 0.98 * pow(1.0 - mu, 5.0);
+		dcol += vec3(1.0, 0.92, 0.80) * tintE * spec * sea * dayE * (0.35 + fres);
+		// Lufthuelle: zum Rand hin blau (Rayleigh) ueber der Tagseite, sonst ein leichter Blauschleier
+		float limbE = pow(1.0 - mu, 3.0);
+		vec3 skyE = vec3(0.30, 0.55, 1.0);
+		dcol = mix(dcol, skyE * (0.22 + 0.85 * termE), clamp(limbE * 0.75, 0.0, 0.75) * dayE);
+		dcol += skyE * 0.018 * dayE * (1.0 - limbE);
+		// Nachtseite: Lichter der Staedte (warmes Natriumlicht)
+		float nightE = 1.0 - smoothstep(-0.10, 0.06, ndlGeo);
+		col = dcol + vec3(1.0, 0.70, 0.36) * cities * cities * 1.5 * nightE + albedo * 0.003;
+		if (alpha < 0.999) { alpha *= clamp(ndlGeo * 4.0 + 0.15, 0.0, 1.0); }
+		return vec4(lin ? col : wzLinearToSrgb(col), alpha);
+	}
+	if (mode == 10)
+	{
+		// --- Wolken: Kuppen aus dem Dichte-Gefaelle (wie das Relief der Felskoerper), weiche Grenze, waermer am Terminator
+		float lonC = tc.x * 6.2831853;
+		float latC = 1.5707963 - tc.y * 3.1415927;
+		float clC = max(cos(latC), 0.06);
+		vec2 duC = vec2(1.0 / 2048.0, 0.0);
+		vec2 dvC = vec2(0.0, 1.0 / 1024.0);
+		float gEC = (MODPL_TEX(tc + duC).a - MODPL_TEX(tc - duC).a) / (2.0 * duC.x * 6.2831853 * clC);
+		float gNC = (MODPL_TEX(tc - dvC).a - MODPL_TEX(tc + dvC).a) / (2.0 * dvC.y * 3.1415927);
+		vec3 eastC = vec3(-sin(lonC), 0.0, cos(lonC));
+		vec3 northC = vec3(-sin(latC) * cos(lonC), cos(latC), -sin(latC) * sin(lonC));
+		vec3 nC = normalize(N - 0.012 * (gEC * eastC + gNC * northC));
+		float wrapC = clamp((dot(nC, L) + 0.06) / 1.06, 0.0, 1.0) * smoothstep(-0.03, 0.08, ndlGeo);
+		float termC = smoothstep(0.0, 0.30, ndlGeo);
+		vec3 tintC = mix(vec3(1.0, 0.66, 0.46), vec3(1.0), 0.45 + 0.55 * termC);
+		col = vec3(1.0) * pow(wrapC, 1.15) * tintC * (0.80 + 0.20 * tx.a) * 1.05 + vec3(0.25, 0.40, 0.70) * 0.05 * wrapC;
+		float aC = clamp(tx.a * mix(1.0, 1.3, pow(1.0 - mu, 2.0)), 0.0, 1.0) * alpha;
+		if (alpha < 0.999) { aC *= clamp(ndlGeo * 4.0 + 0.15, 0.0, 1.0); }
+		return vec4(lin ? col : wzLinearToSrgb(col), aC);
 	}
 
 	float atmo = lightW.w;
