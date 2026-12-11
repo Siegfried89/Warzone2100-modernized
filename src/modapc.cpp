@@ -38,6 +38,7 @@ namespace
 constexpr int BOARD_R = DIST_TILE * 13 / 10;
 std::map<uint32_t, std::vector<uint32_t>> s_load;    // Transporter -> Insassen (Einstiegsreihenfolge = Sitzplatz)
 std::unordered_map<uint32_t, uint32_t> s_seat;       // Insasse -> Transporter
+std::unordered_map<uint32_t, uint32_t> s_wantBoat;   // (11.12.) Infanterie -> Landungsboot, zu dem sie geschickt wurde (bis zum Einsteigen)
 
 DROID *findDroid(uint32_t id)
 {
@@ -54,9 +55,26 @@ bool isWagon(const DROID *d)
 	return b != nullptr && b->id.startsWith("TrainWagonTroop");
 }
 
+/// (Nutzer 11.12. 03:54 "Neue Einheit: Higgins Boot-like Landungsboote (aber in scifi). Platz fuer 30 sehr eng aneinanderstehende
+/// Infanteristen oder wieviel? Cyborgs."): Landungsboot (Rumpf "ModLandingCraft", landingcraft_gen.py) - 30 Plaetze, Infanterie UND Cyborgs
+bool isBoat(const DROID *d)
+{
+	const BODY_STATS *b = d != nullptr ? d->getBodyStats() : nullptr;
+	return b != nullptr && b->id.startsWith("ModLandingCraft");
+}
+
 /// Sitzplatz k im offenen Laderaum (hinten): zwei Reihen zu vier, quer leicht versetzt; Weltkoordinaten
 Vector3i seatPos(const DROID *apc, int k)
 {
+	if (isBoat(apc))
+	{
+		// Truppenraum: 3 nebeneinander (x -9/0/+9), 10 hintereinander von der Bugrampe bis zum Heckaufbau (z -49 .. +32), dicht an dicht
+		const int right = ((k % 3) - 1) * 9;
+		const int along = 49 - (k / 3) * 9;                 // vorwaerts gemessen (Modell vorn = -z)
+		const int fx = iSinR(apc->rot.direction, 1024), fy = iCosR(apc->rot.direction, 1024);
+		const int rx = fy, ry = -fx;
+		return Vector3i(apc->pos.x + (rx * right + fx * along) / 1024, apc->pos.y + (ry * right + fy * along) / 1024, apc->pos.z + 4);
+	}
 	if (modcybpower::isCybTransport(apc))
 	{
 		// (06.12.) Cyborgtransporter: geschlossene Transportbox - die Cyborgs sitzen unsichtbar im Kasten (zwei Reihen zu vier, eng)
@@ -117,6 +135,7 @@ const DROID_TEMPLATE *crewTemplate(unsigned player)
 void dismount(DROID *d, const DROID *apc, int k)
 {
 	s_seat.erase(d->id);
+	s_wantBoat.erase(d->id);
 	d->flags.set(OBJECT_FLAG_UNSELECTABLE, false);
 	int wx = d->pos.x, wy = d->pos.y;
 	if (apc != nullptr)
@@ -133,6 +152,25 @@ void dismount(DROID *d, const DROID *apc, int k)
 		wx = apc->pos.x + (fy * right - fx * back) / 1024;
 		wy = apc->pos.y + (-fx * right - fy * back) / 1024;
 	}
+	if (apc != nullptr && isBoat(apc))
+	{
+		// Landungsboot: ueber die Bugrampe an Land - erstes Landfeld voraus (bis 4 Kacheln), dort in Reihen zu fuenf aufgefaechert
+		const int fx = iSinR(apc->rot.direction, 1024), fy = iCosR(apc->rot.direction, 1024);
+		const int rx = fy, ry = -fx;
+		int land = -1;
+		for (int step = 0; step <= 4 * 4 && land < 0; ++step)
+		{
+			const int along = 64 + step * (DIST_TILE / 4);
+			const int tx = map_coord(apc->pos.x + fx * along / 1024), ty = map_coord(apc->pos.y + fy * along / 1024);
+			if (tx < 1 || ty < 1 || tx >= gameWorld.map.width - 1 || ty >= gameWorld.map.height - 1) { break; }
+			if (terrainType(mapTile(gameWorld.map, tx, ty)) != TER_WATER && terrainType(mapTile(gameWorld.map, tx, ty)) != TER_CLIFFFACE) { land = along; }
+		}
+		if (land < 0) { land = 64; }   // kein Ufer in Sicht: am Bug absitzen (wie bisher)
+		const int along = land + 20 + (k / 5) * 22;
+		const int right = ((k % 5) - 2) * 22;
+		wx = apc->pos.x + (rx * right + fx * along) / 1024;
+		wy = apc->pos.y + (ry * right + fy * along) / 1024;
+	}
 	wx = std::clamp(wx, TILE_UNITS, world_coord(gameWorld.map.width - 1) - 1);
 	wy = std::clamp(wy, TILE_UNITS, world_coord(gameWorld.map.height - 1) - 1);
 	droidSetPosition(d, gameWorld.map, wx, wy);
@@ -143,13 +181,15 @@ bool isApc(const DROID *d)
 {
 	if (d == nullptr) { return false; }
 	const BODY_STATS *b = d->getBodyStats();
-	if (b != nullptr && (b->id.startsWith("ScavAPC") || b->id.startsWith("TrainWagonTroop") || b->id.startsWith("CybTransport"))) { return true; }
+	if (b != nullptr && (b->id.startsWith("ScavAPC") || b->id.startsWith("TrainWagonTroop") || b->id.startsWith("CybTransport")
+	                     || b->id.startsWith("ModLandingCraft"))) { return true; }
 	return modextparts::troopSeats(d) > 0;   // (07.12. E11) Truppenabteil als Anbauteil
 }
 
 int capacity(const DROID *d)
 {
 	if (isWagon(d)) { return 10; }
+	if (isBoat(d)) { return 30; }   // (11.12.) Landungsboot
 	const BODY_STATS *b = d != nullptr ? d->getBodyStats() : nullptr;
 	if (b != nullptr && (b->id.startsWith("ScavAPC") || b->id.startsWith("CybTransport"))) { return CAPACITY; }   // (06.12.) Cyborgtransporter: 8 wie der Schuetzenpanzer
 	return std::min(CAPACITY, modextparts::troopSeats(d));   // (07.12. E11) je Truppenabteil 4 Mann, hoechstens 8
@@ -241,18 +281,27 @@ void tick()
 				{
 					if (crew.size() >= cap) { break; }
 					if (d->died || aboard(d) || !modoil::isInfantry(d) || !modlayer::canInteract(d, apc)) { continue; }
-					if (modcybpower::isCybTransport(apc) != (d->droidType != DROID_PERSON)) { continue; }   // (06.12.) Cyborgtransporter: nur Cyborgs
-					if (iHypot(d->pos.xy() - apc->pos.xy()) > BOARD_R) { continue; }
+					if (!isBoat(apc) && modcybpower::isCybTransport(apc) != (d->droidType != DROID_PERSON)) { continue; }   // (06.12.) Cyborgtransporter: nur Cyborgs; (11.12.) Boot: beide
+					if (isBoat(apc) && d->order.type == DORDER_GUARD && d->order.psObj == apc) { s_wantBoat[d->id] = apc->id; }   // zum Boot geschickt
+					const int boardR = isBoat(apc) ? BOARD_R * 3 : BOARD_R;   // (11.12.) Boot liegt im Wasser, die Truppen stehen am Ufer
+					if (iHypot(d->pos.xy() - apc->pos.xy()) > boardR) { continue; }
 					// (21.11.) Zug: Infanterie auf die Lok geklickt -> steigt in einen Truppenwaggon dieses Zuges
 					const bool follow = d->order.type == DORDER_GUARD && (d->order.psObj == apc
 					                    || (d->order.psObj != nullptr && d->order.psObj->type == OBJ_DROID && modrail::isLoco(static_cast<const DROID *>(d->order.psObj))
 					                        && modrail::locoOf(apc) == d->order.psObj->id));
-					const bool sent = (d->order.type == DORDER_MOVE || d->order.type == DORDER_SCOUT) && iHypot(d->order.pos - apc->pos.xy()) <= BOARD_R;
-					if (!follow && !sent) { continue; }
+					const bool sent = (d->order.type == DORDER_MOVE || d->order.type == DORDER_SCOUT) && iHypot(d->order.pos - apc->pos.xy()) <= boardR;
+					// (11.12.) Boot im Wasser: das Begleiten endet am Ufer (das Ziel ist unerreichbar, die Engine loescht es) - wer dann am Ufer
+					// beim Boot wartet, steigt ein
+					// (nur wer zum Boot geschickt wurde - untaetige Infanterie bewacht sonst auch ihren Platz am Ufer und stiege nach dem Absitzen gleich wieder ein)
+					const auto want = s_wantBoat.find(d->id);
+					const bool shore = isBoat(apc) && want != s_wantBoat.end() && want->second == apc->id && d->order.type == DORDER_GUARD && d->order.psObj == nullptr
+					                   && iHypot(d->order.pos - apc->pos.xy()) <= boardR;
+					if (!follow && !sent && !shore) { continue; }
 					orderDroid(d, DORDER_STOP, ModeImmediate);
 					d->selected = false;
 					d->flags.set(OBJECT_FLAG_UNSELECTABLE, true);
 					s_seat[d->id] = apc->id;
+					s_wantBoat.erase(d->id);
 					crew.push_back(d->id);
 				}
 			}
@@ -265,6 +314,12 @@ void tick()
 				{
 					// (22.11.) Computer-Spieler: ihre Skript-KI gibt "untaetigen" Einheiten laufend Befehle - deren Insassen steigen nur auf den
 					// Absitz-Befehl aus (modai: Zug am Ziel), der fremde Befehl wird verworfen
+					orderDroid(d, DORDER_STOP, ModeImmediate);
+				}
+				else if (isBoat(apc) && d->order.type == DORDER_GUARD && d->order.psObj == nullptr)
+				{
+					// (11.12.) im Landungsboot (auf dem Wasser) setzt die Engine untaetiger Infanterie "Platz bewachen" - das ist kein neuer Befehl
+					// (sonst stiegen alle sofort wieder aus); still stehen lassen
 					orderDroid(d, DORDER_STOP, ModeImmediate);
 				}
 				else if (d->order.type != DORDER_NONE && d->order.type != DORDER_STOP && d->order.type != DORDER_HOLD)
@@ -300,6 +355,7 @@ void tick()
 
 void reset()
 {
+	s_wantBoat.clear();
 	s_load.clear();
 	s_seat.clear();
 	s_crewed.clear();
