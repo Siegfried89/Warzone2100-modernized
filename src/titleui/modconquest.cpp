@@ -2610,10 +2610,12 @@ void defconPrepare()
 			mask[static_cast<size_t>(y * w + x)] = static_cast<float>(land) / static_cast<float>(F * F);
 		}
 	}
-	std::vector<float> soft = mask, wide = mask;
+	// Kopien ueber assign: GCC 16 meldet beim Kopier-Konstruktor sonst "argument 1 value is zero" (-Walloc-zero, Arch-Build bricht ab)
+	std::vector<float> soft, wide, edge;
+	soft.reserve(mask.size()); wide.reserve(mask.size()); edge.reserve(mask.size());
+	soft.assign(mask.begin(), mask.end()); wide.assign(mask.begin(), mask.end()); edge.assign(mask.begin(), mask.end());
 	boxBlur(soft, w, h, 3);
 	boxBlur(wide, w, h, 12);
-	std::vector<float> edge = mask;
 	boxBlur(edge, w, h, 1);
 	// helle und dunkle Flecken: Wertrauschen in drei Groessen, weich verbunden (keine Kaestchen)
 	auto noise = [&](float u, float v, int gw, uint32_t seed) {
