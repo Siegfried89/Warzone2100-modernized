@@ -82,6 +82,7 @@
 #include "modwatersplash.h"   // MOD (11.12.)
 #include "modtracer.h"   // MOD (11.12.)
 #include "modrocketfx.h"   // MOD (11.12.)
+#include "modbio.h"   // MOD (11.12.)
 #include "modreloadbars.h"   // MOD (11.12.)
 #include "modsensorblips.h"   // MOD (11.12.)
 #include "modrubble.h"
@@ -1671,6 +1672,7 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	modguard::run("modwatersplash", [&] { modwatersplash::draw(viewMatrix); });   // MOD (11.12.): Einschlaege im Wasser
 	modguard::run("modtracer", [&] { modtracer::draw(viewMatrix); });   // MOD (11.12.): Leuchtspuren und Abpraller
 	modguard::run("modrocketfx", [&] { modrocketfx::draw(viewMatrix); });   // MOD (11.12.): Raketen-Rauchspur und Duesenstrahl
+	modguard::run("modbio", [&] { modbio::draw(viewMatrix); });   // MOD (11.12.): Bio-Schleimwerfer (Strahl, Pfuetzen)
 	modguard::run("modceiling", [&] { modceiling::draw(viewMatrix); });   // MOD (10.12.): Felsdecke im Untergrund (nur von unten)
 	modguard::run("modrrglow", [&] { modrrstyle::drawGlows(viewMatrix); });   // MOD (10.12.): farbige Lichtlachen unter den Rock-Raiders-Gebaeuden
 	modguard::run("modbridge", [&] { modbridge::drawMapBridges(viewMatrix); });   // MOD (06.12.): Bruecken auf den Daemmen der Zufallskarten
