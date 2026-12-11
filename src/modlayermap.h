@@ -79,8 +79,18 @@ void openSite(Layer under, int tileX, int tileY, int player, int rad, int reveal
 bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad);
 /// (Wunsch 07.12. 15:38 Kristallhoehlen) im massiven Fels des Untergrunds verborgene Kristallhoehlen: Wert 0..1 je Feld (fest nach Planet
 /// und Lage); ab CRYSTAL_POCKET ist das Feld Teil einer Hoehle. Bohrt man an eine heran, oeffnet sich die ganze Hoehle (drillTile).
-constexpr float CRYSTAL_POCKET = 0.66f;
+constexpr float CRYSTAL_POCKET = 0.70f;   // (11.12. "Weniger und kleinere Kristallfelder"): vorher 0,66
 float crystalZone(int planet, int tileX, int tileY);
+/// MOD (11.12., Nutzer 10.12. 22:26 "Selten Seen im Untergrund ... und Fluesse im Untergrund (seltener als auf der Oberflaeche), wenn es
+/// Fluesse gibt dann sollen die auch ab und zu zu einem See fuehren" / "neue Bodenart: Lavafelder/Fluesse. Im Prinzip wie Wasser, aber nicht
+/// mit Hover, sondern nur mit Untergrundflugzeugen passierbar"): im massiven Fels verborgene Seen, Fluesse (nur in Seenaehe, muenden in
+/// einen See) und Lavafelder/-fluesse - fest nach Planet und Lage; bohrt man heran, oeffnet sich die ganze Grotte samt Ufer (drillTile).
+/// Lava ist eine Mod-Zusatzkachel (gesperrt wie Fels, auch fuer Hover; Flieger fliegen darueber), Seen sind Wasserkacheln.
+constexpr uint16_t MOD_TILE_LAVA = 2046;
+enum Liquid : uint8_t { LIQ_NONE = 0, LIQ_LAKE = 1, LIQ_LAVA = 2 };
+Liquid liquidAt(int planet, int tileX, int tileY);
+/// Lava-Feld der angezeigten Karte?
+bool isLavaTile(int tileX, int tileY);
 
 /// (17.11.) gebohrte Felder in Reihenfolge, je vier Werte (x, y, Spieler + 1000 x Planet, Aufdeckradius) - fuer den Spielstand; drillTile() spielt sie wieder ein
 const std::vector<int> &drillLog();

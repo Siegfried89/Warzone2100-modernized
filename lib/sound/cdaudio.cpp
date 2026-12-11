@@ -34,10 +34,12 @@
 #include "playlist.h"
 
 #include <algorithm>
+#include <cmath>
 
 // MARK: - Globals
 
 static float	music_volume = 0.5;
+static float	s_modDuck = 1.f;   // MOD (11.12.): Untergrund-Soundtrack blendet die normale Musik aus (modugmusic)
 static bool		music_initialized = false;
 static bool		stopping = true;
 static bool		is_opening_new_track = false;
@@ -170,12 +172,12 @@ static void cdAudio_TrackFinished(const std::shared_ptr<const WZ_TRACK>& track);
 
 static float cdAudio_CalculateTrackVolume(const std::shared_ptr<const WZ_TRACK>& track)
 {
-	if (!track) { return music_volume; }
+	if (!track) { return music_volume * s_modDuck; }
 	if (track->base_volume == 100)
 	{
-		return music_volume;
+		return music_volume * s_modDuck;
 	}
-	float track_volume = music_volume * (float(track->base_volume) / float(100));
+	float track_volume = music_volume * s_modDuck * (float(track->base_volume) / float(100));
 	// Keep volume in the range of 0.0 - 1.0
 	track_volume = clipf(track_volume, 0.0f, 1.0f);
 	return track_volume;
@@ -359,6 +361,17 @@ void cdAudio_Resume()
 float sound_GetMusicVolume()
 {
 	return music_volume;
+}
+
+void cdAudio_SetDuck(float k)
+{
+	const float d = clipf(k, 0.0f, 1.0f);
+	if (std::abs(d - s_modDuck) < 0.002f) { return; }
+	s_modDuck = d;
+	if (cdStream)
+	{
+		sound_SetStreamVolume(cdStream, cdAudio_CalculateTrackVolume(currentTrack));
+	}
 }
 
 void sound_SetMusicVolume(float volume)

@@ -68,5 +68,24 @@ int terrainStyle();
 const char *terrainStyleName(int style);
 void setTerrainStyleConfig(int style);   // beim Laden der Einstellungen (vor applyConfig)
 bool setTerrainStyleLive(int style);     // im Menue (ausserhalb einer Partie)
+/// MOD (Nutzer 10.12. 22:26 "ein freundliches Oberflaechen Texturset in einem helleren gruen (Fruehling/Sommer). Und eines fuer den Herbst
+/// (braun, Laub, grau) ... fallendes Laub ... dass es mit der Zeit einen Teppich bildet (mit starker Glanztextur, als waere es nass)"):
+/// Jahreszeit des Gelaendes - 0 Standard, 1 Fruehling/Sommer (helleres, frischeres Gruen), 2 Herbst (Laub, braun/grau, nasser Laubteppich,
+/// der mit der Zeit dichter wird). Wirkt sofort (Gelaende-Shader, Makrokarte .w).
+constexpr int SEASON_COUNT = 3;
+int season();
+const char *seasonName(int s);
+void setSeason(int s);
+/// MOD (Nutzer 11.12. 03:54 "Gras optional abschaltbar machen")
+bool grass();
+void setGrass(bool on);
+/// MOD (Nutzer 11.12. 03:54 "sachen wie 'weisses Licht' 'Abend' 'Morgenlicht' ... falls es noch keine derartigen Lichtvariationen im bisherigen
+/// 3D gameplay gibt - bitte solche erstellen"): Lichtstimmung an der Oberflaeche - 0 Karte (wie bisher), 1 Weisses Licht (neutral, Sonne hoch),
+/// 2 Abend (tiefe Sonne im Westen, warmes Orange, violette Schatten), 3 Morgen (tiefe Sonne im Osten, blasses Gold, kuehle Schatten).
+/// Wirkt sofort (modweather: Lichtfarben + Sonnenstand).
+constexpr int LIGHT_MOOD_COUNT = 4;
+int lightMood();
+const char *lightMoodName(int m);
+void setLightMood(int m);
 
 } // namespace modgfxquality

@@ -6,7 +6,7 @@
 namespace modcamo
 {
 struct Scheme { const char *name; int style; float scale; uint8_t pal[4][3]; uint8_t mid[3]; };
-constexpr int NUM_SCHEMES = 21;
+constexpr int NUM_SCHEMES = 22;
 const Scheme SCHEMES[NUM_SCHEMES] = {
 	{ "Woodland", 1, 1.00f, { { 92, 107, 64 }, { 102, 77, 51 }, { 30, 30, 26 }, { 153, 143, 102 } }, { 98, 97, 63 } },
 	{ "Desert tiger", 2, 1.00f, { { 189, 163, 117 }, { 133, 97, 61 }, { 77, 56, 38 }, { 217, 199, 158 } }, { 161, 134, 96 } },
@@ -29,10 +29,11 @@ const Scheme SCHEMES[NUM_SCHEMES] = {
 	{ "Teal camo", 1, 1.15f, { { 18, 150, 148 }, { 10, 12, 13 }, { 12, 84, 90 }, { 96, 196, 190 } }, { 29, 116, 115 } },
 	{ "Alien hex", 7, 1.00f, { { 26, 32, 34 }, { 62, 196, 186 }, { 18, 82, 84 }, { 6, 7, 8 } }, { 29, 71, 70 } },
 	{ "Teal digital", 0, 1.00f, { { 0, 132, 132 }, { 232, 238, 236 }, { 8, 10, 10 }, { 0, 86, 88 } }, { 62, 134, 134 } },
+	{ "Tiger stripes white", 2, 1.00f, { { 226, 228, 226 }, { 196, 198, 198 }, { 18, 18, 20 }, { 60, 62, 64 } }, { 171, 173, 172 } },
 };
 
 /// Tabellenzeile zu einer Spielerfarbe (0..16 Tarnmuster, 33.. Alien-Muster); -1 = kein Tarnmuster
-inline int schemeOf(int colour) { return (colour >= 0 && colour < 17) ? colour : ((colour >= 33 && colour < 37) ? colour - 16 : -1); }
+inline int schemeOf(int colour) { return (colour >= 0 && colour < 17) ? colour : ((colour >= 33 && colour < 38) ? colour - 16 : -1); }
 
 // Ton 0..3 des Musters am Punkt (x, y, z) - dasselbe Verfahren wie modCamoIndex im Shader (fuer die Farbfelder im Menue)
 inline float hash3(float x, float y, float z) { const float v = std::sin(x * 12.9898f + y * 78.233f + z * 37.719f) * 43758.5453f; return v - std::floor(v); }

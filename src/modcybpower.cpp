@@ -41,8 +41,9 @@ constexpr unsigned TICK_MS = 500;
 constexpr int CHARGE_RANGE = 300 * DIST_TILE;          // volle Ladung: 300 Kacheln Fussweg
 constexpr int LOW_CHARGE = CHARGE_RANGE / 4;           // darunter: Blitz
 constexpr int MIN_SPEED_PERCENT = 20;                  // leere Batterie: Mindesttempo
-constexpr int CHARGE_PER_TICK = CHARGE_RANGE / 16;     // Kasten/Umspannwerk: voll in 8 Sekunden
-constexpr int CHARGE_PER_TICK_INSIDE = CHARGE_RANGE / 24;   // im Transporter: voll in 12 Sekunden
+// (Nutzer 10.12. 22:26 "Recharge fuer Cyborgs dauert laenger"): Kasten/Umspannwerk voll in 22 s (vorher 8), im Transporter in 30 s (vorher 12)
+constexpr int CHARGE_PER_TICK = CHARGE_RANGE / 44;     // Kasten/Umspannwerk: voll in 22 Sekunden
+constexpr int CHARGE_PER_TICK_INSIDE = CHARGE_RANGE / 60;   // im Transporter: voll in 30 Sekunden
 constexpr int SUB_RADIUS = 3 * DIST_TILE;              // Laden am Umspannwerk
 constexpr int BOX_RADIUS = 2 * DIST_TILE;              // Laden am Stromkasten
 constexpr int BOX_SUPPLY = 6 * CHARGE_RANGE;           // ein Kasten: 6 volle Ladungen

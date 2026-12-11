@@ -114,6 +114,13 @@
 #include "modcrystals.h"   // MOD (10.12.)
 #include "modrubble.h"   // MOD (10.12.)
 #include "modtrailer.h"   // MOD (10.12.)
+#include "modfactorysc.h"   // MOD (11.12.)
+#include "modugmusic.h"   // MOD (11.12.)
+#include "modwatersplash.h"   // MOD (11.12.)
+#include "modtracer.h"   // MOD (11.12.)
+#include "modrocketfx.h"   // MOD (11.12.)
+#include "modreloadbars.h"   // MOD (11.12.)
+#include "modsensorblips.h"   // MOD (11.12.)
 #include "modceiling.h"   // MOD (10.12.)
 #include "modfxparticles.h"
 #include "modheathaze.h"
@@ -780,6 +787,8 @@ void interfaceShutDown()
 	modbigmap::shutdown();   // MOD (17.11.): strategische Karte
 	modglow::shutdown();     // MOD (22.11.): Puffer der leuchtenden Baender
 	modrosette::shutdown();  // MOD (17.11.)
+	modreloadbars::shutdown();  // MOD (11.12.): Waffenart-Symbole
+	modsensorblips::shutdown(); // MOD (11.12.): Sensor-Kontakte
 	modunitstats::shutdown(); // MOD (17.11. 22:42)
 	modoilui::shutdown();
 	modunitbar::shutdown();   // MOD (04.12.): Auswahl-Leiste     // MOD (20.11.): Oel-Fenster
@@ -824,6 +833,12 @@ void interfaceShutDown()
 	modcrystals::reset();    // MOD (10.12.): Kristalle + Klangfeld (sonst klingt die Hoehle im Menue weiter)
 	modrubble::reset();      // MOD (10.12.): Abbau-Brocken
 	modtrailer::reset();     // MOD (10.12.): Anhaenger
+	modfactorysc::reset();   // MOD (11.12.): SupCom-Fabrik
+	modugmusic::reset();     // MOD (11.12.): Untergrund-Soundtrack
+	modwatersplash::reset(); // MOD (11.12.): Wasser-Einschlaege
+	modtracer::reset();      // MOD (11.12.): Abpraller
+	modrocketfx::reset();    // MOD (11.12.): Raketen-Rauchspur
+	modsensorblips::reset(); // MOD (11.12.): Sensor-Kontakte
 	modceiling::reset();     // MOD (10.12.): Felsdecke
 	modai::reset();          // MOD
 	modpointdef::reset();    // MOD: Punktverteidigung

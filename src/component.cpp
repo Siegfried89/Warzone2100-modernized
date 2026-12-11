@@ -1449,12 +1449,12 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 
 	// MOD (Wunsch 17.11. 18:48): taktische Symbole eingeschaltet und weit genug herausgezoomt - statt des Modells zeichnet modtactical
 	// das Symbol ueber das Bild
-	if (!bButton && modtactical::active())
+	if (!bButton && modtactical::active() && !pie_ModelFxIsBuildGhost())
 	{
 		return true;
 	}
 	// MOD (Wunsch 17.11. 18:02): weit herausgezoomt erscheinen alle Einheiten als Sprite (Detailstufe wie in Rome Total War)
-	if (!bButton && !(pieFlag & pie_TRANSLUCENT) && modimpostor::draw(psDroid, modifiedModelMatrix, viewMatrix, static_cast<int>(colour), brightness))
+	if (!bButton && !(pieFlag & pie_TRANSLUCENT) && !pie_ModelFxIsBuildGhost() && modimpostor::draw(psDroid, modifiedModelMatrix, viewMatrix, static_cast<int>(colour), brightness))
 	{
 		return true;
 	}

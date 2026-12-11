@@ -156,7 +156,9 @@ const char *colourName(int c)
 		N_("Green"), N_("Orange"), N_("Grey"), N_("Black"), N_("Red"), N_("Blue"), N_("Cyan"), N_("Yellow"), N_("Purple"), N_("White"),
 		N_("Bright blue"), N_("Neon green"), N_("Infrared"), N_("Ultraviolet"), N_("Brown"),
 		// (06.12.) Alien-Muster 33..36
-		N_("Alien splinter"), N_("Teal camo"), N_("Alien hex"), N_("Teal digital") };
+		N_("Alien splinter"), N_("Teal camo"), N_("Alien hex"), N_("Teal digital"),
+		// (11.12.) Tigerstreifen weiss/schwarz 37
+		N_("Tiger stripes white") };
 	return (c >= 0 && c < MOD_NUM_PLAYER_COLOURS) ? gettext(names[c]) : "";
 }
 

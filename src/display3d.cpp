@@ -77,6 +77,13 @@
 #include "modgrass.h"
 #include "modcrystals.h"
 #include "modrrstyle.h"
+#include "modfactorysc.h"   // MOD (11.12.): SupCom-Fabrik
+#include "modugmusic.h"   // MOD (11.12.)
+#include "modwatersplash.h"   // MOD (11.12.)
+#include "modtracer.h"   // MOD (11.12.)
+#include "modrocketfx.h"   // MOD (11.12.)
+#include "modreloadbars.h"   // MOD (11.12.)
+#include "modsensorblips.h"   // MOD (11.12.)
 #include "modrubble.h"
 #include "modceiling.h"
 #include "moddebugmenu.h"
@@ -553,9 +560,16 @@ public:
 				{
 					queueDroidPowerBarsRects(psDroid, psDroid->selected, batchedMultiRectRenderer, 0);
 
-					for (unsigned i = 0; i < psDroid->numWeaps; i++)
+					if (modreloadbars::handles(psDroid))   // MOD (11.12.): viele Waffen - je Waffenart ein Balken bzw. an der Waffe
 					{
-						queueWeaponReloadBarRects((BASE_OBJECT *)psDroid, &psDroid->asWeaps[i], i, batchedMultiRectRenderer, 1);
+						modreloadbars::note(psDroid);
+					}
+					else
+					{
+						for (unsigned i = 0; i < psDroid->numWeaps; i++)
+						{
+							queueWeaponReloadBarRects((BASE_OBJECT *)psDroid, &psDroid->asWeaps[i], i, batchedMultiRectRenderer, 1);
+						}
 					}
 
 					droidsToDraw.push_back(psDroid);
@@ -1652,7 +1666,11 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayCraters(viewMatrix);          // MOD (04.12.): Mars-Krater als Bodenbild (modcraterdecal) und Schuetzenloecher
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
 	modguard::run("modcrystals", [&] { modcrystals::draw(viewMatrix); });   // MOD (10.12.): Kristallhoehlen im Untergrund
+	modguard::run("modugmusic", [&] { modugmusic::tick(); });   // MOD (11.12.): Untergrund-Soundtrack
 	modguard::run("modrubble", [&] { modrubble::draw(viewMatrix); });   // MOD (10.12.): Abbau-Brocken
+	modguard::run("modwatersplash", [&] { modwatersplash::draw(viewMatrix); });   // MOD (11.12.): Einschlaege im Wasser
+	modguard::run("modtracer", [&] { modtracer::draw(viewMatrix); });   // MOD (11.12.): Leuchtspuren und Abpraller
+	modguard::run("modrocketfx", [&] { modrocketfx::draw(viewMatrix); });   // MOD (11.12.): Raketen-Rauchspur und Duesenstrahl
 	modguard::run("modceiling", [&] { modceiling::draw(viewMatrix); });   // MOD (10.12.): Felsdecke im Untergrund (nur von unten)
 	modguard::run("modrrglow", [&] { modrrstyle::drawGlows(viewMatrix); });   // MOD (10.12.): farbige Lichtlachen unter den Rock-Raiders-Gebaeuden
 	modguard::run("modbridge", [&] { modbridge::drawMapBridges(viewMatrix); });   // MOD (06.12.): Bruecken auf den Daemmen der Zufallskarten
@@ -2111,13 +2129,15 @@ static void emitProjectileLights(LightingData &lightData)
 		{
 			continue;
 		}
-		const Spacetime st = interpolateObjectSpacetime(psObj, graphicsTime);
+		const Spacetime st = modrocketfx::displaySpacetime(psObj, interpolateObjectSpacetime(psObj, graphicsTime));   // MOD (11.12.): Raketenbahn
 		// A light is positioned by game coordinates, where the height is the middle component
 		const Vector3i position(st.pos.x, st.pos.z, st.pos.y);
 		pushProjectileLight(lightData, position, *projectileLight);
 		recordProjectileLight(psObj->id, position, weaponIndex);
 	}
 	emitProjectileFades(lightData);
+	modguard::run("modtracerlights", [&] { modtracer::emitLights(lightData, 36); });   // MOD (11.12.): Leuchtspuren erhellen die Umgebung
+	modguard::run("modrocketlights", [&] { modrocketfx::emitLights(lightData, 16); });   // MOD (11.12.): Raketen-Duesen
 }
 
 /// MOD (Wunsch 30.11. 23:41 "echtes Punktlicht um Einheiten im Untergrund", wie in MF): im Untergrund ist der Boden dunkel
@@ -2170,6 +2190,30 @@ static void emitUndergroundLights(LightingData &lightData)
 			}
 		}
 	}
+	// MOD (11.12.): Lava leuchtet orange in die Hoehle (Waende, Decke, Einheiten) - je 3 x 3 Felder ein Licht, nur um die Blickmitte
+	{
+		const int cx = map_coord(playerPos.p.x), cy = map_coord(playerPos.p.z);
+		const int R = 18, kStep = std::max(2, 3 * (128 / TILE_UNITS));
+		int n = 0;
+		for (int ty = cy - R - ((cy - R) % kStep + kStep) % kStep; ty <= cy + R && n < 14; ty += kStep)
+		{
+			for (int tx = cx - R - ((cx - R) % kStep + kStep) % kStep; tx <= cx + R && n < 14; tx += kStep)
+			{
+				int lava = 0;
+				for (int dy = 0; dy < kStep; ++dy) { for (int dx = 0; dx < kStep; ++dx) { lava += modlayermap::isLavaTile(tx + dx, ty + dy) ? 1 : 0; } }
+				if (lava * 3 < kStep * kStep) { continue; }
+				LIGHT l;
+				const int wx = world_coord(tx) + kStep * TILE_UNITS / 2, wy = world_coord(ty) + kStep * TILE_UNITS / 2;
+				l.position = Vector3i(wx, map_Height(gameWorld.map, wx, wy) + 40, wy);
+				l.range = DIST_TILE * 5;
+				const float fl = 0.85f + 0.15f * std::sin(static_cast<float>(graphicsTime) * 0.0021f + static_cast<float>(tx * 7 + ty * 13));
+				l.colour = pal_RGBA(static_cast<uint8_t>(230 * fl), static_cast<uint8_t>(92 * fl), 22, 255);
+				l.intensity = 1.6f;
+				lightData.lights.push_back(l);
+				++n;
+			}
+		}
+	}
 }
 
 /// Draw a projectile to the screen
@@ -2192,7 +2236,7 @@ void	renderProjectile(PROJECTILE *psCurr, const glm::mat4 &viewMatrix, const glm
 		return;
 	}
 
-	st = interpolateObjectSpacetime(psCurr, graphicsTime);
+	st = modrocketfx::displaySpacetime(psCurr, interpolateObjectSpacetime(psCurr, graphicsTime));   // MOD (11.12.): Steilfeuer-Raketenbahn
 
 	//the weapon stats holds the reference to which graphic to use
 	/*Need to draw the graphic depending on what the projectile is doing - hitting target,
@@ -3897,6 +3941,14 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 		{
 			pie_Draw3DShape(strImd, 0, colour, buildingBrightness, pie_HEIGHT_SCALED | pie_SHADOW, static_cast<int>(structHeightScale(psStructure) * pie_RAISE_SCALE), modelMatrix, viewMatrix);
 		}
+		// MOD (11.12.): SupCom-Fabrik - die Halle steht auf der Plattform; beim Bau der Fabrik waechst die Plattform mit, beim Bau eines
+		// Moduls steht sie schon ganz
+		if (modfactorysc::active(psStructure, strImd) || (psStructure->prebuiltImd != nullptr && modfactorysc::active(psStructure, psStructure->prebuiltImd->displayModel())))
+		{
+			const bool module = psStructure->prebuiltImd != nullptr;
+			modfactorysc::drawRamp(psStructure, colour, buildingBrightness, module ? pie_SHADOW : (pie_HEIGHT_SCALED | pie_SHADOW),
+			                       module ? 0 : static_cast<int>(structHeightScale(psStructure) * pie_RAISE_SCALE), modelMatrix, viewMatrix);
+		}
 		modDrawSiteCrane(psStructure, colour, buildingBrightness, viewMatrix);   // MOD (16.11. Punkt 4): Baustellen-Kran
 		setScreenDispWithPerspective(&psStructure->sDisplay, perspectiveViewMatrix * modelMatrix);
 		return;
@@ -3923,6 +3975,7 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 	// MOD (19.11.): hat die zweite Ebene eine eigene Animation (Skelett-Weg in drawShape, z. B. das schwenkende Solarpaneel), zeichnet
 	// drawShape mit der ersten Ebene bereits ALLE Ebenen - die folgenden Ebenen hier nicht noch einmal zeichnen (nur Anbauten/Tuerme)
 	bool allLevelsDrawn = false;
+	const iIMDShape *modFacImd = strImd;   // MOD (11.12.): SupCom-Fabrik (Anzeige-Modell vor dem Ebenen-Durchlauf)
 	while (strImd)
 	{
 		float stretch = 0.f;
@@ -3948,6 +4001,14 @@ void renderStructure(STRUCTURE *psStructure, const glm::mat4 &viewMatrix, const 
 			renderStructureTurrets(psStructure, strImd, buildingBrightness, pieFlag, pieFlagData, ecmFlag, modelMatrix, viewMatrix);
 		}
 		strImd = strImd->next.get();
+	}
+	if (modRRImd == nullptr && modFortConnImd == nullptr && modfactorysc::active(psStructure, modFacImd))   // MOD (11.12.): SupCom-Fabrik
+	{
+		modfactorysc::drawRamp(psStructure, colour, buildingBrightness, pieFlag, pieFlagData, modelMatrix, viewMatrix);
+		if (!psStructure->isBlueprint())
+		{
+			modfactorysc::drawExtras(psStructure, modFacImd, colour, buildingBrightness, modelMatrix, viewMatrix);
+		}
 	}
 	modDrawStationBarrels(psStructure, colour, buildingBrightness, viewMatrix);   // MOD: Oelfaesser an der Tankstelle
 	modDrawOilBarrels(psStructure, colour, buildingBrightness, viewMatrix);   // MOD (29.11.): Faesser vor dem Oelturm / im Fass-Haufen
@@ -6881,12 +6942,14 @@ void display3d_recordSceneOverlays(const gfx_api::RenderPassContext&)
 	modguard::run("modairlift", [&] { modairlift::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD: SupCom-Faehrpfeile
 	modguard::run("modwasdfire", [&] { modwasdfire::drawBar(); });   // MOD (03.12., Punkt 24): Waffenleiste mit Ladebalken im WASD-Modus
 	modguard::run("modtunnel", [&] { modtunnel::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); }); // MOD (22.11.): eigene Tunnel / Grabungen
+	modguard::run("modsensorblips", [&] { modsensorblips::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (11.12.): Sensor-Kontakte
 	modguard::run("modtactical", [&] { modtactical::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (17.11. 18:48): taktische Symbole statt Modelle
 	modguard::run("modfxparticles", [&] { modfxparticles::drawWorld(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });
 	modguard::run("modheathaze", [&] { modheathaze::project(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (06.12.): Hitzeflimmern   // MOD (06.12.): Glimmen/Funken
 	modguard::run("modmines", [&] { modmines::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (17.11. 18:48): Shift = gelbe Minen-Zeichen
 	modguard::run("modgroundfire", [&] { modgroundfire::drawOverlay(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });  // MOD (27.11. 22:05): rote Fadenkreuze "Boden beschiessen"
 	drawDroidAndStructureSelections();
+	modguard::run("modreloadbars", [&] { modreloadbars::drawAll(pie_GetInGame3DFrameContext().perspectiveViewMatrix); });   // MOD (11.12.): Ladebalken je Waffenart
 	modguard::run("modbigmap", [&] { modbigmap::draw(); });   // MOD (17.11. 18:48): strategische Karte (ganzer Bildschirm oder linke Haelfte)
 
 	pie_SetFogStatus(false);

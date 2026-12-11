@@ -575,7 +575,7 @@ void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float tim
 			const glm::vec3 c = glm::normalize(dirs[k]) * (radius * 0.80f);
 			if (spaceTex(spaceSmall[k], files[k], spaceSphere))
 			{
-				spaceDraw(spaceSmall[k], vp * glm::translate(c) * glm::rotate(timeSec * 0.01f, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(radius * 0.80f * sizes[k])), glm::vec4(1.f));
+				spaceDraw(spaceSmall[k], vp * glm::translate(c) * glm::rotate(timeSec * 0.05f, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(radius * 0.80f * sizes[k])), glm::vec4(1.f));   // (11.12.) sichtbar drehend
 				spaceAtmosphere(vp, c, radius * 0.80f * sizes[k], kAtmo[k]);
 			}
 		}
@@ -603,7 +603,9 @@ void pie_DrawSpaceBodies(int planet, unsigned smallMask, float radius, float tim
 	static const float tilts[6] = { 22.f, 8.f, 8.f, 70.f, 25.f, 6.f };   // Mars/Mond: Felskugeln, etwas kleiner (siehe pr)
 	const float tiltDeg = tilts[planet];
 	const glm::mat4 tilt = glm::rotate(glm::radians(tiltDeg), glm::normalize(glm::vec3(1.f, 0.f, 0.4f)));
-	const float spin = timeSec * 6.2831853f / ((planet == 1) ? 600.f : 900.f);   // eine Umdrehung in 10 bzw. 15 Minuten
+	// (Nutzer 11.12. 03:54 "warum drehen sich die jetzigen Planeten noch nicht? oder zu langsam?"): vorher 10/15 Minuten je Umdrehung (nicht
+	// zu sehen) - jetzt sichtbar, aber ruhig: Jupiter 2,5 Minuten, die anderen 3,5 Minuten
+	const float spin = timeSec * 6.2831853f / ((planet == 1) ? 150.f : 210.f);
 	const bool rings = (planet == 0);
 	const float ringIn = 1.24f;   // Ring 1,24 .. 2,25 Planetenradien
 	glm::mat4 ringNear(1.f), ringFar(1.f);

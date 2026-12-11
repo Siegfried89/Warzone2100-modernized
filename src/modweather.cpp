@@ -19,6 +19,8 @@
 #include "display3d.h"
 #include "map.h"
 #include "modlayer.h"
+#include "modgfxquality.h"
+#include "lighting.h"
 
 #include <algorithm>
 #include <cmath>
@@ -205,6 +207,27 @@ void applySky(const Def &d, bool wantStorm)
 	modSwapSkyBox(target, wantStorm ? d.skyWind : 0.f);
 }
 
+// (11.12.) Sonnenstand der Lichtstimmung: beim Wechsel die Sonne der Karte merken und tiefer/gedreht setzen; zurueck auf "Karte" stellt
+// sie wieder her. setTheSun rechnet die Kachel-Beleuchtung neu - nur beim Wechsel.
+int s_sunMood = 0;
+Vector3f s_mapSun(0.f, 0.f, 0.f);
+void applySunMood(int mood)
+{
+	if (mood == s_sunMood) { return; }
+	if (s_sunMood == 0) { s_mapSun = getTheSun(); }
+	s_sunMood = mood;
+	if (mood == 0) { setTheSun(s_mapSun); return; }
+	const glm::vec2 hor(s_mapSun.x, s_mapSun.z);
+	const float hl = glm::length(hor);
+	glm::vec2 dir = hl > 1.f ? hor / hl : glm::vec2(-0.707f, -0.707f);
+	const float elev = mood == 1 ? 58.f : (mood == 2 ? 15.f : 19.f);       // Grad ueber dem Horizont
+	const float turn = mood == 1 ? 0.f : (mood == 2 ? 75.f : -105.f);       // Abend und Morgen von verschiedenen Seiten
+	const float tr = glm::radians(turn), er = glm::radians(elev);
+	dir = glm::vec2(dir.x * std::cos(tr) - dir.y * std::sin(tr), dir.x * std::sin(tr) + dir.y * std::cos(tr));
+	const float ySign = s_mapSun.y < 0.f ? -1.f : 1.f;
+	setTheSun(Vector3f(dir.x * std::cos(er), ySign * std::sin(er), dir.y * std::cos(er)));
+}
+
 void applyLighting(float level, float flash)
 {
 	// (10.12.) Untergrund: kein Tag/Nacht und kein Wetter - feste, leicht warme Hoehlenbeleuchtung fuer Modelle und Boden (vorher hingen
@@ -246,6 +269,19 @@ void applyLighting(float level, float flash)
 				tDif[i] = lerp(DAY_DIF[i], NIGHT_DIF[i], nk) / (nd * md);
 			}
 		}
+	}
+	// (Nutzer 11.12. 03:54 "weisses Licht / Abend / Morgenlicht"): Lichtstimmung - Farbe von Grund- und Sonnenlicht (nachts schwaecher)
+	{
+		const int mood = modgfxquality::lightMood();
+		static const float MOOD_AMB[modgfxquality::LIGHT_MOOD_COUNT][3] = {{1.f, 1.f, 1.f}, {1.00f, 1.01f, 1.04f}, {0.80f, 0.70f, 0.92f}, {0.84f, 0.88f, 1.02f}};
+		static const float MOOD_DIF[modgfxquality::LIGHT_MOOD_COUNT][3] = {{1.f, 1.f, 1.f}, {1.08f, 1.08f, 1.08f}, {1.30f, 0.84f, 0.52f}, {1.16f, 1.00f, 0.78f}};
+		const float mk = 1.f - 0.7f * nk;
+		for (int i = 0; i < 3; i++)
+		{
+			amb[i] *= lerp(1.f, MOOD_AMB[mood][i], mk);
+			dif[i] *= lerp(1.f, MOOD_DIF[mood][i], mk);
+		}
+		applySunMood(mood);
 	}
 	pie_SetTerrainLightingScale(glm::vec3(tAmb[0], tAmb[1], tAmb[2]), glm::vec3(tDif[0], tDif[1], tDif[2]));
 	if (flash > 0.f)
@@ -331,6 +367,7 @@ void deactivate()
 
 void reset()
 {
+	s_sunMood = 0;   // (11.12.) neue Karte setzt ihre eigene Sonne; die Stimmung wird beim naechsten Bild wieder angewandt
 	s_debugShift = 0;
 	s_init = false;
 	s_mode = M_CLEAR;

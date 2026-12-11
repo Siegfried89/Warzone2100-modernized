@@ -2,6 +2,9 @@
 // MOD (07.12.): Wassersorte - siehe modwater.h
 #include "modwater.h"
 
+#include "modlayer.h"
+#include "modlayermap.h"
+
 #include "lib/framework/frame.h"
 #include "game_world.h"
 #include "map.h"
@@ -17,12 +20,13 @@ int s_forced = -1;
 
 int style()
 {
+	if (modlayermap::worldsExist() && modlayer::current() == modlayer::UNDERGROUND) { return UNDERGROUND_LAKE; }   // (11.12.)
 	if (s_forced >= 0) { return s_forced; }
 	static int env = -2;
 	if (env == -2)
 	{
 		const char *e = std::getenv("WZ_WATER_STYLE");
-		env = (e != nullptr && *e >= '0' && *e <= '9') ? std::atoi(e) % STYLE_COUNT : -1;
+		env = (e != nullptr && *e >= '0' && *e <= '9') ? std::atoi(e) % UNDERGROUND_LAKE : -1;
 	}
 	if (env >= 0) { return env; }
 	// je Karte fest: kleine Pruefsumme aus Groesse und einigen Hoehen, damit dieselbe Karte immer dasselbe Wasser hat

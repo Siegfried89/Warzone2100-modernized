@@ -523,7 +523,15 @@
         "_name": "Collapse Protocol: eigene Klaenge (Ladekabel: Traktorstrahl, Anklappen, Auswerfen)",
         "data": [
             { "fileName": "modcable_beam.ogg", "loop": false, "range": 1600, "volume": 85 },
-            { "fileName": "modcable_clamp.ogg", "loop": false, "range": 1600, "volume": 95 },
+            { "fileName": "modcable_servo.ogg", "loop": false, "range": 1600, "volume": 80 },
+            { "fileName": "modsplash_medium.ogg", "loop": false, "range": 2200, "volume": 95 },
+            { "fileName": "modsplash_heavy.ogg", "loop": false, "range": 3000, "volume": 100 },
+            { "fileName": "modricochet1.ogg", "loop": false, "range": 2400, "volume": 100 },
+            { "fileName": "modricochet2.ogg", "loop": false, "range": 2400, "volume": 100 },
+            { "fileName": "modricochet3.ogg", "loop": false, "range": 2400, "volume": 100 },
+            { "fileName": "modarty_elevate.ogg", "loop": false, "range": 1800, "volume": 95 },
+            { "fileName": "modsensor_pip.ogg", "loop": false, "range": 1600, "volume": 70 },
+            { "fileName": "modcable_clamp.ogg", "loop": false, "range": 1600, "volume": 100 },
             { "fileName": "modcable_release.ogg", "loop": false, "range": 1600, "volume": 80 },
             { "fileName": "modmining_laser_red.ogg", "loop": false, "range": 1700, "volume": 90 },
             { "fileName": "modmining_laser_green.ogg", "loop": false, "range": 1800, "volume": 95 }

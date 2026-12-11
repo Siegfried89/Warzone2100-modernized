@@ -2,6 +2,7 @@
 // MOD: Artillerie-Modus (siehe modarty.h)
 
 #include "modarty.h"
+#include "modrocketfx.h"
 
 #include "lib/framework/frame.h"
 #include "lib/framework/fixedpoint.h"
@@ -106,6 +107,7 @@ void apply(DROID *psDroid, bool on)
 {
 	if (!groundVehicle(psDroid)) { return; }
 	ensureTables();
+	bool raised = false;
 	for (unsigned i = 0; i < psDroid->numWeaps && i < MAX_WEAPONS; ++i)
 	{
 		WEAPON &w = psDroid->asWeaps[i];
@@ -113,12 +115,14 @@ void apply(DROID *psDroid, bool on)
 		if (on && s_toArty[w.nStat] >= 0)
 		{
 			w.nStat = static_cast<uint32_t>(s_toArty[w.nStat]);
+			raised = true;
 		}
 		else if (!on && s_toBase[w.nStat] >= 0)
 		{
 			w.nStat = static_cast<uint32_t>(s_toBase[w.nStat]);
 		}
 	}
+	if (raised) { modrocketfx::onElevate(psDroid); }   // MOD (11.12.): Elektromotoren beim Hochrichten (nur Klang)
 }
 
 void refresh(DROID *psDroid)

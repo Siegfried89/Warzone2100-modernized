@@ -71,7 +71,9 @@ struct Fx
 	float prate = 1.f;                                  ///< Partikel-Dichte (0.5 wenig, 1 normal, 2 viel)
 	bool crystal = false;                               ///< (06.12.) Kristall: facettiertes, funkelndes Glas im Farbton "color"
 	bool clear = false;                                 ///< (06.12.) Klarglas: halb durchsichtig, Teil bleibt erkennbar, Glanzkanten im Farbton
-	bool any() const { return glow > 0.001f || glass > 0.001f || particles > 0 || crystal || clear; }
+	/// (Nutzer 11.12. 03:54 Star-Trek-Scan): gruene Scan-Linie laeuft schraeg ueber das Teil; 0 aus, sonst Durchlaeufe je 3 s (0,5 / 1 / 2)
+	float scan = 0.f;
+	bool any() const { return glow > 0.001f || glass > 0.001f || particles > 0 || crystal || clear || scan > 0.001f; }
 };
 
 struct Part

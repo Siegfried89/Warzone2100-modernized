@@ -43,9 +43,12 @@ constexpr float BACK_OFF = 5.f;       // Buchse: hinter der Koerpermitte
 constexpr float BEHIND = 16.f;        // Kabelende liegt so weit hinter dem Cyborg am Boden
 constexpr float BOX_OUT = 9.f;        // Kabelausgang am Kasten: Abstand zur Mitte (Seite zum Cyborg)
 constexpr float GRAVITY = 420.f;      // Welteinheiten / s^2 (etwa doppelte Erdbeschleunigung - wirkt im Massstab richtig)
-constexpr float LIFT_S = 0.38f;       // das Ende hebt sich und fliegt an den Ruecken
-constexpr float INSERT_S = 0.09f;     // Anklappen
-constexpr float CLICK_S = 0.3f;       // Einrasten: Rueckfedern
+// (Nutzer 10.12. 22:26 "animation etwas traeger und schwerfaelliger/massiger ... Traktorstrahl (vom supreme commander starlifter) mit dem
+// sich das Rohr an den Ruecken saugt"): das Ende wird langsam vom Strahl angehoben und herangesaugt, schweres Anklappen und Einrasten
+constexpr float LIFT_S = 1.55f;       // das Ende hebt sich und wird an den Ruecken gesaugt
+constexpr float INSERT_S = 0.42f;     // Anklappen (Servo)
+constexpr float CLICK_S = 0.75f;      // Einrasten: schweres Rueckfedern
+constexpr float FLASH_S = 0.32f;      // Entladungsblitz beim Anschliessen
 constexpr float DROP_S = 0.55f;       // abgesprungen: faellt und bleibt kurz liegen, dann zieht der Kasten ihn ein
 constexpr float REEL_SPEED = 260.f;   // Einziehen: Welteinheiten / s
 constexpr int MAX_NODES = 220;
@@ -79,6 +82,8 @@ struct CybLink
 	glm::vec3 liftFrom {0.f}, liftDir {1.f, 0.f, 0.f};
 	bool led = false;              // eingerastet: Leuchtring pulsiert
 	float beam = 0.f;              // Staerke des Haltestrahls beim Anheben 0..1
+	float flash = 0.f;             // Entladungsblitz beim Einrasten (Sekunden seit dem Kontakt, < 0 = keiner)
+	bool flashOn = false;
 	float reel = 0.f;              // eingezogene Weglaenge
 };
 
@@ -96,7 +101,7 @@ unsigned s_frame = 1;
 unsigned s_lastGraphicsTime = 0;
 unsigned s_modelGen = 0;
 const iIMDShape *s_seg = nullptr, *s_plug = nullptr, *s_glow = nullptr;
-int s_sndBeam = -2, s_sndClamp = -2, s_sndRelease = -2;
+int s_sndBeam = -2, s_sndClamp = -2, s_sndRelease = -2, s_sndServo = -2;
 
 /// eigene Klaenge (data/base/audio/mod, audio.wrf): Traktorstrahl, Anklappen mit Funken, Auswerfen
 void play(int &id, const char *file, const glm::vec3 &w)
@@ -308,6 +313,7 @@ void stepCyb(CybLink &c, float dt)
 		if (attached) { play(s_sndRelease, "modcable_release.ogg", c.tail + c.dir * PLUG_LEN); }
 	}
 	c.t += dt;
+	if (c.flashOn) { c.flash += dt; if (c.flash > FLASH_S) { c.flashOn = false; } }
 	glm::vec3 socket(0.f), sdir(1.f, 0.f, 0.f);
 	if (d != nullptr) { socketOf(d, socket, sdir); }
 	const glm::vec3 attachTail = socket - sdir * (PLUG_LEN - PLUG_DEPTH);
@@ -339,14 +345,18 @@ void stepCyb(CybLink &c, float dt)
 	{
 		// nur das Ende hebt sich, schwenkt herum und fliegt an den Ruecken (vom Haltestrahl gezogen)
 		const float k = std::clamp(c.t / LIFT_S, 0.f, 1.f);
-		const float e = smooth01(k);
-		const glm::vec3 c1 = c.liftFrom + glm::vec3(0.f, 0.f, 13.f) + c.liftDir * 3.f;
-		const glm::vec3 c2 = approach - sdir * 9.f + glm::vec3(0.f, 0.f, 4.f);
+		// schwer: erst zaeh vom Boden losreissen (langsamer Anlauf), dann gleichmaessig gesaugt, kurz vor dem Ruecken abgebremst
+		const float e = smooth01(smooth01(k));
+		const glm::vec3 c1 = c.liftFrom + glm::vec3(0.f, 0.f, 16.f) + c.liftDir * 3.f;
+		const glm::vec3 c2 = approach - sdir * 11.f + glm::vec3(0.f, 0.f, 6.f);
 		c.tail = bezier(c.liftFrom, c1, c2, approach, e);
-		const float turn = smooth01(k * 1.25f);
-		c.dir = glm::normalize(c.liftDir * (1.f - turn) + sdir * turn + glm::vec3(0.f, 0.f, 0.6f * std::sin(k * static_cast<float>(M_PI))));
-		c.beam = 0.8f * smooth01(k / 0.25f);
-		if (k >= 1.f) { c.st = St::Insert; c.t = 0.f; }
+		// das schwere Ende pendelt im Strahl leicht nach
+		const float sway = std::sin(k * 3.f * static_cast<float>(M_PI)) * (1.f - k) * 1.6f;
+		c.tail += glm::vec3(-sdir.y, sdir.x, 0.f) * sway + glm::vec3(0.f, 0.f, -std::sin(k * static_cast<float>(M_PI)) * 1.2f);
+		const float turn = smooth01(k * 1.15f);
+		c.dir = glm::normalize(c.liftDir * (1.f - turn) + sdir * turn + glm::vec3(0.f, 0.f, 0.5f * std::sin(k * static_cast<float>(M_PI))));
+		c.beam = smooth01(k / 0.18f);
+		if (k >= 1.f) { c.st = St::Insert; c.t = 0.f; play(s_sndServo, "modcable_servo.ogg", c.tail); }
 		break;
 	}
 	case St::Insert:
@@ -354,7 +364,7 @@ void stepCyb(CybLink &c, float dt)
 		const float k = std::clamp(c.t / INSERT_S, 0.f, 1.f);
 		c.tail = approach + (attachTail - approach) * (k * k * k);
 		c.dir = glm::normalize(c.dir + (sdir - c.dir) * std::min(1.f, 0.5f + k));
-		c.beam = 0.8f;
+		c.beam = 1.f;
 		if (k >= 1.f)
 		{
 			c.st = St::Click;
@@ -362,18 +372,20 @@ void stepCyb(CybLink &c, float dt)
 			c.led = true;
 			c.dir = sdir;
 			// Kontakt: kurzes Funken und der Klang des Anklappens
-			modarmorhit::sparks(Vector3i(static_cast<int>(socket.x), static_cast<int>(socket.z), static_cast<int>(socket.y)), 10, 140.f);
+			modarmorhit::sparks(Vector3i(static_cast<int>(socket.x), static_cast<int>(socket.z), static_cast<int>(socket.y)), 26, 190.f);
 			play(s_sndClamp, "modcable_clamp.ogg", socket);
+			c.flash = 0.f;   // Entladungsblitz
+			c.flashOn = true;
 		}
 		break;
 	}
 	case St::Click:
 	{
 		// eingerastet: ein Stueck zu tief, dann gedaempft zurueckfedern; der Strahl erlischt
-		const float off = 0.9f * std::exp(-c.t / 0.06f) * std::cos(c.t * 2.f * static_cast<float>(M_PI) / 0.1f);
+		const float off = 1.7f * std::exp(-c.t / 0.17f) * std::cos(c.t * 2.f * static_cast<float>(M_PI) / 0.3f);
 		c.dir = sdir;
 		c.tail = attachTail + sdir * off;
-		c.beam = std::max(0.f, 0.8f - c.t / 0.15f);
+		c.beam = std::max(0.f, 1.f - c.t / 0.4f);
 		if (c.t >= CLICK_S) { c.st = St::Connected; c.t = 0.f; c.beam = 0.f; }
 		break;
 	}
@@ -411,6 +423,31 @@ void stepCyb(CybLink &c, float dt)
 	}
 }
 
+void drawCyb(const CybLink &c, const glm::mat4 &viewMatrix);
+void drawFlash(const CybLink &c, const glm::mat4 &viewMatrix)
+{
+	// (Nutzer 10.12. 22:26 "blitzen soll es auch beim anschliessen"): heller blauweisser Blitz an der Buchse und zuckende Entladungsboegen
+	if (!c.flashOn || s_glow == nullptr) { return; }
+	const DROID *d = IdToDroid(gameWorld.objects, c.droid, c.player);
+	if (d == nullptr) { return; }
+	glm::vec3 socket(0.f), sdir(0.f);
+	socketOf(d, socket, sdir);
+	const float k = 1.f - std::clamp(c.flash / FLASH_S, 0.f, 1.f);
+	const float fl = 0.7f + 0.3f * std::sin(static_cast<float>(graphicsTime) * 0.09f);
+	const glm::mat4 m = alongAxis(socket - sdir * 1.f, sdir, 1.f + 2.6f * (1.f - k));
+	pie_Draw3DShape(s_glow, 0, 0, pal_RGBA(200, 235, 255, 255), pie_ADDITIVE, static_cast<int>(255.f * k * fl), m, viewMatrix);
+	const glm::vec3 S = toDisplay(socket);
+	for (int i = 0; i < 4; ++i)
+	{
+		const uint32_t seed = c.droid * 131u + static_cast<uint32_t>(i) * 977u + graphicsTime / 45u;
+		auto rnd = [&](uint32_t s2) { return static_cast<float>((seed * 2654435761u + s2 * 40503u) % 1000u) / 1000.f - 0.5f; };
+		const glm::vec3 to = S + glm::vec3(rnd(1) * 22.f, rnd(2) * 16.f + 4.f, rnd(3) * 22.f) * (0.5f + 0.5f * k);
+		const glm::vec3 mid = (S + to) * 0.5f + glm::vec3(rnd(4) * 6.f, rnd(5) * 6.f, rnd(6) * 6.f);
+		modbeam::drawBuildLaser(S, mid, k, seed, viewMatrix);
+		modbeam::drawBuildLaser(mid, to, k * 0.8f, seed + 1u, viewMatrix);
+	}
+}
+
 void drawCyb(const CybLink &c, const glm::mat4 &viewMatrix)
 {
 	if (c.layer != modlayer::current().index()) { return; }
@@ -436,7 +473,8 @@ void drawCyb(const CybLink &c, const glm::mat4 &viewMatrix)
 		if (d != nullptr)
 		{
 			socketOf(d, socket, sdir);
-			modbeam::drawTractor(toDisplay(socket), toDisplay(face), 2.2f, c.beam, c.droid * 7919u, viewMatrix);
+			modbeam::drawTractor(toDisplay(socket), toDisplay(face), 3.4f, c.beam, c.droid * 7919u, viewMatrix);
+			modbeam::drawTractorParticles(toDisplay(socket), toDisplay(face), 3.4f, c.beam, c.droid * 7919u, viewMatrix);
 		}
 	}
 }
@@ -526,7 +564,7 @@ void draw(const glm::mat4 &viewMatrix)
 			it = s_cyb.erase(it);
 			continue;
 		}
-		if (models) { drawCyb(c, viewMatrix); }
+		if (models) { drawCyb(c, viewMatrix); drawFlash(c, viewMatrix); }
 		++it;
 	}
 	s_frame++;

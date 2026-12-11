@@ -60,6 +60,8 @@ void pie_Draw3DButton(const iIMDShape *shape, PIELIGHT teamcolour, const glm::ma
 /// MOD (06.12., Hull-Forge-Effekte): folgende Modelle mit innerem Leuchten (glowAlpha 0..255 in glowColour) und/oder Durchsicht
 /// (glassAlpha 255 = undurchsichtig) zeichnen, bis pie_ClearModelFx
 void pie_SetModelFx(PIELIGHT glowColour, int glowAlpha, int glassAlpha, int glassMode = 0);
+/// MOD (11.12.): zeichnet gerade eine Einheit im Bau (SupCom-Fabrik)? - dann kein Fern-Sprite/Symbol statt des Modells
+bool pie_ModelFxIsBuildGhost();
 /// MOD (Nutzer 06.12. 18:00 "die Glowmaps sollen an- und abgeschaltet werden koennen"): Leuchtkarten (<Textur>_glow.png) zeichnen
 void pie_SetGlowMapsEnabled(bool enabled);
 bool pie_GetGlowMapsEnabled();   ///< glassMode: 0 normal, 1 Kristall, 2 Klarglas

@@ -85,6 +85,8 @@ SONG_CONTEXT cdAudio_CurrentSongContext();
 void cdAudio_SetGameMode(MusicGameMode mode);
 void cdAudio_NextTrack();
 void cdAudio_Stop();
+/// MOD (11.12.): normale Musik leiser blenden (0..1, 1 = normal) - der Untergrund-Soundtrack (src/modugmusic.cpp) uebernimmt
+void cdAudio_SetDuck(float k);
 void cdAudio_Pause();
 void cdAudio_Resume();
 

@@ -241,6 +241,9 @@ struct BumpData {
 // MOD (11.12., Regel "keine Pixeloptik"): die alte Untergrund-Kachel ist grobe Pixelkunst - auf dem Boden etwas weicher abgetastet
 // (die Koernung kommt in modugApply fein und scharf zurueck); Waende bleiben wie sie waren
 float modUgBias = 0.0;
+// MOD (11.12., Nutzer 10.12. 22:26 "neue Bodenart: Lavafelder/Fluesse"): Lava im Untergrund - Anteil aus der Makrokarte (zweite Haelfte .r,
+// je Feldecke weich), fliessende Kruste mit gluehenden Rissen; das Gluehen kommt nach dem Licht dazu (leuchtet selbst)
+vec3 modLavaEmit = vec3(0.0);
 void getGroundBM(int i, inout BumpData res) {
 	vec3 uv = getGroundUv(i);
 #ifdef NEWGL
@@ -446,8 +449,8 @@ float modugHeight(vec2 w)
 	return modugFbm(w / 60.0 + 3.7) * 0.6 + modugNoise(w / 9.0) * 0.25 - modugCrack(w) * 0.5;
 }
 // (Nutzer 10.12. 22:26 "Den alten [grauen Boden] bitte aber auch behalten ... Vielleicht den Grauen eher in den Kristallhoehlen verwenden
-// (aber nur selten!)" / "Die Waende bitte nicht mit dem neuen Boden texturieren, die bleiben wie sie waren"): das Gestein nur auf dem Boden;
-// in seltenen grossen Flecken (in Kristallhoehlen etwas haeufiger, crystal = Makrokarte zweite Haelfte .a) bleibt die alte graue Kachel
+// (aber nur selten!)"): in seltenen grossen Flecken am Boden (in Kristallhoehlen etwas haeufiger, crystal = Makrokarte zweite Haelfte .a)
+// bleibt die alte graue Kachel; die Waende tragen das neue Gestein (Nutzer 11.12. 03:51, frueherer Wunsch "Waende wie sie waren" zurueckgestellt)
 void modugApply(inout BumpData b, vec3 P, mat3 MT, float crystal)
 {
 	vec3 n = transpose(MT)[2];
@@ -480,7 +483,9 @@ void modugApply(inout BumpData b, vec3 P, mat3 MT, float crystal)
 	// (11.12.) Boden = nahe der Bodenhoehe (8) oder flach: vorher nur das Gefaelle - unebene gebohrte Stellen zeigten die alte Kachel und
 	// flachgezogene Gebaeude-Grundflaechen standen als harte Rechtecke darin
 	float floorW = max(1.0 - smoothstep(30.0, 70.0, P.y), smoothstep(0.72, 0.9, n.y)) * smoothstep(0.3, 0.5, n.y);
-	float keep = floorW * (1.0 - grey);   // 1 = neues Gestein, 0 = alte Kachel (Waende, graue Flecken)
+	// (Nutzer 11.12. 03:51 "Waende wieder im alten Look - warte damit. die neuen sehen jetzt super aus. lass die"): die Waende behalten das
+	// neue Gestein; nur auf dem Boden bleiben die seltenen grauen Flecken der alten Kachel
+	float keep = 1.0 - floorW * grey;   // 1 = neues Gestein, 0 = alte Kachel (graue Flecken am Boden)
 	if (floorW > 0.0) { b.color.rgb *= mix(1.0, 0.86 + 0.18 * fine + 0.08 * smoothstep(0.7, 0.9, modugNoise(w / 1.6)), floorW); }
 	if (keep <= 0.0) { return; }
 	vec3 oldColor = b.color.rgb; float oldGloss = b.gloss; vec3 oldN = b.N;
@@ -554,6 +559,31 @@ vec4 main_bumpMapping() {
 		if (modMacro.z > 0.5) { modugCr = modmSampleAt(vec2(posModelSpace.x, -posModelSpace.z) / 128.0 * modMacro.xy, 0.5).a; }
 #endif
 		modugApply(bump, posModelSpace, ModelTangentMatrix, modugCr);
+#ifdef NEWGL
+		if (modMacro.z > 0.5)
+		{
+			float lava = modmSampleAt(vec2(posModelSpace.x, -posModelSpace.z) / 128.0 * modMacro.xy, 0.5).r;
+			if (lava > 0.02)
+			{
+				vec2 lw = vec2(posModelSpace.x, -posModelSpace.z);
+				float lt = modWet.z;
+				vec2 flow = vec2(lt * 1.6, lt * 0.9);
+				float warp = modugFbm(lw / 160.0 - flow / 300.0);
+				float n = modugFbm(lw / 55.0 + flow / 55.0 + warp * 1.7);
+				float crack = modugCrack(lw * 0.9 + flow * 0.4 + warp * 40.0);
+				float crust = smoothstep(0.42, 0.66, n) * (1.0 - crack * 0.85);
+				float hot = (1.0 - crust) * smoothstep(0.35, 0.85, lava);
+				float pulse = 0.82 + 0.18 * sin(lt * 1.7 + n * 9.0);
+				vec3 crustCol = mix(vec3(0.10, 0.05, 0.035), vec3(0.20, 0.10, 0.06), modugNoise(lw / 9.0));
+				bump.color.rgb = mix(bump.color.rgb, crustCol, smoothstep(0.25, 0.75, lava));
+				bump.gloss = mix(bump.gloss, 0.25 * crust, smoothstep(0.25, 0.75, lava));
+				vec3 hotCol = mix(vec3(0.95, 0.22, 0.03), vec3(1.0, 0.78, 0.30), hot * hot);
+				modLavaEmit = hotCol * hot * 1.5 * pulse;
+				// Hitzeschein am Rand der Lava (auf dem Gestein daneben)
+				modLavaEmit += vec3(1.0, 0.32, 0.06) * 0.22 * smoothstep(0.02, 0.45, lava) * (1.0 - smoothstep(0.45, 0.8, lava));
+			}
+		}
+#endif
 	}
 #ifdef NEWGL
 	vec3 modLight = groundLightDir, modHalf = groundHalfVec;
@@ -565,7 +595,7 @@ vec4 main_bumpMapping() {
 		// (Wunsch 07.12. 17:47 "den strandbereich so nah wie moeglich an den screenshot heranzubekommen" - Supreme Commander 1):
 		// breiter heller Sandstrand am Wasser, zum Bewuchs eine gezackte, klare Kante mit dunklem Saum, an der Wasserlinie nasser Sand;
 		// unter Wasser bleibt der Sand (schimmert tuerkis durch)
-		if (modMacro.w > 0.5)
+		if (mod(max(modMacro.w, 0.0), 10.0) > 0.5)   // (11.12.) Strandsorte = w mod 10 (w enthaelt auch die Jahreszeit)
 		{
 			vec4 e = modmSampleAt(modmUv, 0.5);
 			vec2 wp = vec2(posModelSpace.x, -posModelSpace.z);
@@ -574,9 +604,9 @@ vec4 main_bumpMapping() {
 			float sand = smoothstep(0.48, 0.52, edge);
 			float lip = smoothstep(0.38, 0.47, edge) * (1.0 - smoothstep(0.47, 0.50, edge));
 			float grain = modbNoise(wp / 6.0) * 0.6 + modbNoise(wp / 23.0) * 0.4;
-			vec3 sandCol = modMacro.w < 1.5 ? vec3(0.74, 0.68, 0.56) : vec3(0.56, 0.56, 0.54);
+			vec3 sandCol = mod(max(modMacro.w, 0.0), 10.0) < 1.5 ? vec3(0.74, 0.68, 0.56) : vec3(0.56, 0.56, 0.54);
 			sandCol *= 0.92 + 0.14 * grain;
-			vec3 wetCol = sandCol * (modMacro.w < 1.5 ? vec3(0.70, 0.66, 0.60) : vec3(0.72, 0.72, 0.74));
+			vec3 wetCol = sandCol * (mod(max(modMacro.w, 0.0), 10.0) < 1.5 ? vec3(0.70, 0.66, 0.60) : vec3(0.72, 0.72, 0.74));
 			float wet = smoothstep(0.35, 0.85, e.g + (nz - 0.5) * 0.3);
 			sandCol = mix(sandCol, wetCol, wet);
 			bump.color.rgb = mix(bump.color.rgb * (1.0 - 0.38 * lip), sandCol, sand);
@@ -596,6 +626,51 @@ vec4 main_bumpMapping() {
 #else
 	vec3 modLight = groundLightDir, modHalf = groundHalfVec;
 #endif
+	if (modMacro.w > 9.5)   // MOD (11.12., Nutzer 10.12. 22:26): Jahreszeiten-Texturset (modgfxquality::season)
+	{
+		float season = floor(modMacro.w / 10.0 + 0.01);
+		vec3 c = bump.color.rgb;
+		float gr = clamp((c.g - max(c.r, c.b)) * 7.0, 0.0, 1.0);   // Bewuchs (gruenliche Bildpunkte)
+		vec2 sw = vec2(posModelSpace.x, -posModelSpace.z);
+		float l = dot(c, vec3(0.299, 0.587, 0.114));
+		if (season < 1.5)
+		{
+			// Fruehling/Sommer: helleres, frischeres, satteres Gruen, Boden etwas freundlicher
+			vec3 fresh = c * vec3(0.86, 1.16, 0.74) * 1.10;
+			c = mix(c, fresh, gr * 0.85);
+			float l2 = dot(c, vec3(0.299, 0.587, 0.114));
+			c = mix(vec3(l2), c, 1.0 + 0.14 * gr) * 1.04;
+		}
+		else
+		{
+			// Herbst: Bewuchs braun/orange/gelb, alles etwas grauer, nasser Laubteppich (waechst mit der Zeit)
+			float n = modugNoise(sw / 90.0), n2 = modugNoise(sw / 23.0 + 4.1);
+			vec3 fall = mix(vec3(0.62, 0.34, 0.10), vec3(0.78, 0.58, 0.20), n) * mix(0.85, 1.1, n2);
+			c = mix(c, fall * (l * 2.1 + 0.08), gr * 0.88);
+			float l3 = dot(c, vec3(0.299, 0.587, 0.114));
+			c = mix(c, vec3(l3) * vec3(0.98, 0.97, 0.95), 0.14);
+			vec3 nUp = transpose(ModelTangentMatrix)[2];
+			float flatG = smoothstep(0.82, 0.95, nUp.y * inversesqrt(max(dot(nUp, nUp), 1e-8)));
+			float dens = clamp(0.3 + modWet.z / 1500.0, 0.3, 0.9) * smoothstep(0.25, 0.6, modugNoise(sw / 140.0 + 9.3) * 0.7 + gr * 0.3) * flatG;
+			for (int k = 0; k < 2; k++)
+			{
+				float sc = k == 0 ? 7.0 : 5.3;
+				vec2 sp = sw / sc + float(k) * vec2(0.37, 0.71);
+				vec2 cell = floor(sp);
+				vec2 f = fract(sp) - 0.5;
+				float h = fract(sin(dot(cell, vec2(127.1, 311.7)) + float(k) * 17.0) * 43758.5453);
+				float h2 = fract(h * 91.37);
+				float ang = h2 * 6.2831853;
+				vec2 q = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * (f - (vec2(h, h2) - 0.5) * 0.5);
+				float leaf = (1.0 - smoothstep(0.82, 1.0, length(q / vec2(0.34, 0.19)))) * step(1.0 - dens, h);
+				leaf *= 1.0 - 0.5 * smoothstep(0.0, 0.03, abs(q.y)) * (1.0 - smoothstep(0.03, 0.05, abs(q.y)));   // Blattader
+				vec3 leafCol = mix(mix(vec3(0.55, 0.16, 0.06), vec3(0.85, 0.45, 0.08), h2), vec3(0.80, 0.66, 0.18), step(0.72, h));
+				c = mix(c, leafCol * (0.8 + 0.3 * n2), leaf);
+				bump.gloss = mix(bump.gloss, 0.9, leaf);   // nass glaenzend
+			}
+		}
+		bump.color.rgb = c;
+	}
 	return doBumpMapping(bump, modLight, modHalf);
 }
 
@@ -627,6 +702,7 @@ void main()
 	vec4 fragColor = modGrade(main_bumpMapping());
 #endif
 	fragColor.rgb *= modugFade(posModelSpace);   // MOD (10.12.): Untergrund-Wand nach oben ins Schwarze
+	fragColor.rgb += (linearLighting != 0) ? wzSrgbToLinear(modLavaEmit) : modLavaEmit;   // MOD (11.12.): Lava leuchtet selbst
 
 	#ifdef NEWGL
 	FragColor = fragColor;

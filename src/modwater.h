@@ -6,7 +6,9 @@
 
 namespace modwater
 {
-enum Style { OCEAN = 0, TROPICAL = 1, NORTHSEA = 2, MOUNTAINLAKE = 3, SWAMP = 4, ARCTIC = 5, STYLE_COUNT = 6 };
+// (11.12., Nutzer 10.12. 22:26 "wunderschoene Untergrundshader fuer das Wasser verwenden damit sie schoen leuchten"): 6 = Untergrund-See
+// (leuchtet tuerkis von innen, funkelnde Kristalle am Grund) - automatisch, wenn der Untergrund angezeigt wird
+enum Style { OCEAN = 0, TROPICAL = 1, NORTHSEA = 2, MOUNTAINLAKE = 3, SWAMP = 4, ARCTIC = 5, UNDERGROUND_LAKE = 6, STYLE_COUNT = 7 };
 /// Sorte der geladenen Karte (nach Kachelsatz und Karte gewaehlt; Testumgebung: WZ_WATER_STYLE=0..5)
 int style();
 /// fest vorgeben (-1 = wieder automatisch)

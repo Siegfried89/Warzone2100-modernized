@@ -361,6 +361,34 @@ def shade(buf, ao, part):
             brush = ep.fbm(cu / st * 0.6, cv / st * 14.0, seed + 2, 3) - 0.5
             C = np.array([[120.0, 124, 130]]) + (20 * brush + 8 * n1)[:, None]
             Sp = 180 + 40 * brush + (50 if edge else 0)
+        elif mat == 'deck':
+            # (Vorbild ref/1112_0357/fabrik_supcom_*.png) SupCom-Fabrikdeck: dunkle blaugraue Bodenplatten in einem Raster, helle Fugen-
+            # rahmen, feines Riffelblech, Gebrauchsspuren; Raster in Weltlage (nahtlos ueber alle Flaechen)
+            q = st * 9.0
+            fx = np.abs(pos[:, 0] / q - np.round(pos[:, 0] / q)) * q
+            fz = np.abs(pos[:, 2] / q - np.round(pos[:, 2] / q)) * q
+            gw = max(st * 0.22, 1.5 / max(part.texel, 1e-3))
+            frame = np.clip(1 - np.minimum(fx, fz) / gw, 0, 1) * (nr[:, 1] > 0.7)
+            inner = np.clip(1 - np.abs(np.minimum(fx, fz) - gw * 2.2) / (gw * 0.6), 0, 1) * (nr[:, 1] > 0.7)
+            # Riffelblech: feine schraege Rauten (weich, kein Schachbrett)
+            d1 = np.sin((pos[:, 0] + pos[:, 2]) / (st * 0.35)); d2 = np.sin((pos[:, 0] - pos[:, 2]) / (st * 0.35))
+            tread = np.clip(d1 * d2, 0, 1) ** 2 * (nr[:, 1] > 0.7)
+            C = np.array([[60.0, 65, 76]]) * (1 + 0.07 * n1[:, None] + 0.03 * n2[:, None] + 0.05 * tread[:, None])
+            C = C * (1 - 0.30 * inner[:, None]) * (1 - 0.45 * frame[:, None]) + np.array([[118.0, 124, 134]]) * frame[:, None] * 0.45
+            Hh = 0.04 * st * frame - 0.03 * st * inner + 0.004 * st * tread
+            Sp = 120 + 60 * frame + 25 * tread + (50 if edge else 0)
+            C = C * (1 - grime[:, None]) + 40 * grime[:, None]
+        elif mat == 'ribbed':
+            # Rampenplatten mit Rippen in Fahrtrichtung (u laeuft die Rampe hinunter), Plattenstoesse quer
+            P = st * 2.2
+            k = (lv / P) % 1.0
+            rib = np.clip(1 - np.abs(k - 0.5) / 0.18, 0, 1) ** 0.6
+            Q = st * 12.0
+            jt = np.clip(1 - np.minimum(lu % Q, Q - (lu % Q)) / max(st * 0.15, 1.3 / max(part.texel, 1e-3)), 0, 1)
+            C = np.array([[70.0, 75, 86]]) * (1 + 0.05 * n1[:, None]) * (1 + 0.22 * rib[:, None]) * (1 - 0.3 * jt[:, None])
+            Hh = 0.06 * st * rib - 0.04 * st * jt
+            Sp = 110 + 90 * rib - 40 * jt
+            C = C * (1 - grime[:, None]) + 40 * grime[:, None]
         elif mat == 'rubber':
             # Reifen: Profilbloecke quer zur Laufrichtung (u = Umfang)
             k = (lu / (st * 0.55)) % 1.0
@@ -384,6 +412,55 @@ def shade(buf, ao, part):
             C = C * (1 - 0.6 * grime[:, None]) + 40 * grime[:, None] * 0.6
             Hh = -0.04 * st * g + 0.002 * st * n2
             Sp = 110 + 20 * n2 - 60 * g + (50 if edge else 0)
+        elif mat in ('scavyellow', 'scavdark'):
+            # (Nutzer 10.12. 22:26 Monster Truck "das typische helle Scavenger Gelb. Und die genieteten Platten wie auf der scav Trike
+            # Textur"): lackiertes Blech, verwittert - Plattenfugen mit Nietreihen, abgeplatzter Lack (blankes Metall), Rostlaeufer
+            # unter Nieten und Kanten, Schmutz nach unten. Eigene Textur nach dem Vorbild (nichts uebernommen).
+            base = np.array([[206.0, 164, 44]]) if mat == 'scavyellow' else np.array([[74.0, 72, 68]])
+            P = max(st * 3.0, 12.0)
+            pu, pv = lu % P, lv % P
+            ds = np.minimum(np.minimum(pu, P - pu), np.minimum(pv, P - pv))
+            gw = max(st * 0.06, 1.3 / max(part.texel, 1e-3))
+            seam = np.clip(1 - ds / gw, 0, 1)
+            inset, sp_, rr_ = max(st * 0.38, 1.6), max(st * 0.75, 3.2), max(st * 0.15, 1.0)
+            du = np.minimum(np.abs(pu - inset), np.abs(pu - (P - inset)))
+            dv = np.minimum(np.abs(pv - inset), np.abs(pv - (P - inset)))
+            au = np.abs((pv % sp_) - sp_ / 2); av = np.abs((pu % sp_) - sp_ / 2)
+            r = np.minimum(np.hypot(du, au), np.hypot(dv, av))
+            riv = np.clip(1 - r / rr_, 0, 1); bump = np.sqrt(riv)
+            chip = np.clip((ep.fbm(cu / st * 2.6, cv / st * 2.6, seed + 9, 4) - 0.70) / 0.05, 0, 1)        # abgeplatzter Lack
+            rustn = ep.fbm(cu / st * 0.9, cv / st * 3.5, seed + 21, 4)
+            streak = np.clip((rustn - 0.60) / 0.12, 0, 1) * np.clip(1 - np.minimum(dv, du) / (st * 1.2), 0, 1)   # Rost an Nieten/Kanten
+            C = base * (1 + 0.07 * n1[:, None] + 0.04 * n2[:, None])
+            C = C * (1 - chip[:, None]) + np.array([[150.0, 148, 142]]) * chip[:, None] * (0.85 + 0.15 * n2[:, None])
+            C = C * (1 - 0.4 * streak[:, None]) + np.array([[112.0, 58, 26]]) * 0.4 * streak[:, None]
+            C = C * (1 - 0.30 * seam[:, None]) * (1 + 0.10 * bump[:, None])
+            C = C * (1 - grime[:, None] * 1.6) + 46 * grime[:, None] * 1.6
+            Hh = -0.05 * st * seam + 0.07 * st * bump - 0.01 * st * chip
+            Sp = 70 + 30 * n2 + 120 * chip + 70 * bump - 50 * streak - 40 * seam + (60 if edge else 0)
+        elif mat == 'rustpipe':
+            # Rohrrahmen wie beim Scav-Trike: hellgraues Stahlrohr, Rostflecken und -laeufer, blank gescheuerte Stellen
+            rn = ep.fbm(cu / st * 1.2, cv / st * 1.2, seed + 5, 4)
+            rust = np.clip((rn - 0.58) / 0.14, 0, 1)
+            C = np.array([[168.0, 166, 160]]) * (1 + 0.06 * n1[:, None])
+            C = C * (1 - 0.75 * rust[:, None]) + np.array([[126.0, 70, 36]]) * 0.75 * rust[:, None]
+            C = C * (1 - grime[:, None] * 1.5) + 40 * grime[:, None] * 1.5
+            Hh = 0.01 * st * rust
+            Sp = 150 + 40 * n2 - 110 * rust + (60 if edge else 0)
+        elif mat == 'darkglass':
+            # dunkle, stark spiegelnde Scheibe (gleichmaessig, leichter Verlauf)
+            C = np.array([[16.0, 19, 25]]) * (0.9 + 0.15 * yn[:, None])
+            Sp = 235 + 0 * n2
+        elif mat == 'monstertire':
+            # grobstolliger Monsterreifen: Bloecke versetzt in zwei Reihen (u = Umfang, v = Breite)
+            k1 = (lu / (st * 1.3)) % 1.0
+            row = (lv / max(h, 1e-3)) > 0.5
+            k2 = (k1 + np.where(row, 0.5, 0.0)) % 1.0
+            blk = (np.clip(1 - np.abs(k2 - 0.5) / 0.28, 0, 1) ** 0.4) * (np.abs(lv / max(h, 1e-3) - 0.5) > 0.04)
+            C = np.array([[28.0, 27, 26]]) + (9 * blk + 4 * n2)[:, None]
+            C = C * (1 - grime[:, None]) + 60 * grime[:, None]
+            Hh = 0.12 * st * blk
+            Sp = 35 + 25 * blk
         elif mat == 'wood':
             # braunes "Holzgitter" (Rock-Raiders-Laserturm): Plastik mit leichter Maserung
             gr = np.sin(cv / st * 9.0 + 3 * n1) * 0.5 + 0.5

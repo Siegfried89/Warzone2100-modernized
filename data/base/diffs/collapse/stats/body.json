@@ -236,5 +236,47 @@
         "buildPoints": 40,
         "powerOutput": 0,
         "size": "LIGHT"
+    },
+    "B4ModMonsterA": {
+        "modInherit": "B2JeepBody",
+        "id": "B4ModMonsterA",
+        "name": "Monster Truck (Cage)",
+        "model": "modscav_monstera.pie",
+        "headlight": [
+            10.5,
+            26.5,
+            -40.0
+        ],
+        "hitpoints": 300,
+        "armourKinetic": 9,
+        "armourHeat": 4,
+        "buildPower": 40,
+        "buildPoints": 260,
+        "weight": 2400,
+        "powerOutput": 5200,
+        "size": "MEDIUM",
+        "designable": 1,
+        "weaponSlots": 2
+    },
+    "B4ModMonsterB": {
+        "modInherit": "B2JeepBody",
+        "id": "B4ModMonsterB",
+        "name": "Monster Truck (Pickup)",
+        "model": "modscav_monsterb.pie",
+        "headlight": [
+            10.5,
+            26.5,
+            -40.0
+        ],
+        "hitpoints": 300,
+        "armourKinetic": 9,
+        "armourHeat": 4,
+        "buildPower": 40,
+        "buildPoints": 260,
+        "weight": 2400,
+        "powerOutput": 5200,
+        "size": "MEDIUM",
+        "designable": 1,
+        "weaponSlots": 2
     }
 }

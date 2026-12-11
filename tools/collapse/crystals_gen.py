@@ -38,7 +38,8 @@ def page():
         tip = 1 - v[sl]
         # (Nutzer 10.12. 22:26 "Ale Kristalle sollen dieses leuchtende gruen sein"): Energiekristall-Gruen (Rock Raiders), Fuss tief
         # smaragdgruen, Spitze hell gelbgruen
-        base = np.array([0.04, 0.32, 0.10]) * (1 - tip[..., None]) + np.array([0.60, 1.00, 0.52]) * tip[..., None]
+        # (Nutzer 11.12. 03:54 "Das gruen weniger kraeftig machen (Saettigung)"): gedecktere Gruentoene (vorher 0.04/0.32/0.10 .. 0.60/1.00/0.52)
+        base = np.array([0.07, 0.29, 0.13]) * (1 - tip[..., None]) + np.array([0.66, 0.94, 0.64]) * tip[..., None]
         shade = (0.55, 1.0, 0.68, 0.92, 0.6, 0.85)[f]               # (10.12.) Facetten deutlich unterschiedlich hell (geschliffen, nicht wie Blaetter)
         c = base * shade * (0.88 + 0.24 * n[..., None])
         c = np.where(veins[..., None], c * 1.12 + 0.03, c)   # (10.12.) Adern dezenter (auf Gruen wirkten sie wie weisse Kritzel)
@@ -48,7 +49,7 @@ def page():
         col[sl] = c
         spec[sl] = 0.55 + 0.35 * tip + 0.25 * edge
         # Leuchtkarte: leuchtet kraeftig von innen (im Fuss am staerksten), Adern hell - "schoen leuchtend gruen"
-        glow[sl] = np.array([0.10, 0.78, 0.22]) * (0.28 + 0.50 * (1 - tip[..., None]) * (0.6 + 0.4 * n[..., None])) + veins[..., None] * np.array([0.30, 0.65, 0.25]) + edge[..., None] * np.array([0.10, 0.30, 0.10])
+        glow[sl] = np.array([0.16, 0.66, 0.28]) * (0.28 + 0.50 * (1 - tip[..., None]) * (0.6 + 0.4 * n[..., None])) + veins[..., None] * np.array([0.32, 0.58, 0.30]) + edge[..., None] * np.array([0.12, 0.28, 0.12])
     # Fels (Sockel): dunkelbraungrau, koernig
     sl = (slice(None), slice(768, 1024))
     n = gaussian_filter(rng.standard_normal((TH, 256)).astype(np.float32), 2.0)

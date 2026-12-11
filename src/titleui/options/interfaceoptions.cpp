@@ -23,6 +23,7 @@
  */
 
 #include "optionsforms.h"
+#include "../../modtactical.h"   // MOD (11.12.): Legende
 
 #include "../../warzoneconfig.h"
 #include "../../display3d.h"
@@ -89,6 +90,26 @@ static std::map<WzString, const char *> languageIconsMap()
 	};
 	return iconsMap;
 }
+
+// MOD (Nutzer 11.12. 03:54 "In den Optionen eine Legende, was kurz welches taktische Zeichen bedeutet"): Zeile = Bedeutung, rechts das Symbol
+class ModTacticalLegendSymbol : public WIDGET, public OptionValueChangerInterface
+{
+public:
+	explicit ModTacticalLegendSymbol(int idx) : entry(idx) {}
+	void display(int xOffset, int yOffset) override
+	{
+		const float cx = static_cast<float>(xOffset + x() + width() / 2);
+		const float cy = static_cast<float>(yOffset + y() + height() / 2);
+		modtactical::drawLegend(entry, cx, cy, 1.15f);
+	}
+	int32_t idealWidth() override { return 90; }
+	int32_t idealHeight() override { return 44; }
+	void update(bool) override { }
+	void informAvailable(bool) override { }
+	void addOnChangeHandler(std::function<void(WIDGET&)>) override { }
+private:
+	int entry = 0;
+};
 
 std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::function<void()> languageDidChangeHandler)
 {
@@ -411,6 +432,14 @@ std::shared_ptr<OptionsForm> makeInterfaceOptionsForm(bool inGame, const std::fu
 			}, true
 		);
 		result->addOption(optionInfo, valueChanger, true);
+	}
+
+	// MOD (11.12.): Legende der taktischen Symbole (Knopf "Symbols" an der Minikarte, Alt-Taste)
+	result->addSection(OptionsSection("Taktische Symbole - Legende", "Was die Zeichen bedeuten (Umschalten mit dem Knopf \"Symbols\" an der Minikarte, Alt zeigt sie immer)."), true);
+	for (int i = 0; i < modtactical::legendCount(); ++i)
+	{
+		auto optionInfo = OptionInfo(("interface.tacticalLegend." + std::to_string(i)).c_str(), modtactical::legendName(i), modtactical::legendDesc(i));
+		result->addOption(optionInfo, std::make_shared<ModTacticalLegendSymbol>(i), i + 1 < modtactical::legendCount());
 	}
 
 	return result;

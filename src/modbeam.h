@@ -33,6 +33,11 @@ void reset();
 /// (Nutzer 10.12. 22:26) Minenlaser beim Bohren: ein Puls (drei schnell verblassende Zuckungen) von der Muendung der Waffe slot auf hit
 /// (Weltlage x, y, Hoehe z), mit scharfen Funken an Muendung und Einschlag. Nur Anzeige.
 void miningPulse(const DROID *psDroid, int weaponSlot, const Vector3i &hit);
+/// (Nutzer 10.12. 22:26 "Traktorstrahl ... mit allen Partikeleffekten") leuchtende Teilchen, die sich spiralfoermig am Strahl entlang zum
+/// oberen Ende (top) ziehen
+void drawTractorParticles(const glm::vec3 &top, const glm::vec3 &bottom, float radius, float k, uint32_t key, const glm::mat4 &viewMatrix);
+/// (11.12., SupCom-Fabrik) duenner flimmernder Baulaser von a nach z (Zeichenkoordinaten), k = Staerke 0..1, key fest je Strahl
+void drawBuildLaser(const glm::vec3 &a, const glm::vec3 &z, float k, uint32_t key, const glm::mat4 &viewMatrix);
 /// (Wunsch 06.12. 14:44) Antennenspitze einer Einheit im Commander-Verband in diesem Bild (Zeichenkoordinaten) - Ende des Verbindungslasers
 void noteAntennaTip(uint32_t droidId, const glm::vec3 &renderPos);
 }
