@@ -422,7 +422,7 @@ void normalize(DROID_TEMPLATE &t, unsigned player)
 		std::vector<W> w;
 		for (int i = 0; i < t.numWeaps && i < static_cast<int>(MAX_WEAPONS); ++i) { w.push_back({s.conn(i), t.asWeaps[i], s.weapSkin[i]}); }
 		std::stable_sort(w.begin(), w.end(), [](const W &a, const W &b) { return a.conn < b.conn; });
-		for (size_t i = 0; i < w.size(); ++i) { t.asWeaps[i] = w[i].stat; s.weapConn[i] = static_cast<int8_t>(w[i].conn); s.weapSkin[i] = w[i].skin; }
+		for (size_t i = 0; i < w.size() && i < MAX_WEAPONS; ++i) { t.asWeaps[i] = w[i].stat; s.weapConn[i] = static_cast<int8_t>(w[i].conn); s.weapSkin[i] = w[i].skin; }   // (CI GCC arm64: stringop-overflow)
 	}
 	// ein einzelner Systemturm auf Platz 1 ohne Waffen = Fahrzeug wie bisher
 	if (s.numSys == 1 && t.numWeaps == 0 && s.sysConn[0] == 0)

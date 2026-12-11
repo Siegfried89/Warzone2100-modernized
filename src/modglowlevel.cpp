@@ -205,7 +205,7 @@ int glowHook(const iIMDShape *lvl, int pieFlag, const glm::mat4 &model, const gl
 	return alpha;
 }
 
-const bool s_registered = (pie_SetGlowLevelHook(&glowHook), true);
+const bool s_registered = []() { pie_SetGlowLevelHook(&glowHook); return true; }();   // (CI Clang: -Wcomma)
 }
 
 namespace modglowlevel
