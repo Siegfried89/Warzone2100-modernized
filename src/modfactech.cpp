@@ -259,21 +259,24 @@ void tick()
 			}
 		}
 	}
-	// (Nutzer 11.12. 03:54 Biowaffe): eigene Waffen werden mit ihrem Vorbild frei (Bio-Schleimwerfer mit dem Flammenwerfer)
+	// (Nutzer 11.12. 03:54 Biowaffe, Kettenvarianten): eigene Teile werden mit ihrem Vorbild frei (Bio-Schleimwerfer mit dem Flammenwerfer,
+	// die vier neuen Kettenformen mit den Ketten)
 	{
-		static const char *const kFollow[][2] = { { "ModBioSlimer", "Flame1Mk1" } };
+		static const char *const kFollow[][2] = { { "ModBioSlimer", "Flame1Mk1" }, { "TrackTrapezLow", "tracked01" }, { "TrackTrapezHigh", "tracked01" },
+		                                          { "TrackRhomboid", "tracked01" }, { "TrackTapered", "tracked01" } };
 		for (const auto &f : kFollow)
 		{
-			// leise Suche (getCompFromID meldet fehlende Teile als Fehler - alte Mod-Pakete ohne die Waffe)
+			// leise Suche (getCompFromID meldet fehlende Teile als Fehler - alte Mod-Pakete ohne das Teil)
 			const COMPONENT_STATS *co = getCompStatsFromName(WzString::fromUtf8(f[0])), *cs = getCompStatsFromName(WzString::fromUtf8(f[1]));
-			if (co == nullptr || cs == nullptr || co->compType != COMP_WEAPON || cs->compType != COMP_WEAPON) { continue; }
+			if (co == nullptr || cs == nullptr || co->compType != cs->compType || co->compType >= COMP_NUMCOMPONENTS) { continue; }
+			const COMPONENT_TYPE ct = co->compType;
 			const int own = static_cast<int>(co->index), src = static_cast<int>(cs->index);
 			for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 			{
-				if (apCompLists[p][COMP_WEAPON][src] == AVAILABLE && apCompLists[p][COMP_WEAPON][own] != AVAILABLE && apCompLists[p][COMP_WEAPON][own] != REDUNDANT)
+				if (apCompLists[p][ct][src] == AVAILABLE && apCompLists[p][ct][own] != AVAILABLE && apCompLists[p][ct][own] != REDUNDANT)
 				{
-					apCompLists[p][COMP_WEAPON][own] = AVAILABLE;
-					syncDebug("modfactech: player %u weapon %d available", p, own);
+					apCompLists[p][ct][own] = AVAILABLE;
+					syncDebug("modfactech: player %u comp %d/%d available", p, static_cast<int>(ct), own);
 				}
 			}
 		}

@@ -1,0 +1,22 @@
+{
+    "TrackTrapezLow": {
+        "modInherit": "tracked01",
+        "name": "Trapezoid Tracks (long base)",
+        "model": "modtrk_tzl_m.pie"
+    },
+    "TrackTrapezHigh": {
+        "modInherit": "tracked01",
+        "name": "Trapezoid Tracks (long top)",
+        "model": "modtrk_tzh_m.pie"
+    },
+    "TrackRhomboid": {
+        "modInherit": "tracked01",
+        "name": "Rhomboid Tracks",
+        "model": "modtrk_rho_m.pie"
+    },
+    "TrackTapered": {
+        "modInherit": "tracked01",
+        "name": "Tapered Tracks",
+        "model": "modtrk_tap_m.pie"
+    }
+}

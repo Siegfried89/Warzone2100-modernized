@@ -4,7 +4,8 @@ beim Ladebalken und im Editor bei den Kategorien. Einfach zu erkennen, im WZ Sti
 
 WZ-Stil: dunkles, leicht abgerundetes Feld mit hellem Rand (wie die WZ-Knoepfe), darin ein klares farbiges Symbol mit dunkler Kontur.
 Ausgabe: data/base/images/modweapicons.img + data/base/images/modweapicons/wi_<art>.png (je 48 x 48, wird verkleinert gezeichnet).
-Reihenfolge = modreloadbars::Category.
+Reihenfolge = modreloadbars::Category (0..10); dahinter (11.12.) Bomben und die Systemtuerme fuer die Kategorie-Knoepfe des
+Unit Designers (bomb, sensor, repair, construct, ecm, command).
 """
 import math
 import os
@@ -12,11 +13,14 @@ import cairocffi as cairo
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data", "base", "images")
 S = 48
-CATS = ["mg", "cannon", "rocket", "missile", "artillery", "flame", "laser", "emp", "aa", "gauss", "other"]
+CATS = ["mg", "cannon", "rocket", "missile", "artillery", "flame", "laser", "emp", "aa", "gauss", "other",
+        "bomb", "sensor", "repair", "construct", "ecm", "command"]
 COL = {
     "mg": (1.0, 0.86, 0.25), "cannon": (1.0, 0.55, 0.18), "rocket": (1.0, 0.30, 0.22), "missile": (0.95, 0.35, 0.85),
     "artillery": (0.85, 0.65, 0.35), "flame": (1.0, 0.42, 0.10), "laser": (0.30, 0.95, 1.0), "emp": (0.55, 0.55, 1.0),
     "aa": (0.45, 0.80, 1.0), "gauss": (0.35, 1.0, 0.75), "other": (0.75, 0.78, 0.80),
+    "bomb": (0.80, 0.82, 0.88), "sensor": (0.47, 0.82, 1.0), "repair": (0.55, 0.94, 0.55), "construct": (1.0, 0.82, 0.35),
+    "ecm": (0.90, 0.59, 0.90), "command": (1.0, 0.90, 0.55),
 }
 
 
@@ -116,7 +120,58 @@ def p_other(cr):
     cr.new_sub_path(); cr.arc(24, 24, 10, 0, 2 * math.pi)
 
 
-PATHS = {"mg": p_mg, "cannon": p_cannon, "rocket": p_rocket, "missile": p_missile, "artillery": p_artillery, "flame": p_flame,
+def p_bomb(cr):
+    # Fliegerbombe: Tropfen mit Spitze nach unten, Leitwerk oben
+    cr.move_to(24, 44); cr.curve_to(15, 36, 15, 22, 18, 16); cr.line_to(30, 16); cr.curve_to(33, 22, 33, 36, 24, 44); cr.close_path()
+    cr.move_to(18, 16); cr.line_to(13, 5); cr.line_to(22, 9); cr.line_to(26, 9); cr.line_to(35, 5); cr.line_to(30, 16); cr.close_path()
+
+
+def p_sensor(cr):
+    # Ortung: Punkt mit zwei Wellenboegen
+    cr.new_sub_path(); cr.arc(14, 34, 5, 0, 2 * math.pi)
+    for r, w in ((14, 4.5), (25, 4.5)):
+        cr.new_sub_path(); cr.arc(14, 34, r + w / 2, math.radians(-90), 0); cr.arc_negative(14, 34, r - w / 2, 0, math.radians(-90)); cr.close_path()
+
+
+def p_repair(cr):
+    # Schraubenschluessel (schraeg)
+    cr.save(); cr.translate(24, 24); cr.rotate(math.radians(-45))
+    cr.rectangle(-3.5, -6, 7, 24)
+    cr.new_sub_path(); cr.arc(0, -11, 9, 0, 2 * math.pi)
+    cr.rectangle(-3, -22, 6, 11)
+    cr.restore()
+
+
+def p_construct(cr):
+    # Hammer
+    cr.save(); cr.translate(24, 24); cr.rotate(math.radians(-35))
+    cr.rectangle(-3, -6, 6, 25)
+    cr.rectangle(-13, -15, 26, 10)
+    cr.restore()
+
+
+def p_ecm(cr):
+    # Stoersender: Zickzack-Welle mit Querstrich
+    cr.move_to(5, 26); cr.line_to(12, 14); cr.line_to(19, 34); cr.line_to(26, 14); cr.line_to(33, 34); cr.line_to(40, 14); cr.line_to(44, 22)
+    cr.line_to(44, 28); cr.line_to(41, 23); cr.line_to(33, 40); cr.line_to(26, 21); cr.line_to(19, 40); cr.line_to(12, 21); cr.line_to(5, 32)
+    cr.close_path()
+
+
+def p_command(cr):
+    # Kommando: fuenfzackiger Stern
+    for k in range(10):
+        r = 19 if k % 2 == 0 else 8
+        a = math.radians(-90 + k * 36)
+        x, y = 24 + r * math.cos(a), 25 + r * math.sin(a)
+        if k == 0:
+            cr.move_to(x, y)
+        else:
+            cr.line_to(x, y)
+    cr.close_path()
+
+
+PATHS = {"bomb": p_bomb, "sensor": p_sensor, "repair": p_repair, "construct": p_construct, "ecm": p_ecm, "command": p_command,
+         "mg": p_mg, "cannon": p_cannon, "rocket": p_rocket, "missile": p_missile, "artillery": p_artillery, "flame": p_flame,
          "laser": p_laser, "emp": p_emp, "aa": p_aa, "gauss": p_gauss, "other": p_other}
 
 

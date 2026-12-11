@@ -3367,7 +3367,7 @@ void departStep()
 		{
 			const Elem *t = elem(bt.first);
 			if (t == nullptr) { continue; }
-			Vector2i entry;
+			Vector2i entry(0, 0);   // (CI GCC 11: maybe-uninitialized)
 			const bool tunnel = tunnelFor(s, *t, entry);
 			const bool ferry = !tunnel && s.beacon && trans && distTo(*t, s.c) > 15 * DIST_TILE;
 			if (ferry)
