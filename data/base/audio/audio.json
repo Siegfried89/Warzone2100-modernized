@@ -531,6 +531,7 @@
             { "fileName": "modricochet3.ogg", "loop": false, "range": 2400, "volume": 100 },
             { "fileName": "modarty_elevate.ogg", "loop": false, "range": 1800, "volume": 95 },
             { "fileName": "modsensor_pip.ogg", "loop": false, "range": 1600, "volume": 70 },
+            { "fileName": "modbio_spray.ogg", "loop": false, "range": 1800, "volume": 95 },
             { "fileName": "modcable_clamp.ogg", "loop": false, "range": 1600, "volume": 100 },
             { "fileName": "modcable_release.ogg", "loop": false, "range": 1600, "volume": 80 },
             { "fileName": "modmining_laser_red.ogg", "loop": false, "range": 1700, "volume": 90 },

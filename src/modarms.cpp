@@ -93,7 +93,10 @@ void load()
 		r.elbowDown = std::clamp(v.value("elbowDown", 0.f), 0.f, 1.f);
 		r.hasLower = v.contains("poseLower") && v["poseLower"].is_object();
 		r.hasRaise = v.contains("poseRaise") && v["poseRaise"].is_object();
-		for (auto &h : { std::make_pair("aim", &r.aim), std::make_pair("parade", &r.parade), std::make_pair("poseLower", &r.holdLower), std::make_pair("poseRaise", &r.holdRaise) })
+		// feste Tabelle statt Klammerliste: neuere GCC melden sonst "possibly dangling reference" (Fedora/Arch-Build bricht mit -Werror ab)
+		struct HoldKey { const char *first; Hold *second; };
+		const HoldKey holdKeys[] = { { "aim", &r.aim }, { "parade", &r.parade }, { "poseLower", &r.holdLower }, { "poseRaise", &r.holdRaise } };
+		for (const HoldKey &h : holdKeys)
 		{
 			const nlohmann::json p = v.value(h.first, nlohmann::json());
 			if (!p.is_object()) { continue; }

@@ -447,6 +447,39 @@ def shade(buf, ao, part):
             C = C * (1 - grime[:, None] * 1.5) + 40 * grime[:, None] * 1.5
             Hh = 0.01 * st * rust
             Sp = 150 + 40 * n2 - 110 * rust + (60 if edge else 0)
+        elif mat in ('biotank', 'biohazard'):
+            # (Nutzer 11.12. 03:54 Biowaffe wie in Red Alert 2): olivgruen lackiertes Fass, abgeplatzter Lack, Rostlaeufer; 'biohazard' mit
+            # leuchtend giftgruenem Biogefahr-Zeichen in der Mitte der Flaeche (drei Sicheln + Ring), leicht selbstleuchtend
+            rn = ep.fbm(cu / st * 1.1, cv / st * 1.1, seed + 9, 4)
+            chip = np.clip((rn - 0.63) / 0.1, 0, 1)
+            C = np.array([[78.0, 92, 52]]) * (1 + 0.06 * n1[:, None] + 0.02 * n2[:, None])
+            C = C * (1 - 0.6 * chip[:, None]) + np.array([[110.0, 70, 40]]) * 0.6 * chip[:, None]
+            C = C * (1 - grime[:, None] * 1.4) + 36 * grime[:, None] * 1.4
+            Sp = 110 + 25 * n2 - 60 * chip + (50 if edge else 0)
+            Hh = 0.006 * st * chip
+            G = np.repeat(np.array([[9.0, 26, 5]]), n_, 0) * (1 - chip[:, None])   # ganz leicht giftgruen selbstleuchtend
+            if mat == 'biohazard':
+                asp = w / max(h, 1e-3)
+                px, py = (xn - 0.5) * asp, (yn - 0.5)
+                R = 0.30
+                r0 = np.hypot(px, py)
+                sym = np.zeros(n_, bool)
+                for a in (math.pi / 2, math.pi / 2 + 2 * math.pi / 3, math.pi / 2 + 4 * math.pi / 3):
+                    cx, cy = math.cos(a) * R * 0.45, math.sin(a) * R * 0.45
+                    ox, oy = math.cos(a) * R * 0.62, math.sin(a) * R * 0.62
+                    d1 = np.hypot(px - cx, py - cy); d2 = np.hypot(px - ox, py - oy)
+                    sym |= (d1 < R * 0.55) & (d2 > R * 0.36)
+                ring = np.abs(r0 - R * 0.42) < R * 0.07
+                sym = (sym | ring) & (r0 > R * 0.11)
+                C = np.where(sym[:, None], np.array([[150.0, 255, 40]]), C)
+                G = np.where(sym[:, None], np.array([[70.0, 210, 30]]), 0.0)
+                Sp = np.where(sym, 180.0, Sp)
+        elif mat == 'bioglow':
+            # leuchtende Sichtstreifen / Duese: giftgruener Schleim hinter Glas
+            fres = np.clip(1 - np.abs(nr[:, 1]), 0, 1)
+            C = np.array([[110.0, 240, 40]]) * (0.85 + 0.15 * fres[:, None] + 0.08 * n1[:, None])
+            G = np.array([[60.0, 200, 25]]) * (0.75 + 0.25 * n1[:, None])
+            Sp = 245 + 0 * n1
         elif mat == 'darkglass':
             # dunkle, stark spiegelnde Scheibe (gleichmaessig, leichter Verlauf)
             C = np.array([[16.0, 19, 25]]) * (0.9 + 0.15 * yn[:, None])

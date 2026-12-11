@@ -146,6 +146,9 @@ constexpr ALenum WZE_REVERB_DENSITY = 0x0001, WZE_REVERB_DIFFUSION = 0x0002, WZE
                  WZE_REVERB_DECAY_TIME = 0x0005, WZE_REVERB_DECAY_HFRATIO = 0x0006, WZE_REVERB_REFLECTIONS_GAIN = 0x0007,
                  WZE_REVERB_REFLECTIONS_DELAY = 0x0008, WZE_REVERB_LATE_REVERB_GAIN = 0x0009, WZE_REVERB_LATE_REVERB_DELAY = 0x000A;
 
+#ifndef AL_APIENTRY   // (Emscripten: die OpenAL-Header dort kennen AL_APIENTRY nicht)
+#define AL_APIENTRY
+#endif
 typedef void (AL_APIENTRY *WZE_GenFn)(ALsizei, ALuint *);
 typedef void (AL_APIENTRY *WZE_DelFn)(ALsizei, const ALuint *);
 typedef void (AL_APIENTRY *WZE_SetiFn)(ALuint, ALenum, ALint);

@@ -83,6 +83,7 @@
 #include "modwatersplash.h"   // MOD (11.12.)
 #include "modtracer.h"   // MOD (11.12.)
 #include "modrocketfx.h"   // MOD (11.12.)
+#include "modbio.h"   // MOD (11.12.)
 
 #define VTOL_HITBOX_MODIFICATOR 100
 
@@ -1123,6 +1124,15 @@ static PROJECTILE* proj_InFlightFunc(PROJECTILE *psProj)
 			switch (psStats->weaponSubClass)
 			{
 			case WSC_FLAME:
+				if (modbio::isBio(psStats))   // MOD (11.12.): Bio-Schleimwerfer - giftgruener Schleimstrahl statt Flammen
+				{
+					if (((effectTime >> 5) & 1u) == 0u)
+					{
+						modbio::emitStream(Vector3i(st.pos.x, st.pos.y, st.pos.z - 4), effectTime, psProj->id * 131u + effectTime,
+						                   static_cast<float>(PERCENT(currentDistance, proj_GetLongRange(*psStats, psProj->player))) / 100.f);
+					}
+					break;
+				}
 				posFlip.z -= 8;  // Why?
 				effectGiveAuxVar(PERCENT(currentDistance, proj_GetLongRange(*psStats, psProj->player)));
 				addEffect(&posFlip, EFFECT_EXPLOSION, EXPLOSION_TYPE_FLAMETHROWER, false, nullptr, 0, effectTime);
@@ -1287,7 +1297,8 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 		}
 
 		/* Shouldn't need to do this check but the stats aren't all at a value yet... */ // FIXME
-		if (psStats->upgrade[psObj->player].periodicalDamageRadius != 0 && psStats->upgrade[psObj->player].periodicalDamageTime != 0)
+		if (psStats->upgrade[psObj->player].periodicalDamageRadius != 0 && psStats->upgrade[psObj->player].periodicalDamageTime != 0
+		    && !modbio::isBio(psStats))   // MOD (11.12.): Schleim brennt nicht - die Pfuetze zeichnet modbio
 		{
 			position.x = psObj->pos.x;
 			position.z = psObj->pos.y; // z = y [sic] intentional
@@ -1315,6 +1326,12 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 	if (psStats->upgrade[psObj->player].periodicalDamageRadius && psStats->upgrade[psObj->player].periodicalDamageTime)
 	{
 		tileSetFire(gameWorld.map, psObj->pos.x, psObj->pos.y, psStats->upgrade[psObj->player].periodicalDamageTime);
+	}
+	const bool modBioHit = modbio::isBio(psStats);   // MOD (11.12.): Schleim-Pfuetze statt Feuer-Einschlag (nur Anzeige)
+	if (modBioHit && !headlessGameMode() && gfxVisible(psObj))
+	{
+		modbio::impact(psObj->pos, psStats->upgrade[psObj->player].periodicalDamageTime, static_cast<int>(psStats->upgrade[psObj->player].periodicalDamageRadius),
+		               psObj->id * 2654435761u + static_cast<uint32_t>(psObj->pos.x));
 	}
 
 	// Set the effects position and radius
@@ -1356,7 +1373,7 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 				imd = psStats->pTargetMissGraphic;
 			}
 
-			if (imd != nullptr || !modWater)   // MOD (11.12.): Wassertreffer zeichnet modwatersplash
+			if ((imd != nullptr || !modWater) && !modBioHit)   // MOD (11.12.): Wassertreffer zeichnet modwatersplash, Schleim modbio
 			{
 				addMultiEffect(&position, &scatter, EFFECT_EXPLOSION, facing, true, (imd) ? imd->displayModel() : nullptr, psStats->numExplosions, psStats->lightWorld, psStats->effectSize, psObj->time);
 			}
@@ -1422,7 +1439,10 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 				}
 			}
 
-			addMultiEffect(&position, &scatter, EFFECT_EXPLOSION, facing, true, (imd) ? imd->displayModel() : nullptr, psStats->numExplosions, psStats->lightWorld, psStats->effectSize, psObj->time);
+			if (!modBioHit)   // MOD (11.12.): Schleim-Einschlag zeichnet modbio
+			{
+				addMultiEffect(&position, &scatter, EFFECT_EXPLOSION, facing, true, (imd) ? imd->displayModel() : nullptr, psStats->numExplosions, psStats->lightWorld, psStats->effectSize, psObj->time);
+			}
 			modarmorhit::onHit(psObj, psStats, position);   // MOD (23.11. 03:05): Funken und klapperndes Metall bei Treffern auf Panzerung
 		}
 

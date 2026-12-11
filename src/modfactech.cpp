@@ -259,6 +259,25 @@ void tick()
 			}
 		}
 	}
+	// (Nutzer 11.12. 03:54 Biowaffe): eigene Waffen werden mit ihrem Vorbild frei (Bio-Schleimwerfer mit dem Flammenwerfer)
+	{
+		static const char *const kFollow[][2] = { { "ModBioSlimer", "Flame1Mk1" } };
+		for (const auto &f : kFollow)
+		{
+			// leise Suche (getCompFromID meldet fehlende Teile als Fehler - alte Mod-Pakete ohne die Waffe)
+			const COMPONENT_STATS *co = getCompStatsFromName(WzString::fromUtf8(f[0])), *cs = getCompStatsFromName(WzString::fromUtf8(f[1]));
+			if (co == nullptr || cs == nullptr || co->compType != COMP_WEAPON || cs->compType != COMP_WEAPON) { continue; }
+			const int own = static_cast<int>(co->index), src = static_cast<int>(cs->index);
+			for (unsigned p = 0; p < MAX_PLAYERS; ++p)
+			{
+				if (apCompLists[p][COMP_WEAPON][src] == AVAILABLE && apCompLists[p][COMP_WEAPON][own] != AVAILABLE && apCompLists[p][COMP_WEAPON][own] != REDUNDANT)
+				{
+					apCompLists[p][COMP_WEAPON][own] = AVAILABLE;
+					syncDebug("modfactech: player %u weapon %d available", p, own);
+				}
+			}
+		}
+	}
 	// (06.12.) umgefaerbte Fassungen folgen ihrem Original (auch den Fraktions-Ruempfen, die oben erst frei wurden)
 	for (unsigned p = 0; p < MAX_PLAYERS; ++p)
 	{

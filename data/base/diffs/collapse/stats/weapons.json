@@ -20,5 +20,24 @@
         "mountModel": "modrr_lasermount.pie",
         "weaponWav": "modmining_laser_green.ogg",
         "designable": 0
+    },
+    "ModBioSlimer": {
+        "modInherit": "Flame1Mk1",
+        "id": "ModBioSlimer",
+        "name": "Bio-Schleimwerfer",
+        "model": "modbio_slimer.pie",
+        "mountModel": "TRLFLMR.PIE",
+        "designable": 1,
+        "damage": 16,
+        "weaponEffect": "ANTI PERSONNEL",
+        "periodicalDamage": 20,
+        "periodicalDamageRadius": 160,
+        "periodicalDamageTime": 120,
+        "periodicalDamageWeaponEffect": "ANTI PERSONNEL",
+        "longRange": 576,
+        "shortRange": 420,
+        "buildPower": 40,
+        "buildPoints": 180,
+        "weaponWav": "modbio_spray.ogg"
     }
 }
