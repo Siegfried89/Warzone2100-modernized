@@ -39,6 +39,7 @@
 #include "modfuel.h"
 #include "modicbm.h"
 #include "modarty.h"
+#include "modburrow.h"
 #include "modcarpet.h"   // MOD (11.12.)
 #include "modcybpower.h"
 #include "modauto.h"
@@ -3759,7 +3760,8 @@ bool secondarySupported(const DROID *psDroid, SECONDARY_ORDER sec)
 		break;
 
 	case DSO_ARTILLERY:   // MOD: nur Bodenfahrzeuge/Laeufer mit normaler Kanone; (06.12.) Cyborgtransporter: Stromkasten absetzen
-		supported = modarty::supported(psDroid) || modcybpower::isCybTransport(psDroid) || modcarpet::supported(psDroid);   // (11.12.) Teppichbombardement
+		supported = modarty::supported(psDroid) || modcybpower::isCybTransport(psDroid) || modcarpet::supported(psDroid)   // (11.12.) Teppichbombardement
+		            || modburrow::isBurrower(psDroid);   // (11.12.) Grabepanzer: eingraben
 		break;
 
 	case DSO_FULLAUTO:   // MOD: bewaffnete Einheiten (keine Transporter); (30.11.) Bohrfahrzeuge: selbstaendig bohren
@@ -3767,7 +3769,7 @@ bool secondarySupported(const DROID *psDroid, SECONDARY_ORDER sec)
 		break;
 
 	case DSO_MINECLEAR:   // MOD: Minenraeumer (Walze), Schuetzenpanzer und Zuege (Absitzen)
-		supported = modmines::isFlail(psDroid) || modapc::isApc(psDroid) || modrail::isTrain(psDroid);
+		supported = modmines::isFlail(psDroid) || modapc::isApc(psDroid) || modrail::isTrain(psDroid) || modburrow::isBurrower(psDroid);   // (11.12.) Grabepanzer: Tunnel
 		break;
 
 	case DSO_REPAIR_LEVEL:
@@ -3847,7 +3849,7 @@ SECONDARY_STATE secondaryGetState(const DROID *psDroid, SECONDARY_ORDER sec, QUE
 		return (SECONDARY_STATE)(state & DSS_FULLAUTO_MASK);
 		break;
 	case DSO_MINECLEAR:   // MOD
-		return (modmines::isFlail(psDroid) || modapc::isApc(psDroid) || modrail::isTrain(psDroid)) ? (SECONDARY_STATE)(state & DSS_MINECLEAR_MASK) : DSS_NONE;
+		return (modmines::isFlail(psDroid) || modapc::isApc(psDroid) || modrail::isTrain(psDroid) || modburrow::isBurrower(psDroid)) ? (SECONDARY_STATE)(state & DSS_MINECLEAR_MASK) : DSS_NONE;
 		break;
 	case DSO_GROUP_RETREAT:   // MOD (06.12.): oben behandelt
 		return DSS_NONE;
@@ -4532,12 +4534,18 @@ bool secondarySetState(DROID *psDroid, WorldObjectState& objState, SECONDARY_ORD
 				orderDroid(psDroid, DORDER_STOP, ModeImmediate);
 			}
 		}
+		if (artyOn && !artyWasOn && modburrow::isBurrower(psDroid) && modarty::isMoveOrder(psDroid->order.type))
+		{
+			// (11.12.) Grabepanzer graebt sich ein: er haelt an
+			orderClearDroidList(psDroid);
+			orderDroid(psDroid, DORDER_STOP, ModeImmediate);
+		}
 		break;
 	}
 	case DSO_GROUP_RETREAT:   // MOD (06.12.): oben behandelt
 		break;
 	case DSO_MINECLEAR:   // MOD: Minenraeumer-Walze an/aus (nur Minenraeumer - bei Kommandeuren ist das Bit eine Fabrik-Zuordnung)
-		if (modmines::isFlail(psDroid) || modapc::isApc(psDroid) || modrail::isTrain(psDroid))   // Schuetzenpanzer/Zug: Absitzen (modapc setzt das Bit danach zurueck)
+		if (modmines::isFlail(psDroid) || modapc::isApc(psDroid) || modrail::isTrain(psDroid) || modburrow::isBurrower(psDroid))   // Schuetzenpanzer/Zug: Absitzen (modapc setzt das Bit danach zurueck); (11.12.) Grabepanzer: Tunnel (modburrow ebenso)
 		{
 			CurrState = (CurrState & ~DSS_MINECLEAR_MASK) | (State & DSS_MINECLEAR_MASK);
 		}

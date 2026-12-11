@@ -266,7 +266,7 @@ void tick()
 		                                          { "TrackRhomboid", "tracked01" }, { "TrackTapered", "tracked01" },
 		                                          { "ModLandingCraft", "Naval" }, { "ModLandingCraft", "hover01" },   // Landungsboot mit Schiffs-/Luftkissenantrieb
 		                                          { "ModSpiderWalker", "tracked01" }, { "ModAmphibLegs", "hover01" },   // (11.12.) Spinnenbeine
-		                                          { "ModSquareJets", "V-Tol" } };   // (11.12.) Duesen-Gondeln
+		                                          { "ModSquareJets", "V-Tol" }, { "ModBurrowTracks", "tracked01" } };   // (11.12.) Duesen-Gondeln, Grabepanzer
 		for (const auto &f : kFollow)
 		{
 			// leise Suche (getCompFromID meldet fehlende Teile als Fehler - alte Mod-Pakete ohne das Teil)

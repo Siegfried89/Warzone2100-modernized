@@ -59,5 +59,15 @@
         "hitpointPctOfBody": 130,
         "buildPoints": 150,
         "buildPower": 170
+    },
+    "ModBurrowTracks": {
+        "modInherit": "tracked01",
+        "name": "Burrowing Drill Tracks",
+        "model": "modtrk_rho_m.pie",
+        "speed": 105,
+        "weight": 820,
+        "hitpointPctOfBody": 380,
+        "buildPoints": 160,
+        "buildPower": 175
     }
 }
