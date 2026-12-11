@@ -677,6 +677,14 @@ bool loadWeaponStats(WzConfig &ini)
 		int weaponSoundID, explosionSoundID;
 		WzString szWeaponWav = ini.value("weaponWav", "-1").toWzString();
 		WzString szExplosionWav = ini.value("explosionWav", "-1").toWzString();
+		// MOD (Nutzer 11.12. 19:02 "Auch ein besserer Raketensound hinzufuegen. AAA Top Qualitaet wie in Supreme commander."): der allgemeine
+		// Raketen-Abschussklang (WZ rocket.ogg, im Mod-Paket rocket_h3.ogg) wird durch den neuen Klang ersetzt - Raketen leicht, Lenk-
+		// flugkoerper schwer (tools/collapse/rocket_sounds.py). Eigene Klaenge einzelner Waffen bleiben.
+		if ((psStats->weaponSubClass == WSC_ROCKET || psStats->weaponSubClass == WSC_SLOWROCKET || psStats->weaponSubClass == WSC_MISSILE
+		     || psStats->weaponSubClass == WSC_SLOWMISSILE) && (szWeaponWav == "rocket.ogg" || szWeaponWav == "rocket_h3.ogg"))
+		{
+			szWeaponWav = (psStats->weaponSubClass == WSC_MISSILE || psStats->weaponSubClass == WSC_SLOWMISSILE) ? "modmissile_launch.ogg" : "modrocket_launch.ogg";
+		}
 		// MOD (17.11.): fehlende Klaenge brechen das Laden nicht mehr ab (Mod-Klaenge sind beim Vorab-Laden fuer die Bauwerks-Grenzen
 		// im Spielraum noch nicht angemeldet -> "Unable to load limiter_data"); die Waffe bleibt dann nur stumm
 		if (!statsGetAudioIDFromString(list[i], szWeaponWav, &weaponSoundID))

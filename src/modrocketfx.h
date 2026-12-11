@@ -22,6 +22,8 @@ namespace modrocketfx
 {
 /// angezeigte Lage eines Geschosses (Steilfeuer-Raketen: Raketenbahn statt Wurfparabel; sonst unveraendert)
 Spacetime displaySpacetime(const PROJECTILE *psProj, const Spacetime &st);
+/// Flugkoerper-Modell einer Rakete zeichnen (statt der Flammen-Bildchen); false: keine Rakete / Modell fehlt -> alte Darstellung
+bool drawProjectileModel(const PROJECTILE *psProj, const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix);
 /// Rauchspur-Wolke an der (angezeigten) Stelle - aus der Flug-Effekte-Schleife (Karte x, y, Hoehe z)
 void emitSmoke(const Vector3i &mapPos, uint32_t time, uint32_t key);
 /// Duesenstrahl und Rauch zeichnen (Modell-Durchgang)
