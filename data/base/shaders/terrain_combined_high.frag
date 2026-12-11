@@ -446,8 +446,8 @@ float modugHeight(vec2 w)
 	return modugFbm(w / 60.0 + 3.7) * 0.6 + modugNoise(w / 9.0) * 0.25 - modugCrack(w) * 0.5;
 }
 // (Nutzer 10.12. 22:26 "Den alten [grauen Boden] bitte aber auch behalten ... Vielleicht den Grauen eher in den Kristallhoehlen verwenden
-// (aber nur selten!)" / "Die Waende bitte nicht mit dem neuen Boden texturieren, die bleiben wie sie waren"): das Gestein nur auf dem Boden;
-// in seltenen grossen Flecken (in Kristallhoehlen etwas haeufiger, crystal = Makrokarte zweite Haelfte .a) bleibt die alte graue Kachel
+// (aber nur selten!)"): in seltenen grossen Flecken am Boden (in Kristallhoehlen etwas haeufiger, crystal = Makrokarte zweite Haelfte .a)
+// bleibt die alte graue Kachel; die Waende tragen das neue Gestein (Nutzer 11.12. 03:51, frueherer Wunsch "Waende wie sie waren" zurueckgestellt)
 void modugApply(inout BumpData b, vec3 P, mat3 MT, float crystal)
 {
 	vec3 n = transpose(MT)[2];
@@ -480,7 +480,9 @@ void modugApply(inout BumpData b, vec3 P, mat3 MT, float crystal)
 	// (11.12.) Boden = nahe der Bodenhoehe (8) oder flach: vorher nur das Gefaelle - unebene gebohrte Stellen zeigten die alte Kachel und
 	// flachgezogene Gebaeude-Grundflaechen standen als harte Rechtecke darin
 	float floorW = max(1.0 - smoothstep(30.0, 70.0, P.y), smoothstep(0.72, 0.9, n.y)) * smoothstep(0.3, 0.5, n.y);
-	float keep = floorW * (1.0 - grey);   // 1 = neues Gestein, 0 = alte Kachel (Waende, graue Flecken)
+	// (Nutzer 11.12. 03:51 "Waende wieder im alten Look - warte damit. die neuen sehen jetzt super aus. lass die"): die Waende behalten das
+	// neue Gestein; nur auf dem Boden bleiben die seltenen grauen Flecken der alten Kachel
+	float keep = 1.0 - floorW * grey;   // 1 = neues Gestein, 0 = alte Kachel (graue Flecken am Boden)
 	if (floorW > 0.0) { b.color.rgb *= mix(1.0, 0.86 + 0.18 * fine + 0.08 * smoothstep(0.7, 0.9, modugNoise(w / 1.6)), floorW); }
 	if (keep <= 0.0) { return; }
 	vec3 oldColor = b.color.rgb; float oldGloss = b.gloss; vec3 oldN = b.N;
