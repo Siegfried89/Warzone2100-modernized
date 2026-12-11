@@ -31,6 +31,7 @@
 #include "lib/framework/frameresource.h"
 #include "lib/framework/fixedpoint.h"
 #include "lib/ivis_opengl/imd.h"
+#include "modtrackvar.h"   // MOD (11.12.): Kettenvarianten
 #include "lib/gamelib/gtime.h"
 #include "objects.h"
 #include "stats.h"
@@ -46,6 +47,7 @@ SDWORD sound_GetTrackIDByName(const char *fileName); // MOD: definiert in lib/so
 #include <unordered_map>
 #include "modinvade.h"
 #include "modaidiff.h"
+static void modTrackVariantModels();   // MOD (11.12.): Kettenvarianten (unten)
 
 #define WEAPON_TIME		100
 
@@ -863,6 +865,8 @@ bool loadBodyStats(WzConfig &ini)
 		ini.endGroup();
 	}
 
+	modTrackVariantModels();   // MOD (11.12.): Kettenvarianten
+
 	// MOD (23.11. 01:35): Verbundrumpfe aus dem Rumpf-Baukasten hinter den normalen Rumpfen anmelden
 	modcompbody::registerAll(list.size(), modCompExtra, [](COMPONENT_STATS *ps, const WzString &oldId) {
 		if (!oldId.isEmpty())
@@ -875,6 +879,35 @@ bool loadBodyStats(WzConfig &ini)
 	});
 
 	return true;
+}
+
+/// MOD (Nutzer 11.12. 03:54 Kettenvarianten): jeder Rumpf mit Ketten (tracked01) bekommt die vier neuen Kettenformen, eingepasst auf sein
+/// Kettenlaufwerk (modtrackvar) - auch Rumpfe aus Mod-Paketen, ohne jeden Rumpf in body.json einzutragen. Eigene Modelle (body.json) bleiben.
+static void modTrackVariantModels()
+{
+	struct V { const char *id; const char *pie; };
+	static const V vars[] = { { "TrackTrapezLow", "modtrk_tzl_m.pie" }, { "TrackTrapezHigh", "modtrk_tzh_m.pie" },
+	                          { "TrackRhomboid", "modtrk_rho_m.pie" }, { "TrackTapered", "modtrk_tap_m.pie" } };
+	auto propIdx = [](const char *id) -> int {
+		for (size_t i = 0; i < asPropulsionStats.size(); ++i) { if (asPropulsionStats[i].id == WzString::fromUtf8(id)) { return static_cast<int>(i); } }
+		return -1;
+	};
+	const int base = propIdx("tracked01");
+	if (base < 0) { return; }
+	for (const V &v : vars)
+	{
+		const int pi = propIdx(v.id);
+		if (pi < 0) { continue; }
+		for (BODY_STATS &b : asBodyStats)
+		{
+			const size_t kb = static_cast<size_t>(base) * NUM_PROP_SIDES, kv = static_cast<size_t>(pi) * NUM_PROP_SIDES;
+			if (kv + RIGHT_PROP >= b.ppIMDList.size() || kb + RIGHT_PROP >= b.ppIMDList.size()) { continue; }
+			if (b.ppIMDList[kv + LEFT_PROP] != nullptr || b.ppIMDList[kv + RIGHT_PROP] != nullptr) { continue; }
+			const iIMDBaseShape *t = b.ppIMDList[kb + LEFT_PROP] != nullptr ? b.ppIMDList[kb + LEFT_PROP] : b.ppIMDList[kb + RIGHT_PROP];
+			if (t == nullptr) { continue; }   // Rumpf ohne Ketten (Cyborgs, Flieger ...)
+			b.ppIMDList[kv + LEFT_PROP] = modtrackvar::fitted(v.pie, t);
+		}
+	}
 }
 
 /*Load the Brain stats from the file exported from Access*/

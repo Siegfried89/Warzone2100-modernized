@@ -20,7 +20,9 @@ def load_pie(path):
             n = int(s.split()[1])
             for k in range(n):
                 f = L[i + 1 + k].split()
-                cnt = int(f[1]); ids = list(map(int, f[2:2 + cnt])); uv = list(map(float, f[2 + cnt:2 + cnt + 2 * cnt]))
+                cnt = int(f[1]); ids = list(map(int, f[2:2 + cnt]))
+                o = 2 + cnt + (4 if int(f[0], 16) & 0x4000 else 0)   # Textur-Animation: Bildzahl, Takt, Versatz u/v
+                uv = list(map(float, f[o:o + 2 * cnt]))
                 polys.append((ids, [(uv[2 * j], uv[2 * j + 1]) for j in range(cnt)]))
             i += n
         i += 1

@@ -40,6 +40,7 @@
 #include "../modhullforge.h"
 #include "../modweapvar.h"   // (Wunsch 07.12. 13:56) Waffen-Varianten aus der Hull Forge
 #include "../modunittest.h"   // (28.11.) Test-Knopf: Testgelaende
+#include "../modtrackvar.h"   // (11.12.) Kettenvarianten
 #include "../display.h"
 #include "../intfac.h"
 #include "../modwzhd.h"
@@ -1734,6 +1735,14 @@ const iIMDShape *fallbackProp(const DesignPart &b, const DesignPart &p)
 		if (builtIn) { return nullptr; }
 	}
 	std::string m = p.model;
+	// (11.12.) Kettenvarianten (modtrk_*_m.pie): eingepasst auf das Kettenlaufwerk des Rumpfes (wie im Spiel, modtrackvar)
+	if (m.rfind("modtrk_", 0) == 0 && b.extra.is_object() && b.extra.contains("tracked01"))
+	{
+		const nlohmann::json &tr = b.extra["tracked01"];
+		const std::string tm = tr.is_object() ? tr.value("left", tr.value("right", std::string())) : std::string();
+		const iIMDBaseShape *ref = tm.empty() ? nullptr : modelGet(WzString::fromUtf8(tm));
+		if (iIMDBaseShape *fs = modtrackvar::fitted(m, ref)) { return fs->displayModel(); }
+	}
 	if (m.empty() && p.id.size() > 5 && p.id.compare(p.id.size() - 5, 5, "-Scav") == 0)
 	{
 		const auto it = s_propModel.find(p.id.substr(0, p.id.size() - 5));   // Scav-Fassung ohne eigenes Modell: das des Originals

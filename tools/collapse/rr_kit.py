@@ -500,6 +500,42 @@ def shade(buf, ao, part):
             C = np.array([[118.0, 60, 36]]) * (0.92 + 0.12 * gr[:, None])
             Sp = 110 + 30 * gr + (60 if edge else 0)
             Hh = 0.004 * st * gr
+        elif mat in ('tlink', 'tlinkin', 'tlinkside'):
+            # (Wunsch 11.12. 03:54 Kettenvarianten, AAA) Kettenglieder: u quer (Breite bzw. Dicke), v laengs der Kette; Periode = ein Glied
+            # (part.link_period, so gewaehlt, dass die Kette ganzzahlig viele Glieder hat - Textur-Animation laeuft ohne Naht)
+            P = getattr(part, 'link_period', st * 0.5)
+            k = (lv / P) % 1.0
+            gap = np.clip(1 - np.minimum(k, 1 - k) / 0.07, 0, 1)                      # Fuge zwischen den Gliedern
+            dust = np.clip(ep.fbm(cu / st * 1.2, cv / st * 1.2, seed + 9, 3) - 0.35, 0, 1)
+            if mat == 'tlink':
+                # Laufflaeche: Platte mit erhabenem Greifsteg quer ueber die Breite, Bolzenkoepfe an beiden Enden
+                bar_ = np.clip(1 - np.abs(k - 0.5) / 0.16, 0, 1) ** 0.5
+                barE = np.clip((np.abs(k - 0.5) - 0.11) / 0.05, 0, 1) * (bar_ > 0)    # Kante des Stegs (blank gelaufen)
+                wn = np.clip(1 - np.minimum(lu, w - lu) / max(w * 0.1, 1e-3), 0, 1)
+                ends = np.minimum(lu, w - lu)
+                pin = np.clip(1 - np.hypot(ends - w * 0.07, (k - 0.2) * P) / max(P * 0.12, 1e-3), 0, 1)
+                Hh = 0.22 * P * bar_ - 0.10 * P * gap + 0.06 * P * pin - 0.03 * P * wn
+                C = np.array([[54.0, 52, 50]]) * (1 + 0.06 * n1[:, None] + 0.04 * n2[:, None])
+                C = C * (1 - 0.55 * gap[:, None]) + np.array([[100.0, 97, 92]]) * (0.5 * bar_ * (1 - 0.6 * dust))[:, None]
+                C = C + np.array([[40.0, 38, 34]]) * barE[:, None]
+                C = C * (1 - 0.45 * dust[:, None]) + np.array([[92.0, 76, 58]]) * 0.45 * dust[:, None]   # Staub/Erde
+                Sp = 55 + 85 * bar_ * (1 - dust) + 55 * barE - 40 * gap   # matt, nur die Stegkanten blank
+            elif mat == 'tlinkin':
+                # Innenseite: Fuehrungszaehne in der Mitte, blank gelaufene Laufbahnen der Rollen
+                mid = np.abs(lu - w / 2)
+                horn = np.clip(1 - mid / (w * 0.09), 0, 1) * np.clip(1 - np.abs(k - 0.5) / 0.3, 0, 1)
+                track_ = np.clip(1 - np.abs(mid - w * 0.27) / (w * 0.11), 0, 1)
+                Hh = 0.20 * P * horn - 0.08 * P * gap
+                C = np.array([[46.0, 45, 44]]) * (1 + 0.05 * n1[:, None])
+                C = C * (1 - 0.5 * gap[:, None]) + np.array([[70.0, 68, 64]]) * (0.6 * track_ + 0.5 * horn)[:, None]
+                Sp = 60 + 140 * track_ + 60 * horn - 40 * gap
+            else:
+                # Seiten: Gliedenden mit Bolzen in der Mitte der Dicke
+                rad = np.abs(lu - w / 2)
+                pin = np.clip(1 - np.hypot(rad, (k - 0.5) * P) / max(min(w * 0.42, P * 0.2), 1e-3), 0, 1)
+                Hh = 0.10 * P * pin ** 0.5 - 0.08 * P * gap
+                C = np.array([[60.0, 58, 55]]) * (1 + 0.05 * n1[:, None]) * (1 - 0.5 * gap[:, None]) + np.array([[60.0, 58, 54]]) * pin[:, None]
+                Sp = 80 + 120 * pin - 40 * gap
         else:
             C = np.array([[255.0, 0, 255]]) + 0 * cu[:, None]
         col[m] = C; hgt[m] = Hh; spc[m] = Sp; tcm[m] = Tc; glw[m] = G
