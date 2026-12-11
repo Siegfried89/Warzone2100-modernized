@@ -155,7 +155,7 @@ void placeUnder(DROID *d, const Vector2i &w, const Vector2i &dir)
 {
 	d->pos.x = std::clamp(w.x, TILE_UNITS, world_coord(gameWorld.map.width - 1) - 1);
 	d->pos.y = std::clamp(w.y, TILE_UNITS, world_coord(gameWorld.map.height - 1) - 1);
-	d->pos.z = modlayermap::worldsExist() ? modlayermap::heightAt(modlayer::layerOf(d).with(modlayer::UNDERGROUND), d->pos.x, d->pos.y) : map_Height(gameWorld.map, d->pos.x, d->pos.y);
+	d->pos.z = modlayermap::worldsExist() ? modlayermap::heightAt(modlayer::layerOf(d).under(), d->pos.x, d->pos.y) : map_Height(gameWorld.map, d->pos.x, d->pos.y);
 	if (dir.x != 0 || dir.y != 0) { d->rot.direction = iAtan2(dir.x, dir.y); }
 }
 
@@ -254,7 +254,7 @@ void digTick(GameWorld &world)
 		const Vector2i t = tileOf(cur);
 		if (t != g.lastTile)
 		{
-			if (tileOnMap(world.map, t.x, t.y)) { modlayermap::drillTile(modlayer::layerOf(d).with(modlayer::UNDERGROUND), t.x, t.y, static_cast<int>(g.player), 2); }
+			if (tileOnMap(world.map, t.x, t.y)) { modlayermap::drillTile(modlayer::layerOf(d).under(), t.x, t.y, static_cast<int>(g.player), 2); }
 			g.lastTile = t;
 		}
 		// Staub an der Oberflaeche - nur fuer den eigenen Spieler und Verbuendete (Ueberraschung)

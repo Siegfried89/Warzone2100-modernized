@@ -1365,13 +1365,14 @@ bool buildLayer(Layer layer, const Palette &pal)
 	const int W = s_w, H = s_h;
 	const int planet = layer.planet();
 	const uint32_t pseed = planetSeed(planet);
-	Rng r(pseed ^ (layer == modlayer::UNDERGROUND ? 0xA5A5A5A5u : 0x5A5A5A5Au));
+	Rng r(pseed ^ (layer.kind() == modlayer::DEEP ? 0xDEE9A5A5u : (layer == modlayer::UNDERGROUND ? 0xA5A5A5A5u : 0x5A5A5A5Au)));
 	WorldMapState tmp;
 	tmp.width = W;
 	tmp.height = H;
 	switch (layer.kind())
 	{
 	case modlayer::UNDERGROUND:
+	case modlayer::DEEP:   // (11.12.) Tief-Untergrund: wie der Untergrund massiver Fels, Gaenge nur durch Bohren/Schaechte
 	case modlayer::ORBIT:
 	{
 		// MOD (Kachel-Viertelung): Gaenge, Kammern und Inseln werden in Original-Kacheln erzeugt und dann auf das Feinraster vergroessert,
@@ -1597,7 +1598,7 @@ bool ensureWorlds()
 	std::vector<Layer> made;
 	for (int planet = 0; planet < modlayer::config().planets; ++planet)
 	{
-		for (const Kind k : { modlayer::SURFACE, modlayer::UNDERGROUND, modlayer::ORBIT, modlayer::HIGHORBIT })
+		for (const Kind k : { modlayer::SURFACE, modlayer::UNDERGROUND, modlayer::DEEP, modlayer::ORBIT, modlayer::HIGHORBIT })
 		{
 			const Layer l = Layer::of(planet, k);
 			if (l == modlayer::HOME || !modlayer::exists(l)) { continue; }
@@ -1788,7 +1789,7 @@ void openSite(Layer under, int tileX, int tileY, int player, int rad, int reveal
 	// MF-treu: Gaenge entstehen nur durch Bohren (Bohrfahrzeug), nie von selbst.
 
 	// Kacheln neu setzen (Hoehen nach der Eckpunkt-Regel)
-	const uint32_t salt = planetSeed(under.planet()) ^ (static_cast<uint32_t>(modlayer::UNDERGROUND) * 977u);
+	const uint32_t salt = planetSeed(under.planet()) ^ (static_cast<uint32_t>(under.kind()) * 977u);   // (11.12.) Tief-Untergrund eigenes Muster
 	auto fresh = makeTiles(under, g, pal, salt);
 	// nur die geaenderten Bereiche uebernehmen (Erkundungsstand u.a. bleibt)
 	for (int y = 0; y < H; ++y)
@@ -1842,7 +1843,7 @@ static bool drillOne(Layer under, int tileX, int tileY, int player, int revealRa
 	if (isOpen(tileX, tileY)) { return false; }
 	Palette pal;
 	if (!pickPalette(pal)) { return false; }
-	const uint32_t salt = planetSeed(under.planet()) ^ (static_cast<uint32_t>(modlayer::UNDERGROUND) * 977u);
+	const uint32_t salt = planetSeed(under.planet()) ^ (static_cast<uint32_t>(under.kind()) * 977u);   // (11.12.) Tief-Untergrund eigenes Muster
 	const int planetD = under.planet();
 	// das Feld selbst wird Boden (oder See/Lava, wenn es in einer Grotte liegt)
 	{
@@ -1948,7 +1949,7 @@ static bool drillOne(Layer under, int tileX, int tileY, int player, int revealRa
 	             static_cast<UDWORD>(std::min(W, ox1)), static_cast<UDWORD>(std::min(H, oy1)));
 	shadeUnderground(m, ox0, oy0, ox1, oy1);
 	markLayerDirty(under);
-	s_drillLog.insert(s_drillLog.end(), {tileX, tileY, player + 1000 * under.planet(), revealRad});   // MOD (17.11.): fuer den Spielstand
+	s_drillLog.insert(s_drillLog.end(), {tileX, tileY, player + 1000 * under.planet() + (under.deep() ? 100000 : 0), revealRad});   // MOD (17.11.): fuer den Spielstand; (11.12.) + Tief-Untergrund
 	return true;
 }
 

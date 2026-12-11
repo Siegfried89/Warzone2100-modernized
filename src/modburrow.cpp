@@ -46,6 +46,8 @@ constexpr int TUNNEL_MS = 3200;        // senkrecht hinab/hinauf bohren
 constexpr int TUNNEL_PERMS = (SINK_TUNNEL * 1000) / TUNNEL_MS;   // Absinken je Sekunde im Tunnel
 constexpr int SINK_PERMS = (SINK_FULL * 1000) / SINK_MS;
 
+constexpr int SPLIT = DIST_TILE / TILE_UNITS;   // Viertel-Raster: Felder je grosser Kachel (sonst 1)
+
 enum Phase : int { PH_NONE = 0, PH_DOWN = 1, PH_UP = 2 };   // Tunnel: hinab/hinauf bohren, danach auftauchen (sink laeuft auf 0)
 
 struct St
@@ -53,6 +55,7 @@ struct St
 	int sink = 0;              // 0 .. SINK_TUNNEL (Promille der Rumpfhoehe)
 	int phase = PH_NONE;       // Tunnel unterwegs
 	bool arrived = false;      // Tunnel: schon in der anderen Ebene, taucht auf
+	int target = -1;           // (11.12.) Ziel-Ebene des Tunnels (Nummer)
 	unsigned last = 0;         // letzter Spielschritt
 };
 std::map<uint32_t, St> s_st;
@@ -123,7 +126,7 @@ Vector2i freeTileNear(const DROID *d, int tx, int ty)
 {
 	const WorldMapState &m = gameWorld.map;
 	const PROPULSION_TYPE pt = d->getPropulsionStats()->propulsionType;
-	for (int r = 0; r <= 8; ++r)
+	for (int r = 0; r <= 8 * SPLIT; ++r)
 	{
 		for (int dy = -r; dy <= r; ++dy)
 		{
@@ -141,16 +144,34 @@ Vector2i freeTileNear(const DROID *d, int tx, int ty)
 	return Vector2i(tx, ty);
 }
 
-/// Tunnel zu Ende gebohrt: in die andere Ebene, unten Kammer freilegen; an Gebaeuden vorbei am naechsten freien Feld auftauchen
-void arrive(DROID *d, bool down)
+/// Ebene unter / ueber dieser (Oberflaeche -> Untergrund -> Tief-Untergrund); ungueltig: dieselbe Ebene
+modlayer::Layer layerBelow(modlayer::Layer l)
 {
-	const modlayer::Layer from = modlayer::layerOf(d);
-	const modlayer::Layer to = from.with(down ? modlayer::UNDERGROUND : modlayer::SURFACE);
+	switch (l.kind())
+	{
+	case modlayer::SURFACE: return l.with(modlayer::UNDERGROUND);
+	case modlayer::UNDERGROUND: return l.with(modlayer::DEEP);
+	default: return l;
+	}
+}
+modlayer::Layer layerAbove(modlayer::Layer l)
+{
+	switch (l.kind())
+	{
+	case modlayer::DEEP: return l.with(modlayer::UNDERGROUND);
+	case modlayer::UNDERGROUND: return l.with(modlayer::SURFACE);
+	default: return l;
+	}
+}
+
+/// Tunnel zu Ende gebohrt: in die Ziel-Ebene, unten Kammer freilegen; an Gebaeuden vorbei am naechsten freien Feld auftauchen
+void arrive(DROID *d, modlayer::Layer to)
+{
 	if (!modlayer::exists(to)) { return; }
 	const int tx = map_coord(d->pos.x), ty = map_coord(d->pos.y);
-	if (down)
+	if (to.kind() == modlayer::UNDERGROUND || to.kind() == modlayer::DEEP)
 	{
-		modlayermap::openSite(to, tx, ty, static_cast<int>(d->player), 2, 6);   // Kammer, an das Gangnetz angebunden, aufgedeckt
+		modlayermap::openSite(to, tx, ty, static_cast<int>(d->player), 2 * SPLIT, 6 * SPLIT);   // Kammer, an das Gangnetz angebunden, aufgedeckt
 	}
 	modlayer::moveToLayer(d, to);
 	{
@@ -189,15 +210,21 @@ void tick(GameWorld &world)
 			St &s = s_st[d->id];
 			const int dt = s.last == 0 ? 0 : static_cast<int>(std::min<unsigned>(1000u, gameTime - s.last));
 			s.last = gameTime;
-			// Tunnel-Befehl (einmalig): das Bit wird gleich wieder geloescht
-			if (tunnelReq)
+			// Tunnel-Befehl (einmalig, das Bit wird gleich wieder geloescht): tiefer (Oberflaeche -> Untergrund -> Tief-Untergrund; ganz unten
+			// wieder hinauf). (11.12.) Unter der Erde ist "Eingraben" der Weg nach oben (dort gibt es nichts einzugraben).
+			const modlayer::Layer l = modlayer::layerOf(d);
+			const bool below = l.kind() == modlayer::UNDERGROUND || l.kind() == modlayer::DEEP;
+			const bool upReq = below && wantsBuried(d);
+			if (tunnelReq || upReq)
 			{
-				d->secondaryOrder &= ~DSS_MINECLEAR_SET;
-				const modlayer::Layer l = modlayer::layerOf(d);
-				const bool down = l == modlayer::SURFACE;
-				if (s.phase == PH_NONE && (l == modlayer::SURFACE || l == modlayer::UNDERGROUND) && modlayer::exists(l.with(down ? modlayer::UNDERGROUND : modlayer::SURFACE)))
+				if (tunnelReq) { d->secondaryOrder &= ~DSS_MINECLEAR_SET; }
+				if (upReq) { d->secondaryOrder &= ~DSS_ARTY_SET; }
+				modlayer::Layer to = upReq ? layerAbove(l) : layerBelow(l);
+				if (!upReq && (to == l || !modlayer::exists(to))) { to = layerAbove(l); }   // ganz unten: wieder hinauf
+				if (s.phase == PH_NONE && !(to == l) && modlayer::exists(to))
 				{
-					s.phase = down ? PH_DOWN : PH_UP;
+					s.phase = (to.kind() == modlayer::SURFACE || (l.kind() == modlayer::DEEP && to.kind() == modlayer::UNDERGROUND)) ? PH_UP : PH_DOWN;
+					s.target = to.index();
 					s.arrived = false;
 					orderDroid(d, DORDER_STOP, ModeImmediate);
 				}
@@ -209,7 +236,7 @@ void tick(GameWorld &world)
 					s.sink = std::min(SINK_TUNNEL, s.sink + TUNNEL_PERMS * dt / 1000);
 					if (s.sink >= SINK_TUNNEL)
 					{
-						arrive(d, s.phase == PH_DOWN);
+						arrive(d, modlayer::Layer::fromIndex(s.target));
 						s.arrived = true;
 						d->secondaryOrder &= ~DSS_ARTY_SET;   // oben/unten nicht eingegraben ankommen
 					}
@@ -319,7 +346,7 @@ void saveFull(std::vector<int64_t> &out)
 	for (const auto &kv : s_st)
 	{
 		put(10, kv.first, kv.second.sink); put(11, kv.first, kv.second.phase); put(12, kv.first, kv.second.arrived ? 1 : 0);
-		put(13, kv.first, kv.second.last);
+		put(13, kv.first, kv.second.last); put(14, kv.first, kv.second.target);
 	}
 }
 
@@ -337,6 +364,7 @@ void loadFull(const std::vector<int64_t> &in)
 		case 11: s.phase = std::clamp(static_cast<int>(v), 0, 2); break;
 		case 12: s.arrived = v != 0; break;
 		case 13: s.last = static_cast<unsigned>(std::max<int64_t>(0, v)); break;
+		case 14: s.target = static_cast<int>(v); break;
 		default: break;
 		}
 	}

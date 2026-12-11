@@ -2147,7 +2147,8 @@ static void emitProjectileLights(LightingData &lightData)
 static void emitUndergroundLights(LightingData &lightData)
 {
 	if (modlayer::current() != modlayer::UNDERGROUND) { return; }
-	const PIELIGHT warm = pal_RGBA(31, 29, 26, 255);   // wie im MF-Bild (gemessen): Median gleich, hellste Stellen ~85
+	// wie im MF-Bild (gemessen): Median gleich, hellste Stellen ~85; (11.12.) im Tief-Untergrund gluehend rot-orange (Magma)
+	const PIELIGHT warm = modlayer::current().deep() ? pal_RGBA(44, 22, 10, 255) : pal_RGBA(31, 29, 26, 255);
 	auto push = [&lightData](const BASE_OBJECT *o, UDWORD range, PIELIGHT colour) {
 		if (!o->visibleForLocalDisplay()) { return; }
 		LIGHT light;

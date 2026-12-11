@@ -571,6 +571,7 @@ void loadMultiScripts()
 			modlayer::WorldConfig c = modlayer::chosenConfig();
 			c.planets = ini.value("planets", c.planets).toInt();
 			c.underground = ini.value("underground", c.underground).toBool();
+			c.deep = ini.value("deep", c.deep).toBool();
 			c.orbit = ini.value("orbit", c.orbit).toBool();
 			c.highOrbit = ini.value("highOrbit", c.highOrbit).toBool();
 			modlayer::chooseConfig(c);
@@ -5280,7 +5281,7 @@ void saveSetup()
 	j["unitLimit"] = modunitlimit::chosen();   // MOD (04.12.)
 	{
 		const modlayer::WorldConfig wc = modlayer::chosenConfig();   // MOD (03.12.)
-		j["world"] = nlohmann::json{ {"planets", wc.planets}, {"underground", wc.underground}, {"orbit", wc.orbit}, {"highOrbit", wc.highOrbit} };
+		j["world"] = nlohmann::json{ {"planets", wc.planets}, {"underground", wc.underground}, {"orbit", wc.orbit}, {"highOrbit", wc.highOrbit}, {"deep", wc.deep} };
 	}
 	nlohmann::json slots = nlohmann::json::array();
 	for (unsigned p = 0; p < game.maxPlayers && p < MAX_PLAYERS; ++p)

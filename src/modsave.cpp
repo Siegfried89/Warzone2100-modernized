@@ -173,7 +173,7 @@ static nlohmann::json buildJson()
 		{
 			// MOD (03.12.): Welt-Aufbau (Planeten, Ebenen an/aus) und ob die Rohstoffe der weiteren Planeten schon gesetzt sind
 			const modlayer::WorldConfig &wc = modlayer::config();
-			j["world"] = nlohmann::json{ {"planets", wc.planets}, {"underground", wc.underground}, {"orbit", wc.orbit}, {"highOrbit", wc.highOrbit} };
+			j["world"] = nlohmann::json{ {"planets", wc.planets}, {"underground", wc.underground}, {"orbit", wc.orbit}, {"highOrbit", wc.highOrbit}, {"deep", wc.deep} };
 			j["worldExtras"] = modlayer::extrasPlaced();
 		}
 		std::vector<int> terrain, fuel;
@@ -360,6 +360,7 @@ static void applyJson(const nlohmann::json *j)
 				const nlohmann::json &w = (*j)["world"];
 				wc.planets = w.value("planets", 1);
 				wc.underground = w.value("underground", true);
+				wc.deep = w.value("deep", true);   // (11.12.) aeltere Spielstaende: Tief-Untergrund kommt dazu (massiver Fels)
 				wc.orbit = w.value("orbit", true);
 				wc.highOrbit = w.value("highOrbit", false);
 			}
