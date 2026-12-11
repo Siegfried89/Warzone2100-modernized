@@ -27,6 +27,7 @@
 #include "modterrain.h"
 #include "terrain_surface.h"
 #include "modlayermap.h"   // (10.12.) Kristallhoehlen in der Makrokarte
+#include "modgfxquality.h"   // (11.12.) Jahreszeit
 #include <cstring>
 
 #include "lib/framework/frame.h"
@@ -317,6 +318,13 @@ void bakeRegion(MacroImage &img, MacroImage &extra, int imgX0, int imgY0, int tx
 			{
 				const float zone = modlayermap::crystalZone(planet, static_cast<int>(u), static_cast<int>(v));
 				e[3] = enc(std::clamp((zone - modlayermap::CRYSTAL_POCKET + 0.03f) / 0.09f, 0.f, 1.f));
+				// (11.12.) R = Lava-Anteil (je Feldecke weich; der Gelaende-Shader zeichnet dort fliessende, gluehende Lava)
+				const float lu = u - 0.5f, lv = v - 0.5f;
+				const int lx = static_cast<int>(std::floor(lu)), ly = static_cast<int>(std::floor(lv));
+				const float fx = lu - static_cast<float>(lx), fy = lv - static_cast<float>(ly);
+				auto lv01 = [](int x, int y) { return modlayermap::isLavaTile(x, y) ? 1.f : 0.f; };
+				const float lava = (lv01(lx, ly) * (1.f - fx) + lv01(lx + 1, ly) * fx) * (1.f - fy) + (lv01(lx, ly + 1) * (1.f - fx) + lv01(lx + 1, ly + 1) * fx) * fy;
+				e[0] = enc(lava);
 			}
 			else
 			{
@@ -417,7 +425,8 @@ gfx_api::texture *texture()
 glm::vec4 params()
 {
 	// w: Strandstil (1 Sand, 2 Fels-Kies) - im Untergrund -1 (die Gelaende-Shader blenden dort die Felswand nach oben ins Schwarze)
-	const float w = terrainSurface::undergroundWalls() ? -1.f : (s_tex ? s_beachStyle : 0.f);
+	// (11.12.) .w = Strandsorte + 10 x Jahreszeit (modgfxquality::season); Untergrund -1
+	const float w = terrainSurface::undergroundWalls() ? -1.f : (s_tex ? s_beachStyle : 0.f) + 10.f * static_cast<float>(modgfxquality::season());
 	return glm::vec4(s_w > 0 ? 1.f / static_cast<float>(s_w) : 0.f, s_h > 0 ? 1.f / static_cast<float>(s_h) : 0.f, s_tex ? 1.f : 0.f, w);
 }
 

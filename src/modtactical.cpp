@@ -326,4 +326,70 @@ void drawOverlay(const glm::mat4 &m)
 		}
 	}
 }
+
+// (Nutzer 11.12. 03:54 "In den Optionen eine Legende, was kurz welches taktische Zeichen bedeutet")
+namespace
+{
+struct LegendEntry { const char *name; const char *desc; Frame frame; Glyph glyph; bool hostile; bool installation; int echelon; };
+const LegendEntry kLegend[] = {
+	{ "Eigene / verbündete Einheit", "Hellblaues Rechteck. Unten der Streifen in der Spielerfarbe.", F_GROUND, G_ARMOR, false, false, 0 },
+	{ "Feindliche Einheit", "Rote Raute (gleiche Zeichen innen).", F_GROUND, G_ARMOR, true, false, 0 },
+	{ "Luftfahrzeug", "Rahmen oben gewölbt (Kuppel).", F_AIR, G_FIXEDWING, false, false, 0 },
+	{ "Schiff", "Runder Rahmen.", F_SEA, G_NONE, false, false, 0 },
+	{ "Größe: leicht / mittel / schwer", "Punkte über dem Rahmen: 1 leicht, 2 mittel, 3 schwer (Rumpfgröße).", F_GROUND, G_ARMOR, false, false, 3 },
+	{ "Infanterie", "Kreuz (X).", F_GROUND, G_INF, false, false, 0 },
+	{ "Panzer (Ketten)", "Oval - Kettenfahrzeug.", F_GROUND, G_ARMOR, false, false, 0 },
+	{ "Radfahrzeug", "Oval mit Rädern.", F_GROUND, G_WHEELED, false, false, 0 },
+	{ "Schwebefahrzeug", "Hover-Antrieb.", F_GROUND, G_HOVER, false, false, 0 },
+	{ "Mechanisiert / Combot / Läufer", "Oval mit Kreuz.", F_GROUND, G_MECH, false, false, 0 },
+	{ "Artillerie", "Punkt - Mörser, Haubitzen, Raketenartillerie.", F_GROUND, G_ARTY, false, false, 0 },
+	{ "Flugabwehr", "Kuppel - Flak und Flugabwehrraketen.", F_GROUND, G_AA, false, false, 0 },
+	{ "Panzerabwehr", "Dach - Panzerabwehrwaffen.", F_GROUND, G_AT, false, false, 0 },
+	{ "Aufklärung / Sensor", "Schrägstrich - Sensorfahrzeuge.", F_GROUND, G_RECON, false, false, 0 },
+	{ "Elektronische Kampfführung", "Elektronik-/EMP-Waffen, Störsender.", F_GROUND, G_EW, false, false, 0 },
+	{ "Pioniere / Baufahrzeug", "Brücke - Konstrukteure.", F_GROUND, G_ENGINEER, false, false, 0 },
+	{ "Instandsetzung", "Schraubenschlüssel - Reparatureinheiten.", F_GROUND, G_REPAIR, false, false, 0 },
+	{ "Gefechtsstand / Kommandant", "Fahne - Kommandanten.", F_GROUND, G_HQ, false, false, 0 },
+	{ "Transport", "Rad - Transporter.", F_GROUND, G_TRANSPORT, false, false, 0 },
+	{ "Flugzeug", "Flugzeug-Zeichen (VTOL).", F_AIR, G_FIXEDWING, false, false, 0 },
+	{ "Hubschrauber", "Rotor-Zeichen.", F_AIR, G_ROTARY, false, false, 0 },
+	{ "Bauwerk", "Balken oben auf dem Rahmen.", F_GROUND, G_DEFENSE, false, true, 0 },
+	{ "Fabrik", "Bauwerk: Fabrik.", F_GROUND, G_FACTORY, false, true, 0 },
+	{ "Forschung", "Bauwerk: Forschungsanlage.", F_GROUND, G_RESEARCH, false, true, 0 },
+	{ "Kraftwerk", "Bauwerk: Kraftwerk.", F_GROUND, G_POWER, false, true, 0 },
+	{ "Bohrturm", "Bauwerk: Öl-/Rohstoff-Förderung.", F_GROUND, G_OIL, false, true, 0 },
+	{ "Verteidigung", "Bauwerk: Bunker, Turm, Stellung.", F_GROUND, G_DEFENSE, false, true, 0 },
+};
+constexpr int LEGEND_N = static_cast<int>(sizeof(kLegend) / sizeof(kLegend[0]));
+}
+
+int legendCount()
+{
+	return LEGEND_N;
+}
+
+const char *legendName(int i)
+{
+	return i >= 0 && i < LEGEND_N ? kLegend[i].name : "";
+}
+
+const char *legendDesc(int i)
+{
+	return i >= 0 && i < LEGEND_N ? kLegend[i].desc : "";
+}
+
+void drawLegend(int i, float cx, float cy, float scale)
+{
+	if (i < 0 || i >= LEGEND_N) { return; }
+	const LegendEntry &e = kLegend[i];
+	Sym s;
+	s.frame = e.frame;
+	s.glyph = e.glyph;
+	s.hostile = e.hostile;
+	s.installation = e.installation;
+	s.echelon = e.echelon;
+	s.team = e.hostile ? rgba(220, 40, 40, 255) : rgba(40, 140, 255, 255);
+	s.health = 1.f;
+	drawSym(s, cx, cy, scale);
+}
 }

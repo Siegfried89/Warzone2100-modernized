@@ -29,6 +29,7 @@
 #include "optionsforms.h"
 
 #include "../../modgfxquality.h"
+#include "../../modsensorblips.h"   // MOD (11.12.)
 #include "../../warzoneconfig.h"
 #include "../../atmos.h"
 #include "../../display.h"
@@ -129,6 +130,86 @@ std::shared_ptr<OptionsForm> makeGraphicsOptionsForm()
 			},
 			[](const auto &newValue) -> bool {
 				return modgfxquality::setTerrainStyleLive(newValue);
+			}, true
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		// MOD (Nutzer 10.12. 22:26): Jahreszeiten-Texturset des Gelaendes
+		auto optionInfo = OptionInfo("gfx.season", "Jahreszeit", "Standard: Gelände wie gewohnt. Frühling/Sommer: helleres, frisches Grün. Herbst: braunes und gelbes Laub, grauer, nasser Laubteppich, der mit der Zeit dichter wird.");
+		auto valueChanger = OptionsDropdown<int>::make(
+			[]() {
+				OptionChoices<int> result;
+				for (int st = 0; st < modgfxquality::SEASON_COUNT; ++st)
+				{
+					result.choices.push_back({ WzString::fromUtf8(modgfxquality::seasonName(st)), "", st });
+				}
+				result.setCurrentIdxForValue(modgfxquality::season());
+				return result;
+			},
+			[](const auto &newValue) -> bool {
+				modgfxquality::setSeason(newValue);
+				return true;
+			}, true
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		// MOD (Nutzer 11.12. 03:54 "sachen wie 'weisses Licht' 'Abend' 'Morgenlicht' ... auch im 3D gameplay"): Lichtstimmung
+		auto optionInfo = OptionInfo("gfx.lightMood", "Lichtstimmung", "Karte: Licht wie von der Karte vorgegeben. Weißes Licht: neutrales, klares Licht, Sonne hoch. Abend: tiefe Sonne, warmes Orange, lange violette Schatten. Morgen: tiefe Sonne von der anderen Seite, blasses Gold, kühle Schatten.");
+		auto valueChanger = OptionsDropdown<int>::make(
+			[]() {
+				OptionChoices<int> result;
+				for (int m = 0; m < modgfxquality::LIGHT_MOOD_COUNT; ++m)
+				{
+					result.choices.push_back({ WzString::fromUtf8(modgfxquality::lightMoodName(m)), "", m });
+				}
+				result.setCurrentIdxForValue(modgfxquality::lightMood());
+				return result;
+			},
+			[](const auto &newValue) -> bool {
+				modgfxquality::setLightMood(newValue);
+				return true;
+			}, true
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		// MOD (Nutzer 11.12. 03:54): Sensor-Kontakte als leuchtende Kreise (eigene Einheiten separat ausschaltbar)
+		auto optionInfo = OptionInfo("gfx.sensorBlips", "Sensor-Kontakte", "Alle Einheiten im Ortungsbereich deiner Sensoren (Sensortürme, Kommandozentrum, Sensorfahrzeuge) erscheinen als leuchtende Kreise, auch im Nebel des Krieges: grün eigene, blau verbündete, rot feindliche, gelb neutrale. Neuer Feindkontakt: dumpfer Pip.");
+		auto valueChanger = OptionsDropdown<int>::make(
+			[]() {
+				OptionChoices<int> result;
+				for (int m = 0; m < modsensorblips::MODE_COUNT; ++m)
+				{
+					result.choices.push_back({ WzString::fromUtf8(modsensorblips::modeName(m)), "", m });
+				}
+				result.setCurrentIdxForValue(modsensorblips::mode());
+				return result;
+			},
+			[](const auto &newValue) -> bool {
+				modsensorblips::setMode(newValue);
+				return true;
+			}, true
+		);
+		result->addOption(optionInfo, valueChanger, true);
+	}
+	{
+		// MOD (Nutzer 11.12. 03:54 "Gras optional abschaltbar machen")
+		auto optionInfo = OptionInfo("gfx.grass", "Gras", "Kurzes, sich im Wind wiegendes Gras rund um die Kamera.");
+		auto valueChanger = OptionsDropdown<bool>::make(
+			[]() {
+				OptionChoices<bool> result;
+				result.choices = {
+					{ WzString::fromUtf8("Aus"), "", false },
+					{ WzString::fromUtf8("An"), "", true },
+				};
+				result.setCurrentIdxForValue(modgfxquality::grass());
+				return result;
+			},
+			[](const auto &newValue) -> bool {
+				modgfxquality::setGrass(newValue);
+				return true;
 			}, true
 		);
 		result->addOption(optionInfo, valueChanger, true);

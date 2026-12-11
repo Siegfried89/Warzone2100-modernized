@@ -25,6 +25,7 @@
 #include <string.h>
 
 #include "lib/ivis_opengl/piedraw.h"
+#include "lib/ivis_opengl/piemodscan.h"
 #include "lib/framework/frame.h"
 #include "lib/framework/hash_combine.h"
 #include "lib/framework/pool_allocator.h"
@@ -416,6 +417,21 @@ static gfx_api::buffer* getZeroedVertexBuffer(size_t size)
 	return pZeroedVertexBuffer;
 }
 
+// MOD (11.12.): einstellbare Sonne fuer Knoepfe/Vorschauen (Hull Forge)
+static bool s_modBtnLightOn = false;
+static glm::vec3 s_modBtnSun(0.f), s_modBtnDif(1.f), s_modBtnAmb(1.f);
+void pie_SetButtonLight(bool on, float turnDeg, float heightDeg, float diffR, float diffG, float diffB, float ambR, float ambG, float ambB)
+{
+	s_modBtnLightOn = on;
+	if (!on) { return; }
+	const glm::vec3 d0 = glm::normalize(glm::vec3(getUiSunPosition()));
+	const float az = std::atan2(d0.x, d0.z) + glm::radians(turnDeg);
+	const float el = std::clamp(std::asin(std::clamp(-d0.y, -1.f, 1.f)) + glm::radians(heightDeg), glm::radians(3.f), glm::radians(89.f));
+	s_modBtnSun = glm::vec3(std::cos(el) * std::sin(az), -std::sin(el), std::cos(el) * std::cos(az)) * glm::length(glm::vec3(getUiSunPosition()));
+	s_modBtnDif = glm::vec3(diffR, diffG, diffB);
+	s_modBtnAmb = glm::vec3(ambR, ambG, ambB);
+}
+
 template<typename PSO>
 static void pie_Draw3DButtonWith(const iIMDShape *shape, PIELIGHT teamcolour, const glm::mat4 &modelMatrix, const glm::mat4 &viewMatrix, PIELIGHT colour)
 {
@@ -430,6 +446,14 @@ static void pie_Draw3DButtonWith(const iIMDShape *shape, PIELIGHT teamcolour, co
 	glm::vec4 ambient = sceneLighting(lightingDefault[LIGHT_AMBIENT]);
 	glm::vec4 diffuse = sceneLighting(lightingDefault[LIGHT_DIFFUSE]);
 	glm::vec4 specular = sceneLighting(lightingDefault[LIGHT_SPECULAR]);
+	glm::vec3 sunPos = getUiSunPosition();
+	if (s_modBtnLightOn)   // MOD (11.12.): einstellbare Sonne der Hull Forge
+	{
+		sunPos = s_modBtnSun;
+		ambient = glm::vec4(glm::vec3(ambient) * s_modBtnAmb, ambient.a);
+		diffuse = glm::vec4(glm::vec3(diffuse) * s_modBtnDif, diffuse.a);
+		specular = glm::vec4(glm::vec3(specular) * s_modBtnDif, specular.a);
+	}
 	PSO::get().bind();
 
 	gfx_api::Draw3DShapeGlobalUniforms globalUniforms {
@@ -437,7 +461,7 @@ static void pie_Draw3DButtonWith(const iIMDShape *shape, PIELIGHT teamcolour, co
 		// The button "camera" sits at the origin looking down -Z
 		// Callers pass an identity view matrix, so world space and eye space coincide here
 		glm::vec4(0.f, 0.f, 0.f, 0.f),
-		glm::vec4(getUiSunPosition(), 0.f),
+		glm::vec4(sunPos, 0.f),
 		sceneColor, ambient, diffuse, specular,
 		glm::vec4(0.f), glm::vec4(0.f),
 		0.f, gfx_api::context::get().getMipLodBias()
@@ -484,7 +508,7 @@ void pie_SetModelFx(PIELIGHT glowColour, int glowAlpha, int glassAlpha, int glas
 	s_modFxGlow = glowColour;
 	s_modFxGlowAlpha = std::clamp(glowAlpha, 0, 255);
 	s_modFxGlassAlpha = std::clamp(glassAlpha, 0, 255);
-	s_modFxCrystal = std::clamp(glassMode, 0, 3);   // (10.12.) 3 = Hoehlen-Decke (fast kein Grundlicht, Teamfarben-Alpha 8/255)
+	s_modFxCrystal = std::clamp(glassMode, 0, 4);   // (10.12.) 3 = Hoehlen-Decke (fast kein Grundlicht, Teamfarben-Alpha 8/255); (11.12.) 4 = Einheit im Bau (9/255)
 	s_modFxActive = s_modFxGlowAlpha > 0 || s_modFxGlassAlpha < 255 || s_modFxCrystal != 0;
 }
 
@@ -493,13 +517,54 @@ static PIELIGHT modCrystalTeam(PIELIGHT teamcolour)
 {
 	if (!s_modFxActive || s_modFxCrystal == 0) { return teamcolour; }
 	PIELIGHT c = s_modFxGlow;
-	c.byte.a = s_modFxCrystal == 3 ? 8 : (s_modFxCrystal == 2 ? 7 : 6);
+	c.byte.a = s_modFxCrystal == 4 ? 9 : (s_modFxCrystal == 3 ? 8 : (s_modFxCrystal == 2 ? 7 : 6));
 	return c;
 }
 
 static bool s_modGlowMapsEnabled = true;
 void pie_SetGlowMapsEnabled(bool enabled) { s_modGlowMapsEnabled = enabled; }
 bool pie_GetGlowMapsEnabled() { return s_modGlowMapsEnabled; }
+
+bool pie_ModelFxIsBuildGhost()
+{
+	return s_modFxActive && s_modFxCrystal == 4;
+}
+
+static bool s_modScanOn = false;
+static PIELIGHT s_modScanColour = WZCOL_WHITE;
+static float s_modScanPhase = 0.f, s_modScanStrength = 1.f;
+void pie_SetModelScan(PIELIGHT colour, float phase, float strength)
+{
+	s_modScanOn = strength > 0.001f;
+	s_modScanColour = colour;
+	s_modScanPhase = std::clamp(phase, 0.f, 1.f);
+	s_modScanStrength = std::clamp(strength, 0.f, 1.f);
+}
+void pie_ClearModelScan()
+{
+	s_modScanOn = false;
+}
+/// (11.12.) Teamfarbe des Scan-Durchgangs: Lage der Linie entlang der schraegen Achse des Modells (Kennung 10/255)
+static PIELIGHT modScanTeam(const iIMDShape *shape)
+{
+	const glm::vec3 dir = glm::normalize(glm::vec3(0.42f, 1.f, 0.30f));
+	float lo = 1e9f, hi = -1e9f;
+	for (int c = 0; c < 8; ++c)
+	{
+		const glm::vec3 p((c & 1) ? shape->max.x : shape->min.x, (c & 2) ? shape->max.y : shape->min.y, (c & 4) ? shape->max.z : shape->min.z);
+		const float d = glm::dot(p, dir);
+		lo = std::min(lo, d);
+		hi = std::max(hi, d);
+	}
+	const float at = lo - 8.f + s_modScanPhase * (hi - lo + 16.f);
+	const int v = std::clamp(static_cast<int>(std::lround((at + 512.f) * 16.f)), 0, 65535);
+	PIELIGHT c;
+	c.byte.r = static_cast<UBYTE>(v >> 8);
+	c.byte.g = static_cast<UBYTE>(v & 255);
+	c.byte.b = static_cast<UBYTE>(std::lround(s_modScanStrength * 255.f));
+	c.byte.a = 10;
+	return c;
+}
 
 void pie_ClearModelFx()
 {
@@ -526,6 +591,10 @@ void pie_Draw3DButton(const iIMDShape *shape, PIELIGHT teamcolour, const glm::ma
 		PIELIGHT c = s_modFxGlow;
 		c.byte.a = static_cast<UBYTE>(s_modFxGlowAlpha);
 		pie_Draw3DButtonWith<gfx_api::Draw3DShapeAdditive>(shape, teamcolour, modelMatrix, viewMatrix, c);
+	}
+	if (s_modScanOn)   // (11.12.) Scan-Linie auch in Vorschauen (Hull Forge)
+	{
+		pie_Draw3DButtonWith<gfx_api::Draw3DShapeAdditive>(shape, modScanTeam(shape), modelMatrix, viewMatrix, s_modScanColour);
 	}
 }
 
@@ -1675,10 +1744,20 @@ bool pie_Draw3DShape(const iIMDShape *shape, int frame, int team, PIELIGHT colou
 				fxData = (pieFlag & pie_TRANSLUCENT) ? std::min(pieFlagData, s_modFxGlassAlpha) : s_modFxGlassAlpha;
 				fxFlag = pieFlag | pie_TRANSLUCENT | pie_FORCELIGHT;
 			}
+			if (fxOk && s_modFxCrystal == 4)   // MOD (11.12.): Einheit im Bau - durchsichtiger Durchgang (der Shader verwirft das ungebaute
+			{                                  // Netz-Innere; kein Tiefen-Vorlauf, kein Schatten)
+				fxFlag = (pieFlag & ~(pie_SHADOW | pie_STATIC_SHADOW)) | pie_TRANSLUCENT | pie_FORCELIGHT;   // FORCELIGHT: Modell-Shader (sonst unbeleuchteter)
+				fxData = 255;
+			}
 			retVal = instancedMeshRenderer.Draw3DShape(pCurrShape, frame, fxOk ? modCrystalTeam(teamcolour) : teamcolour, modNormalisedColour(pCurrShape, colour, fxFlag), fxFlag, fxData, modelMatrix, viewMatrix, stretchDepth);
 			if (retVal && fxOk && s_modFxGlowAlpha > 0)   // MOD (06.12.): inneres Leuchten - zweiter, additiver Durchgang in der Leuchtfarbe
 			{
 				instancedMeshRenderer.Draw3DShape(pCurrShape, frame, teamcolour, s_modFxGlow, pie_ADDITIVE, s_modFxGlowAlpha, modelMatrix, viewMatrix, stretchDepth);
+			}
+			// MOD (11.12.): Scan-Linie - weiterer additiver Durchgang (nur wo die Linie gerade ist, der Rest wird im Shader verworfen)
+			if (retVal && s_modScanOn && !(pieFlag & (pie_ADDITIVE | pie_PREMULTIPLIED | pie_SHIELD | pie_HEIGHT_SCALED | pie_RAISE)))
+			{
+				instancedMeshRenderer.Draw3DShape(pCurrShape, frame, modScanTeam(pCurrShape), s_modScanColour, pie_ADDITIVE, 255, modelMatrix, viewMatrix, stretchDepth);
 			}
 			// MOD (Nutzer 06.12. 17:27 "Glowmaps fuer alle Sachen"): Leuchtkarte (<Textur>_glow.png) - additiv und unbeleuchtet obendrauf
 			if (retVal && s_modGlowMapsEnabled && !(pieFlag & (pie_ADDITIVE | pie_PREMULTIPLIED | pie_SHIELD | pie_HEIGHT_SCALED | pie_RAISE | pie_TRANSLUCENT)))

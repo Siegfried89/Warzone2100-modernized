@@ -45,6 +45,7 @@
 #include "lib/ivis_opengl/ivisdef.h"
 #include "lib/ivis_opengl/pieblitfunc.h"
 #include "lib/ivis_opengl/piedef.h"
+#include "lib/ivis_opengl/piemodscan.h"
 #include "lib/ivis_opengl/piematrix.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "lib/ivis_opengl/piestate.h"
@@ -251,6 +252,17 @@ bool s_shapeAll = false;        // ganzer Rumpf statt des gewaehlten Teils
 int s_shapeStep = 1;            // 5 %, 10 %, 25 %
 std::vector<size_t> s_shapeBtns; // Indizes der Knoepfe des Form-Fensters in s_btns
 bool s_fxOpen = false;            // (06.12.) Effekte-Fenster (Leuchten, Pulsieren, Glas) - an der Stelle des Form-Fensters
+// (Nutzer 11.12. 03:54 "Man soll (nur die Bausteine) mit einer Farbpalette alle auf einmal umstellen koennen. Aber die bisherigen gesetzten
+// bleiben mit der Farbe, mit der sie gesetzt wurden"): Bausteinfarbe - jeder neu gesetzte Baustein bekommt sie (-1 = Spielerfarbe);
+// solange "Brick" an ist, waehlen die Farbfelder diese Farbe statt das gewaehlte Teil umzufaerben
+int s_brickPaint = -1;
+bool s_brickPick = false;
+// MOD (Nutzer 11.12. 03:54 "fuege eine Lichtquelle im Editor hinzu (Sonne), die man in der Position und Helligkeit einstellen kann. Ausserdem
+// Sachen wie 'weisses Licht' 'Abend' 'Morgenlicht'"): Sonnen-Fenster (an der Stelle des Form-Fensters) - Richtung, Hoehe, Helligkeit, Stimmung
+bool s_sunOpen = false;
+std::vector<size_t> s_sunBtns;
+float s_sunTurn = 0.f, s_sunHeight = 0.f, s_sunBright = 1.f;
+int s_sunMood = 0;               // 0 Standard (WZ-Licht), 1 weisses Licht, 2 Abend, 3 Morgen
 bool s_fxAll = false;             // Effekte fuer alle Teile
 std::vector<size_t> s_fxBtns;
 constexpr float SH_X = 172, SH_Y = 172, SH_W = 250, SH_H = 162;   // Form-Fenster (unten links in der Ansicht; (27.11.) hoeher: Schneiden)
@@ -565,6 +577,8 @@ std::vector<glm::vec3> naturalSlots(const std::string &bodyId)
 	std::vector<glm::vec3> out;
 	const BodyInfo *b = modcompbody::bodyInfo(bodyId);
 	if (b == nullptr || b->model == nullptr) { return out; }
+	// (Nutzer 11.12. 03:54 "Alle Klemmbausteine-Teile kommen beim Platzieren immer ohne Turm"): Bausteine bringen keinen Waffenplatz mit
+	if (bodyId.rfind("ModBrick", 0) == 0) { return out; }
 	const size_t n = std::min<size_t>(std::max<unsigned>(1u, b->weaponSlots), b->model->connectors.size());
 	for (size_t i = 0; i < n; ++i)
 	{
@@ -1098,6 +1112,7 @@ void addPart(size_t catIdx)
 	const BodyInfo &b = cat[catIdx];
 	Part p;
 	p.body = b.id;
+	if (b.id.rfind("ModBrick", 0) == 0) { p.paint = s_brickPaint; }   // (11.12.) Bausteinfarbe
 	if (!s_def.parts.empty())
 	{
 		// oben auf den bisherigen Aufbau setzen (danach frei verschieben)
@@ -1591,9 +1606,12 @@ void paintSwatchDisplay(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 }
 void animShow(bool on);
 void alistShow(bool on);
+void sunShow(bool on);
 void fxShow(bool on);
+void sunShow(bool on);
 void shapeShow(bool on)
 {
+	if (on && s_sunOpen) { sunShow(false); }
 	if (on && s_fxOpen) { fxShow(false); }
 	if (on && s_partsOpen) { partsShow(false); }   // (27.11.) nur eines der beiden Fenster
 	if (on && s_animOpen) { animShow(false); }
@@ -1604,6 +1622,7 @@ void shapeShow(bool on)
 
 void partsShow(bool on)
 {
+	if (on && s_sunOpen) { sunShow(false); }
 	if (on && s_fxOpen) { fxShow(false); }
 	if (on && s_shapeOpen) { shapeShow(false); }
 	if (on && s_animOpen) { animShow(false); }
@@ -1615,6 +1634,7 @@ void partsShow(bool on)
 
 void animShow(bool on)
 {
+	if (on && s_sunOpen) { sunShow(false); }
 	if (on && s_fxOpen) { fxShow(false); }
 	if (on && s_shapeOpen) { shapeShow(false); }
 	if (on && s_partsOpen) { partsShow(false); }
@@ -1627,12 +1647,34 @@ void animShow(bool on)
 // ---------------------------------------------------------------- (Wunsch 06.12.) Effekte: inneres Leuchten, Pulsieren, Glas
 void fxShow(bool on)
 {
+	if (on && s_sunOpen) { sunShow(false); }
 	if (on && s_shapeOpen) { shapeShow(false); }
 	if (on && s_partsOpen) { partsShow(false); }
 	if (on && s_animOpen) { animShow(false); }
 	if (on && s_alOpen) { alistShow(false); }
 	s_fxOpen = on;
 	for (size_t k : s_fxBtns) { if (k < s_btns.size()) { if (on) { s_btns[k].w->show(); } else { s_btns[k].w->hide(); } } }
+}
+
+void sunShow(bool on)
+{
+	if (on && s_shapeOpen) { shapeShow(false); }
+	if (on && s_fxOpen) { fxShow(false); }
+	if (on && s_partsOpen) { partsShow(false); }
+	if (on && s_animOpen) { animShow(false); }
+	if (on && s_alOpen) { alistShow(false); }
+	s_sunOpen = on;
+	for (size_t k : s_sunBtns) { if (k < s_btns.size()) { if (on) { s_btns[k].w->show(); } else { s_btns[k].w->hide(); } } }
+}
+
+/// (11.12.) Licht der Vorschau setzen (Stimmung wie im Spiel: modweather)
+void applySunLight()
+{
+	static const float DIF[4][3] = {{1.f, 1.f, 1.f}, {1.08f, 1.08f, 1.08f}, {1.30f, 0.84f, 0.52f}, {1.16f, 1.00f, 0.78f}};
+	static const float AMB[4][3] = {{1.f, 1.f, 1.f}, {1.00f, 1.01f, 1.04f}, {0.80f, 0.70f, 0.92f}, {0.84f, 0.88f, 1.02f}};
+	const int m = std::clamp(s_sunMood, 0, 3);
+	const float b = s_sunBright;
+	pie_SetButtonLight(true, s_sunTurn, s_sunHeight, DIF[m][0] * b, DIF[m][1] * b, DIF[m][2] * b, AMB[m][0] * (0.6f + 0.4f * b), AMB[m][1] * (0.6f + 0.4f * b), AMB[m][2] * (0.6f + 0.4f * b));
 }
 
 struct FxCol { const char *name; float r, g, b; };
@@ -1708,6 +1750,7 @@ void alistRefresh()
 
 void alistShow(bool on)
 {
+	if (on && s_sunOpen) { sunShow(false); }
 	if (on && s_fxOpen) { fxShow(false); }
 	if (on && s_shapeOpen) { shapeShow(false); }
 	if (on && s_partsOpen) { partsShow(false); }
@@ -2210,6 +2253,7 @@ void drawBay(const Ctx &c)
 	pie_UniTransBoxFill(bx + 4, by + 4, bx + bw - 4, by + bh - 4, pal_RGBA(0, 4, 14, 150));
 	const int team = teamColour();
 	setBayOffset(c);
+	applySunLight();   // (11.12.) einstellbare Sonne
 	float sc = 1.f;
 	const glm::mat4 base = bayBase(c, sc);
 	const glm::mat4 view(1.f);
@@ -2383,6 +2427,7 @@ void drawBay(const Ctx &c)
 		wzText(std::to_string(i + 1), sp.x + c.L(7), sp.y - c.L(9), sel ? pal_RGBA(255, 255, 255, 255) : pal_RGBA(255, 226, 120, 255), TK_ROW, c.S);
 	}
 	resetOffset();
+	pie_SetButtonLight(false);
 	// Hinweis und Meldungen
 	wzText("Drag: turn   Right drag: move   Wheel: zoom", bx + c.L(8), by + bh - c.L(14), pal_RGBA(150, 195, 225, 220), TK_ROW, c.S, bw - c.L(12));
 	if (s_def.parts.empty()) { wzText("<  Click a hull on the left", bx + c.L(60), by + c.L(150), pal_RGBA(120, 230, 255, 255), TK_BUTTON, c.S); }
@@ -2581,7 +2626,7 @@ void drawScreen(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 		std::string who;
 		const std::vector<modcompbody::Fx *> t = fxTargets(&who);
 		if (t.empty()) { who = "nothing selected"; }
-		wzText(fitW(who, c.L(SH_W - 128), TK_ROW, S), c.X(SH_X + 124), c.Y(SH_Y + 17), pal_RGBA(150, 195, 225, 230), TK_ROW, S);
+		wzText(fitW(who, c.L(SH_W - 70), TK_ROW, S), c.X(SH_X + 64), c.Y(SH_Y + 3), pal_RGBA(150, 195, 225, 230), TK_ROW, S);   // (11.12.) oben: Platz fuer Scan
 		static const char *names[3] = { "Glow", "Pulse", "Glass" };
 		for (int r = 0; r < 3; ++r)
 		{
@@ -2598,6 +2643,24 @@ void drawScreen(WIDGET *psWidget, UDWORD xOffset, UDWORD yOffset)
 		wzText("Speed", c.X(SH_X + 6), c.Y(SH_Y + 72), WZCOL_TEXT_BRIGHT, TK_ROW, S);
 		wzText("Colour", c.X(SH_X + 6), c.Y(SH_Y + 114), WZCOL_TEXT_BRIGHT, TK_ROW, S);
 		wzText("Particles", c.X(SH_X + 6), c.Y(SH_Y + 130), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+	}
+
+	// ---- (11.12.) Sonnen-Fenster
+	if (s_sunOpen)
+	{
+		pie_UniTransBoxFill(c.X(SH_X), c.Y(SH_Y), c.X(SH_X + SH_W), c.Y(SH_Y + SH_H), pal_RGBA(6, 12, 28, 235));
+		groupFrame(c, SH_X, SH_Y, SH_W, SH_H, "SUN");
+		wzText("Light", c.X(SH_X + 6), c.Y(SH_Y + 19), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+		wzText("Direction", c.X(SH_X + 6), c.Y(SH_Y + 45), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+		wzText("Height", c.X(SH_X + 6), c.Y(SH_Y + 65), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+		wzText("Brightness", c.X(SH_X + 6), c.Y(SH_Y + 85), WZCOL_TEXT_BRIGHT, TK_ROW, S);
+		const std::string vals[3] = { std::to_string(static_cast<int>(std::lround(s_sunTurn))) + " deg", std::to_string(static_cast<int>(std::lround(s_sunHeight))) + " deg",
+		                              std::to_string(static_cast<int>(std::lround(s_sunBright * 100.f))) + " %" };
+		for (int r = 0; r < 3; ++r)
+		{
+			wzText(vals[r], c.X(SH_X + 150) - textW(vals[r], TK_ROW, S) / 2, c.Y(SH_Y + 45 + r * 20.f), pal_RGBA(255, 226, 140, 255), TK_ROW, S);
+		}
+		wzText("Only for this preview. In the game: Options > Graphics > Light mood.", c.X(SH_X + 6), c.Y(SH_Y + 110), pal_RGBA(150, 195, 225, 220), TK_ROW, S, c.L(SH_W - 12));
 	}
 
 	// ---- (24.11.) Form-Fenster (die Knoepfe zeichnen sich selbst darueber)
@@ -3104,6 +3167,18 @@ void buildScreen()
 		using modcompbody::Fx;
 		addBtn0(parent, SH_X + 4, SH_Y + 16, 44, 14, -1, "Part", "Effects for the selected part, drive or weapon slot", []() { s_fxAll = false; }, []() { return !s_fxAll; });
 		addBtn0(parent, SH_X + 50, SH_Y + 16, 70, 14, -1, "Whole hull", "Effects for all parts", []() { s_fxAll = true; }, []() { return s_fxAll; });
+		// (Nutzer 11.12. 03:54 Star-Trek-Scan, "Auch hier ist die Schnelligkeit einstellbar"): an/aus + 3 Geschwindigkeiten
+		addBtn0(parent, SH_X + 124, SH_Y + 16, 40, 14, -1, "Scan", "Scan line: a green beam sweeps diagonally over the part, as if it were being scanned (shimmers briefly behind the line)",
+		        []() { fxEdit([](Fx &f) { f.scan = f.scan > 0.001f ? 0.f : 1.f; }, "scan line"); },
+		        []() { const std::vector<Fx *> t = fxTargets(); return !t.empty() && t[0]->scan > 0.001f; });
+		static const char *scL[3] = { "S", "M", "F" };
+		static const float scV[3] = { 0.5f, 1.f, 2.f };
+		for (int k = 0; k < 3; ++k)
+		{
+			const float v = scV[k];
+			addBtn0(parent, SH_X + 166 + k * 26.f, SH_Y + 16, 24, 14, -1, scL[k], "Scan speed (slow / medium / fast)", [v]() { fxEdit([v](Fx &f) { f.scan = v; }, "scan speed"); },
+			        [v]() { const std::vector<Fx *> t = fxTargets(); return !t.empty() && std::fabs(t[0]->scan - v) < 0.01f; });
+		}
 		// Leuchten / Pulsieren / Glas in Zehnteln
 		struct Row { const char *minusTip, *plusTip; int which; };
 		static const Row rows[3] = {
@@ -3197,6 +3272,33 @@ void buildScreen()
 		s_fxBtns.clear();
 		for (size_t k = first; k < s_btns.size(); ++k) { s_fxBtns.push_back(k); }
 	}
+	// ---- (11.12.) Sonnen-Fenster (anfangs verborgen; an der Stelle des Form-Fensters)
+	{
+		const size_t first = s_btns.size();
+		static const char *moodL[4] = { "Default", "White", "Evening", "Morning" };
+		static const char *moodT[4] = { "The usual Warzone light from the front", "Neutral clear white light, sun high",
+		                                "Low warm evening sun, orange light, violet shadows", "Low pale golden morning sun, cool shadows" };
+		for (int k = 0; k < 4; ++k)
+		{
+			addBtn0(parent, SH_X + 50 + k * 49.f, SH_Y + 17, 47, 15, -1, moodL[k], moodT[k], [k]() {
+				s_sunMood = k;
+				if (k == 2) { s_sunHeight = -36.f; s_sunTurn = 70.f; }        // Abend: tief, von der Seite
+				else if (k == 3) { s_sunHeight = -32.f; s_sunTurn = -100.f; } // Morgen: tief, von der anderen Seite
+				else if (k == 1) { s_sunHeight = 8.f; s_sunTurn = 0.f; }
+				else { s_sunHeight = 0.f; s_sunTurn = 0.f; s_sunBright = 1.f; }
+			}, [k]() { return s_sunMood == k; });
+		}
+		auto pm = [&](float y, const char *tipMinus, const char *tipPlus, std::function<void(float)> f) {
+			addBtn0(parent, SH_X + 92, y, 28, 16, -1, "-", tipMinus, [f]() { f(-1.f); });
+			addBtn0(parent, SH_X + 180, y, 28, 16, -1, "+", tipPlus, [f]() { f(1.f); });
+		};
+		pm(SH_Y + 43, "Turn the sun to the left (15 degrees)", "Turn the sun to the right (15 degrees)", [](float d) { s_sunTurn = std::fmod(s_sunTurn + d * 15.f + 540.f, 360.f) - 180.f; });
+		pm(SH_Y + 63, "Lower sun (longer shadows)", "Higher sun", [](float d) { s_sunHeight = std::clamp(s_sunHeight + d * 8.f, -48.f, 36.f); });
+		pm(SH_Y + 83, "Darker", "Brighter", [](float d) { s_sunBright = std::clamp(std::round((s_sunBright + d * 0.1f) * 10.f) / 10.f, 0.3f, 2.f); });
+		addBtn0(parent, SH_X + SH_W - 64, SH_Y + 144, 60, 15, -1, "Done", "Close the sun window", []() { sunShow(false); });
+		s_sunBtns.clear();
+		for (size_t k = first; k < s_btns.size(); ++k) { s_sunBtns.push_back(k); }
+	}
 	// ---- (27.11.) Parts-Fenster (anfangs verborgen)
 	{
 		const size_t first = s_btns.size();
@@ -3209,6 +3311,9 @@ void buildScreen()
 			setStatus(s_texPick ? std::string("Click a hull on the left - its colours go onto ") + (s_texAll ? "all parts" : "part " + std::to_string(s_sel + 1)) + " (Esc cancels)" : "Cancelled.");
 		}, []() { return s_texPick; });
 		addBtn0(parent, PM_X + 104, PM_Y + 52, 60, 16, -1, "Own", "Back to the part's own colours", []() { s_texPick = false; setTexFrom(std::string(), std::string()); });
+		addBtn0(parent, PM_X + 166, PM_Y + 52, 36, 16, -1, "Brick", "Brick colour: while on, the colour fields choose the colour of NEW bricks (bricks already placed keep theirs)",
+		        []() { s_brickPick = !s_brickPick; setStatus(s_brickPick ? "Choose the colour for new bricks." : "Colour fields paint the selected part again."); },
+		        []() { return s_brickPick; });
 		// (05.12.) Farbfelder: Tarnmuster (17 + (06.12.) 4 Alien-Muster = Spielerfarben 33..36), keine Farbe, Spielerfarbe - 12 je Zeile;
 		// (06.12.) der letzte Platz schaltet auf die klassischen Vollfarben um (fuer die Bausteine)
 		static std::vector<std::shared_ptr<W_BUTTON>> s_swatches;
@@ -3221,7 +3326,17 @@ void buildScreen()
 		{
 			const int col = k % 12, row = k / 12;
 			auto bw = addBtn(parent, PM_X + 5 + static_cast<float>(col) * 16.6f, PM_Y + 96 + static_cast<float>(row) * 15.f, 15, 13, -1, std::to_string(k), nullptr,
-			                 [k](bool) { const int val = paintSlotValue(k); if (val != -3) { setPaint(val); } }, nullptr, paintSwatchDisplay);
+			                 [k](bool) {
+				                 const int val = paintSlotValue(k);
+				                 if (val == -3) { return; }
+				                 if (s_brickPick)   // (11.12.) Farbe fuer neue Bausteine
+				                 {
+					                 s_brickPaint = val;
+					                 setStatus(std::string("New bricks: ") + (val == -1 ? std::string("player colour") : std::string(modcolour::name(val))) + " (placed bricks keep their colour)");
+					                 return;
+				                 }
+				                 setPaint(val);
+			                 }, nullptr, paintSwatchDisplay);
 			bw->setTip(swatchTip(k));
 			s_swatches.push_back(bw);
 		}
@@ -3260,6 +3375,9 @@ void buildScreen()
 	// ---- (Wunsch 27.11. 21:27 "Parts joinen wie in Blender") Verbinden/Trennen
 	addBtn0(parent, ANB_X, JNB_Y, ANB_W, ANB_H, -1, "Join", "Join the selected parts into one piece (Shift+click adds parts) [Ctrl+J]", []() { joinSelected(); });
 	addBtn0(parent, ANB_X, SPB_Y, ANB_W, ANB_H, -1, "Separate", "Split a joined piece into its parts again [P]", []() { separateSelected(); });
+	// (11.12.) Sonne der Vorschau einstellen (unter "Separate")
+	addBtn0(parent, ANB_X, SPB_Y + ANB_H + 3, ANB_W, ANB_H, -1, "Sun", "Light for this preview: sun direction, height, brightness and moods (white light, evening, morning)",
+	        []() { sunShow(!s_sunOpen); play("mfclick_move.ogg"); }, []() { return s_sunOpen; });
 	// ---- (Wunsch 27.11. 23:19) Animations-Liste (anfangs verborgen)
 	addBtn0(parent, ANB_X, ALB_Y, ANB_W, ANB_H, -1, "Anim list", "All animations of this hull, and ready-made ones to put on it (Library)",
 	        []() { alistShow(!s_alOpen); play("mfclick_move.ogg"); }, []() { return s_alOpen; });
@@ -3432,6 +3550,7 @@ void buildScreen()
 	fxShow(s_fxOpen);         // (Nutzer 06.12. 19:49 "man sieht keine % Zahlen mehr"): Effekte-Knoepfe waren beim Oeffnen sichtbar, das Fenster selbst zu
 	shapeShow(s_shapeOpen);
 	partsShow(s_partsOpen);   // (27.11.)
+	sunShow(s_sunOpen);       // (11.12.) Sonnen-Fenster
 	animShow(s_animOpen);     // (27.11.)
 	alistShow(s_alOpen);      // (27.11. 23:19)
 }

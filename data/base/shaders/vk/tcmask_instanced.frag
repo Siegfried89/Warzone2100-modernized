@@ -258,6 +258,7 @@ void main()
 		float maskAlpha = texture(TextureTcmask, texCoord, WZ_MIP_LOAD_BIAS).r;
 		// MOD (18.11./05.12.): Spielerfarben sind Tarnmuster statt fester Teamfarbe (modcamo.glsl)
 		vec4 tc = modCamoActive(teamcolour) ? modCamoColour(posLocal, teamcolour) : teamcolour;
+		if (modBuildActive(teamcolour)) { tc = vec4(0.55, 0.56, 0.58, 1.0); }   // MOD (11.12.): im Bau neutral
 
 		// Apply color using grain merge with tcmask
 		if (linearLighting != 0)
@@ -289,6 +290,20 @@ void main()
 		vec3 litD = (linearLighting != 0) ? wzLinearToSrgb(fragColour.rgb) : fragColour.rgb;
 		vec4 cg = modClearGlassShade(N, L, normalize(cameraPos.xyz - posModelSpace), litD, teamcolour.rgb, colour.a);
 		fragColour = vec4((linearLighting != 0) ? wzSrgbToLinear(cg.rgb) : cg.rgb, cg.a);
+	}
+	else if (modBuildActive(teamcolour))   // MOD (11.12.): Einheit im Bau (SupCom-Fabrik)
+	{
+		vec3 modNw = normalize(cross(dFdx(posModelSpace), dFdy(posModelSpace)));
+		vec4 bs = modBuildShade(fragColour, posModelSpace, modNw, teamcolour, graphicsCycle);
+		if (bs.a < 0.02) { discard; }
+		fragColour = vec4(bs.rgb, bs.a);
+	}
+	else if (modScanActive(teamcolour))   // MOD (11.12.): Scan-Linie (Hull Forge), additiver Durchgang in der Scanfarbe
+	{
+		float sk = modScanShade(posLocal, teamcolour, graphicsCycle);
+		if (sk < 0.01) { discard; }
+		vec3 sc = colour.rgb * sk;
+		fragColour = vec4((linearLighting != 0) ? wzSrgbToLinear(min(sc, vec3(1.0))) * max(1.0, sk) : sc, 1.0);
 	}
 
 	if (ecmEffect)

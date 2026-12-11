@@ -28,6 +28,8 @@ S = [
     ("Teal camo",        1, 1.15, (18, 150, 148), (10, 12, 13),   (12, 84, 90),   (96, 196, 190)),
     ("Alien hex",        7, 1.00, (26, 32, 34),   (62, 196, 186), (18, 82, 84),   (6, 7, 8)),
     ("Teal digital",     0, 1.00, (0, 132, 132),  (232, 238, 236), (8, 10, 10),   (0, 86, 88)),
+    # (Nutzer 11.12. 03:54 "Neue Camo pattern Tiger stripes weiss schwarz"): Spielerfarbe 37
+    ("Tiger stripes white", 2, 1.00, (226, 228, 226), (196, 198, 198), (18, 18, 20), (60, 62, 64)),
 ]
 ALIEN_FIRST = 33   # Spielerfarbe der ersten Tabellenzeile nach "Desert camo" (Tabelle 17)
 WEIGHT = {0: (0.52, 0.26, 0.20, 0.02), 1: (0.45, 0.25, 0.12, 0.18), 2: (0.55, 0.20, 0.17, 0.08), 3: (0.60, 0.18, 0.14, 0.08),

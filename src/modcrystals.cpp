@@ -21,6 +21,7 @@
 #include "map.h"
 #include "modlayer.h"
 #include "modlayermap.h"
+#include "modheathaze.h"
 
 #ifndef GLM_ENABLE_EXPERIMENTAL
 	#define GLM_ENABLE_EXPERIMENTAL
@@ -115,7 +116,8 @@ void place(const WorldMapState &m)
 			if (inside > 0.f)
 			{
 				// Boden: Kristallgruppen, innen dicht (bis 3 je Feld), am Rand vereinzelt und kleiner
-				const int n = static_cast<int>(inside * 1.8f + r01(s) * 1.0f);   // (10.12.) die dickeren Kristalle brauchen weniger je Feld
+				// (Nutzer 11.12. 03:54 "Weniger und kleinere Kristallfelder"): weniger je Feld (vorher inside*1,8 + 1)
+				const int n = static_cast<int>(inside * 1.2f + r01(s) * 0.8f);
 				for (int k = 0; k < n; ++k)
 				{
 					if (r01(s) > areaP) { continue; }
@@ -187,20 +189,21 @@ void place(const WorldMapState &m)
 					it.kind = k; it.light = light; it.phase = r01(s) * 6.28f;
 					s_items.push_back(it);
 				};
-				if (nRock > 0 && pS < (inside > 0.f ? 0.10f : 0.055f) * edgeP)
+				// (Nutzer 11.12. 03:54 "Die Pilze im Untergrund sollen etwas weniger sein ... viel groesser"): seltener (x0,6), deutlich groesser
+				if (nRock > 0 && pS < (inside > 0.f ? 0.06f : 0.033f) * edgeP)
 				{
-					addShroom(SHROOM_SMALL, (64.f + static_cast<float>(wdx) * 34.f) * U, (64.f + static_cast<float>(wdy) * 34.f) * U, 0.8f + 0.5f * r01(s), r01(s) < 0.35f);
+					addShroom(SHROOM_SMALL, (64.f + static_cast<float>(wdx) * 30.f) * U, (64.f + static_cast<float>(wdy) * 30.f) * U, 1.3f + 0.7f * r01(s), r01(s) < 0.45f);
 				}
-				else if (nRock > 0 && pM < (inside > 0.f ? 0.035f : 0.016f) * edgeP)
+				else if (nRock > 0 && pM < (inside > 0.f ? 0.022f : 0.010f) * edgeP)
 				{
-					addShroom(SHROOM_MEDIUM, (64.f + static_cast<float>(wdx) * 26.f) * U, (64.f + static_cast<float>(wdy) * 26.f) * U, 0.85f + 0.4f * r01(s), true);
+					addShroom(SHROOM_MEDIUM, (64.f + static_cast<float>(wdx) * 22.f) * U, (64.f + static_cast<float>(wdy) * 22.f) * U, 1.45f + 0.6f * r01(s), true);
 				}
-				else if (nRock == 0 && pG < (inside > 0.f ? 0.012f : 0.004f) * areaP)
+				else if (nRock == 0 && pG < (inside > 0.f ? 0.008f : 0.0026f) * areaP)
 				{
 					bool open = true;
 					const int R2 = 2 * kSplit;
 					for (int oy = -R2; oy <= R2 && open; ++oy) { for (int ox = -R2; ox <= R2 && open; ++ox) { open = !rock(m, tx + ox, ty + oy); } }
-					if (open) { addShroom(SHROOM_GIANT, 64.f * U, 64.f * U, 0.72f + 0.2f * r01(s), true); }   // (10.12.) bleibt unter der Hoehlen-Decke (modceiling)
+					if (open) { addShroom(SHROOM_GIANT, 64.f * U, 64.f * U, 0.95f + 0.12f * r01(s), true); }   // (11.12.) groesser, bleibt unter der Felsdecke (262)
 				}
 			}
 			// Wandkristalle: in der Hoehle oft, sonst ab und zu ("ab und zu kristallen in den Waenden"); (10.12. 22:26 "Ausserdem fehlen immer
@@ -278,12 +281,25 @@ void emitLights(LightingData &lightData)
 	if (!active()) { return; }
 	ensurePlaced();
 	const float px = static_cast<float>(playerPos.p.x), py = static_cast<float>(playerPos.p.z);
-	int budget = 64;   // (10.12.) mit den Pilzen mehr Lichter
+	// (Nutzer 11.12. 03:54 "Bei manchen Stellen wird der Boden von den Kristallen eingefaerbt. Bei manchen anderen Stellen nicht - warum?"):
+	// die Lichter wurden in Platzierungsreihenfolge vergeben - waren 64 vergeben, bekamen naehere Kristalle keines mehr. Jetzt die naechsten
+	// zuerst (der Boden um die sichtbaren Kristalle ist immer gefaerbt).
+	std::vector<std::pair<float, const Item *>> cand;
+	cand.reserve(256);
 	for (const Item &it : s_items)
 	{
 		if (!it.light) { continue; }
 		const float dx = it.x - px, dy = it.y - py;
-		if (dx * dx + dy * dy > VIEW_RADIUS * VIEW_RADIUS) { continue; }
+		const float d2 = dx * dx + dy * dy;
+		if (d2 > VIEW_RADIUS * VIEW_RADIUS) { continue; }
+		cand.emplace_back(d2, &it);
+	}
+	const size_t budget = std::min<size_t>(cand.size(), 64);
+	std::partial_sort(cand.begin(), cand.begin() + static_cast<std::ptrdiff_t>(budget), cand.end(),
+	                  [](const auto &a, const auto &b) { return a.first < b.first; });
+	for (size_t ci = 0; ci < budget; ++ci)
+	{
+		const Item &it = *cand[ci].second;
 		const bool pillar = it.kind == PILLAR1 || it.kind == PILLAR2;
 		LIGHT l;
 		if (isShroom(it.kind))
@@ -291,19 +307,18 @@ void emitLights(LightingData &lightData)
 			// blaues Licht der Pilze, unter dem Hut
 			const float hh = it.kind == SHROOM_GIANT ? 190.f : (it.kind == SHROOM_MEDIUM ? 55.f : 16.f);
 			l.position = Vector3i(static_cast<int>(it.x), static_cast<int>(it.h + hh * it.scale), static_cast<int>(it.y));
-			l.range = it.kind == SHROOM_GIANT ? 720 : (it.kind == SHROOM_MEDIUM ? 420 : 240);
-			l.colour = pal_RGBA(70, 150, 255, 255);
-			l.intensity = (it.kind == SHROOM_GIANT ? 1.6f : 1.0f) * (0.85f + 0.15f * pulse(it));
+			l.range = it.kind == SHROOM_GIANT ? 780 : (it.kind == SHROOM_MEDIUM ? 420 : 240);
+			l.colour = pal_RGBA(80, 150, 240, 255);
+			l.intensity = (it.kind == SHROOM_GIANT ? 1.7f : 1.0f) * (0.85f + 0.15f * pulse(it));
 			lightData.lights.push_back(l);
-			if (--budget <= 0) { break; }
 			continue;
 		}
 		l.position = Vector3i(static_cast<int>(it.x), static_cast<int>(it.h + (pillar ? 180.f : 50.f) * it.scale), static_cast<int>(it.y));
 		l.range = pillar ? 640 : 380;
-		l.colour = pal_RGBA(70, 255, 110, 255);   // (10.12. "Alle Kristalle sollen dieses leuchtende Gruen sein")
+		// (Nutzer 11.12. 03:54 "Das gruen weniger kraeftig machen (Saettigung)"): vorher 70, 255, 110
+		l.colour = pal_RGBA(112, 232, 140, 255);
 		l.intensity = (pillar ? 1.7f : 1.1f) * pulse(it);
 		lightData.lights.push_back(l);
-		if (--budget <= 0) { break; }
 	}
 }
 
@@ -408,6 +423,7 @@ void draw(const glm::mat4 &viewMatrix)
 	static std::vector<Fx> fx;
 	fx.clear();
 	const float tNow = static_cast<float>(graphicsTime % 3600000u) / 1000.f;
+	int hazeBudget = 6;   // (11.12.) Hitzeflimmern: hoechstens 6 Stellen je Bild (modheathaze hat 16 Plaetze)
 	constexpr float FX_RADIUS = 11.f * 128.f;
 	const float px = static_cast<float>(playerPos.p.x), py = static_cast<float>(playerPos.p.z);
 	WorldMapState &m = gameWorld.map;
@@ -452,10 +468,17 @@ void draw(const glm::mat4 &viewMatrix)
 		}
 		// aufsteigende Leuchtteilchen an Saeulen und grossen Gruppen
 		const bool spores = it.kind == SHROOM_GIANT || it.kind == SHROOM_MEDIUM;   // blaue Sporen der Pilze (Blackreach)
+		// (Nutzer 11.12. 03:54 "Hitzeflimmern bei grossen Kristallansammlungen"): ueber Saeulen und grossen Gruppen flimmert die Luft
+		if ((it.kind == PILLAR1 || it.kind == PILLAR2 || it.kind == CLUSTER3) && graphicsTime % 400u < 40u && hazeBudget-- > 0)
+		{
+			modheathaze::note(Vector3i(static_cast<int>(it.x), static_cast<int>(it.h + 60.f * it.scale), static_cast<int>(it.y)),
+			                  (it.kind == CLUSTER3 ? 120.f : 190.f) * it.scale, 0.22f, 500);
+		}
 		const bool big = spores || it.kind == PILLAR1 || it.kind == PILLAR2 || it.kind == CLUSTER3 || (it.kind == CLUSTER1 && (base & 3u) == 0u);
 		if (big)
 		{
-			const int nMotes = (it.kind == PILLAR1 || it.kind == PILLAR2 || it.kind == SHROOM_GIANT) ? 7 : 3;
+			// (Nutzer 11.12. 03:54 Pilze "einen haufen partikeleffekte"): Riesenpilze 18 Sporen, mittlere 8
+			const int nMotes = it.kind == SHROOM_GIANT ? 18 : (it.kind == SHROOM_MEDIUM ? 8 : ((it.kind == PILLAR1 || it.kind == PILLAR2) ? 7 : 3));
 			const float rise = (it.kind == PILLAR1 || it.kind == PILLAR2 || it.kind == SHROOM_GIANT) ? 230.f : 90.f;
 			for (int i = 0; i < nMotes; ++i)
 			{

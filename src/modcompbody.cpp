@@ -4,6 +4,7 @@
 
 #include "modcompbody.h"
 #include "lib/ivis_opengl/piedef.h"
+#include "lib/ivis_opengl/piemodscan.h"
 #include "lib/ivis_opengl/piepalette.h"
 #include "modbackup.h"   // MOD (04.12.): automatische Sicherungen
 #include "lib/gamelib/gtime.h"
@@ -109,6 +110,7 @@ nlohmann::json fxJson(const Fx &f)
 	if (f.particles > 0) { e["particles"] = f.particles; e["prate"] = f.prate; }
 	if (f.crystal) { e["crystal"] = true; e["color"] = vec3(f.color); }
 	if (f.clear) { e["clear"] = true; e["color"] = vec3(f.color); }
+	if (f.scan > 0.001f) { e["scan"] = f.scan; }
 	return e;
 }
 
@@ -125,6 +127,7 @@ Fx fxFrom(const nlohmann::json &e)
 	f.prate = std::clamp(e.value("prate", 1.f), 0.25f, 4.f);
 	f.crystal = e.value("crystal", false);
 	f.clear = !f.crystal && e.value("clear", false);
+	f.scan = std::clamp(e.value("scan", 0.f), 0.f, 4.f);
 	return f;
 }
 
@@ -1595,12 +1598,22 @@ bool fxBegin(const Fx *fx, uint32_t timeMs)
 	if (glassy) { glassAlpha = std::min(glassAlpha, 250); }
 	pie_SetModelFx(pal_RGBA(ch(fx->color.r), ch(fx->color.g), ch(fx->color.b), 255), static_cast<int>(inten * 200.f),
 	               glassAlpha, fx->crystal ? 1 : (fx->clear ? 2 : 0));
+	if (fx->scan > 0.001f)
+	{
+		// (11.12.) Scan-Linie: ein Durchlauf (unten -> oben) in 60 % der Zeit, dann Pause; je Teil leicht versetzt waere unruhig - alle gleich
+		const float period = 3.f / fx->scan;
+		const float u = std::fmod(t, period) / period;
+		const float sweep = 0.6f;
+		if (u < sweep) { pie_SetModelScan(pal_RGBA(90, 255, 150, 255), u / sweep, 1.f); }
+		else { pie_ClearModelScan(); }
+	}
 	return true;
 }
 
 void fxEnd()
 {
 	pie_ClearModelFx();
+	pie_ClearModelScan();
 }
 
 const Fx *levelFx(size_t bodyIdx, size_t level)

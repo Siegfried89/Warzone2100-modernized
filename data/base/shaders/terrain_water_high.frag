@@ -73,6 +73,7 @@ void modWaterStyle(int s, out vec3 shallowCol, out vec3 deepCol, out vec3 skyCol
 	else if (s == 3) { shallowCol = vec3(0.17, 0.56, 0.46); deepCol = vec3(0.04, 0.25, 0.27); skyCol = vec3(0.66, 0.80, 0.86); }   // Gebirgssee
 	else if (s == 4) { shallowCol = vec3(0.36, 0.38, 0.20); deepCol = vec3(0.14, 0.17, 0.09); skyCol = vec3(0.60, 0.64, 0.58); }   // Sumpf
 	else if (s == 5) { shallowCol = vec3(0.46, 0.68, 0.74); deepCol = vec3(0.12, 0.28, 0.40); skyCol = vec3(0.80, 0.88, 0.94); }   // Arktis
+	else if (s == 6) { shallowCol = vec3(0.12, 0.78, 0.72); deepCol = vec3(0.02, 0.26, 0.42); skyCol = vec3(0.45, 0.92, 1.00); }   // Untergrund-See (leuchtet)
 	else { shallowCol = vec3(0.10, 0.63, 0.70); deepCol = vec3(0.03, 0.21, 0.43); skyCol = vec3(0.64, 0.80, 0.94); }               // Ozean: SupCom-Blau, tuerkises Flachwasser
 }
 
@@ -170,6 +171,23 @@ vec4 main_bumpMapping()
 		color = display;
 	}
 	vec4 finalColor = vec4(color, alpha);
+	if (int(waterStyle + 0.5) == 6)
+	{
+		// MOD (11.12.) Untergrund-See: leuchtet von innen (tief tuerkis, langsam atmend), Lichtnetz (Kaustik) und funkelnde Kristalle am Grund
+		vec2 wp = posModelSpace.xz;
+		float caust = pow(abs(sin(wp.x * 0.045 + timeSec * 0.9 + noise1 * 2.5) * sin(wp.y * 0.05 - timeSec * 0.7 + noise2 * 2.5)), 6.0);
+		vec2 cell = floor(wp / 22.0);
+		float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+		vec2 off = vec2(fract(h * 17.31), fract(h * 41.77)) * 22.0;
+		float dSp = length(wp - (cell * 22.0 + off));
+		float tw = pow(max(sin(timeSec * (1.6 + 2.4 * h) + h * 40.0), 0.0), 18.0);
+		float spark = (1.0 - smoothstep(0.0, 2.6, dSp)) * tw * step(0.55, h);
+		float breath = 0.82 + 0.18 * sin(timeSec * 0.45 + wp.x * 0.004);
+		vec3 glow = mix(vec3(0.06, 0.55, 0.50), vec3(0.03, 0.22, 0.42), deepness) * breath + vec3(0.25, 0.9, 0.85) * caust * 0.35 * (1.0 - deepness * 0.6);
+		glow += vec3(0.75, 1.0, 0.85) * spark * 1.4;
+		finalColor.rgb += (linearLighting != 0) ? wzSrgbToLinear(glow) : glow;
+		finalColor.a = max(finalColor.a, 0.55 * smoothstep(0.0, 14.0, thick));
+	}
 
 #if WZ_POINT_LIGHT_ENABLED == 1
 	// Water needs no tangent frame: its normal is already in model space and the surface it sits on is flat,

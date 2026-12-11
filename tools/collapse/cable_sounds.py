@@ -108,6 +108,85 @@ def release():
     return x
 
 
+# (Nutzer 10.12. 22:26 "Recharge fuer Cyborgs ... Animation etwas traeger und schwerfaelliger/massiger. Begleitet von metallischen scifi
+# klick geraeuschen beim anschluss (AAA game qualitaet!!), blitzen soll es auch beim anschliessen. Ausserdem fehlt der Traktorstrahl
+# (vom supreme commander starlifter)"): schwere Fassungen - Strahl 1,9 s (tiefes Gravitationsbrummen, langsam steigend, Teilchen-
+# Rauschen), Servo beim Anklappen, Einrasten mit schwerem Metallschlag, zwei Riegel-Klicks, Magnetverschluss und Entladungsblitz.
+def metal(t, freqs, base_decay, amp, spread=0.0):
+    x = np.zeros_like(t)
+    for i, (f, a) in enumerate(freqs):
+        ff = f * (1 + spread * rng.uniform(-1, 1))
+        x += np.sin(2 * np.pi * ff * t + rng.uniform(0, 6.28)) * np.exp(-t / (base_decay / (1 + 0.35 * i))) * a
+    return x * amp
+
+
+def at(x, sig, sec):
+    i = int(sec * SR)
+    n = min(len(sig), len(x) - i)
+    if n > 0:
+        x[i:i + n] += sig[:n]
+    return x
+
+
+def beam_heavy():
+    T = 1.9
+    t = t_of(T)
+    e = env(t, 0.18, 1.45, 0.45)
+    core = sum(sweep_osc(t, 70, 210, curve=1.3, harmonics=9, detune=d) for d in (-0.012, 0.0, 0.013)) / 3
+    core = low(core, 1400)
+    ring = np.sin(2 * np.pi * 31 * t)                      # Ringmodulation: schweres Schweben
+    grav = core * (0.6 + 0.4 * ring)
+    sub = np.sin(2 * np.pi * (38 + 14 * t / T) * t) * 0.7
+    wob = 0.7 + 0.3 * np.sin(2 * np.pi * (3.0 + 5.0 * t / T) * t)
+    parts = band(rng.standard_normal(len(t)), 2500, 9000) * (0.5 + 0.5 * np.sin(2 * np.pi * 17 * t)) ** 3
+    rise = sweep_osc(t, 300, 900, curve=2.2, harmonics=3) * (t / T) ** 2
+    x = (grav * wob * 0.8 + sub * 0.45 + parts * 0.10 * (0.3 + t / T) + low(rise, 2500) * 0.15) * e
+    return x
+
+
+def servo():
+    T = 0.5
+    t = t_of(T)
+    whine = sweep_osc(t, 420, 980, curve=0.8, harmonics=6)
+    whine = band(whine, 300, 4000) * env(t, 0.03, 0.38, 0.1) * 0.5
+    gear = band(rng.standard_normal(len(t)), 900, 2600) * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * 46 * t))) * env(t, 0.02, 0.38, 0.1) * 0.12
+    hiss = band(rng.standard_normal(len(t)), 2000, 7000) * env(t, 0.005, 0.05, 0.25) * 0.08
+    return whine + gear + hiss
+
+
+def clamp_heavy():
+    T = 1.7
+    t = t_of(T)
+    x = np.zeros_like(t)
+    # schwerer Schlag: tiefer Puls mit Tonhoehen-Fall, dumpfer Koerper
+    x += np.sin(2 * np.pi * 52 * t * (1 - 0.3 * t)) * np.exp(-t / 0.11) * 1.0
+    x += low(rng.standard_normal(len(t)), 700) * np.exp(-t / 0.02) * 0.9
+    # Metall: unharmonische Teiltoene (schwere Platte), langer Nachklang
+    x += metal(t, ((612, 0.30), (1034, 0.24), (1577, 0.18), (2219, 0.14), (3105, 0.10), (4380, 0.07), (5920, 0.05)), 0.55, 0.9, spread=0.01)
+    # zwei Riegel-Klicks
+    for sec, f in ((0.16, 2900), (0.24, 3400)):
+        tt = t_of(0.08)
+        clk = (band(rng.standard_normal(len(tt)), 1500, 9000) * np.exp(-tt / 0.004) * 0.7
+               + metal(tt, ((f, 0.5), (f * 1.53, 0.3), (f * 2.21, 0.2)), 0.03, 0.6))
+        at(x, clk, sec)
+    # Magnetverschluss: Brummen mit Obertoenen, schwillt kurz an
+    tb = t_of(0.5)
+    buzz = np.sign(np.sin(2 * np.pi * 92 * tb)) * 0.45 + np.sin(2 * np.pi * 184 * tb) * 0.3 + np.sin(2 * np.pi * 276 * tb) * 0.15
+    at(x, low(buzz, 3000) * np.clip(tb / 0.02, 0, 1) * np.exp(-tb / 0.16) * 0.35, 0.05)
+    # Entladungsblitz: dichtes Knistern + Zisch + kurzer Hochton
+    crackle = np.zeros(int(SR * 0.6))
+    for i in range(220):
+        p = int(abs(rng.normal(0, 0.12)) * SR)
+        if p < len(crackle) - 200:
+            L = int(rng.integers(15, 200))
+            crackle[p:p + L] += rng.standard_normal(L) * rng.uniform(0.3, 1.0) * np.exp(-np.arange(L) / 35)
+    at(x, high(crackle, 1800) * 0.65, 0.03)
+    tz = t_of(0.35)
+    at(x, band(rng.standard_normal(len(tz)), 3500, 10000) * np.exp(-tz / 0.09) * 0.3, 0.03)
+    at(x, sweep_osc(tz, 2600, 900, curve=0.6, harmonics=3) * np.exp(-tz / 0.07) * 0.12, 0.04)
+    return x
+
+
 def write(name, x):
     x = x - np.mean(x)
     fade = int(SR * 0.01)
@@ -122,6 +201,7 @@ def write(name, x):
 
 
 if __name__ == '__main__':
-    write('modcable_beam', beam())
-    write('modcable_clamp', clamp())
+    write('modcable_beam', beam_heavy())
+    write('modcable_servo', servo())
+    write('modcable_clamp', clamp_heavy())
     write('modcable_release', release())

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD (Wunsch 01.12. 19:08): kurzes Gras - siehe modgrass.h
 #include "modgrass.h"
+#include "modgfxquality.h"
 
 #include <algorithm>
 #include <cmath>
@@ -150,6 +151,7 @@ void drawPlants(const glm::mat4 &viewMatrix, int cx, int cy)
 
 void draw(const glm::mat4 &viewMatrix)
 {
+	if (!modgfxquality::grass()) { return; }   // (11.12.) in den Grafik-Optionen abschaltbar
 	if (selectedPlayer >= MAX_PLAYERS || getViewDistance() > MAX_VIEW_DISTANCE) { return; }
 	if (modlayermap::worldsExist() && modlayermap::viewLayer() != modlayer::SURFACE) { return; }   // kein Gras im Untergrund/Orbit
 	if (modspacemap::active()) { return; }   // und keins im tiefen Weltraum

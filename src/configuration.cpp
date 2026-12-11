@@ -42,6 +42,7 @@
 #include "component.h"
 #include "configuration.h"
 #include "modgfxquality.h"
+#include "modsensorblips.h"   // MOD (11.12.)
 #include "difficulty.h"
 #include "ingameop.h"
 #include "multiint.h"
@@ -767,6 +768,10 @@ bool loadConfig()
 		}
 		// MOD (10.12. 22:26 "Das WZ classic Texturenset fuers Gelaende wieder in die Optionen reinnehmen"): Gelaendestil (0 Remastered, 1 Klassisch)
 		modgfxquality::setTerrainStyleConfig(iniGetIntegerOpt("modTerrainStyle").value_or(0));
+		modgfxquality::setSeason(iniGetIntegerOpt("modSeason").value_or(0));   // MOD (11.12.): Jahreszeit
+		modgfxquality::setGrass(iniGetBool("modGrass", true).value());          // MOD (11.12.): Gras an/aus
+		modgfxquality::setLightMood(iniGetIntegerOpt("modLightMood").value_or(0));   // MOD (11.12.): Lichtstimmung
+		modsensorblips::setMode(iniGetIntegerOpt("modSensorBlips").value_or(2));      // MOD (11.12.): Sensor-Kontakte
 		modgfxquality::applyConfig(levels);
 	}
 
@@ -973,6 +978,10 @@ bool saveConfig()
 		iniSetInteger(modgfxquality::configKey(c), modgfxquality::level(c));
 	}
 	iniSetInteger("modTerrainStyle", modgfxquality::terrainStyle());   // MOD (10.12.): Gelaendestil
+	iniSetInteger("modSeason", modgfxquality::season());   // MOD (11.12.): Jahreszeit
+	iniSetBool("modGrass", modgfxquality::grass());
+	iniSetInteger("modLightMood", modgfxquality::lightMood());
+	iniSetInteger("modSensorBlips", modsensorblips::mode());
 	iniSetInteger("renderResolution", (int)war_getRenderResolutionPercent());
 	iniSetString("defaultSkirmishAI", getDefaultSkirmishAI());
 	iniSetBool("audioCueGroupReporting", war_getPlayAudioCue_GroupReporting());

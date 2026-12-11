@@ -1,6 +1,8 @@
 PIE 3
 TYPE 10200
 TEXTURE 0 page-2920-modbricks.png 256 256
+NORMALMAP 0 page-2920-modbricks_nm.png
+SPECULARMAP 0 page-2920-modbricks_spec.png
 LEVELS 1
 LEVEL 1
 POINTS 174

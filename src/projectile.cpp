@@ -80,6 +80,9 @@
 #endif
 #include <glm/gtx/transform.hpp>
 #include "modbeam.h"   // MOD (03.12.)
+#include "modwatersplash.h"   // MOD (11.12.)
+#include "modtracer.h"   // MOD (11.12.)
+#include "modrocketfx.h"   // MOD (11.12.)
 
 #define VTOL_HITBOX_MODIFICATOR 100
 
@@ -1115,7 +1118,7 @@ static PROJECTILE* proj_InFlightFunc(PROJECTILE *psProj)
 		uint32_t effectTime;
 		for (effectTime = ((psProj->prevSpacetime.time + 31) & ~31); effectTime < psProj->time; effectTime += 32)
 		{
-			Spacetime st = interpolateObjectSpacetime(psProj, effectTime);
+			Spacetime st = modrocketfx::displaySpacetime(psProj, interpolateObjectSpacetime(psProj, effectTime));   // MOD (11.12.): Raketenbahn
 			Vector3i posFlip = st.pos.xzy();
 			switch (psStats->weaponSubClass)
 			{
@@ -1135,8 +1138,12 @@ static PROJECTILE* proj_InFlightFunc(PROJECTILE *psProj)
 			case WSC_MISSILE:
 			case WSC_SLOWROCKET:
 			case WSC_SLOWMISSILE:
-				posFlip.z += 8;  // Why?
-				addEffect(&posFlip, EFFECT_SMOKE, SMOKE_TYPE_TRAIL, false, nullptr, 0, effectTime);
+				// MOD (Nutzer 11.12. 03:54 "an saemtliche Raketen eine AAA Qualitaet Spur ziehen"): weiche, lange stehende Rauchwolken
+				// (modrocketfx) statt der alten Rauch-Bildchen; alle 64 ms eine Wolke
+				if (((effectTime >> 5) & 1u) == 0u)
+				{
+					modrocketfx::emitSmoke(Vector3i(st.pos.x, st.pos.y, st.pos.z + 4), effectTime, psProj->id * 977u + effectTime);
+				}
 				break;
 			default:
 				// Add smoke trail to indirect weapons, even if firing directly.
@@ -1327,7 +1334,19 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 			EFFECT_TYPE facing = (psStats->facePlayer ? EXPLOSION_TYPE_SPECIFIED : EXPLOSION_TYPE_NOT_FACING);
 
 			// The graphic to show depends on if we hit water or not
-			if (terrainType(mapTile(gameWorld.map, map_coord(psObj->pos.x), map_coord(psObj->pos.y))) == TER_WATER)
+			const bool modWater = terrainType(mapTile(gameWorld.map, map_coord(psObj->pos.x), map_coord(psObj->pos.y))) == TER_WATER;
+			if (modWater && psStats->weaponSubClass != WSC_FLAME && psStats->weaponSubClass != WSC_EMP)
+			{
+				// MOD (Nutzer 11.12. 03:54 "Granateneinschlagseffekte in Wasser. (Spektakulaer und verschiedene Varianten AAA Qualitaet)"):
+				// Wassersaeule, Tropfen-Krone, Schaumringe, Nebel statt des alten Spritzer-Bildchens; Staerke nach Schaden und Wirkradius
+				const auto &up = psStats->upgrade[psObj->player];
+				float strength = 0.22f + static_cast<float>(up.damage) / 190.f + static_cast<float>(up.radius) / 420.f;
+				if (psStats->weaponSubClass == WSC_MGUN) { strength = std::min(strength, 0.4f); }
+				if (psStats->weaponSubClass == WSC_HOWITZERS || psStats->weaponSubClass == WSC_BOMB) { strength = std::max(strength, 1.5f); }
+				modwatersplash::spawn(psObj->pos.x, psObj->pos.y, strength, psObj->time * 2654435761u + static_cast<uint32_t>(psObj->pos.x * 31 + psObj->pos.y));
+				imd = nullptr;
+			}
+			else if (modWater)
 			{
 				imd = psStats->pWaterHitGraphic;
 			}
@@ -1337,7 +1356,10 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 				imd = psStats->pTargetMissGraphic;
 			}
 
-			addMultiEffect(&position, &scatter, EFFECT_EXPLOSION, facing, true, (imd) ? imd->displayModel() : nullptr, psStats->numExplosions, psStats->lightWorld, psStats->effectSize, psObj->time);
+			if (imd != nullptr || !modWater)   // MOD (11.12.): Wassertreffer zeichnet modwatersplash
+			{
+				addMultiEffect(&position, &scatter, EFFECT_EXPLOSION, facing, true, (imd) ? imd->displayModel() : nullptr, psStats->numExplosions, psStats->lightWorld, psStats->effectSize, psObj->time);
+			}
 
 			// If the target was a VTOL hit in the air add smoke
 			if ((psStats->surfaceToAir & SHOOT_IN_AIR)
@@ -1436,6 +1458,45 @@ static void proj_ImpactFunc(PROJECTILE *psObj)
 		{
 			// Calculate the damage the weapon does to its target
 			unsigned int damage = calcDamage(weaponDamage(*psStats, psObj->player), psStats->weaponEffect, psObj->psDest, psStats->energyShare);
+
+			// MOD (Nutzer 11.12. 03:54 "Bei Kanonen: wenn ein Panzer direkt von vorne von einem anderen Panzer beschossen wird, besteht die
+			// Chance dass er davon abprallt mit einem Abprallton ... Der Tracer/das Projektil soll sichtbar den Flugvektor aendern"): direkte
+			// Kanonentreffer frontal (bis 30 Grad) auf Fahrzeuge (keine Cyborgs/Flieger) prallen zu 18 % ab (schwere Ruempfe 26 %) und
+			// richten dann nur ein Achtel Schaden an. Ganzzahlig + gameRand (gleich auf allen Rechnern); die Anzeige macht modtracer.
+			if (psStats->weaponSubClass == WSC_CANNON && psStats->movementModel == MM_DIRECT && psObj->psDest->type == OBJ_DROID)
+			{
+				const DROID *psT = static_cast<const DROID *>(psObj->psDest);
+				const BODY_STATS *psBody = psT->getBodyStats();
+				if (!psT->isCyborg() && !psT->isVtol() && psBody != nullptr)
+				{
+					const int64_t tx = psObj->pos.x - psObj->src.x, ty = psObj->pos.y - psObj->src.y;
+					const int64_t fx = iSin(psT->rot.direction), fy = iCos(psT->rot.direction);
+					const int64_t dot = -(tx * fx + ty * fy);
+					const int64_t tl2 = tx * tx + ty * ty, fl2 = fx * fx + fy * fy;
+					// cos(30 Grad)^2 = 3/4
+					if (dot > 0 && tl2 > 0 && static_cast<double>(dot) * static_cast<double>(dot) * 4.0 > 3.0 * static_cast<double>(tl2) * static_cast<double>(fl2))
+					{
+						const int chance = psBody->size >= SIZE_HEAVY ? 26 : 18;
+						if (gameRand(100) < chance)
+						{
+							damage = std::max(1u, damage / 8u);
+							if (gfxVisible(psObj))
+							{
+								// neue Flugrichtung: an der Frontplatte gespiegelt, nach oben und zur Seite gestreut (nur Anzeige)
+								const float tlen = std::sqrt(static_cast<float>(tl2));
+								const float flen = std::sqrt(static_cast<float>(fl2));
+								const float dx = static_cast<float>(tx) / tlen, dy = static_cast<float>(ty) / tlen;
+								const float nx = static_cast<float>(fx) / flen, ny = static_cast<float>(fy) / flen;
+								const float dn = dx * nx + dy * ny;
+								const uint32_t seed = psObj->id * 2654435761u + gameTime;
+								const float side = (static_cast<float>(seed % 200u) / 100.f - 1.f) * 0.8f;
+								const Vector3f rdir(dx - 2.f * dn * nx - ny * side, dy - 2.f * dn * ny + nx * side, 0.35f + static_cast<float>((seed >> 8) % 60u) / 100.f);
+								modtracer::ricochet(psObj->pos, rdir, static_cast<float>(psStats->flightSpeed) * 0.6f, seed);
+							}
+						}
+					}
+				}
+			}
 
 			// If we are in a multi-player game and the attacker is our responsibility
 			if (bMultiPlayer && psObj->psSource)

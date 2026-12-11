@@ -724,6 +724,44 @@ void drawDesignators(const glm::mat4 &viewMatrix)
 	drawCommandLinks(viewMatrix);
 }
 
+void drawTractorParticles(const glm::vec3 &top, const glm::vec3 &bottom, float radius, float k, uint32_t key, const glm::mat4 &viewMatrix)
+{
+	if (k <= 0.01f || !beamReady()) { return; }
+	s_camPos = glm::vec3(glm::inverse(viewMatrix)[3]);
+	const glm::vec3 d = top - bottom;
+	const float len = glm::length(d);
+	if (len < 1.f) { return; }
+	const glm::vec3 ax = d / len;
+	glm::vec3 u = glm::cross(ax, glm::vec3(0.f, 1.f, 0.f));
+	if (glm::length(u) < 1e-3f) { u = glm::vec3(1.f, 0.f, 0.f); }
+	u = glm::normalize(u);
+	const glm::vec3 v = glm::cross(ax, u);
+	const float t = static_cast<float>(graphicsTime % 600000u) / 1000.f;
+	constexpr int N = 18;
+	for (int i = 0; i < N; ++i)
+	{
+		// jedes Teilchen: eigener Startwinkel, eigenes Tempo; laeuft von unten nach oben und wird oben in den Strahl gesaugt
+		const float h1 = twinkle(key + static_cast<uint32_t>(i) * 7919u, 3u);
+		const float h2 = twinkle(key + static_cast<uint32_t>(i) * 104729u, 11u);
+		const float s = std::fmod(t * (0.9f + 0.8f * h1) + h2, 1.f);
+		const float ang = h1 * 6.2831853f + t * (4.f + 3.f * h2) + s * 7.f;
+		const float r = radius * (2.4f - 1.9f * s) * (0.6f + 0.4f * h2);
+		const glm::vec3 p = bottom + ax * (len * s) + (u * std::cos(ang) + v * std::sin(ang)) * r;
+		const float a = k * std::sin(s * 3.14159265f);
+		drawSpark(p, 0.55f + 0.5f * h1, pal_RGBA(170, 225, 255, 255), static_cast<int>(240.f * a), viewMatrix);
+		drawSpark(p, 1.6f + 0.8f * h2, pal_RGBA(90, 170, 255, 255), static_cast<int>(70.f * a), viewMatrix);
+	}
+}
+
+void drawBuildLaser(const glm::vec3 &a, const glm::vec3 &z, float k, uint32_t key, const glm::mat4 &viewMatrix)
+{
+	// MOD (11.12., Vorbild ref/1112_0357/fabrik_supcom_*.png): weiss-blauer Baulaser aus der Duese ueber dem Tor, flimmernd, mit hellem
+	// Punkt an Duese und Einschlag
+	if (k <= 0.f || !beamReady()) { return; }
+	s_camPos = glm::vec3(glm::inverse(viewMatrix)[3]);
+	drawFlickerBeam(a, z, 1.3f, pal_RGBA(150, 205, 255, 255), k, key, viewMatrix, true);
+}
+
 void drawTractor(const glm::vec3 &top, const glm::vec3 &bottom, float radius, float k, uint32_t key, const glm::mat4 &viewMatrix)
 {
 	// MOD (03.12., SupCom-Lufttransport): Traktorstrahl - breiter weicher hellblauer Schein und flimmernde Koernchen (wie die Laser)

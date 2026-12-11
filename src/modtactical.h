@@ -34,4 +34,9 @@ void drawOverlay(const glm::mat4 &perspectiveViewMatrix);
 void drawDroidSymbol(const DROID *psDroid, float cx, float cy, float scale);
 /// kleines Bauwerks-Symbol (Rahmen + Zeichen) fuer die grosse Karte
 void drawStructureSymbol(const STRUCTURE *psStruct, float cx, float cy, float scale);
+/// (Nutzer 11.12. 03:54 "In den Optionen eine Legende, was kurz welches taktische Zeichen bedeutet"): Eintraege der Legende
+int legendCount();
+const char *legendName(int i);
+const char *legendDesc(int i);
+void drawLegend(int i, float cx, float cy, float scale);
 }

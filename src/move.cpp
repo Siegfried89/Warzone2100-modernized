@@ -2519,6 +2519,16 @@ static void moveAdjustVtolHeight(DROID *psDroid, int32_t iMapHeight)
 		iLevelHeight = VTOL_HEIGHT_LEVEL;
 		iMaxHeight   = VTOL_HEIGHT_MAX;
 	}
+	// MOD (Nutzer 10.12. 22:26 "nur mit Untergrundflugzeugen passierbar (fliegen im Untergrund viel weniger hoch als auf der Oberflaeche, und
+	// bis kurz unter die Decke)"): im Untergrund fliegen Flieger tief in den Gaengen - ueber dem Hoehlenboden (nicht ueber den Felsdecken)
+	// zwischen 70 und 215 (Felsdecke bei etwa 262)
+	if (modlayer::layerOf(psDroid) == modlayer::UNDERGROUND && !psDroid->isTransporter())
+	{
+		iMapHeight   = std::min<int32_t>(iMapHeight, 8);
+		iMinHeight   = 70;
+		iLevelHeight = 140;
+		iMaxHeight   = 215;
+	}
 
 	if (psDroid->pos.z >= (iMapHeight + iMaxHeight))
 	{

@@ -150,9 +150,10 @@ PIELIGHT pal_GetTeamColour(int team);
 #define MOD_COLOUR_LEGACY_FIRST 18
 #define MOD_COLOUR_LEGACY_COUNT 15
 /// MOD (Nutzer 06.12. 17:06 "Alien-Camo-Patterns als Farben - passt perfekt fuer das Kollektiv"): 33..36 = Tuerkis/Schwarz-Tarnmuster
+/// (Nutzer 11.12. 03:54 "Neue Camo pattern Tiger stripes weiss schwarz"): 37 = Tigerstreifen weiss/schwarz (gleiche Tabelle, gen_camo.py)
 #define MOD_COLOUR_ALIEN_FIRST 33
-#define MOD_COLOUR_ALIEN_COUNT 4
-#define MOD_NUM_PLAYER_COLOURS 37
+#define MOD_COLOUR_ALIEN_COUNT 5
+#define MOD_NUM_PLAYER_COLOURS 38
 /// Spielerfarbe ist ein Tarnmuster (im Shader gemustert): 0..16 und die Alien-Muster
 static inline bool modIsCamoColour(int colour)
 {

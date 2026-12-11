@@ -201,6 +201,7 @@ struct Palette
 	uint16_t gridBase = 0;
 	int rockGridN = 0;                   ///< dasselbe fuer die Felswaende (Mod-Daten "wand raster N K")
 	uint16_t rockGridBase = 0;
+	uint16_t water = 0xFFFF;             ///< (11.12.) Wasserkachel des Kachelsatzes (Untergrund-Seen)
 };
 
 /// (Wunsch 30.11. "der Boden sollte ebener sein, wie in MF - versuch mal die Untergrund-Bodentextur von MF", 20:50 "es gibt verschiedene
@@ -344,7 +345,9 @@ bool pickPalette(Palette &p)
 	for (int id = 0; id < maxId; ++id)
 	{
 		if (terrainTypes[id] == TER_CLIFFFACE) { p.rock.push_back(static_cast<uint16_t>(id)); }
+		if (terrainTypes[id] == TER_WATER && p.water == 0xFFFF) { p.water = static_cast<uint16_t>(id); }
 	}
+	modExtCliff[MOD_TILE_LAVA - MOD_TILE_VOID] = 1;   // (11.12.) Lava sperrt wie Fels (auch Hover)
 	if (modUndergroundFloor(p))
 	{
 		return !p.rock.empty();
@@ -642,6 +645,23 @@ void genOrbitGrid(Grid &g, Rng &r, int planet)
 }
 
 // Kacheln fuer die Ebene fuellen
+/// (11.12.) Tiefe des Seegrunds an einem Eckpunkt
+int32_t lakeBed(uint32_t hv)
+{
+	return -58 - static_cast<int32_t>((hv >> 12) % 26u);
+}
+/// Fluessigkeit an einem Eckpunkt: alle vier angrenzenden Felder offen und dieselbe Fluessigkeit
+Liquid liquidCorner(int planet, const Grid &g, int cx, int cy)
+{
+	const Liquid a = g.at(cx, cy) ? liquidAt(planet, cx, cy) : LIQ_NONE;
+	if (a == LIQ_NONE) { return LIQ_NONE; }
+	for (const auto &o : { std::pair<int, int>{-1, 0}, {0, -1}, {-1, -1} })
+	{
+		if (!g.at(cx + o.first, cy + o.second) || liquidAt(planet, cx + o.first, cy + o.second) != a) { return LIQ_NONE; }
+	}
+	return a;
+}
+
 std::unique_ptr<MAPTILE[]> makeTiles(Layer layer, const Grid &g, const Palette &pal, uint32_t salt)
 {
 	const int W = g.W, H = g.H;
@@ -667,6 +687,8 @@ std::unique_ptr<MAPTILE[]> makeTiles(Layer layer, const Grid &g, const Palette &
 			if (layer == modlayer::UNDERGROUND)
 			{
 				t.height = undergroundHeight(low, hv);
+				// (11.12.) Seegrund: Eckpunkt ganz im Wasser liegt tief (die Wasserflaeche setzt fixLiquids)
+				if (low && liquidCorner(layer.planet(), g, x, y) == LIQ_LAKE) { t.height = lakeBed(hv); }
 			}
 			else
 			{
@@ -676,6 +698,12 @@ std::unique_ptr<MAPTILE[]> makeTiles(Layer layer, const Grid &g, const Palette &
 				t.height = 1040;
 			}
 			t.texture = isOpenTile ? floorTexture(pal, x, y, hv) : rockTexture(pal, x, y, hv);
+			if (isOpenTile && layer == modlayer::UNDERGROUND)   // (11.12.) offene Felder in einem See/Lavastrom
+			{
+				const Liquid lq = liquidAt(layer.planet(), x, y);
+				if (lq == LIQ_LAKE && pal.water != 0xFFFF) { t.texture = pal.water; }
+				else if (lq == LIQ_LAVA) { t.texture = MOD_TILE_LAVA; }
+			}
 			if (layer == modlayer::ORBIT && !g.tid.empty())
 			{
 				const int16_t v = g.tid[static_cast<size_t>(x) + static_cast<size_t>(y) * W];
@@ -826,6 +854,102 @@ float crystalZoneImpl(int planet, int tileX, int tileY)
 	};
 	return vn(static_cast<float>(tileX) / 8.5f, static_cast<float>(tileY) / 8.5f, 1u) * 0.72f
 	     + vn(static_cast<float>(tileX) / 3.2f, static_cast<float>(tileY) / 3.2f, 2u) * 0.28f;
+}
+
+// (11.12.) Seen, Fluesse, Lava - Wertrauschen wie die Kristallhoehlen (nur Ganzzahl-Zufall + Grundrechenarten: auf allen Rechnern gleich)
+float zoneVn(uint32_t seed, float u, float v)
+{
+	const int x = static_cast<int>(std::floor(u)), y = static_cast<int>(std::floor(v));
+	float tx = u - static_cast<float>(x), ty = v - static_cast<float>(y);
+	tx = tx * tx * (3.f - 2.f * tx);
+	ty = ty * ty * (3.f - 2.f * ty);
+	auto hv = [&](int a, int b) { return static_cast<float>(hash2(a, b, seed) & 0xffffu) / 65535.f; };
+	return (hv(x, y) * (1.f - tx) + hv(x + 1, y) * tx) * (1.f - ty) + (hv(x, y + 1) * (1.f - tx) + hv(x + 1, y + 1) * tx) * ty;
+}
+float lakeZone(int planet, int x, int y)
+{
+	const uint32_t s = planetSeed(planet) ^ 0x1A4E5B1u;
+	return zoneVn(s, static_cast<float>(x) / 10.5f, static_cast<float>(y) / 10.5f) * 0.75f + zoneVn(s ^ 7u, static_cast<float>(x) / 3.7f, static_cast<float>(y) / 3.7f) * 0.25f;
+}
+float lavaZone(int planet, int x, int y)
+{
+	const uint32_t s = planetSeed(planet) ^ 0x1A7A5E3u;
+	return zoneVn(s, static_cast<float>(x) / 9.5f, static_cast<float>(y) / 9.5f) * 0.75f + zoneVn(s ^ 11u, static_cast<float>(x) / 3.4f, static_cast<float>(y) / 3.4f) * 0.25f;
+}
+/// Flusslinie: 1 auf der Hoehenlinie 0,5 eines Rauschens (gewundene Linien)
+float riverLine(int planet, int x, int y, uint32_t k)
+{
+	const uint32_t s = planetSeed(planet) ^ k;
+	const float v = zoneVn(s, static_cast<float>(x) / 12.f, static_cast<float>(y) / 12.f) * 0.7f + zoneVn(s ^ 5u, static_cast<float>(x) / 5.f, static_cast<float>(y) / 5.f) * 0.3f;
+	return 1.f - std::abs(v - 0.5f) * 2.f;
+}
+constexpr float LAKE_IN = 0.79f, LAKE_SHORE = 0.73f, LAVA_IN = 0.81f, LAVA_SHORE = 0.76f, RIVER_IN = 0.955f, RIVER_BANK = 0.93f;
+bool liquidMargin(int x, int y)
+{
+	return x < MARGIN + 3 || y < MARGIN + 3 || x >= s_w - MARGIN - 3 || y >= s_h - MARGIN - 3;
+}
+/// Feld gehoert zu einer verborgenen Grotte (Wasser/Lava samt Ufer) - oeffnet sich beim Heranbohren als Ganzes
+bool liquidPocket(int planet, int x, int y)
+{
+	if (liquidMargin(x, y)) { return false; }
+	const float lz = lakeZone(planet, x, y), vz = lavaZone(planet, x, y);
+	return lz >= LAKE_SHORE || vz >= LAVA_SHORE || (lz >= 0.5f && riverLine(planet, x, y, 0x51A3u) >= RIVER_BANK)
+	       || (vz >= 0.55f && lz < 0.6f && riverLine(planet, x, y, 0x7A3Cu) >= RIVER_BANK);
+}
+
+/// offenes Feld (auch Lava: gesperrt wie Fels, aber kein Fels - wird nicht gebohrt und bildet keine Wand)
+bool openTileM(const WorldMapState &m, int x, int y)
+{
+	if (!tileOnMap(m, x, y)) { return false; }
+	const MAPTILE *t = mapTile(m, x, y);
+	return terrainType(t) != TER_CLIFFFACE || TileNumber_tile(t->texture) == MOD_TILE_LAVA;
+}
+/// Kachel eines (neu) offenen Untergrund-Felds: Boden, See oder Lava
+uint16_t openTexture(const Palette &pal, int planet, int x, int y, uint32_t hv)
+{
+	const Liquid lq = liquidAt(planet, x, y);
+	if (lq == LIQ_LAKE && pal.water != 0xFFFF) { return pal.water; }
+	if (lq == LIQ_LAVA) { return MOD_TILE_LAVA; }
+	return floorTexture(pal, x, y, hv);
+}
+/// Hoehe eines Eckpunkts im Untergrund nach offenen Nachbarfeldern (wie makeTiles), Seegrund tief
+int32_t cornerHeightM(const WorldMapState &m, int planet, int cx, int cy, uint32_t hv)
+{
+	const bool o00 = openTileM(m, cx, cy), o10 = openTileM(m, cx - 1, cy), o01 = openTileM(m, cx, cy - 1), o11 = openTileM(m, cx - 1, cy - 1);
+	const bool low = o00 || o10 || o01 || o11;
+	if (low && o00 && o10 && o01 && o11 && liquidAt(planet, cx, cy) == LIQ_LAKE && liquidAt(planet, cx - 1, cy) == LIQ_LAKE
+	    && liquidAt(planet, cx, cy - 1) == LIQ_LAKE && liquidAt(planet, cx - 1, cy - 1) == LIQ_LAKE)
+	{
+		return lakeBed(hv);
+	}
+	return undergroundHeight(low, hv);
+}
+/// (11.12.) Wasserspiegel der Untergrund-Seen: flach knapp unter dem Boden (WZ setzt ihn sonst 42 unter jede Eckhoehe - am tiefen Seegrund
+/// laege er unter dem Grund)
+constexpr int32_t UG_WATER_LEVEL = -16;
+void fixLiquids(WorldMapState &m)
+{
+	for (int y = 0; y < m.height; ++y)
+	{
+		for (int x = 0; x < m.width; ++x)
+		{
+			bool wet = false;
+			for (int dy = -1; dy <= 0 && !wet; ++dy)
+			{
+				for (int dx = -1; dx <= 0 && !wet; ++dx)
+				{
+					wet = tileOnMap(m, x + dx, y + dy) && terrainType(mapTile(m, x + dx, y + dy)) == TER_WATER;
+				}
+			}
+			if (wet) { mapTile(m, x, y)->waterLevel = UG_WATER_LEVEL; }
+		}
+	}
+}
+bool setupLayerWorld(WorldMapState &m, bool underground)
+{
+	const bool ok = mapSetupLayerWorld(m);
+	if (ok && underground) { fixLiquids(m); }
+	return ok;
 }
 
 /// fraktales Wertrauschen 0..1 an Feld x,y (nur Ganzzahl-Zufall + Gleitkomma-Grundrechenarten: auf allen Rechnern gleich)
@@ -1256,7 +1380,7 @@ bool buildLayer(Layer layer, const Palette &pal)
 	case modlayer::SURFACE: tmp.tiles = genPlanetSurface(planet, pseed); break;
 	case modlayer::HIGHORBIT: tmp.tiles = genHighOrbit(planet, pseed); break;
 	}
-	if (!mapSetupLayerWorld(tmp))
+	if (!setupLayerWorld(tmp, layer == modlayer::UNDERGROUND))
 	{
 		return false;
 	}
@@ -1491,7 +1615,7 @@ void placeHomes()
 	{
 		s_pendingRefresh = false;
 		Scope sc(modlayer::UNDERGROUND);
-		mapSetupLayerWorld(gameWorld.map);
+		setupLayerWorld(gameWorld.map, modlayermap::resident() == modlayer::UNDERGROUND);
 		initLighting(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height);
 		shadeUnderground(gameWorld.map, 0, 0, gameWorld.map.width, gameWorld.map.height);
 	}
@@ -1599,7 +1723,7 @@ bool isSolid(Layer l, int tileX, int tileY)
 	if (!s_built) { return false; }
 	Scope sc(l);
 	if (!tileOnMap(gameWorld.map, tileX, tileY)) { return true; }
-	return terrainType(mapTile(gameWorld.map, tileX, tileY)) == TER_CLIFFFACE;
+	return !openTileM(gameWorld.map, tileX, tileY);   // (11.12.) Lava ist kein Fels
 }
 
 void openSite(Layer under, int tileX, int tileY, int player, int rad, int revealRad)
@@ -1613,9 +1737,7 @@ void openSite(Layer under, int tileX, int tileY, int player, int rad, int reveal
 	Palette pal;
 	if (!pickPalette(pal)) { return; }
 
-	auto isOpen = [&](int x, int y) {
-		return tileOnMap(m, x, y) && terrainType(mapTile(m, x, y)) != TER_CLIFFFACE;
-	};
+	auto isOpen = [&](int x, int y) { return openTileM(m, x, y); };   // (11.12.) Lava zaehlt als offen
 
 	// Kammer rund um den Punkt
 	std::vector<Pt> carved;
@@ -1652,7 +1774,7 @@ void openSite(Layer under, int tileX, int tileY, int player, int rad, int reveal
 		}
 	}
 	// Bodentypen, Sperrkarten und Kontinente neu berechnen (Wegfindung braucht die Kontinente). Der Gefahrenkarten-Thread ist angehalten.
-	if (!s_deferRefresh) { mapSetupLayerWorld(m); } else { s_pendingRefresh = true; }
+	if (!s_deferRefresh) { setupLayerWorld(m, true); } else { s_pendingRefresh = true; }
 	// Schleier lichten: das Gelaende rund um den Punkt gilt fuer den Spieler (und Verbuendete) als erkundet
 	if (player >= 0 && player < MAX_PLAYER_SLOTS && revealRad > 0)
 	{
@@ -1684,18 +1806,17 @@ bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad)
 	WorldMapState &m = gameWorld.map;
 	const int W = m.width, H = m.height;
 	if (tileX < MARGIN || tileY < MARGIN || tileX >= W - MARGIN || tileY >= H - MARGIN) { return false; }
-	auto isOpen = [&](int x, int y) {
-		return tileOnMap(m, x, y) && terrainType(mapTile(m, x, y)) != TER_CLIFFFACE;
-	};
+	auto isOpen = [&](int x, int y) { return openTileM(m, x, y); };   // (11.12.) Lava zaehlt als offen
 	if (isOpen(tileX, tileY)) { return false; }
 	Palette pal;
 	if (!pickPalette(pal)) { return false; }
 	const uint32_t salt = planetSeed(under.planet()) ^ (static_cast<uint32_t>(modlayer::UNDERGROUND) * 977u);
-	// das Feld selbst wird Boden
+	const int planetD = under.planet();
+	// das Feld selbst wird Boden (oder See/Lava, wenn es in einer Grotte liegt)
 	{
 		MAPTILE &t = m.tiles[static_cast<size_t>(tileX) + static_cast<size_t>(tileY) * W];
 		const uint32_t hv = hash2(tileX, tileY, salt);
-		t.texture = floorTexture(pal, tileX, tileY, hv);
+		t.texture = openTexture(pal, planetD, tileX, tileY, hv);
 	}
 	// Eckpunkte: tief, wenn irgendeines der vier angrenzenden Felder offen ist (gleiche Regel wie makeTiles)
 	for (int cy = tileY; cy <= tileY + 1; ++cy)
@@ -1703,9 +1824,7 @@ bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad)
 		for (int cx = tileX; cx <= tileX + 1; ++cx)
 		{
 			if (!tileOnMap(m, cx, cy)) { continue; }
-			const bool low = isOpen(cx, cy) || isOpen(cx - 1, cy) || isOpen(cx, cy - 1) || isOpen(cx - 1, cy - 1);
-			const uint32_t hv = hash2(cx, cy, salt);
-			setTileHeight(m, cx, cy, undergroundHeight(low, hv));   // (30.11.) meldet die Aenderung (Sicht)
+			setTileHeight(m, cx, cy, cornerHeightM(m, planetD, cx, cy, hash2(cx, cy, salt)));   // (30.11.) meldet die Aenderung (Sicht)
 		}
 	}
 	// (Wunsch 30.11.) Felsfelder ringsum, deren vier Eckpunkte jetzt alle auf Bodenhoehe liegen, sehen wie Boden aus - sie werden
@@ -1719,11 +1838,11 @@ bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad)
 			if (cornerLow(nx, ny) && cornerLow(nx + 1, ny) && cornerLow(nx, ny + 1) && cornerLow(nx + 1, ny + 1))
 			{
 				MAPTILE &t = m.tiles[static_cast<size_t>(nx) + static_cast<size_t>(ny) * W];
-				t.texture = floorTexture(pal, nx, ny, hash2(nx, ny, salt));
+				t.texture = openTexture(pal, planetD, nx, ny, hash2(nx, ny, salt));
 			}
 		}
 	}
-	mapSetupLayerWorld(m);
+	setupLayerWorld(m, true);
 	if (player >= 0 && player < MAX_PLAYER_SLOTS && revealRad > 0)
 	{
 		for (int dy = -revealRad; dy <= revealRad; ++dy)
@@ -1747,12 +1866,12 @@ bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad)
 			for (int dx = -1; dx <= 1; ++dx)
 			{
 				const int x = tileX + dx, y = tileY + dy;
-				if (!tileOnMap(m, x, y) || isOpen(x, y) || crystalZone(planet, x, y) < CRYSTAL_POCKET) { continue; }
+				if (!tileOnMap(m, x, y) || isOpen(x, y) || (crystalZone(planet, x, y) < CRYSTAL_POCKET && !liquidPocket(planet, x, y))) { continue; }
 				stack.push_back({x, y});
 				seen[static_cast<size_t>(x) + static_cast<size_t>(y) * W] = 1;
 			}
 		}
-		while (!stack.empty() && pocket.size() < 400)
+		while (!stack.empty() && pocket.size() < 600)
 		{
 			const Pt p = stack.back();
 			stack.pop_back();
@@ -1763,7 +1882,7 @@ bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad)
 				const int x = p.x + d[0], y = p.y + d[1];
 				if (!tileOnMap(m, x, y) || seen[static_cast<size_t>(x) + static_cast<size_t>(y) * W]) { continue; }
 				seen[static_cast<size_t>(x) + static_cast<size_t>(y) * W] = 1;
-				if (!isOpen(x, y) && crystalZone(planet, x, y) >= CRYSTAL_POCKET) { stack.push_back({x, y}); }
+				if (!isOpen(x, y) && (crystalZone(planet, x, y) >= CRYSTAL_POCKET || liquidPocket(planet, x, y))) { stack.push_back({x, y}); }
 			}
 		}
 		if (!pocket.empty())
@@ -1771,7 +1890,7 @@ bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad)
 			for (const Pt &p : pocket)
 			{
 				MAPTILE &t = m.tiles[static_cast<size_t>(p.x) + static_cast<size_t>(p.y) * W];
-				t.texture = floorTexture(pal, p.x, p.y, hash2(p.x, p.y, salt));
+				t.texture = openTexture(pal, planet, p.x, p.y, hash2(p.x, p.y, salt));
 			}
 			for (const Pt &p : pocket)
 			{
@@ -1780,8 +1899,7 @@ bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad)
 					for (int cx = p.x; cx <= p.x + 1; ++cx)
 					{
 						if (!tileOnMap(m, cx, cy)) { continue; }
-						const bool low = isOpen(cx, cy) || isOpen(cx - 1, cy) || isOpen(cx, cy - 1) || isOpen(cx - 1, cy - 1);
-						setTileHeight(m, cx, cy, undergroundHeight(low, hash2(cx, cy, salt)));
+						setTileHeight(m, cx, cy, cornerHeightM(m, planet, cx, cy, hash2(cx, cy, salt)));
 					}
 				}
 				if (player >= 0 && player < MAX_PLAYER_SLOTS)
@@ -1790,8 +1908,8 @@ bool drillTile(Layer under, int tileX, int tileY, int player, int revealRad)
 				}
 				ox0 = std::min(ox0, p.x - 3); oy0 = std::min(oy0, p.y - 3); ox1 = std::max(ox1, p.x + 5); oy1 = std::max(oy1, p.y + 5);
 			}
-			mapSetupLayerWorld(m);
-			debug(LOG_INFO, "MOD Kristallhoehle geoeffnet: %zu Felder bei %d,%d", pocket.size(), tileX, tileY);
+			setupLayerWorld(m, true);
+			debug(LOG_INFO, "MOD Grotte (Kristall/See/Lava) geoeffnet: %zu Felder bei %d,%d", pocket.size(), tileX, tileY);
 		}
 	}
 	initLighting(m, static_cast<UDWORD>(std::max(0, ox0)), static_cast<UDWORD>(std::max(0, oy0)),
@@ -1966,6 +2084,26 @@ void reset()
 float crystalZone(int planet, int tileX, int tileY)
 {
 	return crystalZoneImpl(planet, tileX, tileY);
+}
+
+/// (11.12.) Seen, Fluesse, Lava - siehe modlayermap.h. Seen haben Vorrang; Lava nie neben einem See.
+Liquid liquidAt(int planet, int tileX, int tileY)
+{
+	if (s_w <= 0 || liquidMargin(tileX, tileY)) { return LIQ_NONE; }
+	const float lz = lakeZone(planet, tileX, tileY);
+	if (lz >= LAKE_IN) { return LIQ_LAKE; }
+	if (lz >= 0.5f && riverLine(planet, tileX, tileY, 0x51A3u) >= RIVER_IN) { return LIQ_LAKE; }   // Fluss: nur in Seenaehe, muendet in ihn
+	if (lz >= 0.6f) { return LIQ_NONE; }
+	const float vz = lavaZone(planet, tileX, tileY);
+	if (vz >= LAVA_IN) { return LIQ_LAVA; }
+	if (vz >= 0.55f && riverLine(planet, tileX, tileY, 0x7A3Cu) >= RIVER_IN + 0.005f) { return LIQ_LAVA; }
+	return LIQ_NONE;
+}
+
+bool isLavaTile(int tileX, int tileY)
+{
+	const WorldMapState &m = gameWorld.map;
+	return tileOnMap(m, tileX, tileY) && TileNumber_tile(mapTile(m, tileX, tileY)->texture) == MOD_TILE_LAVA;
 }
 
 }

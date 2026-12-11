@@ -34,6 +34,19 @@ def textures():
     os.makedirs(os.path.join(ROOT, "data/base/modtex"), exist_ok=True)   # eigene Texturseiten (texpages ist das WZ-Untermodul)
     Image.fromarray(img, "RGB").save(os.path.join(ROOT, "data/base/modtex", TEX))
     Image.new("RGBA", (S, S), (255, 255, 255, 255)).save(os.path.join(ROOT, "data/base/modtex", "page-2920_tcmask.png"))   # ganz Teamfarbe
+    # (Nutzer 11.12. 03:54 "mit einer Textur mit starkem Spiegeleffekt und Normalmaps, sodass man sie gut sieht. Sie sollen praesent
+    # sein"): glaenzender Kunststoff - Glanzkarte hoch (Fugen matter), Normalkarte mit abgerundeten Kanten (die Kanten fangen das Licht)
+    bev = 10.0
+    dx = np.clip((bev - xx) / bev, 0, 1) - np.clip((xx - (S - 1 - bev)) / bev, 0, 1)    # >0 linker Rand, <0 rechter Rand
+    dy = np.clip((bev - yy) / bev, 0, 1) - np.clip((yy - (S - 1 - bev)) / bev, 0, 1)
+    nx = -np.sign(dx) * np.abs(dx) ** 1.5 * 0.75 + rng.normal(0, 0.01, (S, S))
+    ny = np.sign(dy) * np.abs(dy) ** 1.5 * 0.75 + rng.normal(0, 0.01, (S, S))
+    nz = np.sqrt(np.clip(1 - nx * nx - ny * ny, 0.05, 1))
+    nm = np.stack([(nx * 0.5 + 0.5) * 255, (ny * 0.5 + 0.5) * 255, (nz * 0.5 + 0.5) * 255], axis=2)
+    Image.fromarray(np.clip(nm, 0, 255).astype(np.uint8), "RGB").save(os.path.join(ROOT, "data/base/modtex", "page-2920-modbricks_nm.png"))
+    spec = 215 - 70 * (1 - edge) + rng.normal(0, 3, (S, S))
+    Image.fromarray(np.clip(np.stack([spec, spec, spec], axis=2), 0, 255).astype(np.uint8), "RGB").save(
+        os.path.join(ROOT, "data/base/modtex", "page-2920-modbricks_spec.png"))
 
 
 # ---------------------------------------------------------------- Netz
@@ -1399,7 +1412,8 @@ def catalog():
 
 # ---------------------------------------------------------------- Ausgabe
 def write_pie(path, m):
-    L = ["PIE 3", "TYPE 10200", "TEXTURE 0 %s 256 256" % TEX, "LEVELS 1", "LEVEL 1", "POINTS %d" % len(m.P)]
+    L = ["PIE 3", "TYPE 10200", "TEXTURE 0 %s 256 256" % TEX, "NORMALMAP 0 page-2920-modbricks_nm.png", "SPECULARMAP 0 page-2920-modbricks_spec.png",
+         "LEVELS 1", "LEVEL 1", "POINTS %d" % len(m.P)]
     L += ["\t%.3f %.3f %.3f" % p for p in m.P]
     L.append("NORMALS %d" % len(m.T))   # vor POLYGONS (je Dreieck drei Eckennormalen)
     for _, _, _, _, ns in m.T:

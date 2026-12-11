@@ -36,27 +36,31 @@ def page():
     n = gaussian_filter(rng.standard_normal((TH, W)).astype(np.float32), 6)
     n = (n - n.min()) / (n.max() - n.min())
     # Hut oben: tiefblau zur Mitte, heller zum Rand, leuchtende Punkte
-    cap = np.array([0.05, 0.16, 0.48]) * (1 - v[..., None]) + np.array([0.20, 0.50, 0.95]) * v[..., None]
-    cap = cap * (0.85 + 0.3 * n[..., None])
+    # (Nutzer 11.12. 03:54 "weniger cartoonisch ... mehr nach Blackreach"): Hut oben gedeckt (dunkles Blaugrau, zum Rand fahl tuerkis),
+    # feine radiale Adern statt grosser weisser Punkte; das Leuchten kommt vor allem von unten (Lamellen) und aus wenigen Adern
+    cap = np.array([0.07, 0.10, 0.14]) * (1 - v[..., None]) + np.array([0.22, 0.34, 0.42]) * v[..., None]
+    cap = cap * (0.80 + 0.35 * n[..., None])
+    veins = np.clip(1 - np.abs(np.sin(xx / W * 2 * np.pi * 23 + n * 6.0)) / 0.08, 0, 1) * np.clip((v - 0.25) / 0.6, 0, 1)
     spots = np.zeros((TH, W), np.float32)
-    for _ in range(70):
-        cx, cy, r = rng.uniform(0, W), rng.uniform(0, TH * 0.9), rng.uniform(2.5, 7)
+    for _ in range(18):
+        cx, cy, r = rng.uniform(0, W), rng.uniform(TH * 0.3, TH * 0.9), rng.uniform(1.5, 3.5)
         d = np.hypot(np.minimum(np.abs(xx - cx), W - np.abs(xx - cx)), yy - cy)
         spots = np.maximum(spots, np.clip(1 - d / r, 0, 1) ** 0.7)
-    cap = cap * (1 - spots[..., None]) + np.array([0.70, 0.92, 1.0]) * spots[..., None]
+    cap = cap * (1 - 0.35 * veins[..., None]) + np.array([0.30, 0.62, 0.72]) * 0.35 * veins[..., None]
+    cap = cap * (1 - spots[..., None]) + np.array([0.45, 0.78, 0.85]) * spots[..., None]
     col[:, 0:W] = cap
-    spec[:, 0:W] = 0.55 + 0.25 * spots      # feucht glaenzend
-    glow[:, 0:W] = np.array([0.05, 0.25, 0.75]) * (0.35 + 0.65 * v[..., None]) + spots[..., None] * np.array([0.45, 0.80, 1.0])
+    spec[:, 0:W] = 0.45 + 0.2 * spots + 0.1 * veins      # feucht glaenzend
+    glow[:, 0:W] = np.array([0.02, 0.08, 0.16]) * (0.3 + 0.7 * v[..., None]) + veins[..., None] * np.array([0.08, 0.30, 0.40]) + spots[..., None] * np.array([0.25, 0.55, 0.65])
     # Lamellen: helle tuerkise Streifen quer (u), zum Stiel dunkler
     gill = 0.5 + 0.5 * np.cos(xx / W * 2 * np.pi * 48)
-    gcol = np.array([0.10, 0.40, 0.65]) * (0.55 + 0.45 * gill[..., None]) * (0.5 + 0.5 * v[..., None])
+    gcol = np.array([0.12, 0.38, 0.52]) * (0.55 + 0.45 * gill[..., None]) * (0.5 + 0.5 * v[..., None])
     col[:, W:2 * W] = gcol
     spec[:, W:2 * W] = 0.25
-    glow[:, W:2 * W] = np.array([0.18, 0.75, 1.0]) * (0.35 + 0.65 * gill[..., None]) * (0.3 + 0.7 * v[..., None])
+    glow[:, W:2 * W] = np.array([0.20, 0.70, 0.90]) * (0.35 + 0.65 * gill[..., None]) * (0.3 + 0.7 * v[..., None])
     # Stiel: blassblau-weiss, Fasern laengs, Fuss (v=1) dunkler
     fib = gaussian_filter(rng.standard_normal((TH, W)).astype(np.float32), (14, 1.2))
     fib = (fib - fib.min()) / (fib.max() - fib.min())
-    stem = np.array([0.62, 0.74, 0.86]) * (0.8 + 0.3 * fib[..., None]) * (1 - 0.55 * v[..., None] ** 2)
+    stem = np.array([0.52, 0.58, 0.62]) * (0.8 + 0.3 * fib[..., None]) * (1 - 0.55 * v[..., None] ** 2)
     col[:, 2 * W:] = stem
     spec[:, 2 * W:] = 0.3
     glow[:, 2 * W:] = np.array([0.10, 0.25, 0.45]) * (1 - v[..., None]) * 0.8

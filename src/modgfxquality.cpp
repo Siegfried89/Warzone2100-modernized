@@ -26,6 +26,9 @@ namespace
 
 Levels s_current = presetLevels(PRESET_DEFAULT);
 int s_terrainStyle = 0;   // (10.12.) 0 Remastered, 1 Klassisch
+int s_season = 0;         // (11.12.) 0 Standard, 1 Fruehling/Sommer, 2 Herbst
+bool s_grass = true;      // (11.12.) Gras an/aus
+int s_lightMood = 0;      // (11.12.) Lichtstimmung
 
 // ---------------------------------------------------------------- Stufen-Tabellen
 struct TextureLevel { int size; int lodBias; };
@@ -247,6 +250,57 @@ int currentPreset()
 		}
 	}
 	return PRESET_CUSTOM;
+}
+
+int season()
+{
+	return s_season;
+}
+
+const char *seasonName(int s)
+{
+	switch (s)
+	{
+	case 1: return "Frühling / Sommer";
+	case 2: return "Herbst";
+	default: return "Standard";
+	}
+}
+
+void setSeason(int s)
+{
+	s_season = std::clamp(s, 0, SEASON_COUNT - 1);
+}
+
+bool grass()
+{
+	return s_grass;
+}
+
+void setGrass(bool on)
+{
+	s_grass = on;
+}
+
+int lightMood()
+{
+	return s_lightMood;
+}
+
+const char *lightMoodName(int m)
+{
+	switch (m)
+	{
+	case 1: return "Weißes Licht";
+	case 2: return "Abend";
+	case 3: return "Morgen";
+	default: return "Karte (Standard)";
+	}
+}
+
+void setLightMood(int m)
+{
+	s_lightMood = std::clamp(m, 0, LIGHT_MOOD_COUNT - 1);
 }
 
 int terrainStyle()

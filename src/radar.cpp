@@ -149,6 +149,7 @@ PIELIGHT clanColours[] =
 	{{40, 190, 186, 255}},	// 34 Teal camo
 	{{62, 196, 186, 255}},	// 35 Alien hex
 	{{20, 170, 170, 255}},	// 36 Teal digital
+	{{235, 236, 235, 255}},	// 37 Tiger stripes white (11.12.)
 };
 static_assert(sizeof(clanColours) / sizeof(clanColours[0]) == MOD_NUM_PLAYER_COLOURS, "clanColours: eine Minikarten-Farbe je Spielerfarbe");
 
@@ -177,6 +178,7 @@ static PIELIGHT flashColours[] =
 	{{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}},
 	{{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}},
 	{{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}}, {{254, 37, 37, 200}},   // MOD (06.12.): Alien-Muster 33..36
+	{{254, 37, 37, 200}},   // MOD (11.12.): Tigerstreifen weiss 37
 };
 static_assert(sizeof(flashColours) / sizeof(flashColours[0]) == MOD_NUM_PLAYER_COLOURS, "flashColours: eine Blinkfarbe je Spielerfarbe");
 
