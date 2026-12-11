@@ -186,10 +186,13 @@ struct BumpData {
 	float gloss;
 };
 
+// MOD (11.12., Regel "keine Pixeloptik"): die alte Untergrund-Kachel ist grobe Pixelkunst - auf dem Boden etwas weicher abgetastet
+// (die Koernung kommt in modugApply fein und scharf zurueck); Waende bleiben wie sie waren
+float modUgBias = 0.0;
 void getGroundBM(int i, inout BumpData res) {
 	vec3 uv = getGroundUv(i);
 	float w = modtW[i];   // MOD (06.12.): weich nach den Ecken-Gewichten
-	vec4 color = texture(groundTex, uv, WZ_MIP_LOAD_BIAS);
+	vec4 color = texture(groundTex, uv, WZ_MIP_LOAD_BIAS + modUgBias);
 	if (linearLighting != 0)
 	{
 		// The layer blend was tuned for display values, so re-encode each layer before the weighted sum
@@ -419,8 +422,12 @@ void modugApply(inout BumpData b, vec3 P, mat3 MT, float crystal)
 	c *= 1.0 - 0.55 * crack;
 	vec2 wf = vec2(P.x, -P.z);
 	float grey = max(smoothstep(0.66, 0.74, modugNoise(wf / 900.0 + 31.7)) * 0.9,
-	                 crystal * smoothstep(0.50, 0.62, modugNoise(wf / 420.0 + 12.9)));
-	float keep = smoothstep(0.72, 0.9, n.y) * (1.0 - grey);   // 1 = neues Gestein, 0 = alte Kachel (Waende, graue Flecken)
+	                 crystal * smoothstep(0.64, 0.74, modugNoise(wf / 420.0 + 12.9)));
+	// (11.12.) Boden = nahe der Bodenhoehe (8) oder flach: vorher nur das Gefaelle - unebene gebohrte Stellen zeigten die alte Kachel und
+	// flachgezogene Gebaeude-Grundflaechen standen als harte Rechtecke darin
+	float floorW = max(1.0 - smoothstep(30.0, 70.0, P.y), smoothstep(0.72, 0.9, n.y)) * smoothstep(0.3, 0.5, n.y);
+	float keep = floorW * (1.0 - grey);   // 1 = neues Gestein, 0 = alte Kachel (Waende, graue Flecken)
+	if (floorW > 0.0) { b.color.rgb *= mix(1.0, 0.86 + 0.18 * fine + 0.08 * smoothstep(0.7, 0.9, modugNoise(w / 1.6)), floorW); }
 	if (keep <= 0.0) { return; }
 	vec3 oldColor = b.color.rgb; float oldGloss = b.gloss; vec3 oldN = b.N;
 	b.color.rgb = c;
@@ -443,6 +450,7 @@ vec4 main_bumpMapping() {
 	bump.gloss = 0;
 	modtSetup();
 	modcSetup();   // MOD (06.12.): Klippen seitlich texturieren
+	if (modMacro.w < -0.5) { modUgBias = 1.7 * (1.0 - smoothstep(26.0, 60.0, frag.posModelSpace.y)); }
 	getGroundBM(0, bump);
 	getGroundBM(1, bump);
 	getGroundBM(2, bump);
@@ -450,7 +458,7 @@ vec4 main_bumpMapping() {
 
 	if (fragf.tileNo >= 0) {
 		vec3 uv = vec3(frag.uvDecal, fragf.tileNo & 0xFFFF);   // MOD (26.11.): Bits 16-27 = Kanten/Ecken ohne passendes Decal
-		vec4 decalColor = texture(decalTex, uv, WZ_MIP_LOAD_BIAS);
+		vec4 decalColor = texture(decalTex, uv, WZ_MIP_LOAD_BIAS + modUgBias);
 		// MOD (Nutzer 06.12. 21:21 "so sollen die Strassen nicht aussehen - die Kanten sind komplett mit Wuestenterrain verpixelt, im Classic Look sahen sie besser aus"): Strassen (Bit 20, terrain.cpp) mit sauberer Kante aus der eigenen Deckkraft statt gepixelter Aufloesung
 		if (((fragf.tileNo >> 20) & 1) != 0) { decalColor.a = smoothstep(0.3, 0.7, decalColor.a); }
 		decalColor.a *= modtDecalKeep(fragf.tileNo);

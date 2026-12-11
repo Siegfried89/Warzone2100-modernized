@@ -28,6 +28,7 @@
 #include "modmines.h"
 #include "modapc.h"
 #include "modcybpower.h"
+#include "modtrailer.h"
 #include "modrail.h"
 #include "modbuild.h"
 #include "modcover.h"
@@ -57,7 +58,7 @@ namespace
 {
 // Bilder in images/modrosette.img (Reihenfolge wie rosette.py): 7 Sechsecke (normal, gedrueckt), dann 14 Befehlsknoepfe (normal, gedrueckt)
 enum Hex { H_CENTER = 0, H_PLAN, H_FORMATION, H_FIRE, H_RINGS, H_INFANTRY, H_LAYERS, H_COUNT };
-enum Cmd { C_RING = 0, C_LINE, C_WEDGE, C_COLUMN, C_ARTYF, C_COVER, C_SPREAD, C_SALVAGE, C_RECOVER, C_SPADE, C_ARTY, C_ORBIT, C_SURFACE, C_UNDER, C_LEAVE, C_AUTO, C_MINES, C_UNLOAD, C_DRILL, C_FERRY, C_EVAC, C_POWERBOX, C_COUNT };
+enum Cmd { C_RING = 0, C_LINE, C_WEDGE, C_COLUMN, C_ARTYF, C_COVER, C_SPREAD, C_SALVAGE, C_RECOVER, C_SPADE, C_ARTY, C_ORBIT, C_SURFACE, C_UNDER, C_LEAVE, C_AUTO, C_MINES, C_UNLOAD, C_DRILL, C_FERRY, C_EVAC, C_POWERBOX, C_TRAILADD, C_TRAILREM, C_COUNT };
 int hexImg(int h, bool down) { return h * 2 + (down ? 1 : 0); }
 int cmdImg(int c, bool down) { return H_COUNT * 2 + c * 2 + (down ? 1 : 0); }
 
@@ -86,7 +87,7 @@ constexpr int CMD_W = 36, CMD_H = 24, CMD_GAP = 4, BAR_PAD = 5, BAR_TITLE = 12;
 const char *const kCmdWz[C_COUNT] = { "wz_o_f_ring", "wz_o_f_line", "wz_o_f_wedge", "wz_o_f_column", "wz_o_f_arty", "wz_o_cover", "wz_o_spread",
                                       "wz_o_salvage", "wz_o_recover", "wz_o_spade", nullptr, "wz_o_l_orbit", "wz_o_l_surface", "wz_o_l_under",
                                       "wz_o_leave", "wz_o_auto", "wz_o_mines", "wz_o_unload", "wz_o_drill", "wz_o_ferry", "wz_o_evac",
-                                      nullptr };   // (06.12.) Stromkasten: Text-Knopf
+                                      nullptr, nullptr, nullptr };   // (06.12.) Stromkasten, (10.12.) Anhaenger: Text-Knoepfe
 
 IMAGEFILE *s_img = nullptr;
 bool s_tried = false;
@@ -116,7 +117,7 @@ void drawCmdImage(int img, bool down, bool hover, int x0, int y0, int w, int h)
 		if (modwzhd::drawNamed(name.c_str(), x0, y0, w, h, hover || down)) { return; }
 	}
 	if (s_img != nullptr && static_cast<size_t>(cmdImg(img, down)) < s_img->imageDefs.size()) { drawImg(cmdImg(img, down), x0, y0, w, h); }
-	else { modwzhd::textButton(x0, y0, w, h, img == C_FERRY ? "Faehre" : (img == C_EVAC ? "Evak" : (img == C_POWERBOX ? "Kasten" : "?")), false, hover, down); return; }   // (03.12.) neue Knoepfe nur im WZ-Stil
+	else { modwzhd::textButton(x0, y0, w, h, img == C_FERRY ? "Faehre" : (img == C_EVAC ? "Evak" : (img == C_POWERBOX ? "Kasten" : (img == C_TRAILADD ? "+Anh." : (img == C_TRAILREM ? "-Anh." : "?")))), false, hover, down); return; }   // (03.12.) neue Knoepfe nur im WZ-Stil
 	if (hover) { iV_Box(x0, y0, x0 + w - 1, y0 + h - 1, WZCOL_FORM_HILITE); }
 }
 
@@ -317,6 +318,17 @@ std::vector<Item> itemsFor(int hex)
 		evac.action = []() { if (selectedPlayer < MAX_PLAYERS) { modairlift::requestEvac(selectedPlayer); } };
 		v.push_back(evac);
 		// (Wunsch 06.12.) Cyborgtransporter: kleinen weissen Stromkasten absetzen (Ladestelle fuer Cyborgs; Zweitbefehl, ueber das Netz abgeglichen)
+		// (Wunsch 10.12. 22:26) Anhaenger-Erweiterung: auf die Einheit klicken, im Befehlsfenster Anhaenger an-/abkoppeln
+		Item tadd; tadd.img = C_TRAILADD; tadd.tip = _("Couple a trailer (60 power, up to 6) - every trailer adds cargo and armour, but can be shot off");
+		tadd.action = []() {
+			for (DROID *d : selection()) { if (modtrailer::isTrain(d) && modtrailer::add(d)) { break; } }   // ein Anhaenger je Klick (wie der Commander-Rueckzug sofort, Einzelspieler)
+		};
+		v.push_back(tadd);
+		Item trem; trem.img = C_TRAILREM; trem.tip = _("Uncouple the last trailer (refunds 30 power)");
+		trem.action = []() {
+			for (DROID *d : selection()) { if (modtrailer::isTrain(d) && modtrailer::remove(d)) { break; } }
+		};
+		v.push_back(trem);
 		Item box; box.img = C_POWERBOX; box.tip = _("Set down a power box: cyborgs nearby recharge from it (2 per cyborg transporter, restocked at a substation)");
 		box.action = []() {
 			bool any = false;
@@ -628,6 +640,7 @@ int addOrderButtons(const std::shared_ptr<WIDGET> &form, int x, int y, int width
 		case C_FERRY: fits = anyOf([](const DROID *d) { return d->isTransporter(); }); break;   // (03.12.)
 		case C_EVAC: fits = infantry; break;
 		case C_POWERBOX: fits = anyOf([](const DROID *d) { return modcybpower::isCybTransport(d); }); break;   // (06.12.)
+		case C_TRAILADD: case C_TRAILREM: fits = anyOf([](const DROID *d) { return modtrailer::isTrain(d); }); break;   // (10.12.)
 		default: break;   // Ausschwaermen, Bergen, Teile bergen: fuer jede Auswahl
 		}
 		if (fits) { s_orderItems.push_back(it); }

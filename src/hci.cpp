@@ -113,6 +113,7 @@
 #include "moddecals.h"
 #include "modcrystals.h"   // MOD (10.12.)
 #include "modrubble.h"   // MOD (10.12.)
+#include "modtrailer.h"   // MOD (10.12.)
 #include "modceiling.h"   // MOD (10.12.)
 #include "modfxparticles.h"
 #include "modheathaze.h"
@@ -822,6 +823,7 @@ void interfaceShutDown()
 	moddecals::reset();      // MOD (07.12.): Boden-Decals
 	modcrystals::reset();    // MOD (10.12.): Kristalle + Klangfeld (sonst klingt die Hoehle im Menue weiter)
 	modrubble::reset();      // MOD (10.12.): Abbau-Brocken
+	modtrailer::reset();     // MOD (10.12.): Anhaenger
 	modceiling::reset();     // MOD (10.12.): Felsdecke
 	modai::reset();          // MOD
 	modpointdef::reset();    // MOD: Punktverteidigung

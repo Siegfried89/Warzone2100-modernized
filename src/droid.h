@@ -105,6 +105,8 @@ UDWORD calcDroidPoints(const DROID *psDroid);
 
 /* Calculate the body points of a droid from it's template */
 UDWORD calcTemplateBody(const DROID_TEMPLATE *psTemplate, UBYTE player);
+/// MOD (10.12.): Gewicht/Tempo/Lebenspunkte nach Rumpftausch neu rechnen
+void modDroidRecalcBody(DROID *psDroid, bool keepAbsolute = false);
 
 /* Calculate the base speed of a droid from it's template */
 UDWORD calcDroidBaseSpeed(const DROID_TEMPLATE *psTemplate, UDWORD weight, UBYTE player);
