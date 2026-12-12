@@ -127,7 +127,10 @@ float modCloudAmount(vec3 worldPos)
 	float tw = abs(modCloudTime) < 250000.0 ? modCloudTime : 0.0;
 	float te = abs(modCloudEvolve) < 250000.0 ? modCloudEvolve : 0.0;
 	float dn = (modCloudDensity > 0.2 && modCloudDensity < 0.95) ? modCloudDensity : 0.62;
-	float r = smoothstep(dn, dn + 0.16, modCloudCoverage(worldPos.xz, tw, te));
+	// (12.12.) wie im Gelaende entlang der Sonne von der Wolkenschicht projiziert (lightPosition = Lichtrichtung, zur Sonne = -lightPosition)
+	vec3 toSun = -normalize(lightPosition.xyz);
+	vec2 xz = worldPos.xz + toSun.xz / max(toSun.y, 0.2) * max(1300.0 - worldPos.y, 0.0);
+	float r = smoothstep(dn, dn + 0.16, modCloudCoverage(xz, tw, te));
 	return (r >= 0.0 && r <= 1.0) ? r : 0.0;
 }
 
@@ -192,7 +195,7 @@ void main()
 	vec3 L = normalize(lightDir);
 	float diffuseFactor = lambertTerm(N, L); //diffuse light
 	float modCloud = modCloudAmount(posModelSpace);
-	diffuseFactor *= 1.0 - 0.24 * modCloud;   // MOD (07.12.): Wolkenschatten
+	diffuseFactor *= 1.0 - 0.42 * modCloud;   // MOD (07.12.): Wolkenschatten
 	float visibility = getShadowVisibility(posModelSpace, posViewSpace, diffuseFactor, 0.0002f);
 	diffuseFactor = min(diffuseFactor, visibility*diffuseFactor);
 	visibility = mix(visibility, 1.0, (specularmap == 1) ? 1.0 : 0.0); // MOD (26.11.): 2 = Glanz nur fuer Reflexe (klassisch beleuchtet) // check to exclude double multiply for hq models

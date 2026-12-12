@@ -24,6 +24,7 @@ layout(std140) uniform cbuffer {
 	int linearLighting;
 	float waterStyle; // MOD (07.12.): Wassersorte (modwater::style)
 	vec4 bedParams;   // MOD (07.12.): x/y = 1/Kartenbreite/-hoehe (Feldecken), z = Hoehenskala (0 = keine Textur), w = Versatz
+	vec4 modCloud;     // MOD (12.12.): Wolkenschatten wie im Gelaende (x = Windzeit, y = Entstehungszeit, z = Bedeckungsschwelle, w = Regen, < 0 = keine)
 	// Last because its length follows the grid dimension
 	ivec4 bucketOffsetAndSize[WZ_BUCKET_DIMENSION * WZ_BUCKET_DIMENSION];
 };

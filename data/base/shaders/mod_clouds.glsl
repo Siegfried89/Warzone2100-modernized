@@ -45,38 +45,46 @@ float modCloudCoverage(vec2 xz, float tw, float te)
 	     + modCloudNoise3(vec3(ROT * q * 2.13 + vec2(17.3, 9.1), e * 1.6 + 3.1)) * 0.3
 	     + modCloudNoise3(vec3(ROT * ROT * q * 4.37 + vec2(3.7, 41.2), e * 2.7 + 7.9)) * 0.15;
 }
+// MOD (Nutzer 12.12. "die Wolken ... sehen immer noch nicht annaehernd wie in den Morrowind-Screenshots aus"): Haufenwolken-Lappen -
+// "Billow"-Rauschen |2n-1| gibt runde Buckel mit scharfen Falten dazwischen (Blumenkohl-Kuppen wie auf den Bildern 15:00), statt
+// verschmierter Rauchschwaden
+float modCloudBillow(vec3 p)
+{
+	return abs(modCloudNoise3(p) * 2.0 - 1.0);
+}
 // Dichte an p (Welt-Anzeige: x, Hoehe, -y); h = Hoehe in der Schicht 0..1
 float modCloudDensity(vec3 p, float h, float tw, float te, float cover, bool detail)
 {
-	float n = modCloudCoverage(p.xz, tw, te);
-	float body = smoothstep(cover - 0.02, cover + 0.15, n);   // klarere Raender
-	if (body <= 0.0)
+	float c = modCloudCoverage(p.xz, tw, te) - cover;
+	if (c < -0.05)
 	{
 		return 0.0;
 	}
-	// (Nutzer 15:01 "die sollen unten natuerlich nicht abgeschnitten sein"): rund nach oben UND unten - duenne Wolken schweben in der
-	// Mitte der Schicht, dichte reichen tiefer hinab und hoeher hinauf; Unter- und Oberseite werden beide ausgefranst
-	float strength = clamp((n - cover) * 4.0, 0.0, 1.0);
-	float bottom = mix(0.42, 0.03, strength);
-	float crown = mix(0.58, 1.0, strength);
-	float profile = smoothstep(bottom - 0.03, bottom + 0.2, h) * (1.0 - smoothstep(crown - 0.32, crown, h));
-	float d = body * profile;
+	// Kuppelform (Nutzer 15:01 "die sollen unten natuerlich nicht abgeschnitten sein"): je dichter die Bedeckung, desto hoeher die Kuppe
+	// und tiefer der Bauch; oben und unten gerundet - kleine Wolken schweben als flache Linsen, grosse tuermen sich auf
+	float s = clamp(c / 0.2, 0.0, 1.0);
+	float bottom = mix(0.34, 0.04, s);
+	float crown = mix(0.44, 1.0, sqrt(s));
+	float topness = smoothstep(crown - 0.4 * (crown - bottom), crown, h);
+	float prof = smoothstep(bottom, bottom + 0.14, h) * (1.0 - topness);
+	float d = smoothstep(-0.05, 0.12, c) * prof;
 	if (!detail || d <= 0.0)
 	{
 		return d;
 	}
-	// mit dem Wind (wie die Bedeckung), dazu ein langsames Wirbelfeld
+	// mit dem Wind (wie die Bedeckung), dazu ein langsames Wirbelfeld (schwaecher als vorher: keine langgezogenen Schlieren)
 	vec3 q = p + vec3(tw * 15.6, 0.0, tw * 8.4);
-	vec3 w = vec3(modCloudNoise3(q / 900.0 + vec3(0.0, te * 0.015, 0.0)), modCloudNoise3(q / 900.0 + vec3(5.2, 1.3 - te * 0.012, 7.7)), 0.0) - 0.5;
-	q += vec3(w.x, 0.0, w.y) * 520.0;
-	// Aufquellen: drei Lagen steigen mit der Entstehungszeit
+	vec3 w = vec3(modCloudNoise3(q / 700.0 + vec3(0.0, te * 0.015, 0.0)), modCloudNoise3(q / 700.0 + vec3(5.2, 1.3 - te * 0.012, 7.7)), 0.0) - 0.5;
+	q += vec3(w.x, 0.0, w.y) * 260.0;
 	const mat3 ROT3 = mat3(0.8, 0.0, 0.6, 0.36, 0.8, -0.48, -0.48, 0.6, 0.64);   // gedrehte Lagen gegen Gitterkanten
-	float billow = modCloudNoise3(q / 340.0 + vec3(0.0, te * 0.034, te * 0.013)) * 0.5
-	             + modCloudNoise3(ROT3 * q / 130.0 + vec3(te * 0.05, te * 0.07, 0.0)) * 0.32
-	             + modCloudNoise3(ROT3 * ROT3 * q / 48.0 + vec3(0.0, te * 0.11, te * 0.04)) * 0.18;
-	// Erosion: Raender ausfransen (oben und unten), Kern bleibt dicht
-	float er = (1.0 - billow) * (0.48 + 0.4 * abs(h - 0.5) * 2.0);
-	return clamp((d - er) / max(1.0 - er, 0.08), 0.0, 1.0) * 1.4;
+	// Lappen: grosse Buckel (~300), mittlere (~110), feine Fransen (~40) - quellen mit der Entstehungszeit nach oben auf
+	float lobes = modCloudBillow(q / 300.0 + vec3(0.0, -te * 0.03, te * 0.011)) * 0.55
+	            + modCloudBillow(ROT3 * q / 110.0 + vec3(te * 0.04, -te * 0.06, 0.0)) * 0.3
+	            + modCloudNoise3(ROT3 * ROT3 * q / 40.0 + vec3(0.0, -te * 0.1, te * 0.03)) * 0.15;
+	// Erosion: am Rand und an der Unterseite staerker (ausgefranst), oben formt sie die Blumenkohl-Buckel der Kuppe (Relief statt glatter
+	// Haube), im Kern wenig (Kuppen bleiben dicht)
+	float er = (1.0 - lobes) * mix(0.8, 0.38, s) * (1.0 + 0.45 * (1.0 - smoothstep(0.0, 0.3, h - bottom)) + 1.3 * topness);
+	return clamp((d - er) / max(1.0 - er, 0.1), 0.0, 1.0) * 1.6;
 }
 float modCloudIgn(vec2 fragXY)
 {
@@ -143,35 +151,43 @@ vec3 modApplyClouds(vec3 color, vec2 texCoords, float depth, bool sky, mat4 invP
 	float hgB = (1.0 - 0.09) / pow(1.0 + 0.09 + 0.6 * cosA, 1.5);
 	float phase = mix(hgB, hgF, 0.7) * 0.25;
 	float cover = ctl.y;
-	const int STEPS = 16;
+	// (12.12.) mehr und gleichmaessigere Schritte (vorher 16 auf bis zu 6000 Weg: verschmiert), weite Schraegsicht auf 4000 begrenzt
+	t1 = min(t1, t0 + 4000.0);
+	const int STEPS = 28;
 	float dt = (t1 - t0) / float(STEPS);
 	float T = 1.0;
 	vec3 C = vec3(0.0);
 	// (Nutzer 15:00, Bilder: weiche Haufenwolken mit grauen, dunkel verschatteten Baeuchen und hellen Kanten; bei Regen dunkelgraue Decke)
-	vec3 sunCol = vec3(1.0, 0.97, 0.9) * (1.0 - 0.55 * rain);
-	vec3 skyTop = vec3(0.66, 0.69, 0.74) * (1.0 - 0.3 * rain);
-	vec3 skyLow = vec3(0.34, 0.36, 0.41) * (1.0 - 0.3 * rain);   // Baeuche grau
+	// Farben (Gemini-Rat 12.12.): Licht #F5F2EB, Schatten #8E9BAE (blaugrau wie in Morrowind)
+	vec3 sunCol = vec3(0.96, 0.95, 0.92) * (1.0 - 0.55 * rain);
+	vec3 shadeCol = vec3(0.556, 0.608, 0.682) * (1.0 - 0.35 * rain);
+	vec3 skyTop = vec3(0.78, 0.84, 0.93) * (1.0 - 0.3 * rain);
 	for (int i = 0; i < STEPS; ++i)
 	{
 		vec3 p = camPos + rd * (t0 + (float(i) + jitter) * dt);
 		float h = clamp((p.y - base) / shape.x, 0.0, 1.0);
 		float dens = modCloudDensity(p, h, tw, te, cover, true);
 		if (dens <= 0.001) { continue; }
-		float sigma = dens * 0.011;   // dichtere Kerne (Kuppen hell, Baeuche dunkel)
-		// Selbstschatten: drei wachsende Schritte zur Sonne
-		float sh = 0.0;
+		float sigma = dens * 0.016;   // dichte Kerne: deckende Kuppen, Raender durchscheinend
+		// Selbstschatten: vier wachsende Schritte zur Sonne (Kegel), die ersten beiden mit Lappen - Falten zwischen den Buckeln liegen im Schatten
+		float od = 0.0;
 		float sl = 0.0;
-		for (int k = 1; k <= 3; ++k)
+		for (int k = 0; k < 4; ++k)
 		{
-			float stepL = 50.0 * float(k);
+			float stepL = 30.0 * exp2(float(k));
 			sl += stepL;
-			vec3 ps = p + sunDir * sl;
+			vec3 ps = p + sunDir * (sl - 0.5 * stepL);
 			float hs = clamp((ps.y - base) / shape.x, 0.0, 1.0);
-			sh += modCloudDensity(ps, hs, tw, te, cover, k == 1) * stepL;
+			od += modCloudDensity(ps, hs, tw, te, cover, k < 2) * stepL;
 		}
-		float lightT = exp(-sh * 0.011 * 1.6);   // kraeftiger Selbstschatten: dunkle Baeuche
-		float powder = 1.0 - exp(-dens * 2.5);
-		vec3 lit = sunCol * lightT * (0.75 + 2.4 * phase) * mix(0.6, 1.0, powder) + mix(skyLow, skyTop, smoothstep(0.0, 0.8, h)) * 0.8;   // Kuppen in der Sonne weiss
+		float lightT = exp(-od * 0.016 * 1.4);
+		// Mehrfachstreuung (Naeherung): tiefe Stellen werden nicht schwarz, sondern weich grau
+		float ms = lightT + 0.25 * pow(lightT, 0.25) + 0.1 * pow(lightT, 0.08);
+		float powder = 1.0 - exp(-dens * 3.0);
+		// Himmelslicht: oben hell, unten (Bauch) blaugrau; im dichten Inneren etwas dunkler
+		vec3 amb = mix(shadeCol * 0.72, skyTop, smoothstep(0.05, 0.85, h)) * mix(1.0, 0.72, smoothstep(0.4, 1.4, dens));
+		// (12.12.) mit richtiger Sonne waren die Kuppen ueberstrahlt (reines Weiss ohne Relief): Sonne gedaempft, Schattenseiten blaugrau
+		vec3 lit = sunCol * ms * (0.42 + 1.5 * phase) * mix(0.6, 1.0, powder) + amb * 0.5;
 		float a = 1.0 - exp(-sigma * dt);
 		C += T * a * lit;
 		T *= 1.0 - a;

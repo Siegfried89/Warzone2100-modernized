@@ -480,6 +480,7 @@ namespace gfx_api
 		int linearLighting = 0;
 		float waterStyle = 0.f;   // MOD (07.12.): Wassersorte (modwater::style)
 		glm::vec4 bedParams = glm::vec4(0.f);   // MOD (07.12.): x/y = 1/Kartenbreite/-hoehe (Feldecken), z = Hoehenskala (0 = keine Textur), w = Versatz
+		glm::vec4 modCloud = glm::vec4(0.f, 0.f, 0.62f, -1.f);   // MOD (12.12.): Wolkenschatten auf dem Wasser (modclouds::terrainUniform)
 		// The bucket table is last because its length follows the grid dimension, which may become variable.
 		// (Anything placed after it would shift whenever that changed.)
 		std::array<glm::ivec4, max_bucket_dimension * max_bucket_dimension> bucketOffsetAndSize;
