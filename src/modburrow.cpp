@@ -67,6 +67,8 @@ struct St
 	float speed = 0.f;                 // aktuelle Fahrt (Welt-Einheiten/s, weich)
 	// (Nutzer 11.12. 21:41 "buchstaeblich durch die Decke bricht"): im Fels ueber der Hoehle / faellt durch das Loch
 	bool below = false, falling = false;
+	// (12.12., Rueckweg nach oben) aus der Hoehle in den Fels (Wand oder Decke) und durch ihn hinauf in die Ebene darueber
+	bool up = false;
 	float vz = 0.f;
 	std::deque<glm::vec3> trail;       // letzte Lagen (fuer den Schacht ueber der Hoehle)
 	float rubAcc = 0.f;
@@ -246,7 +248,7 @@ void tick(GameWorld &world)
 			const bool tunnelReq = (d->secondaryOrder & DSS_MINECLEAR_SET) != 0;
 			Input in;
 			const bool piloted = freshInput(d->id, in);
-			if (found == s_st.end() && !wantsBuried(d) && !tunnelReq && !(piloted && in.pitch < 0.f)) { continue; }
+			if (found == s_st.end() && !wantsBuried(d) && !tunnelReq && !(piloted && in.pitch != 0.f)) { continue; }
 			St &s = s_st[d->id];
 			const int dt = s.last == 0 ? 0 : static_cast<int>(std::min<unsigned>(1000u, gameTime - s.last));
 			s.last = gameTime;
@@ -282,6 +284,19 @@ void tick(GameWorld &world)
 					}
 				}
 				syncDebug("modburrow: droid %u beginnt freies Graben", d->id);
+			}
+			// (12.12., WUENSCHE "Rueckweg nach oben durch die Decke"): unter der Erde beginnt E (Bug hoch) den Weg hinauf - auf dem
+			// Hoehlenboden faehrt er zur Wand (oder steht unter einem Felsvorsprung), bohrt sich schraeg hinein und durch den Fels ueber der
+			// Decke in die Ebene darueber; dort geht es wie beim Abstieg weiter bis an die Oberflaeche
+			if (!s.d3 && piloted && in.pitch > 0.f && s.phase == PH_NONE && s.sink == 0
+			    && (modlayer::layerOf(d).kind() == modlayer::UNDERGROUND || modlayer::layerOf(d).kind() == modlayer::DEEP))
+			{
+				s.d3 = true; s.up = true; s.below = false; s.falling = false; s.trail.clear();
+				s.x = static_cast<float>(d->pos.x); s.y = static_cast<float>(d->pos.y); s.z = static_cast<float>(d->pos.z);
+				s.yaw = static_cast<float>(d->rot.direction) * 6.2831853f / 65536.f;
+				s.pitch = 0.f; s.speed = 0.f;
+				orderDroid(d, DORDER_STOP, ModeImmediate);
+				syncDebug("modburrow: droid %u beginnt den Weg nach oben", d->id);
 			}
 			if (s.d3)
 			{
@@ -358,6 +373,64 @@ void tick(GameWorld &world)
 				{
 					s.trail.push_front(p);
 					if (s.trail.size() > 16) { s.trail.pop_back(); }
+				}
+				if (s.up)
+				{
+					// Hoehlenboden (Felsfelder reichen bis unter die Decke) und Decke an der Stelle
+					const float floorH = static_cast<float>(modlayermap::heightAt(l, static_cast<int>(p.x), static_cast<int>(p.y)));
+					const float ceil = modceiling::heightAt(p.x, p.y);
+					// im Fels: in einer Wand (Gelaende hoeher als die Unterkante) oder schon ueber der Decke - dort traegt ihn die Roehre
+					const glm::vec3 nose = p + fwd * 52.f + up * (DIG_R_NOSE - DIG_FLOOR);
+					const float noseFloor = static_cast<float>(modlayermap::heightAt(l, static_cast<int>(nose.x), static_cast<int>(nose.y)));
+					// Bohrkopf beruehrt den Fels (zum Graben) / steckt mit der Mitte schon darin (dann traegt ihn die Roehre: er bohrt sich
+					// schraeg in die Wand, statt am Hang hochzufahren - in der freien Hoehle schwebt er nicht zur Decke)
+					const bool noseInRock = noseFloor > nose.z - DIG_R_NOSE || nose.z + DIG_R_NOSE > modceiling::heightAt(nose.x, nose.y);
+					const bool noseDeep = noseFloor > nose.z + 10.f || nose.z > modceiling::heightAt(nose.x, nose.y) - 10.f;
+					const bool inRock = floorH > p.z + 10.f || p.z > ceil - 30.f || (noseDeep && s.pitch > 0.05f);
+					float shownPitch = s.pitch;
+					if (!inRock)
+					{
+						// in der Hoehle: auf dem Boden fahren (der Bug bleibt nur angezeigt waagerecht, die Richtung gilt fuer die Wand)
+						p.z = std::max(floorH, p.z - 420.f * dts);
+						shownPitch = 0.f;
+					}
+					if ((inRock || noseInRock) && (std::abs(s.speed) > 1.f || dts == 0.f))
+					{
+						modvoxel::dig(l, p + up * (DIG_R_BODY - DIG_FLOOR), DIG_R_BODY);
+						modvoxel::dig(l, nose, DIG_R_NOSE);
+					}
+					p.z = std::max(p.z, 0.f);
+					const modlayer::Layer to = layerAbove(l);
+					if (inRock && p.z > ceil + DIG_ABOVE && !(to == l) && modlayer::exists(to))
+					{
+						// hoch genug im Fels ueber der Decke: weiter in der Ebene darueber, gleich tief unter ihrer Oberflaeche wie beim Abstieg
+						const float groundTo = static_cast<float>(modlayermap::heightAt(to, static_cast<int>(p.x), static_cast<int>(p.y)));
+						const float zNew = groundTo - DIG_ROOF + 25.f;
+						const float zoff = zNew - p.z;
+						for (const glm::vec3 &q : s.trail) { modvoxel::dig(to, q + up * (zoff + DIG_R_BODY - DIG_FLOOR), DIG_R_BODY); }
+						for (glm::vec3 &q : s.trail) { q.z += zoff; }
+						modvoxel::dig(to, glm::vec3(p.x, p.y, zNew) + up * (DIG_R_BODY - DIG_FLOOR), DIG_R_BODY);
+						modlayer::moveToLayer(d, to);
+						p.z = zNew;
+						s.up = false;
+						if (static_cast<unsigned>(d->player) == selectedPlayer && d->selected) { modlayer::requestInstant(to); }
+						place();
+						syncDebug("modburrow: droid %u im Fels unter der Ebene darueber", d->id);
+						continue;
+					}
+					if (!inRock && s.pitch <= 0.02f && std::abs(s.speed) < 2.f && in.throttle == 0.f && in.pitch <= 0.f)
+					{
+						// wieder waagerecht und stehend auf dem Hoehlenboden: gewoehnliches Fahrzeug
+						place();
+						s.d3 = false; s.up = false; s.trail.clear();
+						d->rot.pitch = 0;
+						d->pos.z = static_cast<int>(floorH);
+						syncDebug("modburrow: droid %u bleibt in der Hoehle", d->id);
+						continue;
+					}
+					place();
+					d->rot.pitch = static_cast<uint16_t>(static_cast<int32_t>(std::lround(shownPitch * 65536.f / 6.2831853f)));
+					continue;
 				}
 				if (!s.below)
 				{
