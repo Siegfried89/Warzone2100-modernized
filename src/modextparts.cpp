@@ -9,6 +9,7 @@
 
 #include "droid.h"
 #include "droiddef.h"
+#include <wzmaplib/terrain_type.h>
 
 #include <array>
 #include <vector>
@@ -26,6 +27,8 @@ struct Def
 	const char *model;
 	int troops, armour, thermal, repair;
 	unsigned weight, power, points, hitpoints;
+	bool front = false;   ///< (12.12.) am Bug statt auf einem Turm-Platz
+	bool plow = false;    ///< (12.12.) Schneeschieber
 };
 
 // Reihenfolge = Anzeige im Designer; Kennungen nie aendern (Vorlagen und Spielstaende speichern sie)
@@ -36,6 +39,9 @@ const Def DEFS[] = {
 	  ADDON, "modextera.pie", 0, 6, 2, 0, 900, 45, 200, 40 },
 	{ "ModExtSpare", "Ersatzteiltr\xC3\xA4ger", "Ersatzrolle, Kettenglieder, Werkzeugkiste: repariert sich au\xC3\x9F" "erhalb des Gefechts langsam selbst",
 	  ADDON, "modextspare.pie", 0, 0, 0, 30, 300, 25, 120, 20 },
+	// (Wunsch 12.12. 14:08 "Sto\xC3\x9Fstangen schneeschieber / Panzerdeko, Spikes") - sitzen vorn am Bug, belegen keinen Turm-Platz
+	{ "ModFrontPlow", "Schneeschieber", "Bug: gew\xC3\xB6lbtes R\xC3\xA4umschild mit Hydraulik - keine Verlangsamung auf Schnee und Eis, +2 Panzerung",
+	  ADDON, "modfrontplow.glb", 0, 2, 0, 0, 700, 35, 160, 50, true, true },
 	{ "ModCosStandard", "Kriegsstandarte des Kollektivs", "Kosmetik: Standarte mit Zahnrad-Emblem (keine Wirkung)",
 	  COSMETIC, "modcosstandard.pie", 0, 0, 0, 0, 40, 4, 20, 0 },
 	{ "ModCosBanner", "Banner des Projekts", "Kosmetik: Fahne des Projekts (keine Wirkung)",
@@ -48,6 +54,10 @@ const Def DEFS[] = {
 	  COSMETIC, "modcosspikes.pie", 0, 0, 0, 0, 60, 3, 15, 0 },
 	{ "ModCosAntenna", "Antennen", "Kosmetik: Funkger\xC3\xA4t mit Peitschenantennen (keine Wirkung)",
 	  COSMETIC, "modcosantenna.pie", 0, 0, 0, 0, 20, 2, 10, 0 },
+	{ "ModFrontDeco", "Panzerdeko", "Kosmetik am Bug: geschichtete Zierpanzerung mit Scheinwerfern und Leuchtband (keine Wirkung)",
+	  COSMETIC, "modfrontdeco.glb", 0, 0, 0, 0, 120, 6, 30, 0, true },
+	{ "ModFrontSpikes", "Spikes", "Kosmetik am Bug: Rammb\xC3\xBCgel mit geschliffenen Dornen (keine Wirkung)",
+	  COSMETIC, "modfrontspikes.glb", 0, 0, 0, 0, 90, 5, 25, 0, true },
 };
 constexpr unsigned NUM = sizeof(DEFS) / sizeof(DEFS[0]);
 static_assert(NUM <= 0xFFFF, "extPart is uint16_t");
@@ -69,6 +79,8 @@ std::vector<Part> &catalog()
 			p.armour = d.armour;
 			p.thermal = d.thermal;
 			p.repairPerMinute = d.repair;
+			p.front = d.front;
+			p.plow = d.plow;
 			p.stats.id = WzString::fromUtf8(d.id);
 			p.stats.name = WzString::fromUtf8(d.name);
 			p.stats.weight = d.weight;
@@ -146,6 +158,22 @@ void updateRepair(DROID *d)
 	if (gameTime / period == (gameTime - deltaGameTime) / period) { return; }
 	const unsigned add = std::max(1u, static_cast<unsigned>(perMinute) / 30u);
 	d->body = std::min(d->originalBody, d->body + add);
+}
+
+int frontPart(const ModSlots &s)
+{
+	for (unsigned i = 0; i < s.numExt && i < MOD_MAX_EXT; ++i)
+	{
+		if (s.extConn[i] == MOD_CONN_FRONT && s.extPart[i] < NUM) { return static_cast<int>(s.extPart[i]); }
+	}
+	return -1;
+}
+
+bool plowsSnow(const DROID *d, unsigned terrainType)
+{
+	if (d == nullptr || (terrainType != TER_SHEETICE && terrainType != TER_SLUSH)) { return false; }
+	const int f = frontPart(d->modSlots);
+	return f >= 0 && DEFS[f].plow;
 }
 
 }

@@ -120,6 +120,7 @@ file(GLOB SRC
 
 add_subdirectory(3rdparty/etcpak)
 add_subdirectory(3rdparty/mikktspace)
+add_subdirectory(3rdparty/cgltf)   # MOD (12.12.): .glb-Modelle
 
 if(WZ_USE_SPNG)
 	find_package(SPNG CONFIG REQUIRED)
@@ -155,6 +156,7 @@ else()
 	target_link_libraries(ivis-opengl PRIVATE PNG::PNG)
 endif()
 target_link_libraries(ivis-opengl PRIVATE mikktspace)
+target_link_libraries(ivis-opengl PRIVATE cgltf)
 target_link_libraries(ivis-opengl PUBLIC optional-lite)
 if (WZ_DEBUG_GFX_API_LEAKS)
 	target_compile_definitions(ivis-opengl PUBLIC "-DWZ_DEBUG_GFX_API_LEAKS")

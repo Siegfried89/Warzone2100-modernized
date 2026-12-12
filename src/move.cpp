@@ -54,6 +54,7 @@
 #include "modfacing.h"   // MOD (27.11.): Tastensteuerung hat Vorrang
 #include "modmines.h"      // MOD: Minenraeumer    // MOD (17.11. 19:45): Anlassen + Traegheit
 #include "move.h"
+#include "modextparts.h"
 #include "modterrain.h"
 #include "modbridge.h"
 
@@ -1921,7 +1922,17 @@ SDWORD moveCalcDroidSpeed(DROID *psDroid)
 	{
 		mapX = map_coord(psDroid->pos.x);
 		mapY = map_coord(psDroid->pos.y);
-		speed = calcDroidSpeed(psDroid->baseSpeed, terrainType(mapTile(gameWorld.map, mapX, mapY)), psDroid->asBits[COMP_PROPULSION], getDroidEffectiveLevel(psDroid, false));
+		const unsigned ter = terrainType(mapTile(gameWorld.map, mapX, mapY));
+		speed = calcDroidSpeed(psDroid->baseSpeed, ter, psDroid->asBits[COMP_PROPULSION], getDroidEffectiveLevel(psDroid, false));
+		// MOD (Wunsch 12.12. 14:08 Schneeschieber): auf Schnee und Eis nicht langsamer als auf neutralem Boden
+		if (modextparts::plowsSnow(psDroid, ter))
+		{
+			const UDWORD lvl = getDroidEffectiveLevel(psDroid, false);
+			const PROPULSION_STATS *pr = psDroid->getPropulsionStats();
+			UDWORD neutral = std::min<UDWORD>(psDroid->baseSpeed, pr->maxSpeed);
+			neutral = neutral * (100 + EXP_SPEED_BONUS * lvl) / 100;
+			speed = std::max<SDWORD>(speed, static_cast<SDWORD>(neutral));
+		}
 	}
 
 

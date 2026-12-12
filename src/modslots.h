@@ -25,6 +25,8 @@ constexpr unsigned MOD_MAX_DRIVES = 8;
 /// MOD (Wunsch 01.12. 19:08 E11): Anbauteile (z. B. Truppenabteil, Seitenschuerzen, Halbketten-Heck) und Kosmetik (Banner, Standarte,
 /// Statue, Fluegel, Stacheln, Antennen) auf einem Turm-Platz - je Fahrzeug hoechstens so viele
 constexpr unsigned MOD_MAX_EXT = 8;
+/// (12.12.) Anschluss "Bug": Teile vorn am Rumpf (Schneeschieber, Panzerdeko, Spikes) - kein Turm-Platz
+constexpr int MOD_CONN_FRONT = 100;
 
 struct ModSlots
 {
@@ -121,6 +123,8 @@ Occupant occupant(const DROID_TEMPLATE &t, int slot);
 void assign(DROID_TEMPLATE &t, int slot, int comp, unsigned stat, unsigned player);
 /// (07.12. E11) Anbauteil/Kosmetik part (Katalog modextparts) auf Platz slot setzen; ersetzt, was dort sitzt
 void assignExt(DROID_TEMPLATE &t, int slot, unsigned part, unsigned player);
+/// (12.12.) Teil am Bug setzen (ersetzt ein anderes) bzw. abnehmen, wenn es schon sitzt
+void toggleFront(DROID_TEMPLATE &t, unsigned part, unsigned player);
 /// Platz leeren
 void clearSlot(DROID_TEMPLATE &t, int slot, unsigned player);
 /// nach einem Rumpf-Wechsel: was auf Plaetzen jenseits des neuen Rumpfes sitzt, faellt weg (ohne freie Belegung: Standardform)

@@ -45,6 +45,8 @@
 #include "lib/framework/wzparallel.h"
 
 #include "mikktspace.h"
+#include "cgltf.h"   // MOD (12.12.): .glb-Modelle
+#include <nlohmann/json.hpp>
 #include "lib/ivis_opengl/piematrix.h"
 #include "lib/ivis_opengl/pienormalize.h"
 #include "lib/ivis_opengl/piestate.h"
@@ -55,6 +57,9 @@
 #include "tex.h" // texture page loading
 
 #include <glm/vec4.hpp>
+#include <glm/mat3x3.hpp>
+#include <glm/mat4x4.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -191,6 +196,7 @@ static void modUploadLevelBuffers(iIMDShape &s, const WzString &filename, const 
 static size_t modelTextureLoadingFailures = 0;
 
 static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const char **ppFileData, const char *FileDataEnd, bool skipGPUData, bool skipDuplicateLoadChecks = false);
+static std::unique_ptr<iIMDShape> iV_ProcessModel(const WzString &filename, const char *data, const char *dataEnd, bool skipGPUData, bool skipDuplicateLoadChecks);
 static bool _imd_load_level_textures(const iIMDShape& s, size_t tilesetIdx, iIMDShapeTextures& output);
 static std::unique_ptr<iIMDShape> tryLoadDisplayModelInternal(const WzString &path, const WzString &filename, bool skipGPUupload, bool skipDuplicateLoadChecks = false);
 
@@ -586,7 +592,7 @@ void modModelReadSlot(size_t i)
 			t_modelNeedsMain = false;
 			t_modelPendingGpu = &gpu;
 			const char *pData = pFileData;
-			shape = iV_ProcessIMD(wzName, &pData, pFileData + size, false, true);
+			shape = iV_ProcessModel(wzName, pData, pFileData + size, false, true);
 			t_modelPendingGpu = nullptr;
 			free(pFileData);
 			size_t levels = 0;
@@ -794,7 +800,7 @@ static std::unique_ptr<iIMDShape> tryLoadDisplayModelInternal(const WzString &pa
 		}
 		fileEnd = pFileData + size;
 		const char *pFileDataPt = pFileData;
-		auto result = iV_ProcessIMD(filename, (const char **)&pFileDataPt, fileEnd, skipGPUupload, skipDuplicateLoadChecks);
+		auto result = iV_ProcessModel(filename, pFileDataPt, fileEnd, skipGPUupload, skipDuplicateLoadChecks);
 		free(pFileData);
 		return result;
 	}
@@ -2544,6 +2550,136 @@ static void modUploadLevelBuffers(iIMDShape &s, const WzString &filename, const 
 	s.buffers[VBO_TEXCOORD]->upload(levelTexcoords.size() * sizeof(gfx_api::gfxFloat), levelTexcoords.data());
 }
 
+// MOD (12.12., weg vom PIE-Format): was aus den eingelesenen Daten einer Ebene wird (Pruefungen, GPU-Puffer, Flags, Texturen) - gemeinsam
+// fuer PIE und GLB
+static void imdBuildLevel(iIMDShape &s, std::vector<Vector3f> &pie_level_normals, const LevelSettings &levelSettings, const LevelSettings &globalLevelSettings,
+                          const WzString &filename, const std::string &key, bool skipGPUData)
+{
+	// Sanity checks
+ 	if (!pie_level_normals.empty())
+ 	{
+ 		if (s.polys.size() * 3 != pie_level_normals.size())
+ 		{
+ 			debug(LOG_ERROR, "imd[_load_level] = got %zu polys, but there are only %zu normals! Discarding normals...",
+ 			      s.polys.size(), pie_level_normals.size());
+ 			// This will force usage of calculated normals in addVertex
+ 			pie_level_normals.clear();
+ 		}
+ 	}
+	if (!s.altShadowPoints.empty())
+	{
+		if (!s.altShadowPolys.empty())
+		{
+			s.pShadowPoints = &s.altShadowPoints;
+			s.pShadowPolys = &s.altShadowPolys;
+		}
+		else
+		{
+			debug(LOG_ERROR, "imd[_load_level] = %zu SHADOWPOINTS specified, but there are no SHADOWPOLYGONS! Discarding shadow points...",
+				  s.altShadowPoints.size());
+			s.altShadowPoints.clear();
+			s.altShadowPolys.clear();
+		}
+	}
+	else
+	{
+		s.altShadowPoints.clear();
+		s.altShadowPolys.clear();
+	}
+
+	// FINALLY, massage the data into what can stream directly to GPU buffers
+	if (!skipGPUData)
+	{
+		// MOD (20.11., Glanz-/Normalenkarten fuer Gebaeude und Waffen): Modelle OHNE eigene Normalen in der Datei, aber MIT
+		// Normalenkarte bekamen bisher keine Tangenten - der Shader liest die Karte dann als Objektraum-Karte (wzDecodeNormalMap),
+		// eine Tangentenraum-Karte (fast ueberall 128/128/255) wird so zu "alle Flaechen zeigen nach oben": Waende so hell wie
+		// Daecher, Glanz an falschen Stellen. Hier bekommen auch solche Modelle Tangenten: Flaechennormalen je Dreieck (wie bisher
+		// beleuchtet), Ecken dafuer nicht zusammengelegt (MikkTSpace verlangt das, siehe generateTangents()). Das Grundspiel hat
+		// keine Objektraum-Karten (alle Modelle mit NORMALMAP haben dort NORMALS).
+		bool modTangentsWithoutNormals = false;
+		if (pie_level_normals.empty() && s.polys.size() * 3 < static_cast<size_t>(UINT16_MAX))
+		{
+			for (size_t t = 0; t < levelSettings.tilesetTextureFiles.size() && !modTangentsWithoutNormals; ++t)
+			{
+				modTangentsWithoutNormals = !_imd_get_level_tileset_texture_file("NORMALMAP", levelSettings.tilesetTextureFiles[t], globalLevelSettings.tilesetTextureFiles[t]).empty();
+			}
+		}
+		// (Runde 2) Zusammenlegen ueber die Hash-Tabelle kostet nichts mehr - auch grosse Modelle werden zusammengelegt (weniger Eckpunkte)
+		const bool weldVertices = pie_level_normals.empty() && !modTangentsWithoutNormals;
+
+		vertexCount = 0;
+		s_weldIndex.clear();
+		if (weldVertices) { s_weldIndex.reserve(s.polys.size() * 3); }
+		// Go through all polygons for each frame
+		for (size_t npol = 0; npol < s.polys.size(); ++npol)
+		{
+			const iIMDPoly& p = s.polys[npol];
+			// Do we already have the vertex data for this polygon?
+			indices.emplace_back(addVertex(s, 0, &p, npol, pie_level_normals, weldVertices));
+			indices.emplace_back(addVertex(s, 1, &p, npol, pie_level_normals, weldVertices));
+			indices.emplace_back(addVertex(s, 2, &p, npol, pie_level_normals, weldVertices));
+		}
+
+		s.vertexCount = vertexCount;
+		bool levelTangentsOk = false;
+
+		// Tangents are optional, only if normals were loaded and passed sanity check above (MOD: or the level has a normal map)
+		if (!pie_level_normals.empty() || modTangentsWithoutNormals)
+		{
+			tangents.clear();
+			tangents.resize(static_cast<size_t>(vertexCount) * 4, 0.f);
+
+			// MOD (Runde 5): grosse Modelle aus dem Tangenten-Zwischenspeicher
+			const bool modTanCacheable = vertexCount >= MOD_TANCACHE_MIN_VERTICES && indices.size() == static_cast<size_t>(vertexCount);
+			uint64_t modTanKey = 1469598103934665603ull ^ (static_cast<uint64_t>(MOD_TANCACHE_VERSION) << 32);
+			if (modTanCacheable)
+			{
+				modTanMix(modTanKey, vertices); modTanMix(modTanKey, normals); modTanMix(modTanKey, texcoords); modTanMix(modTanKey, indices);
+			}
+			bool haveTangents = modTanCacheable && modTanCacheRead(modTanKey, tangents);
+			if (!haveTangents)
+			{
+				haveTangents = generateTangents();
+				if (haveTangents && modTanCacheable) { modTanCacheWrite(modTanKey, tangents); }
+			}
+
+			levelTangentsOk = haveTangents && !tangents.empty();
+		}
+
+		if (t_modelPendingGpu != nullptr)
+		{
+			// (30.11.) read on a prefetch thread: the buffers are made on the main thread (modUploadLevelBuffers)
+			ModLevelGpuData g;
+			g.tangentsOk = levelTangentsOk;
+			if (levelTangentsOk) { g.tangents = tangents; }
+			g.vertices = vertices;
+			g.normals = normals;
+			g.indices = indices;
+			g.texcoords = texcoords;
+			t_modelPendingGpu->push_back(std::move(g));
+		}
+		else
+		{
+			modUploadLevelBuffers(s, filename, key, levelTangentsOk, tangents, vertices, normals, indices, texcoords);
+		}
+	}
+
+	indices.resize(0);
+	vertices.resize(0);
+	texcoords.resize(0);
+	normals.resize(0);
+	tangents.resize(0);
+
+	// decide which flags to use (local level override or global)
+	unsigned int flags = (levelSettings.imd_flags.has_value() ? levelSettings.imd_flags.value() : globalLevelSettings.imd_flags.value_or(0));
+	s.flags = flags;
+
+	// default for interpolation is on
+	s.interpolate = (levelSettings.interpolate.has_value() ? levelSettings.interpolate.value() : globalLevelSettings.interpolate.value_or(true));
+
+	_imd_determine_tileset_texture_files(s, globalLevelSettings, levelSettings);
+}
+
 static_assert(PATH_MAX >= 255, "PATH_MAX is insufficient!");
 static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, const char **ppFileData, const char *FileDataEnd, int pieVersion, uint32_t level, const LevelSettings &globalLevelSettings, bool skipGPUData, bool skipDuplicateLoadChecks)
 {
@@ -2816,131 +2952,8 @@ static std::unique_ptr<iIMDShape> _imd_load_level(const WzString &filename, cons
 		}
 	}
 
-	// Sanity checks
- 	if (!pie_level_normals.empty())
- 	{
- 		if (s.polys.size() * 3 != pie_level_normals.size())
- 		{
- 			debug(LOG_ERROR, "imd[_load_level] = got %" PRIu32 " npolys, but there are only %zu normals! Discarding normals...",
- 			      npolys, pie_level_normals.size());
- 			// This will force usage of calculated normals in addVertex
- 			pie_level_normals.clear();
- 		}
- 	}
-	if (!s.altShadowPoints.empty())
-	{
-		if (!s.altShadowPolys.empty())
-		{
-			s.pShadowPoints = &s.altShadowPoints;
-			s.pShadowPolys = &s.altShadowPolys;
-		}
-		else
-		{
-			debug(LOG_ERROR, "imd[_load_level] = %zu SHADOWPOINTS specified, but there are no SHADOWPOLYGONS! Discarding shadow points...",
-				  s.altShadowPoints.size());
-			s.altShadowPoints.clear();
-			s.altShadowPolys.clear();
-		}
-	}
-	else
-	{
-		s.altShadowPoints.clear();
-		s.altShadowPolys.clear();
-	}
-
-	// FINALLY, massage the data into what can stream directly to GPU buffers
-	if (!skipGPUData)
-	{
-		// MOD (20.11., Glanz-/Normalenkarten fuer Gebaeude und Waffen): Modelle OHNE eigene Normalen in der Datei, aber MIT
-		// Normalenkarte bekamen bisher keine Tangenten - der Shader liest die Karte dann als Objektraum-Karte (wzDecodeNormalMap),
-		// eine Tangentenraum-Karte (fast ueberall 128/128/255) wird so zu "alle Flaechen zeigen nach oben": Waende so hell wie
-		// Daecher, Glanz an falschen Stellen. Hier bekommen auch solche Modelle Tangenten: Flaechennormalen je Dreieck (wie bisher
-		// beleuchtet), Ecken dafuer nicht zusammengelegt (MikkTSpace verlangt das, siehe generateTangents()). Das Grundspiel hat
-		// keine Objektraum-Karten (alle Modelle mit NORMALMAP haben dort NORMALS).
-		bool modTangentsWithoutNormals = false;
-		if (pie_level_normals.empty() && s.polys.size() * 3 < static_cast<size_t>(UINT16_MAX))
-		{
-			for (size_t t = 0; t < levelSettings.tilesetTextureFiles.size() && !modTangentsWithoutNormals; ++t)
-			{
-				modTangentsWithoutNormals = !_imd_get_level_tileset_texture_file("NORMALMAP", levelSettings.tilesetTextureFiles[t], globalLevelSettings.tilesetTextureFiles[t]).empty();
-			}
-		}
-		// (Runde 2) Zusammenlegen ueber die Hash-Tabelle kostet nichts mehr - auch grosse Modelle werden zusammengelegt (weniger Eckpunkte)
-		const bool weldVertices = pie_level_normals.empty() && !modTangentsWithoutNormals;
-
-		vertexCount = 0;
-		s_weldIndex.clear();
-		if (weldVertices) { s_weldIndex.reserve(s.polys.size() * 3); }
-		// Go through all polygons for each frame
-		for (size_t npol = 0; npol < s.polys.size(); ++npol)
-		{
-			const iIMDPoly& p = s.polys[npol];
-			// Do we already have the vertex data for this polygon?
-			indices.emplace_back(addVertex(s, 0, &p, npol, pie_level_normals, weldVertices));
-			indices.emplace_back(addVertex(s, 1, &p, npol, pie_level_normals, weldVertices));
-			indices.emplace_back(addVertex(s, 2, &p, npol, pie_level_normals, weldVertices));
-		}
-
-		s.vertexCount = vertexCount;
-		bool levelTangentsOk = false;
-
-		// Tangents are optional, only if normals were loaded and passed sanity check above (MOD: or the level has a normal map)
-		if (!pie_level_normals.empty() || modTangentsWithoutNormals)
-		{
-			tangents.clear();
-			tangents.resize(static_cast<size_t>(vertexCount) * 4, 0.f);
-
-			// MOD (Runde 5): grosse Modelle aus dem Tangenten-Zwischenspeicher
-			const bool modTanCacheable = vertexCount >= MOD_TANCACHE_MIN_VERTICES && indices.size() == static_cast<size_t>(vertexCount);
-			uint64_t modTanKey = 1469598103934665603ull ^ (static_cast<uint64_t>(MOD_TANCACHE_VERSION) << 32);
-			if (modTanCacheable)
-			{
-				modTanMix(modTanKey, vertices); modTanMix(modTanKey, normals); modTanMix(modTanKey, texcoords); modTanMix(modTanKey, indices);
-			}
-			bool haveTangents = modTanCacheable && modTanCacheRead(modTanKey, tangents);
-			if (!haveTangents)
-			{
-				haveTangents = generateTangents();
-				if (haveTangents && modTanCacheable) { modTanCacheWrite(modTanKey, tangents); }
-			}
-
-			levelTangentsOk = haveTangents && !tangents.empty();
-		}
-
-		if (t_modelPendingGpu != nullptr)
-		{
-			// (30.11.) read on a prefetch thread: the buffers are made on the main thread (modUploadLevelBuffers)
-			ModLevelGpuData g;
-			g.tangentsOk = levelTangentsOk;
-			if (levelTangentsOk) { g.tangents = tangents; }
-			g.vertices = vertices;
-			g.normals = normals;
-			g.indices = indices;
-			g.texcoords = texcoords;
-			t_modelPendingGpu->push_back(std::move(g));
-		}
-		else
-		{
-			modUploadLevelBuffers(s, filename, key, levelTangentsOk, tangents, vertices, normals, indices, texcoords);
-		}
-	}
-
-	indices.resize(0);
-	vertices.resize(0);
-	texcoords.resize(0);
-	normals.resize(0);
-	tangents.resize(0);
-
 	*ppFileData = pFileData;
-
-	// decide which flags to use (local level override or global)
-	unsigned int flags = (levelSettings.imd_flags.has_value() ? levelSettings.imd_flags.value() : globalLevelSettings.imd_flags.value_or(0));
-	s.flags = flags;
-
-	// default for interpolation is on
-	s.interpolate = (levelSettings.interpolate.has_value() ? levelSettings.interpolate.value() : globalLevelSettings.interpolate.value_or(true));
-
-	_imd_determine_tileset_texture_files(s, globalLevelSettings, levelSettings);
+	imdBuildLevel(s, pie_level_normals, levelSettings, globalLevelSettings, filename, key, skipGPUData);
 
 	return pAllocatedShape;
 }
@@ -3139,4 +3152,253 @@ static std::unique_ptr<iIMDShape> iV_ProcessIMD(const WzString &filename, const 
 
 	*ppFileData = pFileData;
 	return firstLevel;
+}
+
+// =====================================================================================================================================
+// MOD (Nutzer 12.12. 14:49 "dass wir von den Pie formaten wegkommen"): glTF 2.0 binaer (.glb) als Modellformat.
+//
+// Collapse-Protocol-GLB-Profil (was die Engine aus einer .glb liest):
+//  - Koordinaten wie im Spiel-Modellraum (y oben, vorn = -z, Einheiten wie bisher) - die Datei wird unveraendert uebernommen.
+//  - Jeder Wurzel-Knoten der Szene (in Reihenfolge) ist eine Ebene (frueher LEVEL 1..n); sein Netz mit allen Teilen (Dreiecke, mit oder
+//    ohne Index) bildet die Ebene, die Lage des Knotens (Matrix oder Verschiebung/Drehung/Groesse) wird eingerechnet.
+//  - Texturen je Ebene aus dem Material des ersten Teils: Grundfarbe -> Farbseite, normalTexture -> Normalenkarte; im Material
+//    "extras": "wz_specularmap", "wz_tcmask", "wz_glowmap" (Dateinamen der Seiten wie bisher, die Bilder liegen als PNG in den
+//    Texturordnern, nicht in der .glb).
+//  - "extras" am Knoten: "wz_type" (Flags wie TYPE, Standard aus den "extras" der Szene, sonst 0x200), "wz_polyflags" (Standard 0x200),
+//    "wz_interpolate" (true/false), "wz_connectors": [[x, y, z], ...] (Anschlusspunkte wie bisher, in Datei-Reihenfolge).
+//  - Normalen aus NORMAL (sonst Flaechennormalen), Texturkoordinaten aus TEXCOORD_0; Tangenten rechnet die Engine selbst (MikkTSpace).
+// =====================================================================================================================================
+namespace
+{
+nlohmann::json glbExtras(const cgltf_extras &e)
+{
+	if (e.data == nullptr) { return nlohmann::json::object(); }
+	nlohmann::json j = nlohmann::json::parse(e.data, nullptr, false);
+	return j.is_object() ? j : nlohmann::json::object();
+}
+
+std::string glbImageName(const cgltf_texture_view &v)
+{
+	if (v.texture == nullptr || v.texture->image == nullptr) { return std::string(); }
+	const cgltf_image *img = v.texture->image;
+	std::string n = img->uri != nullptr ? img->uri : (img->name != nullptr ? img->name : "");
+	const size_t slash = n.find_last_of("/\\");
+	return slash == std::string::npos ? n : n.substr(slash + 1);
+}
+
+glm::mat4 glbNodeMatrix(const cgltf_node *n)
+{
+	float m[16];
+	cgltf_node_transform_world(n, m);
+	return glm::make_mat4(m);
+}
+} // namespace
+
+static std::unique_ptr<iIMDShape> iV_ProcessGLB(const WzString &filename, const char *data, size_t size, bool skipGPUData, bool skipDuplicateLoadChecks)
+{
+	cgltf_options opt = {};
+	cgltf_data *g = nullptr;
+	if (cgltf_parse(&opt, data, size, &g) != cgltf_result_success || g == nullptr)
+	{
+		debug(LOG_ERROR, "%s: not a valid glTF/GLB model", filename.toUtf8().c_str());
+		modNoteModelLoadingError();
+		return nullptr;
+	}
+	struct Free { cgltf_data *d; ~Free() { cgltf_free(d); } } freeGuard{g};
+	if (cgltf_load_buffers(&opt, g, nullptr) != cgltf_result_success)
+	{
+		debug(LOG_ERROR, "%s: GLB buffer missing (only .glb with embedded data is supported)", filename.toUtf8().c_str());
+		modNoteModelLoadingError();
+		return nullptr;
+	}
+	std::vector<const cgltf_node *> levels;
+	const cgltf_scene *scene = g->scene != nullptr ? g->scene : (g->scenes_count > 0 ? &g->scenes[0] : nullptr);
+	if (scene != nullptr)
+	{
+		for (cgltf_size i = 0; i < scene->nodes_count; ++i) { if (scene->nodes[i]->mesh != nullptr) { levels.push_back(scene->nodes[i]); } }
+	}
+	else
+	{
+		for (cgltf_size i = 0; i < g->nodes_count; ++i) { if (g->nodes[i].parent == nullptr && g->nodes[i].mesh != nullptr) { levels.push_back(&g->nodes[i]); } }
+	}
+	if (levels.empty())
+	{
+		debug(LOG_ERROR, "%s: GLB has no mesh nodes", filename.toUtf8().c_str());
+		modNoteModelLoadingError();
+		return nullptr;
+	}
+	const nlohmann::json sceneExtras = scene != nullptr ? glbExtras(scene->extras) : nlohmann::json::object();
+	LevelSettings globalLevelSettings;
+	globalLevelSettings.imd_flags = sceneExtras.value("wz_type", 0x200u);
+
+	std::unique_ptr<iIMDShape> firstLevel;
+	iIMDShape *lastLevel = nullptr;
+	for (size_t level = 0; level < levels.size(); ++level)
+	{
+		const cgltf_node *node = levels[level];
+		const nlohmann::json nx = glbExtras(node->extras);
+		std::string key = filename.toStdString();
+		if (level > 0) { key += "_" + std::to_string(level); }
+		if (!skipDuplicateLoadChecks)
+		{
+			ASSERT(models.count(key) == 0, "Duplicate model load for %s!", key.c_str());
+		}
+		auto shape = std::make_unique<iIMDShape>();
+		iIMDShape &s = *shape;
+		s.modelName = WzString::fromUtf8(key);
+		s.modelLevel = static_cast<uint32_t>(level);
+		s.pShadowPoints = &s.points;
+		s.pShadowPolys = &s.polys;
+		s.objanimframes = 0;
+		s.numFrames = 0;
+		s.animInterval = 0;
+
+		const glm::mat4 M = glbNodeMatrix(node);
+		const glm::mat3 N = glm::transpose(glm::inverse(glm::mat3(M)));
+		const uint32_t polyFlags = nx.value("wz_polyflags", 0x200u);
+		std::vector<Vector3f> normalsPerCorner;
+		bool allNormals = true;
+		LevelSettings levelSettings;
+		if (nx.contains("wz_type")) { levelSettings.imd_flags = nx.value("wz_type", 0x200u); }
+		if (nx.contains("wz_interpolate")) { levelSettings.interpolate = nx.value("wz_interpolate", true); }
+
+		const cgltf_mesh *mesh = node->mesh;
+		for (cgltf_size pi = 0; pi < mesh->primitives_count; ++pi)
+		{
+			const cgltf_primitive &prim = mesh->primitives[pi];
+			if (prim.type != cgltf_primitive_type_triangles) { continue; }
+			const cgltf_accessor *aPos = nullptr, *aNrm = nullptr, *aUv = nullptr;
+			for (cgltf_size a = 0; a < prim.attributes_count; ++a)
+			{
+				const cgltf_attribute &at = prim.attributes[a];
+				if (at.type == cgltf_attribute_type_position) { aPos = at.data; }
+				else if (at.type == cgltf_attribute_type_normal) { aNrm = at.data; }
+				else if (at.type == cgltf_attribute_type_texcoord && at.index == 0) { aUv = at.data; }
+			}
+			if (aPos == nullptr) { continue; }
+			if (pi == 0 && prim.material != nullptr)
+			{
+				const cgltf_material &mat = *prim.material;
+				auto &tf = levelSettings.tilesetTextureFiles[0];
+				const std::string col = mat.has_pbr_metallic_roughness ? glbImageName(mat.pbr_metallic_roughness.base_color_texture) : std::string();
+				if (!col.empty()) { tf["TEXTURE"] = col; }
+				const std::string nm = glbImageName(mat.normal_texture);
+				if (!nm.empty()) { tf["NORMALMAP"] = nm; }
+				const nlohmann::json mx = glbExtras(mat.extras);
+				for (const auto &kv : { std::make_pair("wz_specularmap", "SPECULARMAP"), std::make_pair("wz_tcmask", "TCMASK") })
+				{
+					const std::string f = mx.value(kv.first, std::string());
+					if (!f.empty()) { tf[kv.second] = f; }
+				}
+			}
+			const size_t base = s.points.size();
+			const size_t nv = aPos->count;
+			if (base + nv > static_cast<size_t>(MAX_PIE_POINTS))
+			{
+				debug(LOG_ERROR, "%s: too many points in level %zu (max %d)", filename.toUtf8().c_str(), level + 1, MAX_PIE_POINTS);
+				modNoteModelLoadingError();
+				return nullptr;
+			}
+			std::vector<Vector3f> nrmV;
+			std::vector<Vector2f> uvV(nv, Vector2f(0.f, 0.f));
+			for (size_t v = 0; v < nv; ++v)
+			{
+				float p[3] = {0.f, 0.f, 0.f};
+				cgltf_accessor_read_float(aPos, v, p, 3);
+				const glm::vec4 w = M * glm::vec4(p[0], p[1], p[2], 1.f);
+				s.points.emplace_back(w.x, w.y, w.z);
+				if (aUv != nullptr)
+				{
+					float t[2] = {0.f, 0.f};
+					cgltf_accessor_read_float(aUv, v, t, 2);
+					uvV[v] = Vector2f(t[0], t[1]);
+				}
+			}
+			if (aNrm != nullptr && aNrm->count == nv)
+			{
+				nrmV.resize(nv);
+				for (size_t v = 0; v < nv; ++v)
+				{
+					float q[3] = {0.f, 1.f, 0.f};
+					cgltf_accessor_read_float(aNrm, v, q, 3);
+					const glm::vec3 n = glm::normalize(N * glm::vec3(q[0], q[1], q[2]));
+					nrmV[v] = Vector3f(n.x, n.y, n.z);
+				}
+			}
+			else
+			{
+				allNormals = false;
+			}
+			const size_t ni = prim.indices != nullptr ? prim.indices->count : nv;
+			for (size_t t = 0; t + 2 < ni; t += 3)
+			{
+				iIMDPoly poly;
+				poly.flags = polyFlags;
+				for (int k = 0; k < 3; ++k)
+				{
+					const size_t vi = prim.indices != nullptr ? cgltf_accessor_read_index(prim.indices, t + static_cast<size_t>(k)) : t + static_cast<size_t>(k);
+					if (vi >= nv)
+					{
+						debug(LOG_ERROR, "%s: bad index in level %zu", filename.toUtf8().c_str(), level + 1);
+						modNoteModelLoadingError();
+						return nullptr;
+					}
+					poly.pindex[k] = static_cast<uint32_t>(base + vi);
+					poly.texCoord[k] = uvV[vi];
+					if (!nrmV.empty()) { normalsPerCorner.push_back(nrmV[vi]); }
+				}
+				poly.normal = pie_SurfaceNormal3fv(s.points[poly.pindex[0]], s.points[poly.pindex[1]], s.points[poly.pindex[2]]);
+				s.polys.push_back(poly);
+			}
+		}
+		if (s.polys.empty() || s.polys.size() > static_cast<size_t>(MAX_PIE_POLYGONS))
+		{
+			debug(LOG_ERROR, "%s: level %zu has %zu triangles (1..%d allowed)", filename.toUtf8().c_str(), level + 1, s.polys.size(), MAX_PIE_POLYGONS);
+			modNoteModelLoadingError();
+			return nullptr;
+		}
+		if (!allNormals) { normalsPerCorner.clear(); }
+		_imd_calc_bounds(s);
+		if (nx.contains("wz_connectors") && nx["wz_connectors"].is_array())
+		{
+			for (const auto &c : nx["wz_connectors"])
+			{
+				if (!c.is_array() || c.size() != 3 || s.connectors.size() >= MAX_PIE_CONNECTORS) { continue; }
+				s.connectors.push_back(Vector3i(static_cast<int>(c[0].get<double>()), static_cast<int>(c[1].get<double>()), static_cast<int>(c[2].get<double>())));
+			}
+		}
+		imdBuildLevel(s, normalsPerCorner, levelSettings, globalLevelSettings, filename, key, skipGPUData);
+		if (lastLevel != nullptr)
+		{
+			lastLevel->next = std::move(shape);
+			lastLevel = lastLevel->next.get();
+		}
+		else
+		{
+			firstLevel = std::move(shape);
+			lastLevel = firstLevel.get();
+		}
+	}
+	for (int i = 0; i < ANIM_EVENT_COUNT; i++) { firstLevel->objanimpie[i] = nullptr; }
+	if (firstLevel->flags & iV_IMD_MOD_GROUNDLEVELS)
+	{
+		for (iIMDShape *lvl = firstLevel.get(); lvl != nullptr; lvl = lvl->next.get())
+		{
+			lvl->modPartCenter = Vector3f(0.5f * static_cast<float>(lvl->min.x + lvl->max.x), static_cast<float>(lvl->min.y), 0.5f * static_cast<float>(lvl->min.z + lvl->max.z));
+			lvl->modPartRadius = 0.5f * static_cast<float>(std::max(lvl->max.x - lvl->min.x, lvl->max.z - lvl->min.z));
+		}
+		_imd_calc_bounds(*firstLevel, true);
+	}
+	return firstLevel;
+}
+
+/// MOD (12.12.): .glb (Kennung "glTF" am Anfang) oder PIE-Text
+static std::unique_ptr<iIMDShape> iV_ProcessModel(const WzString &filename, const char *data, const char *dataEnd, bool skipGPUData, bool skipDuplicateLoadChecks)
+{
+	if (dataEnd - data >= 4 && memcmp(data, "glTF", 4) == 0)
+	{
+		return iV_ProcessGLB(filename, data, static_cast<size_t>(dataEnd - data), skipGPUData, skipDuplicateLoadChecks);
+	}
+	const char *p = data;
+	return iV_ProcessIMD(filename, &p, dataEnd, skipGPUData, skipDuplicateLoadChecks);
 }

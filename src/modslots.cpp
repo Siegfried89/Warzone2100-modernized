@@ -272,8 +272,26 @@ void assign(DROID_TEMPLATE &t, int slot, int comp, unsigned stat, unsigned playe
 	normalize(t, player);
 }
 
+void toggleFront(DROID_TEMPLATE &t, unsigned part, unsigned player)
+{
+	const modextparts::Part *p = modextparts::get(part);
+	if (p == nullptr || !p->front) { return; }
+	toSlotForm(t);
+	const bool had = modextparts::frontPart(t.modSlots) == static_cast<int>(part);
+	removeExtAt(t.modSlots, MOD_CONN_FRONT);
+	if (!had && t.modSlots.numExt < MOD_MAX_EXT)
+	{
+		const unsigned n = t.modSlots.numExt;
+		t.modSlots.extPart[n] = static_cast<uint16_t>(part);
+		t.modSlots.extConn[n] = static_cast<int8_t>(MOD_CONN_FRONT);
+		t.modSlots.numExt = static_cast<uint8_t>(n + 1);
+	}
+	normalize(t, player);
+}
+
 void assignExt(DROID_TEMPLATE &t, int slot, unsigned part, unsigned player)
 {
+	if (const modextparts::Part *p = modextparts::get(part); p != nullptr && p->front) { toggleFront(t, part, player); return; }
 	if (slot < 0 || slot >= static_cast<int>(MAX_WEAPONS) || part >= modextparts::count()) { return; }
 	toSlotForm(t);
 	removeAt(t, slot);
@@ -392,9 +410,15 @@ void normalize(DROID_TEMPLATE &t, unsigned player)
 	// (07.12. E11) unbekannte Anbauteile verwerfen
 	{
 		unsigned w = 0;
+		bool frontSeen = false;
 		for (unsigned i = 0; i < s.numExt && i < MOD_MAX_EXT; ++i)
 		{
 			if (s.extPart[i] >= modextparts::count() || s.extConn[i] < 0) { continue; }
+			// (12.12.) Bug-Teile nur am Bug (und nur eins), Turm-Teile nur auf Turm-Plaetzen
+			const bool front = modextparts::get(s.extPart[i])->front;
+			if (front != (s.extConn[i] == MOD_CONN_FRONT)) { continue; }
+			if (front && frontSeen) { continue; }
+			frontSeen = frontSeen || front;
 			s.extPart[w] = s.extPart[i]; s.extConn[w] = s.extConn[i]; ++w;
 		}
 		for (unsigned i = w; i < MOD_MAX_EXT; ++i) { s.extPart[i] = 0; s.extConn[i] = -1; }
@@ -514,10 +538,19 @@ bool valid(const DROID_TEMPLATE &t, std::string *why)
 		if (!take(s.sysConn[i])) { return fail("system turret on an invalid or doubly used slot"); }
 		if (!sysStatOk(s.sysComp[i], s.sysStat[i])) { return fail("invalid system turret"); }
 	}
+	bool frontUsed = false;
 	for (unsigned i = 0; i < s.numExt && i < MOD_MAX_EXT; ++i)
 	{
-		if (!take(s.extConn[i])) { return fail("add-on part on an invalid or doubly used slot"); }
 		if (s.extPart[i] >= modextparts::count()) { return fail("unknown add-on part"); }
+		const bool front = modextparts::get(s.extPart[i])->front;
+		if (s.extConn[i] == MOD_CONN_FRONT)   // (12.12.) Bug: genau ein Bug-Teil
+		{
+			if (!front || frontUsed) { return fail("add-on part at the front is invalid or doubled"); }
+			frontUsed = true;
+			continue;
+		}
+		if (front) { return fail("front add-on part on a turret slot"); }
+		if (!take(s.extConn[i])) { return fail("add-on part on an invalid or doubly used slot"); }
 	}
 	return true;
 }
@@ -663,7 +696,7 @@ bool fromJson(const nlohmann::json &j, ModSlots &s)
 			if (s.numExt >= MOD_MAX_EXT || !e.is_object()) { break; }
 			const int idx = modextparts::find(e.value("id", std::string()));
 			const int slot = e.value("slot", -1);
-			if (idx < 0 || slot < 0 || slot >= static_cast<int>(MAX_WEAPONS)) { continue; }   // unbekanntes Teil: faellt weg
+			if (idx < 0 || ((slot < 0 || slot >= static_cast<int>(MAX_WEAPONS)) && slot != MOD_CONN_FRONT)) { continue; }   // unbekanntes Teil: faellt weg
 			s.extPart[s.numExt] = static_cast<uint16_t>(idx);
 			s.extConn[s.numExt] = static_cast<int8_t>(slot);
 			s.numExt = static_cast<uint8_t>(s.numExt + 1);

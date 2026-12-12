@@ -43,6 +43,8 @@ struct Part
 	int armour = 0;           ///< Panzerung gegen Beschuss
 	int thermal = 0;          ///< Panzerung gegen Hitze
 	int repairPerMinute = 0;  ///< Selbstreparatur ausserhalb des Gefechts (Lebenspunkte je Minute)
+	bool front = false;       ///< (12.12.) sitzt vorn am Bug (Stossstange) statt auf einem Turm-Platz - hoechstens eins je Fahrzeug
+	bool plow = false;        ///< (12.12.) Schneeschieber: auf Schnee und Eis keine Verlangsamung
 	PartStats stats;
 };
 
@@ -69,5 +71,9 @@ int troopSeats(const DROID *d);
 int armourBonus(const DROID *d, bool thermal);
 /// Selbstreparatur der Ersatzteiltraeger - je Spieltakt aus droidUpdate aufrufen
 void updateRepair(DROID *d);
+/// (12.12.) Teil am Bug (Index im Katalog), -1 = keins
+int frontPart(const ModSlots &s);
+/// (12.12.) Schneeschieber am Bug: Tempo auf Schnee/Eis (Gelaendeart) nicht unter das Grundtempo fallen lassen
+bool plowsSnow(const DROID *d, unsigned terrainType);
 
 }
