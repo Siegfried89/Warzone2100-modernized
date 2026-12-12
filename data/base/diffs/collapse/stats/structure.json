@@ -42,7 +42,9 @@
         "modDisplayScale": 0.75
     },
     "A0LightFactory": {
-        "modDisplayScale": 0.75
+        "modDisplayScale": 0.75,
+        "width": 3,
+        "breadth": 3
     },
     "A0ModMineLamp": {
         "id": "A0ModMineLamp",
