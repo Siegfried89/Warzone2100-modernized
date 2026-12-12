@@ -958,6 +958,11 @@ static modcompbody::AnimCtx modCompAnimCtx(const DROID *psDroid, bool bButton)
 	const ModCompAnim &b = s_modCompAnim[psDroid->id];
 	c.moveW = b.moveW; c.moveClock = b.moveClock; c.standClock = b.standClock;
 	c.fireW = b.fireW; c.fireClock = b.fireClock; c.fireAge = b.fireAge;
+	// (12.12.) Drehscheibe (MOT_TURRET): dreht wie der erste Turm (Teile drehen mit +Grad um y, die Waffe mit -Richtung - Test 12.12.)
+	if (psDroid->numWeaps > 0)
+	{
+		c.turretYaw = static_cast<float>(getInterpolatedWeaponRotation(psDroid, 0, graphicsTime).direction) * 360.f / 65536.f;
+	}
 	return c;
 }
 
@@ -1816,6 +1821,11 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					//to skip number of VTOL_CONNECTOR_START ground unit connectors
 					size_t bodyConnectorIndex = (iConnector < VTOL_CONNECTOR_START) ? static_cast<size_t>(psDroid->modSlots.conn(i)) : iConnector + i;   // MOD (23.11. 02:16): frei belegte Plaetze
 					if (iConnector < VTOL_CONNECTOR_START) { localModelMatrix = modPartMatrix(modcompbody::mountPart(modBodyIdx, bodyConnectorIndex), localModelMatrix); }   // MOD (27.11.)
+					// MOD (12.12.): auf einer Drehscheibe dreht die Scheibe schon zum Ziel des ersten Turms - die Waffe schwenkt nur den Rest
+					if (modAnim && !bButton && iConnector < VTOL_CONNECTOR_START && modcompbody::mountOnTurntable(modBodyIdx, bodyConnectorIndex))
+					{
+						rot.direction = static_cast<uint16_t>(rot.direction - getInterpolatedWeaponRotation(psDroid, 0, graphicsTime).direction);
+					}
 					const int wpaint = iConnector < VTOL_CONNECTOR_START ? modcompbody::mountPaint(modBodyIdx, bodyConnectorIndex) : -1;   // MOD (05.12.): eigene Farbe des Turms (Hull Forge)
 					const ModFxScope mountFxScope(iConnector < VTOL_CONNECTOR_START ? modcompbody::mountFx(modBodyIdx, bodyConnectorIndex) : nullptr);   // MOD (06.12.)
 					if (iConnector < VTOL_CONNECTOR_START && bodyConnectorIndex < connBody->connectors.size())

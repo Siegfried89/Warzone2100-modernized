@@ -115,6 +115,8 @@
 #include "moddecals.h"
 #include "modcrystals.h"   // MOD (10.12.)
 #include "modrubble.h"   // MOD (10.12.)
+#include "modupgradeui.h"   // MOD (12.12.)
+#include "modupgrade.h"   // MOD (12.12.)
 #include "modtrailer.h"   // MOD (10.12.)
 #include "modfactorysc.h"   // MOD (11.12.)
 #include "modugmusic.h"   // MOD (11.12.)
@@ -799,6 +801,8 @@ void interfaceShutDown()
 	modpipelink::shutdown();  // MOD (23.11. 19:57)
 	modfencepower::shutdown();   // MOD (05.12.): Knopf "Mit Stromnetz verbinden" am Maschendrahtzaun
 	modfencepower::reset();
+	modupgradeui::shutdown();   // MOD (12.12.): Umbau-Knoepfe
+	modupgrade::reset();
 	modtutorial::shutdown();  // MOD (22.11.): Tutorial
 	modunittest::shutdown();  // MOD (28.11.): Testgelaende des Einheiten-Designers
 	modtestmap::shutdown();   // MOD (04.12.): leere Testkarte
@@ -1286,6 +1290,7 @@ INT_RETVAL intRunWidgets()
 	modguard::run("modoilui", [&] { modoilui::tick(); });
 	modguard::run("modunitbar", [&] { modunitbar::tick(); });   // MOD (04.12.): Auswahl-Leiste mit Drahtgitter-Einheiten (StarCraft 1)      // MOD (20.11.): Oel-Fenster (Oelkreislauf)
 	modguard::run("modfencepower", [&] { modfencepower::tick(); });   // MOD (05.12.): Knopf am gewaehlten Maschendrahtzaun
+	modguard::run("modupgradeui", [&] { modupgradeui::tick(); });   // MOD (12.12.): Umbau-/Modul-Knoepfe am gewaehlten Bauwerk
 	modguard::run("moddebugmenu", [&] { moddebugmenu::tick(); });   // MOD (05.12.): Test-Leiste (Setz-Modus der Spawn-Liste)
 	modguard::run("modpipelink", [&] { modpipelink::tick(); });   // MOD (23.11. 19:57): Knopf "Mit naechstem Kraftwerk verbinden" am gewaehlten Oelturm
 	modguard::run("modtutorial", [&] { modtutorial::tick(); });   // MOD (22.11.): Tutorial (nur Herausforderung auf Wuestenland)

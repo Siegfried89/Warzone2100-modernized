@@ -2012,7 +2012,8 @@ STRUCTURE *buildStructureDir(GameWorld& world, STRUCTURE_STATS *pStructureType, 
 				/* Remove any walls underneath the building. You can build defense buildings on top
 				 * of walls, you see. This is not the place to test whether we own it! */
 				if ((isBuildableOnWalls(pStructureType->type) && TileHasWall(psTile))
-				    || (TileHasStructure(psTile) && modupgrade::canReplace(pStructureType, static_cast<const STRUCTURE *>(psTile->psObject), player)))   // MOD: Ausbau wie ein Modul (Betonbunker auf Scav-Bunker)
+				    || (TileHasStructure(psTile) && modupgrade::canReplace(pStructureType, static_cast<const STRUCTURE *>(psTile->psObject), player))   // MOD: Ausbau wie ein Modul (Betonbunker auf Scav-Bunker)
+				    || (TileHasStructure(psTile) && modupgrade::forcedReplace(static_cast<const STRUCTURE *>(psTile->psObject))))   // MOD (12.12.): Umbau per Klick
 				{
 					STRUCTURE *psWall = (STRUCTURE *)psTile->psObject;
 					if (std::find(wallsToReplace.begin(), wallsToReplace.end(), psWall) == wallsToReplace.end())
@@ -4799,6 +4800,13 @@ std::vector<STRUCTURE_STATS *> fillStructureList(const WorldObjectState& objStat
 				}
 				// MOD (02.12.): auf Weltraumkarten keine Panzer-/VTOL-Fabriken
 				if (!modspacemap::structureAllowed(psBuilding))
+				{
+					continue;
+				}
+				// MOD (Nutzer 11.12. 19:02 "Gebaeudeupgrades (module) ... nicht mehr per Construction Fahrzeuge ... Alles was an
+				// Gebaeudeeintraegen ... nicht mehr eigenstaendig gebraucht wird, fliegt raus"): Module und Umbau-Stufen nur noch per Klick
+				// auf das fertige Bauwerk (modupgrade); im Baumenue je Familie nur der Kopf
+				if (modupgrade::hiddenInBuildMenu(psBuilding, _selectedPlayer))
 				{
 					continue;
 				}

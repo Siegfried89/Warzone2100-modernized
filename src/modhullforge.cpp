@@ -885,7 +885,8 @@ void animSetMotion(int type)
 	play("mfclick_move.ogg");
 	static const char *const TIP[modcompbody::MOT_COUNT] = { "No motion.", "Leg: swings back and forth while moving (pivot at the top = hip).",
 		"Spin: turns all the time (radar, rotor).", "Bob: goes up and down while moving.", "Pump: slides back and forth when firing (piston, recoil).",
-		"Sway: rocks slowly while standing." };
+		"Sway: rocks slowly while standing.", "Trail: the part follows the track of the vehicle (trailer).",
+		"Turn (turntable): turns to the target of the first weapon - parts and weapon slots on it turn with it, legs keep the travel direction." };
 	setStatus(TIP[std::clamp(type, 0, modcompbody::MOT_COUNT - 1)]);
 }
 
@@ -3452,7 +3453,7 @@ void buildScreen()
 		// Bewegungs-Bausteine
 		for (int k = 0; k < MOT_COUNT; ++k)
 		{
-			addBtn0(parent, AM_X + 4 + k * 29.f, AM_Y + 52, 28, 14, -1, motionName(k), k == MOT_TRAIL ? "Trailer: the part follows the track of the vehicle (distance = its place behind the hull)" : "Motion of the selected part", [k]() { animSetMotion(k); },
+			addBtn0(parent, AM_X + 4 + k * 29.f, AM_Y + 52, 28, 14, -1, motionName(k), k == MOT_TRAIL ? "Trailer: the part follows the track of the vehicle (distance = its place behind the hull)" : (k == MOT_TURRET ? "Turntable: the part (and everything on it) turns to the target, independent of the legs/drive" : "Motion of the selected part"), [k]() { animSetMotion(k); },
 			        [k, selP]() { const Part *p = selP(); return p != nullptr && p->motion.type == k; });
 		}
 		s_axisBtn = s_btns.size();

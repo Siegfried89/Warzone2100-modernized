@@ -3036,45 +3036,6 @@ void orderSelectedLocFacing(uint32_t player, uint32_t x, uint32_t y, bool add, i
 }
 
 
-static int highestQueuedModule(DroidOrder const &order, STRUCTURE const *structure, int prevHighestQueuedModule)
-{
-	int thisQueuedModule = -1;
-	switch (order.type)
-	{
-	default:
-		break;
-	case DORDER_BUILDMODULE:
-		if (order.psObj == structure)  // Order must be for this structure.
-		{
-			thisQueuedModule = order.index;  // Order says which module to build.
-		}
-		break;
-	case DORDER_BUILD:
-	case DORDER_HELPBUILD:
-		{
-			// Current order is weird, the DORDER_BUILDMODULE mutates into a DORDER_BUILD, and we use the order.pos instead of order.psObj.
-			// Also, might be DORDER_BUILD if selecting the module from the menu before clicking on the structure.
-			STRUCTURE *orderStructure = castStructure(worldTile(gameWorld.map, order.pos)->psObject);
-			if (orderStructure == structure && (order.psStats == orderStructure->pStructureType || order.psStats == getModuleStat(orderStructure)))  // Order must be for this structure.
-			{
-				thisQueuedModule = nextModuleToBuild(structure, prevHighestQueuedModule);
-			}
-			break;
-		}
-	}
-	return std::max(prevHighestQueuedModule, thisQueuedModule);
-}
-
-static int highestQueuedModule(DROID const *droid, STRUCTURE const *structure)
-{
-	int module = highestQueuedModule(droid->order, structure, -1);
-	for (unsigned n = droid->listPendingBegin; n < droid->asOrderList.size(); ++n)
-	{
-		module = highestQueuedModule(droid->asOrderList[n], structure, module);
-	}
-	return module;
-}
-
 /** This function returns an order according to the droid, object (target) and altOrder.*/
 DroidOrder chooseOrderObj(DROID *psDroid, BASE_OBJECT *psObj, bool altOrder)
 {
@@ -3261,11 +3222,9 @@ DroidOrder chooseOrderObj(DROID *psDroid, BASE_OBJECT *psObj, bool altOrder)
 		if ((psDroid->droidType == DROID_CONSTRUCT ||
 		    psDroid->droidType == DROID_CYBORG_CONSTRUCT) && !modCargoOnly(psDroid))   // MOD: Transport-Lkw helfen nicht mit
 		{
-			int moduleIndex = nextModuleToBuild(psStruct, ctrlShiftDown() ? highestQueuedModule(psDroid, psStruct) : -1);
-			if (moduleIndex > 0 && !moduleAvailableToPlayer(psStruct, psDroid->player))
-			{
-				moduleIndex = 0;
-			}
+			// MOD (Nutzer 11.12. 19:02 "Gebaeudeupgrades (module) ... nicht mehr per Construction Fahrzeuge"): Module baut das Bauwerk selbst
+			// per Klick (modupgrade/modupgradeui) - ein Baufahrzeug auf dem fertigen Bauwerk repariert nur noch bzw. hilft beim Bau
+			const int moduleIndex = 0;
 
 			//Re-written to allow demolish order to be added to the queuing system
 			bool ObjDepartedAlly = (bMultiPlayer && NetPlay.players[psObj->player].difficulty == AIDifficulty::HUMAN && !NetPlay.players[psObj->player].allocated);
@@ -3305,11 +3264,6 @@ DroidOrder chooseOrderObj(DROID *psDroid, BASE_OBJECT *psObj, bool altOrder)
 			else if (moduleIndex > 0)
 			{
 				order = DroidOrder(DORDER_BUILDMODULE, psObj, moduleIndex);
-			}
-			// MOD (Wunsch 18.11. 12:48 "genauso wie beim Kraftwerksmodul"): Ausbau (Betonbunker) per Klick auf das Grundbauwerk
-			else if (STRUCTURE_STATS *psUp = modupgrade::upgradeFor(psStruct, psDroid->player))
-			{
-				order = DroidOrder(DORDER_BUILD, psUp, psStruct->pos.xy(), psStruct->rot.direction);
 			}
 		}
 
