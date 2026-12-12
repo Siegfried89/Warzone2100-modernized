@@ -41,6 +41,12 @@ namespace modheadlights
 {
 namespace
 {
+// (12.12.) sichtbare Lichtkegel als Volumen im Nebel-Durchgang (scene_fog.frag): je Lampe Ursprung+Laenge und Richtung+Staerke
+struct FogBeam { glm::vec3 o; float len; glm::vec3 dir; float k; float d2; float tanHalf = 0.4f; };
+std::vector<FogBeam> s_fogBeams;
+}
+namespace
+{
 constexpr size_t DOUBLE_LIT = 40;    // so viele Fahrzeuge (die naechsten zur Kamera) werfen zwei Lichtkegel
 constexpr size_t SINGLE_LIT = 60;    // die naechsten danach einen gemeinsamen
 constexpr float TILT = 0.16f;        // Kegel leicht nach unten (ca. 9 Grad)
@@ -205,6 +211,7 @@ Vector3i toGame(const glm::vec3 &r)
 
 void draw3D(const glm::mat4 &viewMatrix)
 {
+	s_fogBeams.clear();
 	// (10.12., Wunsch 07.12. 17:47 "schoene Ambiencebeleuchtung (auch scheinwerfer benutzen)"): im Untergrund ist immer Nacht
 	const float kWorld = modlayer::current() == modlayer::UNDERGROUND ? 1.f : modweather::visualNight();
 	// (Nutzer 11.12. 21:32 "und scheinwerfer soll der graber natuerlich auch haben in dem moment wo er unter Tage ist"): am Tag leuchten
@@ -220,17 +227,15 @@ void draw3D(const glm::mat4 &viewMatrix)
 		if (!any) { return; }
 	}
 	const float k = onlyDiggers ? 1.f : kWorld;
-	static const iIMDBaseShape *s_shape = nullptr, *s_tail = nullptr, *s_beam = nullptr;
+	static const iIMDBaseShape *s_shape = nullptr, *s_tail = nullptr;
 	static unsigned s_gen = 0;
 	if (modelCacheStale(s_gen))
 	{
 		s_shape = modelGet(WzString::fromUtf8("modheadlamp.pie"));
 		s_tail = modelGet(WzString::fromUtf8("modtaillamp.pie"));
-		s_beam = modelGet(WzString::fromUtf8("modheadbeam_soft.pie"));   // (10.12.) weicher Kegel ohne Staubrauschen (headbeam_gen.py)
 	}
 	const iIMDShape *shape = s_shape != nullptr ? s_shape->displayModel() : nullptr;
 	const iIMDShape *tail = s_tail != nullptr ? s_tail->displayModel() : nullptr;
-	const iIMDShape *beam = s_beam != nullptr ? s_beam->displayModel() : nullptr;
 	const int beamAlpha = std::clamp(static_cast<int>(170.f * k), 0, 255);   // sichtbarer Lichtkegel in der Luft (WZ-Intro)
 	const int tailAlpha = std::clamp(static_cast<int>(210.f * k), 0, 255);
 	const glm::mat4 bill(glm::transpose(glm::mat3(viewMatrix)));
@@ -279,33 +284,18 @@ void draw3D(const glm::mat4 &viewMatrix)
 					modwet::drawLampReflection(shape, c.lamp[s], cam, c.scale, alpha, viewMatrix);   // MOD (01.12.): Spiegelbild im nassen Boden
 				}
 			}
-			// sichtbarer Lichtkegel vor jeder Lampe (wie im WZ-Intro): leicht nach unten, verblasst nach vorn, versinkt im Boden
-			if (beam != nullptr)
+			// sichtbarer Lichtkegel vor jeder Lampe: (Nutzer 10.12. 22:42 / 19:02 "wie bei KKND 3D Remake ... schoen volumetrisch, weich und AAA
+			// hochwertig ... komplett (kein Teil vom Lichtkegel fehlt Richtung Rumpf)"): (12.12.) als echtes Lichtvolumen im Nebel-Durchgang
+			// (scene_fog.frag) statt flacher Faecher - weich nach allen Seiten, von oben und von der Seite gleich, ohne Schnittkanten am Boden
 			{
-				const float len = std::clamp(halfW * 7.f + 60.f, 90.f, 400.f);
-				// (Nutzer 06.12. 16:26 "Scheinwerfer ist manchmal nicht komplett") der flache Faecher dreht sich um die Kegelachse zur Kamera:
-				// nie mehr von der Kante gesehen (vorher zwei feste, gekreuzte Faecher - je nach Blickwinkel war nur ein schmaler Streifen da)
-				const glm::vec3 axis = glm::normalize(glm::mat3(M) * glm::vec3(0.f, -std::sin(BEAM_TILT), -std::cos(BEAM_TILT)));
+				const float len = std::clamp(halfW * 9.f + 80.f, 120.f, 520.f);   // (12.12.) laenger, laeuft weich aus (KKND)
+				const glm::vec3 axis = glm::normalize(glm::mat3(M) * glm::vec3(0.f, -std::sin(BEAM_TILT + 0.08f), -std::cos(BEAM_TILT + 0.08f)));
 				for (int s = 0; s < 2; ++s)
 				{
 					const float sx = s == 0 ? L.x : -L.x;
 					const glm::vec3 origin = glm::vec3(M * glm::vec4(sx, L.y, L.z - 1.f, 1.f));
-					const glm::vec3 toCam = cam - (origin + axis * (0.5f * len));
-					glm::vec3 side = glm::cross(axis, toCam);
-					if (glm::dot(side, side) < 1e-6f) { side = glm::mat3(M) * glm::vec3(1.f, 0.f, 0.f); }
-					side = glm::normalize(side);
-					const glm::vec3 up = glm::cross(side, axis);   // Faecher-Normale (zur Kamera)
-					// (10.12.) von steil oben liegt der Faecher flach ueber dem Boden und verdoppelt nur die Lichtflaeche - dort schwaecher (wie im
-					// Dune-2000-3D-Remake: von oben vor allem das Licht am Boden), von schraeg/flach (KKND) der volle Kegel in der Luft
-					const float flatView = std::fabs(glm::normalize(up).y);
-					const int viewAlpha = static_cast<int>(static_cast<float>(beamAlpha) * (1.f - 0.6f * std::clamp((flatView - 0.55f) / 0.4f, 0.f, 1.f)));
-					const glm::mat4 bm = glm::translate(origin) * glm::mat4(glm::mat3(side, up * 0.05f, -axis)) * glm::scale(glm::vec3(len, len, len));
-					// (Nutzer 10.12. 22:42 "wie eine Mischung aus dem KKND 3D Remake und dem Dune 2000 3D Remake, wo sie softer sind ... weich an
-					// den Kanten"): ein schmaler Kern und ein breiter, schwacher Schein (Volumen), dazu ein dritter noch breiterer Hauch - die
-					// Kanten laufen dadurch weich aus statt an einer Faecherkante zu enden
-					pie_Draw3DShape(beam, 0, 0, WZCOL_WHITE, pie_ADDITIVE, viewAlpha * 6 / 10, bm, viewMatrix, 0.f, true);
-					const glm::mat4 bmHalo = glm::translate(origin) * glm::mat4(glm::mat3(side, up * 0.05f, -axis)) * glm::scale(glm::vec3(len * 1.8f, len, len * 0.9f));
-					pie_Draw3DShape(beam, 0, 0, WZCOL_WHITE, pie_ADDITIVE, viewAlpha * 3 / 10, bmHalo, viewMatrix, 0.f, true);
+					const glm::vec3 dc = origin - cam;
+					s_fogBeams.push_back(FogBeam{origin, len, axis, static_cast<float>(beamAlpha) / 255.f, glm::dot(dc, dc), 0.4f});
 				}
 			}
 			// zwei rote Ruecklichter hinten (wie am Lkw im Intro), kleiner, ohne Lichtwurf
@@ -350,11 +340,11 @@ void draw3D(const glm::mat4 &viewMatrix)
 					modwet::drawLampReflection(shape, lamp, cam, 0.9f, alpha, viewMatrix);   // MOD (01.12.): Spiegelbild im nassen Boden
 				}
 				constexpr float SL_TILT = 0.42f;   // ca. 24 Grad nach unten: der Kegel trifft etwa 5-6 Felder vor dem Turm den Boden
-				if (beam != nullptr)
 				{
-					const glm::mat4 bm = M * glm::translate(glm::vec3(0.f, 10.f, -7.f)) * glm::rotate(-SL_TILT, glm::vec3(1.f, 0.f, 0.f))
-					                     * glm::scale(glm::vec3(260.f, 260.f, 900.f));
-					pie_Draw3DShape(beam, 0, 0, WZCOL_WHITE, pie_ADDITIVE, std::min(255, beamAlpha + 40), bm, viewMatrix, 0.f, true);
+					// (12.12.) Lichtvolumen im Nebel-Durchgang wie bei den Fahrzeugen, schmaler und langer Kegel
+					const glm::vec3 sdir = glm::normalize(glm::mat3(M) * glm::vec3(0.f, -std::sin(SL_TILT), -std::cos(SL_TILT)));
+					const glm::vec3 dc = lamp - cam;
+					s_fogBeams.push_back(FogBeam{lamp, 900.f, sdir, std::min(1.f, static_cast<float>(beamAlpha + 40) / 255.f), glm::dot(dc, dc), 0.17f});
 				}
 				if (nLit < 24)
 				{
@@ -418,5 +408,20 @@ void draw3D(const glm::mat4 &viewMatrix)
 			spot((c.lamp[0] + c.lamp[1]) * 0.5f, 2.8f, range);
 		}
 	}
+}
+
+int fogBeams(glm::vec4 *a, glm::vec4 *b, int maxN)
+{
+	if (a == nullptr || b == nullptr || maxN <= 0) { return 0; }
+	std::sort(s_fogBeams.begin(), s_fogBeams.end(), [](const FogBeam &x, const FogBeam &y) { return x.d2 < y.d2; });
+	const int n = std::min(maxN, static_cast<int>(s_fogBeams.size()));
+	for (int i = 0; i < n; ++i)
+	{
+		const FogBeam &f = s_fogBeams[static_cast<size_t>(i)];
+		a[i] = glm::vec4(f.o, f.len);
+		// w: ganzer Teil = Kegelweite (tan des halben Winkels x 100), Bruchteil = Staerke
+		b[i] = glm::vec4(f.dir, std::floor(f.tanHalf * 100.f) + std::clamp(f.k, 0.f, 0.999f));
+	}
+	return n;
 }
 }

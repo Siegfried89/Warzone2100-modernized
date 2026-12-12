@@ -1105,6 +1105,9 @@ namespace gfx_api
 		glm::vec4 cloudParams;     // x = Zeit, y = Regen, z = Deckkraft, w = Unterkante
 		glm::vec4 cloudShape;      // x = Dicke
 		glm::vec4 cloudCtl;        // MOD (07.12. 14:47): x = Entstehungszeit, y = Bedeckungsschwelle
+		glm::vec4 beamA[48];       // MOD (12.12.): Scheinwerferkegel (modheadlights::fogBeams) - xyz = Lampe, w = Laenge
+		glm::vec4 beamB[48];       // xyz = Richtung, w = Weite (tan x 100, ganzzahlig) + Staerke (Bruchteil)
+		glm::vec4 beamCtl;         // x = Anzahl
 	};
 
 	using SceneFogPSO = typename gfx_api::pipeline_state_helper<rasterizer_state<REND_OPAQUE, DEPTH_CMP_ALWAYS_WRT_OFF, 255, polygon_offset::disabled, stencil_mode::stencil_disabled, cull_mode::none>, primitive_type::triangles, index_type::u16,

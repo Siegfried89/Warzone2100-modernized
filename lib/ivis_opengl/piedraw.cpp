@@ -1744,6 +1744,13 @@ bool pie_Draw3DShape(const iIMDShape *shape, int frame, int team, PIELIGHT colou
 				fxData = (pieFlag & pie_TRANSLUCENT) ? std::min(pieFlagData, s_modFxGlassAlpha) : s_modFxGlassAlpha;
 				fxFlag = pieFlag | pie_TRANSLUCENT | pie_FORCELIGHT;
 			}
+			// MOD (12.12.): Glas-Ebene des Modells (iV_IMD_MOD_GLASS) - leicht durchscheinend, beleuchtet, spiegelnd wie zuvor
+			if ((pCurrShape->flags & iV_IMD_MOD_GLASS) && !(pieFlag & (pie_ADDITIVE | pie_PREMULTIPLIED | pie_SHIELD | pie_HEIGHT_SCALED | pie_RAISE)))
+			{
+				constexpr int GLASS_ALPHA = 200;
+				fxData = (fxFlag & pie_TRANSLUCENT) ? std::min(fxData, GLASS_ALPHA) : GLASS_ALPHA;
+				fxFlag |= pie_TRANSLUCENT | pie_FORCELIGHT;
+			}
 			if (fxOk && s_modFxCrystal == 4)   // MOD (11.12.): Einheit im Bau - durchsichtiger Durchgang (der Shader verwirft das ungebaute
 			{                                  // Netz-Innere; kein Tiefen-Vorlauf, kein Schatten)
 				fxFlag = (pieFlag & ~(pie_SHADOW | pie_STATIC_SHADOW)) | pie_TRANSLUCENT | pie_FORCELIGHT;   // FORCELIGHT: Modell-Shader (sonst unbeleuchteter)

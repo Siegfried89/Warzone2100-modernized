@@ -34,6 +34,7 @@
 
 #include "modclouds.h"   // MOD (07.12. 14:47)
 #include "modspacemap.h"   // MOD (12.12.): Hochorbit-Himmel
+#include "modheadlights.h"   // MOD (12.12.): Scheinwerferkegel als Lichtvolumen
 #include "modwet.h"
 #include "lighting.h"
 #include "modlayer.h"
@@ -115,6 +116,8 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 		sun = glm::normalize(sun);
 		constants.cloudShape = glm::vec4(modclouds::thickness(), sun.x, sun.y, sun.z);   // x = Dicke, yzw = zur Sonne
 	}
+	// MOD (12.12.): sichtbare Scheinwerferkegel als Lichtvolumen (scene_fog.frag modBeamIntegral)
+	constants.beamCtl = glm::vec4(static_cast<float>(modheadlights::fogBeams(constants.beamA, constants.beamB, 48)), 0.f, 0.f, 0.f);
 	display3d_drawFullscreenTriangle<gfx_api::SceneFogPSO>(constants, scene, depth);
 }
 
