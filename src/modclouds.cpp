@@ -13,8 +13,8 @@ namespace modclouds
 namespace
 {
 int s_speed = 2, s_density = 1, s_height = 1, s_evolve = 1;   // Standard: Normal
-const float SPEED_MUL[SPEED_LEVELS] = { 0.f, 0.5f, 1.f, 2.f, 4.f };
-const float DENSITY_COVER[DENSITY_LEVELS] = { 0.67f, 0.60f, 0.53f, 0.44f };   // (Test 07.12.) Normal: Haufenwolken mit Luecken
+const float SPEED_MUL[SPEED_LEVELS] = { 0.f, 0.7f, 1.6f, 3.2f, 6.f };   // (12.12.) Normal etwas schneller: das Ziehen soll sichtbar sein
+const float DENSITY_COVER[DENSITY_LEVELS] = { 0.66f, 0.57f, 0.50f, 0.42f };   // (12.12.) etwas mehr Wolken (Morrowind-Bilder)   // (Test 07.12.) Normal: Haufenwolken mit Luecken
 const float HEIGHT_BASE[HEIGHT_LEVELS] = { 900.f, 1100.f, 1280.f };
 const float EVOLVE_MUL[EVOLVE_LEVELS] = { 0.4f, 1.f, 2.5f, 5.f };
 constexpr float THICKNESS = 550.f;

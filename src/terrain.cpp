@@ -3066,6 +3066,7 @@ void drawWaterHighImpl(const glm::mat4 &ModelViewProjection, const glm::mat4& vi
 		static_cast<int>(getCurrentLightingManager().getPointLightBuckets().bucketDimensionUsed),
 		gfx_api::context::get().linearLightingEnabled() ? 1 : 0, static_cast<float>(modwater::style()),   // MOD (07.12.): Wassersorte
 		terrainBedHeightParams(),   // MOD (07.12.): Bodenhoehe -> Wasserdicke je Bildpunkt
+		modclouds::terrainUniform(),   // MOD (12.12.): Wolkenschatten auf dem Wasser
 		getCurrentLightingManager().getPointLightBuckets().bucketOffsetAndSize
 	};
 	PSO::get().template set_uniforms_at<0>(uniforms, gfx_api::globals_block_active_size<gfx_api::constant_buffer_type<SHADER_WATER_HIGH>>());

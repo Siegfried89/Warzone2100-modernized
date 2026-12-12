@@ -102,10 +102,12 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 		// Kamera: nah ~600-900, ganz herausgezoomt ~1900 Hoehe - die Schicht liegt dazwischen (Hoehe einstellbar, modclouds) und blendet
 		// ein, sobald die Kamera ueber ihre Unterkante steigt
 		const float base = modclouds::baseHeight();
-		const float opacity = sky ? std::clamp((camH - (base + 200.f)) / 500.f, 0.f, 1.f) * 0.85f : 0.f;
+		const float opacity = sky ? std::clamp((camH - (base + 200.f)) / 500.f, 0.f, 1.f) * 0.95f : 0.f;   // (12.12.) dichter, wie die Morrowind-Bilder
 		constants.cloudParams = glm::vec4(modclouds::windTime(), wet.w, opacity, base);
 		constants.cloudCtl = glm::vec4(modclouds::evolveTime(), modclouds::coverThreshold(), 0.f, 0.f);
-		glm::vec3 sun = getTheSun();   // Richtung zur Sonne (wie fuer die Schatten)
+		// (12.12.) Richtung ZUR Sonne: getTheSun() zeigt die Lichtrichtung (von der Sonne nach unten, y < 0) - vorher falsch herum, damit kam
+		// das Licht der Wolken von unten (flache, gleichmaessig weisse Kuppen ohne Relief)
+		glm::vec3 sun = -getTheSun();
 		if (glm::length(sun) < 1e-3f) { sun = glm::vec3(0.f, 1.f, 0.f); }
 		sun = glm::normalize(sun);
 		constants.cloudShape = glm::vec4(modclouds::thickness(), sun.x, sun.y, sun.z);   // x = Dicke, yzw = zur Sonne

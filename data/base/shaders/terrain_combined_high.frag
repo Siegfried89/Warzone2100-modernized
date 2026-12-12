@@ -308,8 +308,12 @@ float modCloudShade(vec3 worldPos)
 	float tw = abs(modCloud.x) < 250000.0 ? modCloud.x : 0.0;   // abgesichert gegen unbrauchbare Werte (wie bei den Modellen)
 	float te = abs(modCloud.y) < 250000.0 ? modCloud.y : 0.0;
 	float dn = (modCloud.z > 0.2 && modCloud.z < 0.95) ? modCloud.z : 0.62;
-	float cloud = smoothstep(dn, dn + 0.16, modCloudCoverage(worldPos.xz, tw, te));
-	return (cloud >= 0.0 && cloud <= 1.0) ? 1.0 - 0.24 * cloud : 1.0;
+	// (12.12.) Schatten entlang der Sonne von der Wolkenschicht (~1300 hoch) auf den Boden geworfen - aus der Draufsicht liegt er neben
+	// der Wolke statt verdeckt darunter (Tiefe wie in Morrowind); kraeftiger
+	vec3 toSun = normalize(sunPos.xyz);
+	vec2 xz = worldPos.xz + toSun.xz / max(toSun.y, 0.2) * max(1300.0 - worldPos.y, 0.0);
+	float cloud = smoothstep(dn, dn + 0.16, modCloudCoverage(xz, tw, te));
+	return (cloud >= 0.0 && cloud <= 1.0) ? 1.0 - 0.42 * cloud : 1.0;
 }
 
 // MOD (Nutzer 06.12. 16:34 "Glanzkarten fuer den Boden auch ohne Regen ein kleines bisschen merkbar, aber nicht zu viel"):

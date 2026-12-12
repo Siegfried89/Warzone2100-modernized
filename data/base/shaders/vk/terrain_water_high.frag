@@ -34,6 +34,53 @@ layout(location = 0) out vec4 FragColor;
 #include "pointlights.glsl"
 #include "water_normals.glsl"
 
+// MOD (12.12.): Wolkenschatten auch auf dem Wasser - gleiche Formel und Projektion wie im Gelaende (terrain_combined_high.frag)
+float modCloudHash3(vec3 p)
+{
+	p = fract(p * 0.1031);
+	p += dot(p, p.zyx + 31.32);
+	return fract((p.x + p.y) * p.z);
+}
+float modCloudNoise3(vec3 p)
+{
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	float a = mix(modCloudHash3(i), modCloudHash3(i + vec3(1.0, 0.0, 0.0)), f.x);
+	float b = mix(modCloudHash3(i + vec3(0.0, 1.0, 0.0)), modCloudHash3(i + vec3(1.0, 1.0, 0.0)), f.x);
+	float c = mix(modCloudHash3(i + vec3(0.0, 0.0, 1.0)), modCloudHash3(i + vec3(1.0, 0.0, 1.0)), f.x);
+	float d = mix(modCloudHash3(i + vec3(0.0, 1.0, 1.0)), modCloudHash3(i + vec3(1.0, 1.0, 1.0)), f.x);
+	return mix(mix(a, b, f.y), mix(c, d, f.y), f.z);
+}
+// MOD (Nutzer 07.12. 14:47 "sie sind selbst entstanden ... komplett unterschiedliche Muster der Wolken. niemals gleich"): Bedeckung -
+// zieht mit dem Wind (tw = Windzeit) und entsteht/vergeht laufend (te = Entstehungszeit als dritte Rausch-Achse): nie zweimal dasselbe Muster.
+// Gleiche Formel in mod_clouds.glsl (Wolkenschicht), terrain_combined_high.frag und tcmask_instanced.frag (Wolkenschatten).
+float modCloudCoverage(vec2 xz, float tw, float te)
+{
+	vec2 q = xz / 2400.0 + tw * vec2(0.0065, 0.0035);
+	float e = te * 0.010;
+	// (Test 07.12.) Gebietsverzerrung und gedrehte Oktaven: keine Gitterkanten (Wertrauschen zeigte eckige Wolken)
+	vec2 w = vec2(modCloudNoise3(vec3(q * 0.7 + vec2(5.1, 1.7), e * 0.7)), modCloudNoise3(vec3(q * 0.7 + vec2(-3.3, 8.2), e * 0.7 + 4.0))) - 0.5;
+	q += w * 0.9;
+	const mat2 ROT = mat2(0.8, 0.6, -0.6, 0.8);
+	return modCloudNoise3(vec3(q, e)) * 0.55
+	     + modCloudNoise3(vec3(ROT * q * 2.13 + vec2(17.3, 9.1), e * 1.6 + 3.1)) * 0.3
+	     + modCloudNoise3(vec3(ROT * ROT * q * 4.37 + vec2(3.7, 41.2), e * 2.7 + 7.9)) * 0.15;
+}
+float modCloudShade(vec3 worldPos)
+{
+	if (!(modCloud.w >= 0.0)) { return 1.0; }   // keine Wolken (Untergrund, Orbit)
+	float tw = abs(modCloud.x) < 250000.0 ? modCloud.x : 0.0;   // abgesichert gegen unbrauchbare Werte (wie bei den Modellen)
+	float te = abs(modCloud.y) < 250000.0 ? modCloud.y : 0.0;
+	float dn = (modCloud.z > 0.2 && modCloud.z < 0.95) ? modCloud.z : 0.62;
+	// (12.12.) Schatten entlang der Sonne von der Wolkenschicht (~1300 hoch) auf den Boden geworfen - aus der Draufsicht liegt er neben
+	// der Wolke statt verdeckt darunter (Tiefe wie in Morrowind); kraeftiger
+	vec3 toSun = normalize(sunPos.xyz);
+	vec2 xz = worldPos.xz + toSun.xz / max(toSun.y, 0.2) * max(1300.0 - worldPos.y, 0.0);
+	float cloud = smoothstep(dn, dn + 0.16, modCloudCoverage(xz, tw, te));
+	return (cloud >= 0.0 && cloud <= 1.0) ? 1.0 - 0.42 * cloud : 1.0;
+}
+
 vec3 blendAddEffectLighting(vec3 a, vec3 b) {
 	return min(a + b, vec3(1.0));
 }
@@ -108,6 +155,7 @@ vec4 main_bumpMapping()
 
 	// Light
 	float diffuseFactor = lambertTerm(N, lightDir);
+	diffuseFactor *= modCloudShade(frag.posModelSpace);   // MOD (12.12.): Wolkenschatten
 	float visibility = getShadowVisibility(frag.posModelSpace, frag.posViewSpace, diffuseFactor, 0.0f);
 	diffuseFactor = min(diffuseFactor, visibility*diffuseFactor);
 	float specularFactor = blinnTerm(N, halfVec, 0.f, 128.f);
