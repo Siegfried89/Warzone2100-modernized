@@ -20,6 +20,8 @@
 #include <algorithm>
 #include <cstdlib>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace modbiome
 {
@@ -150,6 +152,50 @@ bool greenTree(const WzString &featureId, uint32_t variant, GreenTree &out)
 	out.sprite = sl.sprite->displayModel();
 	out.shadow = sl.shadow ? sl.shadow->displayModel() : nullptr;
 	return out.sprite != nullptr;
+}
+
+const iIMDShape *biomeTree(const WzString &featureId, uint32_t variant)
+{
+	if (!bMultiPlayer || currentMapTileset != MAP_TILESET::ARIZONA) { return nullptr; }
+	const Biome b = family(static_cast<Biome>(tileVariant()));
+	if (static_cast<int>(b) < static_cast<int>(Biome::Duenen)) { return nullptr; }
+	const std::string id = featureId.toStdString();
+	int kind = -1;
+	if (id.compare(0, 11, "arizonatree") == 0 || (id.size() == 5 && id.compare(0, 4, "Tree") == 0)) { kind = 0; }
+	else if (id.compare(0, 11, "arizonabush") == 0) { kind = 1; }
+	if (kind < 0) { return nullptr; }
+	// Baumarten je Biom (Baeume, Buesche)
+	struct Set { std::vector<const char *> trees, bushes; };
+	static const Set DUENEN = { { "cp_wuestenbaum1", "cp_schirmbaum1" }, { "cp_busch2" } };
+	static const Set ROT = { { "cp_rotbaum1" }, { "cp_rotbusch1" } };
+	static const Set STRAND = { { "cp_palme1", "cp_laubbaum1", "cp_schirmbaum1" }, { "cp_busch1" } };
+	static const Set WALD = { { "cp_konifere1", "cp_konifere2", "cp_konifere3", "cp_laubbaum1", "cp_laubbaum2" }, { "cp_busch1", "cp_konifere3" } };
+	static const Set GEBIRGE = { { "cp_konifere1", "cp_konifere2", "cp_konifere3" }, { "cp_busch1", "cp_konifere3" } };
+	static const Set EIS = { { "cp_schneetanne1", "cp_schneetanne2" }, { "cp_schneetanne2" } };
+	static const Set SCGRUEN = { { "cp_konifere1", "cp_konifere2", "cp_laubbaum1", "cp_laubbaum2", "cp_konifere3" }, { "cp_busch1" } };
+	const Set *set = nullptr;
+	switch (b)
+	{
+	case Biome::Duenen: set = &DUENEN; break;
+	case Biome::SupComRot: set = &ROT; break;
+	case Biome::Strand: set = &STRAND; break;
+	case Biome::Wald: set = &WALD; break;
+	case Biome::Gebirge: set = &GEBIRGE; break;
+	case Biome::Eis: set = &EIS; break;
+	case Biome::SupComGruen: set = &SCGRUEN; break;
+	default: return nullptr;
+	}
+	const std::vector<const char *> &list = kind == 0 ? set->trees : set->bushes;
+	const char *name = list[variant % static_cast<uint32_t>(list.size())];
+	struct Slot { const iIMDShape *shape = nullptr; unsigned gen = 0; };
+	static std::unordered_map<std::string, Slot> s_slots;
+	Slot &sl = s_slots[name];
+	if (modelCacheStale(sl.gen))
+	{
+		const iIMDBaseShape *m = modelGet(WzString::fromUtf8(std::string(name) + ".glb"));
+		sl.shape = m != nullptr ? m->displayModel() : nullptr;
+	}
+	return sl.shape;
 }
 
 void syncAfterLoad()

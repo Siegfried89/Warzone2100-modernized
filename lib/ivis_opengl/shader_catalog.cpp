@@ -55,7 +55,7 @@ constexpr std::array<shader_program_desc, SHADER_MAX> make_catalog_table()
 	t[SHADER_COMPONENT_INSTANCED] = make_program("Component program", "tcmask_instanced.vert", "tcmask_instanced.frag", nullptr, nullptr, SPEC_SHADOW_AND_LIGHTS);
 	t[SHADER_COMPONENT_DEPTH_INSTANCED] = make_program("Component program", "tcmask_depth_instanced.vert", "tcmask_depth_instanced.frag");
 	t[SHADER_COMPONENT_DEPTH_PREPASS_INSTANCED] = make_program("Component depth prepass program", "tcmask_depth_prepass_instanced.vert", "tcmask_depth_prepass_instanced.frag");
-	t[SHADER_COMPONENT_DEPTH_PREPASS_DEPTHONLY_INSTANCED] = make_program("Component depth-only prepass program", "tcmask_depth_prepass_depthonly_instanced.vert", "prepass_depth_only.frag");
+	t[SHADER_COMPONENT_DEPTH_PREPASS_DEPTHONLY_INSTANCED] = make_program("Component depth-only prepass program", "tcmask_depth_prepass_depthonly_instanced.vert", "tcmask_prepass_depth_only.frag");
 	t[SHADER_NOLIGHT] = make_program("Plain program", "nolight.vert", "nolight.frag");
 	t[SHADER_NOLIGHT_INSTANCED] = make_program("Plain program", "nolight_instanced.vert", "nolight_instanced.frag");
 	t[SHADER_TERRAIN_DEPTH] = make_program("terrain_depth program", "terrain_depth.vert", "terraindepth.frag");

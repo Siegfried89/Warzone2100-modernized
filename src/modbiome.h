@@ -80,6 +80,11 @@ struct GreenTree
 };
 bool greenTree(const WzString &featureId, uint32_t variant, GreenTree &out);
 
+/// (Wunsch 12.12. 16:28 "EInfache Baummodelle nicht vergesse. (eher wie im supreme commander Stil ...)"): in den Biomen aus dem
+/// Biom-Paket werden die Wuesten-Baeume und -Buesche zu Baeumen im SupCom-Stil (features/cp_*.glb: gekreuzte Karten mit Alpha-Textur,
+/// 17:56 "Versuch an Supcom heranzukommen im Stil"); fehlt das Modell (kein Baum-Paket), bleibt das Originalmodell (nullptr)
+const iIMDShape *biomeTree(const WzString &featureId, uint32_t variant);
+
 /// texLoad meldet, womit geladen wurde; nach dem Laden eines Spielstands wird bei Abweichung neu geladen
 void noteLoaded(int variant);
 void syncAfterLoad();

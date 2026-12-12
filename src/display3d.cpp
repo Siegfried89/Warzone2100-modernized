@@ -3282,6 +3282,22 @@ void	renderFeature(FEATURE *psFeature, const glm::mat4 &viewMatrix, const glm::m
 		return;
 	}
 
+	// MOD (Wunsch 12.12. 16:28): Biome aus dem Biom-Paket - 3D-Baeume im SupCom-Stil statt der Wuesten-Baeume; Drehung und Groesse
+	// nach der Lage (derselbe Baum steht nicht ueberall gleich)
+	if (psFeature->psStats->subType == FEAT_TREE)
+	{
+		const uint32_t var = static_cast<uint32_t>(map_coord(psFeature->pos.x) * 7919 + map_coord(psFeature->pos.y) * 104729 + (psFeature->pos.x & 127) * 31);
+		if (const iIMDShape *bt = modbiome::biomeTree(psFeature->psStats->id, var))
+		{
+			const float yaw = static_cast<float>((var * 2654435761u) >> 16 & 1023u) / 1024.f * 6.2831853f;
+			const float sc = 0.85f + static_cast<float>((var >> 7) % 31u) / 100.f;
+			const glm::mat4 tm = glm::translate(glm::vec3(dv)) * glm::rotate(yaw, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(sc));
+			pie_Draw3DShape(bt, 0, 0, brightness, pieFlags, 0, tm, viewMatrix);
+			setScreenDispWithPerspective(&psFeature->sDisplay, perspectiveViewMatrix * tm);
+			return;
+		}
+	}
+
 	iIMDBaseShape *imd = psFeature->sDisplay.imd;
 	modwreck::WreckInfo modFullWreck;
 	const bool modFull = imd && isWreck && modwreck::fullWreck(psFeature, modFullWreck);   // MOD (29.11.): ganzes Fahrzeug verkohlt

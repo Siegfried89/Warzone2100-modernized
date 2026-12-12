@@ -166,6 +166,7 @@ file(GLOB VK_SHADERS
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/terrain_depth_prepass.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/water_depth_prepass.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/prepass_depth_only.frag"
+	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/tcmask_prepass_depth_only.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/water_depth_prepass_bump.vert"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/water_depth_prepass_bump.frag"
 	"${CMAKE_CURRENT_SOURCE_DIR}/base/shaders/vk/ssao_generate.frag"

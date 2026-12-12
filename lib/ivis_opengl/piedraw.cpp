@@ -2089,13 +2089,13 @@ static void drawInstanced3dShapeDepthOnly(ShaderOnce& globalsOnce, const gfx_api
 	});
 
 //	gfx_api::Draw3DShapeDepthOnly_Instanced::get().set_uniforms_at(1, meshUniforms);
+	// MOD (12.12.): Texturkoordinaten + Farbtextur fuer den Alpha-Ausschnitt (Laub-Karten werfen nur dort Schatten, wo sie sichtbar sind)
 	gfx_api::context::get().bind_vertex_buffers(0, {
 		std::make_tuple(shape->buffers[VBO_VERTEX], 0),
 		std::make_tuple(shape->buffers[VBO_NORMAL], 0),
-//		std::make_tuple(shape->buffers[VBO_TEXCOORD], 0),
-//		std::make_tuple(pTangentBuffer, 0),
+		std::make_tuple(shape->buffers[VBO_TEXCOORD], 0),
 		std::make_tuple(instanceDataBuffer, instanceBufferOffset) });
-//	gfx_api::Draw3DShapeDepthOnly_Instanced::get().bind_textures(&pie_Texture(shape->texpage), tcmask, normalmap, specularmap);
+	gfx_api::Draw3DShapeDepthOnly_Instanced::get().bind_textures(&pie_Texture(shape->getTextures().texpage));
 
 	gfx_api::Draw3DShapeDepthOnly_Instanced::get().draw_elements_instanced(shape->polys.size() * 3, 0, instance_count);
 //	Draw3DInstancedPSO::get().unbind_vertex_buffers(shape->buffers[VBO_VERTEX], shape->buffers[VBO_NORMAL], shape->buffers[VBO_TEXCOORD]);
@@ -2126,10 +2126,13 @@ static void drawInstanced3dShapeDepthPrepassImpl(ShaderOnce& globalsOnce, const 
 		PrepassPSO::get().template set_uniforms_at<1>(meshUniforms);
 	}
 
+	// MOD (12.12.): Texturkoordinaten + Farbtextur fuer den Alpha-Ausschnitt (keine Tiefe in durchsichtigen Teilen von Laub-Karten)
 	gfx_api::context::get().bind_vertex_buffers(0, {
 		std::make_tuple(shape->buffers[VBO_VERTEX], 0),
 		std::make_tuple(shape->buffers[VBO_NORMAL], 0),
+		std::make_tuple(shape->buffers[VBO_TEXCOORD], 0),
 		std::make_tuple(instanceDataBuffer, instanceBufferOffset) });
+	PrepassPSO::get().bind_textures(&pie_Texture(shape->getTextures().texpage));
 
 	PrepassPSO::get().draw_elements_instanced(shape->polys.size() * 3, 0, instance_count);
 }
