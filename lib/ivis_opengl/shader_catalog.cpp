@@ -136,12 +136,6 @@ const shader_program_desc& shader_catalog(SHADER_MODE mode)
 	return CATALOG_TABLE[static_cast<size_t>(mode)];
 }
 
-std::string gl_shader_path(const char* basename)
-{
-	ASSERT_OR_RETURN({}, basename != nullptr && basename[0] != '\0', "Empty shader basename");
-	return std::string("shaders/") + basename;
-}
-
 std::string vk_spv_path(const char* basename)
 {
 	ASSERT_OR_RETURN({}, basename != nullptr && basename[0] != '\0', "Empty shader basename");

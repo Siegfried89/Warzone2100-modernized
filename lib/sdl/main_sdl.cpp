@@ -39,7 +39,6 @@
 #include "src/warzoneconfig.h"
 #include "src/game.h"
 #include "gfx_api_sdl.h"
-#include "gfx_api_gl_sdl.h"
 #include "sdl_backend_private.h"
 
 #if defined( _MSC_VER )
@@ -511,84 +510,14 @@ std::vector<unsigned int> wzAvailableDisplayScales()
 
 std::vector<video_backend> wzAvailableGfxBackends()
 {
-	std::vector<video_backend> availableBackends;
-#if defined(__EMSCRIPTEN__)
-// EMSCRIPTEN:
-	// - Only supports OpenGL ES (WebGL) backend
-	availableBackends.push_back(video_backend::opengles);
-#elif defined(WZ_OS_WIN)
-// WINDOWS:
-# if defined(_M_X64) || defined(_M_IX86)
-	// [X86, X64 Builds]
-	// - Order is: Vulkan, OpenGL, DirectX, OpenGL ES
-#   if defined(WZ_VULKAN_ENABLED) && defined(HAVE_SDL_VULKAN_H)
-	availableBackends.push_back(video_backend::vulkan);
-#   endif
-	availableBackends.push_back(video_backend::opengl);
-#   if defined(WZ_BACKEND_DIRECTX)
-	availableBackends.push_back(video_backend::directx);
-#   endif
-	availableBackends.push_back(video_backend::opengles);
-# else // !(defined(_M_X64) || defined(_M_IX86) // ARM, ARM64, etc
-	// [Other Builds: ARM64, etc]
-	// For newer architectures (example: ARM64):
-	// - The assumption is that OpenGL is least likely to have native / good drivers (probably using a compatibility layer, if anything)
-	// - But many ARM64 devices are shipping with native Vulkan drivers
-	// - Order is: Vulkan, DirectX, OpenGL, OpenGL ES
-#   if defined(WZ_VULKAN_ENABLED) && defined(HAVE_SDL_VULKAN_H)
-	availableBackends.push_back(video_backend::vulkan);
-#   endif
-#   if defined(WZ_BACKEND_DIRECTX)
-	availableBackends.push_back(video_backend::directx);
-#   endif
-	availableBackends.push_back(video_backend::opengl);
-	availableBackends.push_back(video_backend::opengles);
-# endif // (defined(_M_X64) || defined(_M_IX86)
-#elif defined(WZ_OS_MAC)
-// MACOS:
-	if (cocoaIsRunningOnMacOSAtLeastVersion(13, 0)) // macOS 13.0+, which has Metal 3+
-	{
-		// - Order is: Vulkan, OpenGL
-#   	if defined(WZ_VULKAN_ENABLED) && defined(HAVE_SDL_VULKAN_H)
-		availableBackends.push_back(video_backend::vulkan);
-#   	endif
-		availableBackends.push_back(video_backend::opengl);
-	}
-	else
-	{
-		// - For older macOS, default to: OpenGL, Vulkan
-		availableBackends.push_back(video_backend::opengl);
-#   	if defined(WZ_VULKAN_ENABLED) && defined(HAVE_SDL_VULKAN_H)
-		availableBackends.push_back(video_backend::vulkan);
-#   	endif
-	}
-#elif defined(WZ_OS_UNIX)
-// LINUX / UNIX:
-	// We'd *like* to default to Vulkan first here,
-	// But an SDL2 bug (fixed in SDL3) may cause attempts to show a message box (which can happen when Vulkan fails) on X11 to crash.
-	// So for now, the order is still: OpenGL, OpenGL ES, Vulkan
-	// FUTURE TODO: Once ported to SDL3, switch this to: Vulkan, OpenGL, OpenGL ES (?)
-	availableBackends.push_back(video_backend::opengl);
-	availableBackends.push_back(video_backend::opengles);
-#   if defined(WZ_VULKAN_ENABLED) && defined(HAVE_SDL_VULKAN_H)
-	availableBackends.push_back(video_backend::vulkan);
-#   endif
-#else
-// Anything else:
-	// Default to offering Vulkan, OpenGL, OpenGL ES
-#   if defined(WZ_VULKAN_ENABLED) && defined(HAVE_SDL_VULKAN_H)
-	availableBackends.push_back(video_backend::vulkan);
-#   endif
-	availableBackends.push_back(video_backend::opengl);
-	availableBackends.push_back(video_backend::opengles);
-#endif
-	return availableBackends;
+	// MOD (Nutzer 12.12. 13:07 "komplett umswitchen auf vulkan und opengl komplett rausmachen"): Vulkan ist das einzige Bild-Backend
+	return { video_backend::vulkan };
 }
 
 video_backend wzGetDefaultGfxBackendForCurrentSystem()
 {
 	auto availableBackends = wzAvailableGfxBackends();
-	ASSERT_OR_RETURN(video_backend::opengl, !availableBackends.empty(), "Available backends list is empty?");
+	ASSERT_OR_RETURN(video_backend::vulkan, !availableBackends.empty(), "Available backends list is empty?");
 	return availableBackends.front();
 }
 
@@ -598,10 +527,6 @@ static video_backend wzGetNextFallbackGfxBackendForCurrentSystem(const video_bac
 
 	// get sorted list of backends
 	auto sortedBackends = wzAvailableGfxBackends();
-#if defined(WZ_OS_WIN)
-	// Never offer OpenGL ES as a fallback option on Windows
-	sortedBackends.erase(std::remove(sortedBackends.begin(), sortedBackends.end(), video_backend::opengles), sortedBackends.end());
-#endif
 
 	if (sortedBackends.empty())
 	{
@@ -2996,13 +2921,6 @@ static void WZ_SDL_setBackendProperty(SDL_PropertiesID props, const video_backen
 {
 	switch (backend)
 	{
-#if defined(WZ_BACKEND_DIRECTX)
-		case video_backend::directx: // because DirectX is supported via OpenGLES (LibANGLE)
-#endif
-		case video_backend::opengl:
-		case video_backend::opengles:
-			SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_OPENGL_BOOLEAN, true);
-			return;
 		case video_backend::vulkan:
 			SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
 			return;
@@ -3141,52 +3059,6 @@ bool wzSDLOneTimeInitSubsystem(uint32_t subsystem_flag)
 	return true;
 }
 
-bool wzSDLPreWindowCreate_InitOpenGLAttributes(int antialiasing, bool useOpenGLES, bool useOpenGLESLibrary)
-{
-	// Set OpenGL attributes before creating the SDL Window
-
-	// Set minimum number of bits for the RGB channels of the color buffer
-	SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 5);
-	SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 5);
-	SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 5);
-#if defined(WZ_OS_WIN)
-	if (useOpenGLES)
-	{
-		// Always force minimum 8-bit color channels when using OpenGL ES on Windows
-		SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
-		SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
-		SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
-	}
-#endif
-
-	// Do *not* request sRGB framebuffer
-	if (!SDL_GL_SetAttribute(SDL_GL_FRAMEBUFFER_SRGB_CAPABLE, 0))
-	{
-		debug(LOG_ERROR, "Failed to set SDL_GL_FRAMEBUFFER_SRGB_CAPABLE: %s", SDL_GetError());
-	}
-
-	// Set the double buffer OpenGL attribute.
-	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-
-	// Request a 24-bit depth buffer.
-	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-
-	// Enable stencil buffer, needed for shadows to work.
-	SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-
-	// Do *not* enable multisampling on the default framebuffer (i.e. setting SDL_GL_MULTISAMPLEBUFFERS)
-	// This is handled separately for the scene render buffer / frame buffer
-
-	if (!sdl_OpenGL_Impl::configureOpenGLContextRequest(sdl_OpenGL_Impl::getInitialContextRequest(useOpenGLES), useOpenGLESLibrary))
-	{
-		// Failed to configure OpenGL context request
-		debug(LOG_INFO, "Failed to configure initial OpenGL context request");
-		return false;
-	}
-
-	return true;
-}
-
 void wzSDLPreWindowCreate_InitVulkanLibrary()
 {
 #if defined(WZ_OS_MAC)
@@ -3229,18 +3101,6 @@ public:
 // May throw a WzInitializeBackendError
 optional<SDL_gfx_api_Impl_Factory::Configuration> wzMainScreenSetup_CreateVideoWindow(const video_backend& backend, int antialiasing, WINDOW_MODE fullscreen, bool highDPI)
 {
-	const bool useOpenGLES = (backend == video_backend::opengles)
-#if defined(WZ_BACKEND_DIRECTX)
-		|| (backend == video_backend::directx)
-#endif
-	;
-	const bool useOpenGLESLibrary = false
-#if defined(WZ_BACKEND_DIRECTX)
-		|| (backend == video_backend::directx)
-#endif
-	;
-	const bool usesSDLBackend_OpenGL = useOpenGLES || (backend == video_backend::opengl);
-
 	// Initialize video subsystem (if not yet initialized)
 	if (!wzSDLOneTimeInitSubsystem(SDL_INIT_VIDEO))
 	{
@@ -3258,14 +3118,7 @@ optional<SDL_gfx_api_Impl_Factory::Configuration> wzMainScreenSetup_CreateVideoW
 		war_setWindowMode(fullscreen); // persist the change
 	}
 
-	if (usesSDLBackend_OpenGL)
-	{
-		if (!wzSDLPreWindowCreate_InitOpenGLAttributes(antialiasing, useOpenGLES, useOpenGLESLibrary))
-		{
-			throw WzCreateWindowError("Failed to preinitialize the window OpenGL attributes");
-		}
-	}
-	else if (backend == video_backend::vulkan)
+	if (backend == video_backend::vulkan)
 	{
 		wzSDLPreWindowCreate_InitVulkanLibrary();
 	}
@@ -3597,8 +3450,6 @@ optional<SDL_gfx_api_Impl_Factory::Configuration> wzMainScreenSetup_CreateVideoW
 	SDL_SetWindowTitle(WZwindow, "Collapse Protocol");   // MOD (05.12.): Fenstertitel/Taskleiste
 
 	SDL_gfx_api_Impl_Factory::Configuration sdl_impl_config;
-	sdl_impl_config.useOpenGLES = useOpenGLES;
-	sdl_impl_config.useOpenGLESLibrary = useOpenGLESLibrary;
 	if (backend == video_backend::vulkan)
 	{
 		sdl_impl_config.allowImplicitLayers = war_getAllowVulkanImplicitLayers();
@@ -3640,70 +3491,6 @@ bool wzMainScreenSetup_VerifyWindow()
 	return true;
 }
 
-#if defined(WZ_OS_WIN)
-class ScopedWindowsProcessAffinityMaskChanger
-{
-public:
-	ScopedWindowsProcessAffinityMaskChanger(optional<video_backend> backend);
-	~ScopedWindowsProcessAffinityMaskChanger();
-	void restore();
-private:
-	DWORD_PTR originalProcessAffinityMask = 0;
-	DWORD_PTR systemAffinityMask = 0;
-	bool restoreAffinityMask = false;
-};
-
-ScopedWindowsProcessAffinityMaskChanger::ScopedWindowsProcessAffinityMaskChanger(optional<video_backend> backend)
-{
-	// Windows: Workaround for Nvidia "threaded optimization"
-	// Set the process affinity mask to 1 before creating the window and initializing OpenGL
-	// This may disable Nvidia's "threaded optimization" feature, which can cause issues with WZ in OpenGL mode
-	// NOTE: Must restore the affinity mask afterwards! (See restore() and the destructor)
-
-	if (backend.has_value() && (backend.value() == video_backend::opengl)) // only do this for OpenGL mode, for now
-	{
-		if (::GetProcessAffinityMask(::GetCurrentProcess(), &originalProcessAffinityMask, &systemAffinityMask) != 0)
-		{
-			if (::SetProcessAffinityMask(::GetCurrentProcess(), 1) != 0)
-			{
-				restoreAffinityMask = true;
-			}
-			else
-			{
-				debug(LOG_INFO, "Failed to set process affinity mask");
-			}
-		}
-		else
-		{
-			// Failed to get the current process affinity mask
-			debug(LOG_INFO, "Failed to get current process affinity mask");
-		}
-	}
-}
-
-void ScopedWindowsProcessAffinityMaskChanger::restore()
-{
-	if (restoreAffinityMask)
-	{
-		// restore process affinity mask
-		if (::SetProcessAffinityMask(::GetCurrentProcess(), originalProcessAffinityMask) != 0)
-		{
-			debug(LOG_WZ, "Restored process affinity mask");
-		}
-		else
-		{
-			debug(LOG_ERROR, "Failed to restore process affinity mask");
-		}
-		restoreAffinityMask = false;
-	}
-}
-
-ScopedWindowsProcessAffinityMaskChanger::~ScopedWindowsProcessAffinityMaskChanger()
-{
-	restore();
-}
-#endif // WZ_OS_WIN
-
 // Note: May throw a WzInitializeBackendError
 static bool wzAttemptInitializeBackend(optional<video_backend> backend, int32_t antialiasing, WINDOW_MODE fullscreen, gfx_api::context::swap_interval_mode swapMode, optional<float> lodDistanceBias, uint32_t depthMapResolution)
 {
@@ -3718,10 +3505,6 @@ static bool wzAttemptInitializeBackend(optional<video_backend> backend, int32_t 
 		debug(LOG_INFO, "Attempting to initialize backend: (headless)");
 	}
 
-#if defined(WZ_OS_WIN)
-	// Windows: Workaround for Nvidia "threaded optimization"
-	ScopedWindowsProcessAffinityMaskChanger win_scoped_process_affinity_changer(backend);
-#endif
 
 
 #if defined(__EMSCRIPTEN__)
@@ -3745,14 +3528,7 @@ static bool wzAttemptInitializeBackend(optional<video_backend> backend, int32_t 
 	gfx_api::backend_type gfxapi_backend = gfx_api::backend_type::null_backend;
 	if (backend.has_value())
 	{
-		if (backend.value() == video_backend::vulkan)
-		{
-			gfxapi_backend = gfx_api::backend_type::vulkan_backend;
-		}
-		else
-		{
-			gfxapi_backend = gfx_api::backend_type::opengl_backend;
-		}
+		gfxapi_backend = gfx_api::backend_type::vulkan_backend;
 	}
 
 	if (!gfx_api::context::initialize(SDL_gfx_api_Impl_Factory(WZwindow, sdl_impl_config), antialiasing, swapMode, lodDistanceBias, depthMapResolution, gfxapi_backend))
@@ -3796,9 +3572,6 @@ static bool wzAttemptInitializeBackend(optional<video_backend> backend, int32_t 
 #endif
 	}
 
-#if defined(WZ_OS_WIN)
-	win_scoped_process_affinity_changer.restore();
-#endif
 
 	if (backend.has_value())
 	{

@@ -37,7 +37,6 @@
 
 #include "lib/framework/frame.h"
 #include "lib/framework/loading_task.h"
-#include "lib/framework/opengl.h"
 #include "lib/framework/physfs_ext.h"
 #include "lib/framework/resource_loading_controller.h"
 #include "resource_loading_dispatch.h"
@@ -298,8 +297,8 @@ static std::vector<gfx_api::TerrainDecalVertex> terrainDecalVertexUpdateBuffer;
 #define BUFFER_OFFSET(i) (reinterpret_cast<char *>(i))
 
 /// Helper variables for the draw-elements batching functions
-static GLuint batchedIndexOffset;
-static GLsizei batchedIndexCount;
+static uint32_t batchedIndexOffset;
+static int32_t batchedIndexCount;
 /// Are we accumulating a draw-elements batch?
 static bool drawElementsBatchActive = false;
 
@@ -317,7 +316,7 @@ static void flushDrawElementsBatch()
 {
 	if (drawElementsBatchActive && batchedIndexCount > 0)
 	{
-		PSO::get().draw_elements(batchedIndexCount, sizeof(GLuint)*batchedIndexOffset);
+		PSO::get().draw_elements(batchedIndexCount, sizeof(uint32_t)*batchedIndexOffset);
 	}
 	drawElementsBatchActive = false;
 }
@@ -327,7 +326,7 @@ static void flushDrawElementsBatch()
  * This improves performance by reducing the number of draw calls.
  */
 template<typename PSO>
-static void batchDrawElements(GLsizei count, GLuint offset)
+static void batchDrawElements(int32_t count, uint32_t offset)
 {
 	if (drawElementsBatchActive && batchedIndexOffset + batchedIndexCount == offset)
 	{
@@ -514,11 +513,11 @@ static Vector3f getGridNormal(const WorldMapState& mapState, int x, int y, bool 
 /// sub-quad's (0,0) corner. gridStride is the index distance of one step in the
 /// grid's x direction (+1 in y is always adjacent).
 /// NOTE: must stay in sync with the tangent triangulation in setTileDecalVertex_Subdivided
-static inline void emitSubQuadIndices(GLuint *indices, int &indexSize, GLuint qA, GLuint gridStride)
+static inline void emitSubQuadIndices(uint32_t *indices, int &indexSize, uint32_t qA, uint32_t gridStride)
 {
-	const GLuint qB = qA + gridStride;     // (+1, 0)
-	const GLuint qC = qA + 1;              // (0, +1)
-	const GLuint qD = qA + gridStride + 1; // (+1, +1)
+	const uint32_t qB = qA + gridStride;     // (+1, 0)
+	const uint32_t qC = qA + 1;              // (0, +1)
+	const uint32_t qD = qA + gridStride + 1; // (+1, +1)
 	indices[indexSize + 0] = qA;
 	indices[indexSize + 1] = qB;
 	indices[indexSize + 2] = qD;
@@ -1626,8 +1625,8 @@ bool initTerrain(WorldMapState& mapState)
 	WaterVertex *water = nullptr;
 	int geometrySize, geometryIndexSize;
 	int waterSize, waterIndexSize;
-	GLuint *geometryIndex = nullptr;
-	GLuint *waterIndex = nullptr;
+	uint32_t *geometryIndex = nullptr;
+	uint32_t *waterIndex = nullptr;
 
 	// apply the effective mesh subdivision factor (setting + Classic policy)
 	terrainSubdivision = effectiveTerrainMeshSubdivision();
@@ -1689,12 +1688,12 @@ bool initTerrain(WorldMapState& mapState)
 		: xSectors * ySectors * (sectorSize * N + 1) * (sectorSize * N + 1);
 	const int indexAllocPerSector = sectorSize * sectorSize * ((N == 1) ? 12 : 6 * N * N);
 	geometry = new TerrainVertex[vertSize];
-	geometryIndex = (GLuint *)malloc(sizeof(GLuint) * xSectors * ySectors * indexAllocPerSector);
+	geometryIndex = (uint32_t *)malloc(sizeof(uint32_t) * xSectors * ySectors * indexAllocPerSector);
 	geometrySize = 0;
 	geometryIndexSize = 0;
 
 	water = (WaterVertex *)malloc(sizeof(WaterVertex) * vertSize);
-	waterIndex = (GLuint *)malloc(sizeof(GLuint) * xSectors * ySectors * indexAllocPerSector);
+	waterIndex = (uint32_t *)malloc(sizeof(uint32_t) * xSectors * ySectors * indexAllocPerSector);
 	waterSize = 0;
 	waterIndexSize = 0;
 	// (30.11.) Tempo: every sector emits the same number of ground and water vertices, so the sectors (smooth surface
@@ -1730,7 +1729,7 @@ bool initTerrain(WorldMapState& mapState)
 			{
 				// subdivided: 2 triangles per sub-quad on the sector's (sectorSize*N+1)^2 grid
 				const int gridStride = sectorSize * N + 1;
-				const GLuint sectorBase = (x * ySectors + y) * gridStride * gridStride;
+				const uint32_t sectorBase = (x * ySectors + y) * gridStride * gridStride;
 				for (i = 0; i < sectorSize; i++)
 				{
 					for (j = 0; j < sectorSize; j++)
@@ -1745,7 +1744,7 @@ bool initTerrain(WorldMapState& mapState)
 						{
 							for (int b = 0; b < N; b++)
 							{
-								const GLuint qA = sectorBase + (i * N + a) * gridStride + (j * N + b);
+								const uint32_t qA = sectorBase + (i * N + a) * gridStride + (j * N + b);
 								if (!tileIsVoid) { emitSubQuadIndices(geometryIndex, geometryIndexSize, qA, gridStride); }
 								if (tileIsWater)
 								{
@@ -1840,7 +1839,7 @@ bool initTerrain(WorldMapState& mapState)
 		geometryVBO = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::dynamic_draw, "terrain::geometryVBO");
 		geometryVBO->upload(sizeof(TerrainVertex)*geometrySize, geometry);
 		geometryIndexVBO = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::index_buffer, gfx_api::context::buffer_storage_hint::static_draw, "terrain::geometryIndexVBO");
-		geometryIndexVBO->upload(sizeof(GLuint)*geometryIndexSize, geometryIndex);
+		geometryIndexVBO->upload(sizeof(uint32_t)*geometryIndexSize, geometryIndex);
 	}
 	delete[] geometry;
 	free(geometryIndex);
@@ -1856,7 +1855,7 @@ bool initTerrain(WorldMapState& mapState)
 	if (waterIndexSize > 0)
 	{
 		waterIndexVBO = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::index_buffer, gfx_api::context::buffer_storage_hint::static_draw, "terrain::waterIndexVBO");
-		waterIndexVBO->upload(sizeof(GLuint)*waterIndexSize, waterIndex);
+		waterIndexVBO->upload(sizeof(uint32_t)*waterIndexSize, waterIndex);
 	}
 	else
 	{
@@ -1870,8 +1869,8 @@ bool initTerrain(WorldMapState& mapState)
 	const int decalVertsPerTile = (decalN == 1) ? 5 : (decalN + 1) * (decalN + 1);
 	const int decalIndicesPerTile = (decalN == 1) ? 12 : 6 * decalN * decalN;
 	gfx_api::TerrainDecalVertex *terrainDecalData = (gfx_api::TerrainDecalVertex *)malloc(sizeof(gfx_api::TerrainDecalVertex) * mapState.width * mapState.height * decalVertsPerTile);
-	GLuint *terrainDecalIndex = (GLuint *)malloc(sizeof(GLuint) * mapState.width * mapState.height * decalIndicesPerTile);
-	GLuint *patchIndex = buildPatches ? (GLuint *)malloc(sizeof(GLuint) * mapState.width * mapState.height * 4) : nullptr;
+	uint32_t *terrainDecalIndex = (uint32_t *)malloc(sizeof(uint32_t) * mapState.width * mapState.height * decalIndicesPerTile);
+	uint32_t *patchIndex = buildPatches ? (uint32_t *)malloc(sizeof(uint32_t) * mapState.width * mapState.height * 4) : nullptr;
 	int terrainDecalSize = 0;
 	int terrainDecalIndexSize = 0;
 	int patchIndexSize = 0;
@@ -1965,7 +1964,7 @@ bool initTerrain(WorldMapState& mapState)
 		terrainDecalVBO = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::vertex_buffer, gfx_api::context::buffer_storage_hint::dynamic_draw, "terrain::terrainDecalVBO");
 		terrainDecalVBO->upload(sizeof(gfx_api::TerrainDecalVertex)*terrainDecalSize, terrainDecalData);
 		terrainDecalIndexVBO = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::index_buffer, gfx_api::context::buffer_storage_hint::static_draw, "terrain::terrainDecalIndexVBO");
-		terrainDecalIndexVBO->upload(sizeof(GLuint)*terrainDecalIndexSize, terrainDecalIndex);
+		terrainDecalIndexVBO->upload(sizeof(uint32_t)*terrainDecalIndexSize, terrainDecalIndex);
 	}
 	else
 	{
@@ -1985,7 +1984,7 @@ bool initTerrain(WorldMapState& mapState)
 	if (buildPatches && patchIndexSize > 0)
 	{
 		terrainPatchIndexVBO = gfx_api::context::get().create_buffer_object(gfx_api::buffer::usage::index_buffer, gfx_api::context::buffer_storage_hint::static_draw, "terrain::terrainPatchIndexVBO");
-		terrainPatchIndexVBO->upload(sizeof(GLuint) * patchIndexSize, patchIndex);
+		terrainPatchIndexVBO->upload(sizeof(uint32_t) * patchIndexSize, patchIndex);
 	}
 	free(patchIndex);
 
@@ -3343,27 +3342,9 @@ static TerrainShaderQuality determineDefaultTerrainQuality()
 		return TerrainShaderQuality::MEDIUM;
 	}
 
-	// For specific older integrated cards on OpenGL, default to medium ("normal")
-	auto backendInfo = gfx_api::context::get().getBackendGameInfo();
-	auto it = backendInfo.find("openGL_renderer");
-	if (it != backendInfo.end())
-	{
-		// If opengl_renderer starts with "Intel(R) HD Graphics"
-		if (it->second.rfind("Intel(R) HD Graphics", 0) == 0)
-		{
-			// default to medium ("normal")
-			return TerrainShaderQuality::MEDIUM;
-		}
-		// If opengl_renderer starts with "Intel(R) Graphics Media Accelerator"
-		if (it->second.rfind("Intel(R) Graphics Media Accelerator", 0) == 0)
-		{
-			// default to medium ("normal")
-			return TerrainShaderQuality::MEDIUM;
-		}
-	}
-
 	// If it's the null backend (headless mode)
-	it = backendInfo.find("null_gfx_backend");
+	auto backendInfo = gfx_api::context::get().getBackendGameInfo();
+	auto it = backendInfo.find("null_gfx_backend");
 	if (it != backendInfo.end())
 	{
 		// default to medium ("normal")
@@ -3411,22 +3392,6 @@ static int32_t determineDefaultTerrainMappingTextureSize()
 		return 512;
 	}
 
-	// For specific older integrated cards on OpenGL, default to 512
-	auto backendInfo = gfx_api::context::get().getBackendGameInfo();
-	auto it = backendInfo.find("openGL_renderer");
-	if (it != backendInfo.end())
-	{
-		// If opengl_renderer starts with "Intel(R) HD Graphics"
-		if (it->second.rfind("Intel(R) HD Graphics", 0) == 0)
-		{
-			return 512;
-		}
-		// If opengl_renderer starts with "Intel(R) Graphics Media Accelerator"
-		if (it->second.rfind("Intel(R) Graphics Media Accelerator", 0) == 0)
-		{
-			return 512;
-		}
-	}
 
 	// Get the estimated *dedicated* VRAM
 	auto estimatedVRAMinMiB = gfx_api::context::get().get_estimated_vram_mb(true);

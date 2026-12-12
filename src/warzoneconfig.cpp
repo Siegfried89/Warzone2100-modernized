@@ -86,7 +86,7 @@ struct WARZONE_GLOBALS
 	int radarZoom = DEFAULT_RADARZOOM;
 	int cameraSpeed = CAMERASPEED_DEFAULT;
 	bool radarJump = false;
-	video_backend gfxBackend = video_backend::opengl; // the actual default value is determined in loadConfig()
+	video_backend gfxBackend = video_backend::vulkan; // MOD (12.12.): einziges Bild-Backend
 	WzString videoDecoderBackend = "auto";
 	JS_BACKEND jsBackend = (JS_BACKEND)0;
 	bool autoAdjustDisplayScale = true;

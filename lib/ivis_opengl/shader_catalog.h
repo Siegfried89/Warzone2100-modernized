@@ -26,11 +26,11 @@
  * Adding a SHADER_MODE:
  * 1. Append the enumerator in pietypes.h (before SHADER_MAX).
  * 2. Add a catalog row in shader_catalog.cpp.
- * 3. Add GL sources under data/base/shaders/ and VK sources under data/base/shaders/vk/.
+ * 3. Add the Vulkan sources under data/base/shaders/vk/ (Vulkan is the only backend - there are no OpenGL shaders).
  * 4. List the new VK stage files in data/CMakeLists.txt VK_SHADERS (glob check will FATAL otherwise).
  * 5. Add UBO struct + pipeline_state_helper alias (gfx_pipelines.h).
  * 6. Draw with the PSO.
- * Do not add rows to gfx_api_gl.cpp / gfx_api_vk.cpp.
+ * Do not add rows to gfx_api_vk.cpp.
  *
  * Ownership:
  * - Recipe (pipeline_state_helper): raster state, vertex layout, UBO types, textures, SHADER_MODE.
@@ -117,8 +117,6 @@ struct shader_program_desc
 
 const shader_program_desc& shader_catalog(SHADER_MODE mode);
 
-// "shaders/" + basename
-std::string gl_shader_path(const char* basename);
 // "shaders/vk/" + basename + ".spv"
 std::string vk_spv_path(const char* basename);
 

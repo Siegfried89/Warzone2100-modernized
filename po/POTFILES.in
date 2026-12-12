@@ -285,7 +285,6 @@ lib/gamelib/gtime.cpp
 lib/ivis_opengl/bitimage.cpp
 lib/ivis_opengl/culling.cpp
 lib/ivis_opengl/gfx_api.cpp
-lib/ivis_opengl/gfx_api_gl.cpp
 lib/ivis_opengl/gfx_api_image_basis_priv.cpp
 lib/ivis_opengl/gfx_api_image_compress_priv.cpp
 lib/ivis_opengl/gfx_api_null.cpp
@@ -320,7 +319,6 @@ lib/netplay/sync_debug.cpp
 lib/netplay/wzfile.cpp
 lib/sdl/cursor_sdl_helpers.cpp
 lib/sdl/cursors_sdl.cpp
-lib/sdl/gfx_api_gl_sdl.cpp
 lib/sdl/gfx_api_null_sdl.cpp
 lib/sdl/gfx_api_sdl.cpp
 lib/sdl/gfx_api_vk_sdl.cpp

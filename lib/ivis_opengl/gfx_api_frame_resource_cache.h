@@ -238,7 +238,7 @@ using FramebufferResourceCache = PooledResourceCache<FramebufferResourceKey, uin
 /// <summary>
 /// Key for pooled OpenGL FBO instances (attachment object ids + layers + size).
 ///
-/// Built from a resolved `RenderPassDesc` in `gl_context::beginPass` when not targeting
+/// Built from a resolved `RenderPassDesc` in `beginPass` when not targeting
 /// the default framebuffer.
 /// </summary>
 struct DynamicFBOKey

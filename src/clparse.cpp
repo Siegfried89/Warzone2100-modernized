@@ -514,16 +514,7 @@ static const struct poptOption *getOptionsTable()
 		{ "nosound", POPT_ARG_NONE, CLI_NOSOUND,    N_("Disable sound"),                     nullptr },
 		{ "texturecompression", POPT_ARG_NONE, CLI_TEXTURECOMPRESSION, N_("Enable texture compression"), nullptr },
 		{ "notexturecompression", POPT_ARG_NONE, CLI_NOTEXTURECOMPRESSION, N_("Disable texture compression"), nullptr },
-		{ "gfxbackend", POPT_ARG_STRING, CLI_GFXBACKEND, N_("Set gfx backend"),
-			"(opengl, opengles"
-#if defined(WZ_VULKAN_ENABLED)
-			", vulkan"
-#endif
-#if defined(WZ_BACKEND_DIRECTX)
-			", directx"
-#endif
-			")"
-		},
+		{ "gfxbackend", POPT_ARG_STRING, CLI_GFXBACKEND, N_("Set gfx backend"), "(vulkan)" },
 		{ "videodecoder", POPT_ARG_STRING, CLI_VIDEODECODER, N_("Set video decode backend"), nullptr },	// filled in below
 		{ "gfxdebug", POPT_ARG_NONE, CLI_GFXDEBUG, N_("Use gfx backend debug"), nullptr },
 		{ "gamepad", POPT_ARG_STRING, CLI_GAMEPAD, N_("Set gamepad support mode"), "(auto, on, off)" },

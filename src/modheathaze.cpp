@@ -52,8 +52,8 @@ void project(const glm::mat4 &m)
 	const float W = static_cast<float>(std::max(1, static_cast<int>(pie_GetVideoBufferWidth())));
 	const float H = static_cast<float>(std::max(1, static_cast<int>(pie_GetVideoBufferHeight())));
 	s_aspect = W / H;
-	// Vulkan zaehlt die Bild-Koordinaten von oben, OpenGL von unten
-	const bool topOrigin = war_getGfxBackend() == video_backend::vulkan;
+	// Vulkan zaehlt die Bild-Koordinaten von oben (einziges Bild-Backend seit 12.12.)
+	constexpr bool topOrigin = true;
 	for (const Source &s : s_src)
 	{
 		const Vector3i a(s.pos.x, s.pos.y + static_cast<int>(s.radius * 0.35f), -s.pos.z);   // Mitte etwas ueber dem Boden (Hitze steigt)

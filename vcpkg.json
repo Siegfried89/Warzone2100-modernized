@@ -88,10 +88,6 @@
 			"platform": "!windows & !mingw & !osx & !emscripten"
 		},
 		{
-			"name": "angle",
-			"platform": "windows | mingw"
-		},
-		{
 			"name": "basisu",
 			"host": true
 		}
