@@ -2,6 +2,7 @@
 // MOD: Hochorbit (Weltraum-Ebene je Planet, freischwebende Asteroiden-Plattformen) - siehe modspacemap.h
 #include "modspacemap.h"
 #include "modlayer.h"
+#include "modlayermap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -269,6 +270,75 @@ void drawAsteroidFields(const glm::mat4 &viewMatrix)
 			const glm::mat4 M = glm::translate(glm::vec3(p.x, p.y, -p.z)) * glm::rotate(spin, axis) * glm::scale(glm::vec3(size));
 			pie_Draw3DShape(ast[static_cast<int>(u(s, 13) * 4.f) & 3], 0, 0, WZCOL_WHITE, 0, 0, M, viewMatrix);
 		}
+	}
+}
+
+// MOD (Nutzer 11.12. 19:02 "In der Ferne im Hochorbit sieht man sich drehende schwebende Raumstationen und satelliten (satelliten sind
+// bei nacht auch sichtbar vom Orbit)"): eigene Modelle (tools/collapse/station_gen.py). Im Hochorbit zwei bis drei Stationen weit
+// draussen (Ringstation dreht sich um ihre Achse, Dockstation treibt langsam), dazu Satelliten auf naeheren Bahnen um die Kartenmitte; aus
+// dem Orbit (Ebene ueber der Oberflaeche) nur die Satelliten hoch ueber der Insel - ihre Fenster und Positionslichter leuchten, daher
+// sieht man sie auch nachts. Nur Anzeige (Grafikzeit), kein Spielzustand.
+void drawOrbitals(const glm::mat4 &viewMatrix)
+{
+	const bool space = active();
+	if (!space && modlayermap::viewLayer() != modlayer::ORBIT) { return; }
+	static const iIMDShape *st1 = nullptr, *st2 = nullptr, *sat = nullptr;
+	static unsigned gen = 0;
+	if (modelCacheStale(gen))
+	{
+		auto get = [](const char *n) { const iIMDBaseShape *b = modelGet(n); return b != nullptr ? b->displayModel() : nullptr; };
+		st1 = get("modstation1.pie"); st2 = get("modstation2.pie"); sat = get("modsatellite1.pie");
+	}
+	const WorldMapState &m = gameWorld.map;
+	if (m.width <= 0 || m.height <= 0) { return; }
+	uint32_t seed = 2166136261u;
+	for (const char *c = game.map; *c != '\0'; ++c) { seed = (seed ^ static_cast<uint8_t>(*c)) * 16777619u; }
+	auto u = [](uint32_t a, uint32_t b) {
+		uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u;
+		h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+		return static_cast<float>(h & 0xFFFFFFu) / 16777216.f;
+	};
+	const float cx = static_cast<float>(world_coord(m.width)) * 0.5f, cy = static_cast<float>(world_coord(m.height)) * 0.5f;
+	const float halfDiag = std::hypot(cx, cy);
+	const float t = static_cast<float>(graphicsTime % 3600000u) / 1000.f;
+	const float baseH = static_cast<float>(map_Height(m, static_cast<int>(cx), static_cast<int>(cy)));
+	auto place = [](float x, float h, float y) { return glm::translate(glm::vec3(x, h, -y)); };
+	if (space)
+	{
+		const int n = 2 + static_cast<int>(u(seed, 41) * 2.f);
+		for (int i = 0; i < n; ++i)
+		{
+			const uint32_t s = seed + 977u * static_cast<uint32_t>(i + 1);
+			const iIMDShape *sh = (i % 2 == 0) ? st1 : st2;
+			if (sh == nullptr) { continue; }
+			const float ang = 6.2831853f * (u(s, 1) + static_cast<float>(i) / static_cast<float>(n)) + 0.0004f * t;
+			const float dist = halfDiag + 13000.f + 7000.f * u(s, 2);
+			const float h = baseH + 1200.f + 3600.f * u(s, 3);
+			const float sc = 6.f + 4.f * u(s, 4);
+			const glm::vec3 tilt = glm::normalize(glm::vec3(u(s, 5) - 0.5f, 2.f, u(s, 6) - 0.5f));
+			glm::mat4 M = place(cx + std::cos(ang) * dist, h, cy + std::sin(ang) * dist)
+			              * glm::rotate(0.35f * (u(s, 7) - 0.5f), glm::vec3(1.f, 0.f, 0.f)) * glm::rotate(0.35f * (u(s, 8) - 0.5f), glm::vec3(0.f, 0.f, 1.f));
+			if (sh == st1) { M = M * glm::rotate(0.05f * t, tilt) * glm::scale(glm::vec3(sc)); }                 // Wohnring dreht sich
+			else { M = M * glm::rotate(6.2831853f * u(s, 9) + 0.01f * t, glm::vec3(0.f, 1.f, 0.f)) * glm::scale(glm::vec3(sc * 0.9f)); }
+			pie_Draw3DShape(sh, 0, 0, WZCOL_WHITE, 0, 0, M, viewMatrix);
+		}
+	}
+	if (sat == nullptr) { return; }
+	const int ns = space ? 5 : 4;
+	for (int i = 0; i < ns; ++i)
+	{
+		const uint32_t s = seed + 3571u * static_cast<uint32_t>(i + 7);
+		const float w = (0.006f + 0.01f * u(s, 1)) * (u(s, 2) < 0.5f ? -1.f : 1.f);   // Bahnen sichtbar schnell
+		const float ang = 6.2831853f * u(s, 3) + w * t;
+		const float r = space ? halfDiag + 3500.f + 4500.f * u(s, 4) : halfDiag * 0.6f + 2500.f * u(s, 4);
+		const float h = baseH + (space ? 600.f + 2500.f * u(s, 5) : 2600.f + 1800.f * u(s, 5));
+		// Bahnneigung: die Hoehe schwankt entlang der Bahn
+		const float hh = h + std::sin(ang * 1.0f + 6.2831853f * u(s, 6)) * (space ? 900.f : 600.f);
+		const float sc = space ? 3.f + 3.f * u(s, 7) : 2.5f + 1.5f * u(s, 7);
+		const glm::mat4 M = place(cx + std::cos(ang) * r, hh, cy + std::sin(ang) * r)
+		                    * glm::rotate(-ang + 1.5707963f, glm::vec3(0.f, 1.f, 0.f)) * glm::rotate(0.15f * t + u(s, 8) * 6.28f, glm::vec3(0.f, 0.f, 1.f))
+		                    * glm::scale(glm::vec3(sc));
+		pie_Draw3DShape(sat, 0, 0, WZCOL_WHITE, 0, 0, M, viewMatrix);
 	}
 }
 

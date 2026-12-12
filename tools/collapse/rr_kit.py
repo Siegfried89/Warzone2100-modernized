@@ -352,6 +352,28 @@ def shade(buf, ao, part):
             C = np.where(scr[:, None], np.array([[60.0, 160, 70]]), C)
             G = np.where(btn[:, None], colb * 0.6, 0.0) + np.where(scr[:, None], np.array([[50.0, 200, 60]]) * (0.7 + 0.3 * ((lv / (st * 0.12)) % 1.0 > 0.5))[:, None], 0.0)
             Hh = 0.04 * st * btn
+        elif mat == 'solar':
+            # (12.12. Raumstationen) Solarzellen: dunkelblaue Zellen hinter Glas, silberne Leiterbahnen im Raster, leichter Schimmer
+            cu_ = lu / (st * 0.55); cv_ = lv / (st * 0.55)
+            gl = np.clip(1 - np.minimum(np.abs(cu_ - np.round(cu_)), np.abs(cv_ - np.round(cv_))) / 0.07, 0, 1)
+            cell = ep.hash2(np.floor(cu_).astype(np.int64), np.floor(cv_).astype(np.int64), seed + 11)
+            C = np.array([[16.0, 28, 66]]) * (0.85 + 0.3 * cell[:, None] + 0.05 * n1[:, None]) * (1 - gl[:, None]) + np.array([[150.0, 155, 165]]) * gl[:, None]
+            Sp = 215 - 80 * gl + 0 * n1
+            Hh = -0.01 * st * gl
+        elif mat == 'windows':
+            # (12.12. Raumstationen) Rumpfband mit Fensterreihen: dunkles Metall, kleine beleuchtete Fenster (warmweiss/blau, manche dunkel)
+            fu = lu / (st * 0.9); fv = lv / (st * 1.5)
+            bx, by = fu % 1.0, fv % 1.0
+            win = (np.abs(bx - 0.5) < 0.24) & (np.abs(by - 0.5) < 0.2)
+            hsh = ep.hash2(np.floor(fu).astype(np.int64), np.floor(fv).astype(np.int64), seed + 13)
+            lit = win & (hsh < 0.72)
+            wc = np.where((hsh < 0.45)[:, None], np.array([[255.0, 226, 170]]), np.array([[150.0, 200, 255]]))
+            C = np.array([[62.0, 66, 74]]) * (1 + 0.05 * n1[:, None])
+            C = np.where(win[:, None], np.array([[20.0, 22, 26]]), C)
+            C = np.where(lit[:, None], wc, C)
+            G = np.where(lit[:, None], wc * 0.85, 0.0)
+            Sp = 120 + 100 * win + 0 * n1
+            Hh = -0.02 * st * win
         elif mat in ('glass', 'crystal'):
             # leuchtend gruenes Transparentteil (Scheiben, Kristalle)
             lim = np.array([150.0, 250.0, 40.0]) if mat == 'glass' else np.array([120.0, 255.0, 70.0])

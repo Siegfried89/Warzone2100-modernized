@@ -33,6 +33,8 @@ void tick();
 void drawGrates(const glm::mat4 &viewMatrix);
 /// MOD (12.12.): Asteroidenfelder in mittlerer Entfernung (ziehen langsam, Brocken taumeln)
 void drawAsteroidFields(const glm::mat4 &viewMatrix);
+/// MOD (12.12.): ferne Raumstationen (Hochorbit) und Satelliten (Hochorbit und Orbit)
+void drawOrbitals(const glm::mat4 &viewMatrix);
 /// Asteroiden-Modelle unter den Plattformen (Anzeige)
 const std::vector<modlayermap::IslandModel> &rocks();
 /// Spielende / neue Partie
