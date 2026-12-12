@@ -196,6 +196,82 @@ void drawGrates(const glm::mat4 &viewMatrix)
 	}
 }
 
+// MOD (Nutzer 11.12. 19:02 "Asteroiden und ganze Asteroidenfelder wandern in mittleren Entfernungen herum"): fuenf bis sieben Felder
+// rund um die Plattformen (jenseits des Kartenrands, ueber und unter der Plattform-Ebene), je Feld 14-35 Brocken verschiedener Groesse
+// (tools/collapse/asteroids_gen.py). Die Felder ziehen langsam um die Kartenmitte, jeder Brocken taumelt um eine eigene Achse. Lage je Karte
+// fest (Kartenname), Bewegung nach der Grafikzeit - nur Anzeige, kein Spielzustand.
+void drawAsteroidFields(const glm::mat4 &viewMatrix)
+{
+	if (!active()) { return; }
+	static const iIMDShape *ast[4] = { nullptr, nullptr, nullptr, nullptr };
+	static unsigned gen = 0;
+	if (modelCacheStale(gen))
+	{
+		for (int k = 0; k < 4; ++k)
+		{
+			const iIMDBaseShape *b = modelGet(WzString::fromUtf8("modasteroid" + std::to_string(k + 1) + ".pie"));
+			ast[k] = b != nullptr ? b->displayModel() : nullptr;
+		}
+	}
+	if (ast[0] == nullptr) { return; }
+	const WorldMapState &m = gameWorld.map;
+	// Hoehe der Plattformen (Mittel der Nicht-Leere-Felder, einmal je Karte)
+	static const MAPTILE *s_hKey = nullptr;
+	static float s_platH = 0.f;
+	if (s_hKey != m.tiles.get())
+	{
+		s_hKey = m.tiles.get();
+		double sum = 0.0;
+		size_t n = 0;
+		for (int y = 0; y < m.height; y += 2)
+		{
+			for (int x = 0; x < m.width; x += 2)
+			{
+				if (TileNumber_tile(mapTile(m, x, y)->texture) == MOD_TILE_SPACEVOID) { continue; }
+				sum += map_TileHeight(m, x, y);
+				++n;
+			}
+		}
+		s_platH = n > 0 ? static_cast<float>(sum / static_cast<double>(n)) : 0.f;
+	}
+	uint32_t seed = 2166136261u;
+	for (const char *c = game.map; *c != '\0'; ++c) { seed = (seed ^ static_cast<uint8_t>(*c)) * 16777619u; }
+	auto u = [](uint32_t a, uint32_t b) {
+		uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u;
+		h ^= h >> 15; h *= 0x2C1B3C6Du; h ^= h >> 12; h *= 0x297A2D39u; h ^= h >> 15;
+		return static_cast<float>(h & 0xFFFFFFu) / 16777216.f;
+	};
+	const float cx = static_cast<float>(world_coord(m.width)) * 0.5f, cy = static_cast<float>(world_coord(m.height)) * 0.5f;
+	const float halfDiag = std::hypot(cx, cy);
+	const float t = static_cast<float>(graphicsTime % 3600000u) / 1000.f;
+	const int fields = 5 + static_cast<int>(u(seed, 1) * 3.f);
+	for (int f = 0; f < fields; ++f)
+	{
+		const uint32_t fs = seed + static_cast<uint32_t>(f) * 7919u;
+		const float omega = (0.0012f + 0.0026f * u(fs, 2)) * (u(fs, 3) < 0.5f ? -1.f : 1.f);   // rad/s um die Kartenmitte
+		const float ang = (static_cast<float>(f) + 0.6f * u(fs, 4)) * 6.2831853f / static_cast<float>(fields) + omega * t;
+		const float dist = halfDiag + 1600.f + 6500.f * u(fs, 5);
+		const float fy = s_platH - 2600.f + 3400.f * u(fs, 6);
+		const float spread = 800.f + 1200.f * u(fs, 7);
+		const glm::vec3 c(cx + std::cos(ang) * dist, fy, cy + std::sin(ang) * dist);   // Karten-x, Hoehe, Karten-y
+		const int count = 14 + static_cast<int>(u(fs, 8) * 22.f);
+		for (int i = 0; i < count; ++i)
+		{
+			const uint32_t s = fs * 31u + static_cast<uint32_t>(i) * 104729u;
+			// eher flache Wolke (breiter als hoch), dichte Mitte
+			const glm::vec3 off((u(s, 1) + u(s, 2) - 1.f) * spread * 1.6f, (u(s, 3) + u(s, 4) - 1.f) * spread * 0.6f, (u(s, 5) + u(s, 6) - 1.f) * spread * 1.6f);
+			const float size = 0.35f + 4.6f * std::pow(u(s, 7), 3.f) * (i == 0 ? 1.8f : 1.f);   // Halbmesser 35 .. 860
+			glm::vec3 axis(u(s, 8) - 0.5f, u(s, 9) - 0.5f, u(s, 10) - 0.5f);
+			if (glm::length(axis) < 1e-3f) { axis = glm::vec3(0.f, 1.f, 0.f); }
+			axis = glm::normalize(axis);
+			const float spin = (0.04f + 0.25f * u(s, 11)) / std::max(0.6f, size) * t + 6.2831853f * u(s, 12);   // grosse drehen langsamer
+			const glm::vec3 p = c + off;
+			const glm::mat4 M = glm::translate(glm::vec3(p.x, p.y, -p.z)) * glm::rotate(spin, axis) * glm::scale(glm::vec3(size));
+			pie_Draw3DShape(ast[static_cast<int>(u(s, 13) * 4.f) & 3], 0, 0, WZCOL_WHITE, 0, 0, M, viewMatrix);
+		}
+	}
+}
+
 const std::vector<modlayermap::IslandModel> &rocks()
 {
 	if (!active()) { return kNoRocks; }
