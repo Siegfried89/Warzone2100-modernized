@@ -1933,6 +1933,9 @@ bool weaponArc(const BASE_OBJECT *psObj, int weaponSlot, uint16_t &yaw)
 	if (psObj == nullptr || psObj->type != OBJ_DROID) { return false; }
 	const DROID *d = static_cast<const DROID *>(psObj);
 	if (weaponSlot < 0 || weaponSlot >= static_cast<int>(MAX_WEAPONS) || d->isVtol()) { return false; }
+	// (Nutzer 12.12. 14:08 "Cyborg sollen den Torso 180 Grad in der Front drehen koennen"): Oberkoerper und Waffe der Cyborgs schwenken nur
+	// 90 Grad nach jeder Seite; liegt das Ziel dahinter, dreht sich der ganze Cyborg (wie bei den Plaetzen der Verbundrumpfe)
+	if (d->isCyborg()) { yaw = 0; return true; }
 	float deg = 0.f;
 	// (12.12.) auf einer Drehscheibe: die Scheibe dreht ringsum - kein fester Schwenkbereich
 	if (mountOnTurntable(d->asBits[COMP_BODY], static_cast<size_t>(std::max(0, d->modSlots.conn(weaponSlot))))) { return false; }
