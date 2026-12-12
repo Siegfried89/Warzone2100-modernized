@@ -76,22 +76,6 @@ endif()
 add_subdirectory(SQLiteCpp EXCLUDE_FROM_ALL)
 set_property(TARGET SQLiteCpp PROPERTY FOLDER "3rdparty")
 
-# glad library
-
-set(GLAD_HEADERS
-	glad/include/glad/glad.h
-	glad/include/KHR/khrplatform.h
-)
-
-set(GLAD_SOURCES
-	glad/src/glad.c
-)
-
-add_library(glad STATIC ${GLAD_HEADERS} ${GLAD_SOURCES})
-set_property(TARGET glad PROPERTY FOLDER "3rdparty")
-target_link_libraries(glad PRIVATE ${CMAKE_DL_LIBS})
-target_include_directories(glad PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/glad/include")
-
 set(JSON_ImplicitConversions OFF CACHE BOOL "Enable implicit conversions." FORCE)
 set(JSON_SystemInclude ON CACHE BOOL "Include as system headers (skip for clang-tidy)." FORCE)
 add_subdirectory(json EXCLUDE_FROM_ALL)

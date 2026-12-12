@@ -372,12 +372,7 @@ bool PHYSFS_printf(PHYSFS_file *file, const char *format, ...)
 
 std::string video_backend_names[] =
 {
-	"opengl",
-	"opengles",
 	"vulkan",
-#if defined(WZ_BACKEND_DIRECTX)
-	"directx",
-#endif
 	"invalid" // Must be last!
 };
 
@@ -405,16 +400,8 @@ std::string to_display_string(const video_backend& backend)
 {
 	switch (backend)
 	{
-		case video_backend::opengl:
-			return "OpenGL";
-		case video_backend::opengles:
-			return "OpenGL ES";
 		case video_backend::vulkan:
 			return "Vulkan";
-#if defined(WZ_BACKEND_DIRECTX)
-		case video_backend::directx:
-			return "DirectX (ANGLE)";
-#endif
 		case video_backend::num_backends:
 			debug(LOG_FATAL, "Should never happen");
 			break;

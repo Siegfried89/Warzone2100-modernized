@@ -14,7 +14,6 @@ file(GLOB HEADERS
 	"gfx_pipelines.h"
 	"gfx_api_formats_def.h"
 	"gfx_api_frame_resource_cache.h"
-	"gfx_api_gl.h"
 	"gfx_api_image_basis_priv.h"
 	"gfx_api_image_compress_priv.h"
 	"gfx_api_null.h"
@@ -80,7 +79,6 @@ file(GLOB SRC
 	"culling.cpp"
 	"gfx_api.cpp"
 	"gfx_api_texture_array_load.cpp"
-	"gfx_api_gl.cpp"
 	"gfx_api_image_basis_priv.cpp"
 	"gfx_api_image_compress_priv.cpp"
 	"gfx_api_null.cpp"
@@ -157,7 +155,6 @@ else()
 	target_link_libraries(ivis-opengl PRIVATE PNG::PNG)
 endif()
 target_link_libraries(ivis-opengl PRIVATE mikktspace)
-target_link_libraries(ivis-opengl PUBLIC glad)
 target_link_libraries(ivis-opengl PUBLIC optional-lite)
 if (WZ_DEBUG_GFX_API_LEAKS)
 	target_compile_definitions(ivis-opengl PUBLIC "-DWZ_DEBUG_GFX_API_LEAKS")
@@ -180,7 +177,8 @@ else()
 	message(WARNING "Basis-universal support is disabled")
 endif()
 
-if(WZ_ENABLE_BACKEND_VULKAN)
+# MOD (Nutzer 12.12. 13:07): Vulkan ist das einzige Bild-Backend (OpenGL entfernt) - ohne Vulkan-Header oder glslc kein Bau
+if(TRUE)
 	find_package(VulkanHeaders 290) # minimum supported version of the Vulkan headers is 290
 	set(_vulkanheaders_dl_gittag "vulkan-sdk-1.3.296.0")
 	if(NOT VulkanHeaders_FOUND AND (NOT WZ_DISABLE_FETCHCONTENT_GIT_CLONE))
@@ -230,9 +228,9 @@ if(WZ_ENABLE_BACKEND_VULKAN)
 		add_dependencies(ivis-opengl glsl_compilation)
 	else()
 		if(NOT VulkanHeaders_FOUND)
-			message(WARNING "WZ_ENABLE_BACKEND_VULKAN is set but Vulkan headers were not found - disabling the Vulkan backend")
+			message(FATAL_ERROR "Vulkan headers were not found - Vulkan is the only graphics backend")
 		elseif(NOT TARGET glsl_compilation)
-			message(WARNING "WZ_ENABLE_BACKEND_VULKAN is set but the glslc shader compiler was not found - disabling the Vulkan backend (install shaderc or the Vulkan SDK, or set GLSLC)")
+			message(FATAL_ERROR "The glslc shader compiler was not found - Vulkan is the only graphics backend (install shaderc or the Vulkan SDK, or set GLSLC)")
 		endif()
 	endif()
 endif()

@@ -110,14 +110,10 @@ static inline WZ_DECL_CONST const char *bool2string(bool var)
 }
 
 // video_backend - begin
+// MOD (Nutzer 12.12. 13:07 "komplett umswitchen auf vulkan und opengl komplett rausmachen"): nur noch Vulkan
 enum class video_backend
 {
-	opengl,
-	opengles,
 	vulkan,
-#if defined(WZ_BACKEND_DIRECTX)
-	directx,
-#endif
 	num_backends // Must be last!
 };
 

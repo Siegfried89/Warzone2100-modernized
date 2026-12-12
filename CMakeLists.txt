@@ -18,9 +18,14 @@ OPTION(WZ_FORCE_MINIMAL_OPUSFILE "Force a minimal build of Opusfile, since WZ do
 OPTION(WZ_ENABLE_WEBM "Enable WebM (VP8/VP9) video support (requires libvpx)" ON)
 OPTION(WZ_ENABLE_VIDEO_BACKEND_MF "Enable the Windows Media Foundation video decode backend" ON)
 OPTION(ENABLE_NLS "Native Language Support" ON)
+# MOD (Nutzer 12.12. 13:07 "komplett umswitchen auf vulkan und opengl komplett rausmachen"): Vulkan ist das einzige Bild-Backend.
+# Die Web-Fassung (Emscripten) konnte nur WebGL und ist damit entfallen.
+if(CMAKE_SYSTEM_NAME MATCHES "Emscripten")
+	message(FATAL_ERROR "Collapse Protocol only has a Vulkan graphics backend - the Emscripten (WebGL) build is no longer supported")
+endif()
 if(NOT CMAKE_SYSTEM_NAME MATCHES "Emscripten")
 	OPTION(ENABLE_DOCS "Enable documentation generation" ON)
-	OPTION(WZ_ENABLE_BACKEND_VULKAN "Enable Vulkan backend" ON)
+	set(WZ_ENABLE_BACKEND_VULKAN ON CACHE BOOL "Vulkan backend (the only graphics backend)" FORCE)
 	set(WZ_USE_STACK_PROTECTION ON CACHE BOOL "Use Stack Protection hardening." FORCE)
 else()
 	set(WZ_SKIP_ADDITIONAL_FONTS ON CACHE BOOL "Skip additional fonts (used to display CJK glyphs)" FORCE)

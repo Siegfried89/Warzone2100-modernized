@@ -20,7 +20,6 @@
 */
 
 #include "gfx_api_vk.h"
-#include "gfx_api_gl.h"
 #include "gfx_api_null.h"
 #include "render_graph/pass_resolve.h"
 #include "render_graph/compile.h"
@@ -36,7 +35,7 @@
 #include <thread>
 #include "lib/framework/wzparallel.h"
 
-static gfx_api::backend_type backend = gfx_api::backend_type::opengl_backend;
+static gfx_api::backend_type backend = gfx_api::backend_type::vulkan_backend;
 bool uses_gfx_debug = false;
 static gfx_api::context* current_backend_context = nullptr;
 
@@ -46,7 +45,6 @@ static const char* to_string(gfx_api::backend_type backendType)
 	switch (backendType)
 	{
 		case gfx_api::backend_type::null_backend: return "Null backend";
-		case gfx_api::backend_type::opengl_backend: return "GL backend";
 		case gfx_api::backend_type::vulkan_backend: return "Vulkan backend";
 	}
 	return "";
@@ -95,9 +93,6 @@ bool gfx_api::context::initialize(const gfx_api::backend_Impl_Factory& impl, int
 	{
 		case gfx_api::backend_type::null_backend:
 			current_backend_context = new null_context(uses_gfx_debug);
-			break;
-		case gfx_api::backend_type::opengl_backend:
-			current_backend_context = new gl_context(uses_gfx_debug);
 			break;
 		case gfx_api::backend_type::vulkan_backend:
 #if defined(WZ_VULKAN_ENABLED)

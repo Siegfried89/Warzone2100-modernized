@@ -19,7 +19,6 @@
 
 #include "gfx_api_sdl.h"
 #include "gfx_api_null_sdl.h"
-#include "gfx_api_gl_sdl.h"
 #include "gfx_api_vk_sdl.h"
 #include <SDL3/SDL_version.h>
 #include <SDL3/SDL_messagebox.h>
@@ -33,12 +32,6 @@ SDL_gfx_api_Impl_Factory::SDL_gfx_api_Impl_Factory(SDL_Window* _window, SDL_gfx_
 std::unique_ptr<gfx_api::backend_Null_Impl> SDL_gfx_api_Impl_Factory::createNullBackendImpl() const
 {
 	return std::make_unique<sdl_Null_Impl>();
-}
-
-std::unique_ptr<gfx_api::backend_OpenGL_Impl> SDL_gfx_api_Impl_Factory::createOpenGLBackendImpl() const
-{
-	ASSERT_OR_RETURN(nullptr, window != nullptr, "Invalid SDL_Window*");
-	return std::make_unique<sdl_OpenGL_Impl>(window, config.useOpenGLES, config.useOpenGLESLibrary);
 }
 
 #if defined(WZ_VULKAN_ENABLED)

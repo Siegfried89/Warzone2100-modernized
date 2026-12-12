@@ -1,4 +1,4 @@
-# gen_camo.py: Tarnmuster-Spielerfarben (Nutzer 05.12. 11:39/11:41) -> data/base/shaders/modcamo.glsl (+ vk) und C++-Tabelle
+# gen_camo.py: Tarnmuster-Spielerfarben (Nutzer 05.12. 11:39/11:41) -> data/base/shaders/vk/modcamo.glsl und C++-Tabelle
 # Art: 0 digital, 1 Flecken (Woodland), 2 Tigerstreifen, 3 Flecktarn, 4 Splitter, 5 Schokoladenflecken, 6 Punkte (M/84)
 import sys, os
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -232,7 +232,7 @@ vec4 modCamoColour(vec3 p, vec4 teamColour)
 }
 ''')
 out = "\n".join(glsl) + "\n" + open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "glass.glsl")).read()   # (06.12.) Kristall/Klarglas
-for path in ("data/base/shaders/modcamo.glsl", "data/base/shaders/vk/modcamo.glsl"):
+for path in ("data/base/shaders/vk/modcamo.glsl",):   # (12.12.) nur noch Vulkan
     open(os.path.join(ROOT, path), "w").write(out)
 
 CPU = """// Ton 0..3 des Musters am Punkt (x, y, z) - dasselbe Verfahren wie modCamoIndex im Shader (fuer die Farbfelder im Menue)
