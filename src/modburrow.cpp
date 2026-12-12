@@ -271,11 +271,14 @@ void tick(GameWorld &world)
 						h ^= h >> 13; h *= 0x5BD1E995u; h ^= h >> 15;
 						const float u1 = static_cast<float>(h & 1023u) / 1023.f, u2 = static_cast<float>((h >> 10) & 1023u) / 1023.f;
 						const float a = s.yaw + 3.1415927f * (0.35f + 1.3f * u1) * ((k & 1) ? 1.f : -1.f);   // eher seitlich und nach hinten
-						const bool big = k < 9;
-						const float r = big ? 95.f + 35.f * u2 : 140.f + 110.f * u2;
+						// (12.12., Gemini-Groessen; Brocken-Halbmesser ~20 bei Massstab 1): 3 Leitbrocken direkt am Rand, 8 mittlere, Rest
+						// Kleinschutt weiter aussen
+						const bool lead = k < 3, mid = !lead && k < 11;
+						const float r = lead ? 88.f + 18.f * u2 : (mid ? 100.f + 50.f * u2 : 135.f + 120.f * u2);
 						const glm::vec2 q = c + glm::vec2(std::sin(a), std::cos(a)) * glm::vec2(r * 0.8f, r * 1.1f);
 						const float qz = static_cast<float>(modlayermap::heightAt(el, static_cast<int>(q.x), static_cast<int>(q.y)));
-						modvoxel::addRubble(el, glm::vec3(q.x, q.y, qz - 3.f), big ? 0.45f + 0.45f * u2 : 0.14f + 0.2f * u2, h);
+						const float sc = lead ? 1.5f + 0.6f * u2 : (mid ? 0.9f + 0.6f * u2 : 0.35f + 0.4f * u2);
+						modvoxel::addRubble(el, glm::vec3(q.x, q.y, qz - 3.f * sc), sc, h);
 					}
 				}
 				syncDebug("modburrow: droid %u beginnt freies Graben", d->id);

@@ -633,23 +633,30 @@ void draw(const glm::mat4 &viewMatrix)
 		// Geroell (Nutzer 11.12. 21:39 "ich sehe noch nirgends viele brocken herumliegen. Da muesste es eigentlich liegen")
 		if (!v.rub.empty())
 		{
-			static const iIMDBaseShape *s_rock[4] = { nullptr, nullptr, nullptr, nullptr };
+			// (12.12., Gemini-Rat zum Lochrand) kantige Bruchstuecke mit flachen Bruchflaechen statt der weichen Deko-Brocken (rubble_gen.py)
+			constexpr int NCHUNK = 6;
+			static const iIMDBaseShape *s_rock[NCHUNK] = {};
 			static unsigned s_gen = 0;
 			if (modelCacheStale(s_gen))
 			{
-				static const char *const names[4] = { "modboulder_s1.pie", "modboulder_s2.pie", "modboulder_s3.pie", "modrubble1.pie" };
-				for (int k = 0; k < 4; ++k) { s_rock[k] = modelGet(WzString::fromUtf8(names[k])); }
+				static const char *const names[NCHUNK] = { "modchunk1.pie", "modchunk2.pie", "modchunk3.pie", "modchunk4.pie", "modchunk5.pie", "modchunk6.pie" };
+				for (int k = 0; k < NCHUNK; ++k) { s_rock[k] = modelGet(WzString::fromUtf8(names[k])); }
 			}
 			for (const Rub &r : v.rub)
 			{
 				if (deepAt(r.x, r.y, r.z + 30.f) != (pass == 1)) { continue; }
 				if (!showShaft && r.z > modceiling::heightAt(r.x, r.y) - 20.f) { continue; }
-				const iIMDBaseShape *b = s_rock[r.seed % 4u];
+				const iIMDBaseShape *b = s_rock[r.seed % static_cast<unsigned>(NCHUNK)];
 				if (b == nullptr || b->displayModel() == nullptr) { continue; }
 				const float yaw = static_cast<float>((r.seed >> 4) % 628u) / 100.f, tilt = (static_cast<float>((r.seed >> 14) % 100u) / 100.f - 0.5f) * 0.5f;
 				const glm::mat4 M = glm::translate(glm::vec3(r.x, r.z, -r.y)) * glm::rotate(yaw, glm::vec3(0.f, 1.f, 0.f)) * glm::rotate(tilt, glm::vec3(1.f, 0.f, 0.f))
 				                    * glm::scale(glm::vec3(r.s));
-				pie_Draw3DShape(b->displayModel(), 0, 0, rubCol, pass == 1 ? 0 : pie_SHADOW, 0, M, viewMatrix);
+				// je Brocken +-15 % Helligkeit, jeder zehnte leicht roetlich/ocker (Gemini-Rat)
+				const float br = 0.85f + 0.3f * static_cast<float>((r.seed >> 20) % 101u) / 100.f;
+				const bool ochre = ((r.seed >> 8) % 10u) == 0u;
+				const auto ch = [&](uint8_t c, float m) { return static_cast<uint8_t>(std::clamp(static_cast<float>(c) * br * m, 0.f, 255.f)); };
+				const PIELIGHT col = pal_RGBA(ch(rubCol.byte.r, ochre ? 1.12f : 1.f), ch(rubCol.byte.g, ochre ? 0.95f : 1.f), ch(rubCol.byte.b, ochre ? 0.78f : 1.f), 255);
+				pie_Draw3DShape(b->displayModel(), 0, 0, col, pass == 1 ? 0 : pie_SHADOW, 0, M, viewMatrix);
 			}
 		}
 	}

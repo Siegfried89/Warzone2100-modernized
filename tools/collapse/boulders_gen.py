@@ -10,7 +10,7 @@ Textur page-2973-modboulder{,_spec}.png: braungraues Gestein (Farben wie das Unt
 nach der Hauptachse (Box-Projektion), je Modell stetig in 0..1.
   modboulder_s1..3.pie  einzelne Brocken (Halbmesser ~10-28)
   modboulder_g1..3.pie  Gruppen (3-8 Brocken verschiedener Groesse)
-  modrubble1..2.pie     Abbau-Brocken (frisch, kantiger, etwas heller) fuer modrubble
+  (Abbau-Brocken modrubble1..2.pie kommen seit 12.12. kantig aus rubble_gen.py)
 Aufruf: python3 tools/collapse/boulders_gen.py
 """
 import math, os
@@ -165,9 +165,3 @@ if __name__ == "__main__":
     write_pie(group(201, 4, 26, 7, 15), "modboulder_g1.pie")
     write_pie(group(202, 7, 42, 5, 14), "modboulder_g2.pie")
     write_pie(group(203, 3, 20, 12, 22), "modboulder_g3.pie")
-    for i in (1, 2):
-        m = Mesh()
-        boulder(m, (0, 0, 0), 16 + 4 * i, 300 + i, flat=0.3, sharp=True)
-        boulder(m, (18, 0, 10), 8, 310 + i, sharp=True)
-        boulder(m, (-14, 0, -12), 6, 320 + i, sharp=True)
-        write_pie(m, "modrubble%d.pie" % i)
