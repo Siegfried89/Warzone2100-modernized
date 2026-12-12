@@ -55,6 +55,9 @@ struct iIMDShapeTextures;
 // MOD (20.11.): jede Ebene ist ein eigenes Teil, das in der Anzeige auf dem Boden unter seiner Mitte steht und sich mit dem Hang neigt
 // (z. B. fuenf Panzerigel je Feld); die Grenzen des Modells (Spielwerte) umfassen alle Ebenen
 #define iV_IMD_MOD_GROUNDLEVELS 0x00100000
+// MOD (12.12., Nutzer 10.12. 22:26 Trike-Scheiben "Vielleicht sogar mit ganz leichter Transparenz"): Glas-Ebene - wird leicht
+// durchscheinend und beleuchtet gezeichnet (TYPE der Ebene, z. B. "TYPE 200200" nach "LEVEL 2")
+#define iV_IMD_MOD_GLASS       0x00200000
 
 // polygon flags	b0..b7: col, b24..b31: anim index
 
