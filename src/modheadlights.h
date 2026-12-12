@@ -14,4 +14,6 @@ namespace modheadlights
 {
 /// nach den Objekten im 3D-Bild aufrufen (wie die Nachtlichter)
 void draw3D(const glm::mat4 &viewMatrix);
+/// (12.12.) die zur Kamera naechsten Lichtkegel fuer den Nebel-Durchgang: a = Lampe (xyz) + Laenge, b = Richtung (xyz) + Staerke; Anzahl
+int fogBeams(glm::vec4 *a, glm::vec4 *b, int maxN);
 }

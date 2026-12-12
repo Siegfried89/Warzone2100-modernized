@@ -22,6 +22,9 @@ layout(std140) uniform cbuffer {
 	vec4 cloudParams;
 	vec4 cloudShape;
 	vec4 cloudCtl;        // MOD (07.12. 14:47): x = Entstehungszeit, y = Bedeckungsschwelle
+	vec4 beamA[48];       // MOD (12.12.): Scheinwerferkegel - xyz = Lampe, w = Laenge
+	vec4 beamB[48];       // xyz = Richtung, w = Weite (tan x 100, ganzzahlig) + Staerke (Bruchteil)
+	vec4 beamCtl;         // x = Anzahl
 };
 uniform sampler2D sceneTexture;
 uniform sampler2D prepassDepth;
@@ -45,6 +48,62 @@ out vec4 FragColor;
 #endif
 
 const float SKY_DEPTH_THRESHOLD = 0.9999;
+
+// MOD (12.12.): sichtbare Scheinwerferkegel als weiches Lichtvolumen (Nutzer 10.12. 22:26 "wie bei KKND 3D Remake ... schoen volumetrisch,
+// weich und AAA hochwertig", 22:42 "weiss wie bisher, nur weich an den Kanten und komplett"). Je Kegel ein Strahlabschnitt durch die
+// Huellkugel, 12 Proben bis zur Szenentiefe: dicht an der Lampe hell und schmal, nach vorn breiter und schwaecher, quer gaussfoermig
+// auslaufend - keine Kanten, von oben und von der Seite gleich, verdeckt von allem, was davor steht
+float modBeamIntegral(vec3 ro, vec3 rd, float tMax, float jit)
+{
+	int n = int(beamCtl.x + 0.5);
+	float acc = 0.0;
+	for (int i = 0; i < 48; ++i)
+	{
+		if (i >= n) { break; }
+		vec3 o = beamA[i].xyz;
+		float L = beamA[i].w;
+		vec3 d = beamB[i].xyz;
+		float tanH = floor(beamB[i].w) * 0.01;
+		float k = fract(beamB[i].w);
+		float rEnd = tanH * L + 4.0;
+		vec3 c = o + d * (0.5 * L);
+		vec3 oc = ro - c;
+		float b = dot(oc, rd);
+		float h = b * b - (dot(oc, oc) - (0.25 * L * L + rEnd * rEnd));
+		if (h <= 0.0) { continue; }
+		h = sqrt(h);
+		float t0 = max(-b - h, 0.0);
+		float t1 = min(-b + h, tMax);
+		// Proben dort, wo der Kegel ist: um den Punkt naechster Annaeherung an die Achse, so breit wie der Kegel dort (an der Lampe
+		// schmal und fein abgetastet - sonst Muster), schraeg zur Achse entsprechend laenger
+		vec3 w0 = ro - o;
+		float bd = dot(rd, d);
+		float den = max(1.0 - bd * bd, 0.04);
+		float sc = clamp((dot(w0, d) - bd * dot(w0, rd)) / den, 0.0, L);
+		float tc = dot(o + d * sc - ro, rd);
+		float span = 1.9 * (tanH * sc + 2.5) / sqrt(den) + 2.0;
+		t0 = max(t0, tc - span);
+		t1 = min(t1, tc + span);
+		if (t1 <= t0) { continue; }
+		float dt = (t1 - t0) / 12.0;
+		float sum = 0.0;
+		for (int j = 0; j < 12; ++j)
+		{
+			vec3 q = ro + rd * (t0 + (float(j) + jit) * dt) - o;
+			float s = dot(q, d);
+			float u = s / L;
+			if (u <= 0.0 || u >= 1.0) { continue; }
+			float r2 = max(dot(q, q) - s * s, 0.0);
+			float R = tanH * s + 2.5;
+			// gleiche Lichtmenge je Querschnitt: Dichte ~ 1/R^2, gedeckelt an der Lampe
+			float dens = exp(-2.6 * r2 / (R * R)) * (140.0 / (R * R + 140.0));
+			float axial = smoothstep(0.0, 0.05, u) * pow(1.0 - u, 1.4);
+			sum += dens * axial;
+		}
+		acc += sum * dt * k;
+	}
+	return acc;
+}
 
 void main()
 {
@@ -92,6 +151,18 @@ void main()
 	}
 	// Sky / no prepass geometry: skybox already applied its own fog in ScenePass.
 
+	// MOD (12.12.): Scheinwerferkegel unter der Wolkenschicht
+	if (beamCtl.x > 0.5)
+	{
+		vec3 bpos = wzGetViewPosition(texCoords, depth < SKY_DEPTH_THRESHOLD ? depth : 0.9995, invProjectionMatrix);
+		vec3 brd = normalize(mat3(invViewMatrix) * bpos);
+		float bMax = depth < SKY_DEPTH_THRESHOLD ? length(bpos) : 1.0e6;
+		float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+		float acc = modBeamIntegral(cameraPos.xyz, brd, bMax, jit) * 0.25 * (1.0 - 0.25 * brd.y * brd.y);
+		vec3 beamCol = vec3(1.0, 0.98, 0.94);
+		if (linearLighting > 0.5) { beamCol = wzSrgbToLinear(beamCol); }
+		result += beamCol * (1.0 - exp(-acc));
+	}
 	result = modApplyClouds(result, texCoords, depth, depth >= SKY_DEPTH_THRESHOLD, invProjectionMatrix, invViewMatrix, cameraPos.xyz, cloudParams, cloudShape, cloudCtl);   // MOD (07.12.)
 	// MOD (12.12.): Hochorbit (cloudCtl.z > 0,5, Zeit in cloudCtl.w) - gestochen scharfer Sternenhimmel mit Nebeln und Milchstrasse statt
 	// der Himmelstextur, Sonnenblendung (mod_space.glsl)
