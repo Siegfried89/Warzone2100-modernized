@@ -1347,6 +1347,28 @@ static bool modDrawSysTurrets(const DROID *psDroid, const iIMDShape *connBody, c
 	return drew;
 }
 
+// MOD (Wunsch 12.12. 14:08 "Stossstangen schneeschieber / Panzerdeko, Spikes"): Lage eines Bug-Teils. Die Modelle sind fuer 64 Einheiten
+// Breite gebaut (Anschlussflaeche z = 0, vorn = -z, Boden y = 0) und werden gleichmaessig auf die Breite von Rumpf und Laufwerk skaliert;
+// sie sitzen an der vordersten Kante (Rumpf oder Ketten/Raeder, was weiter vorn ist).
+static void modFrontMount(const DROID *psDroid, const iIMDShape *connBody, float &frontZ, float &scale)
+{
+	frontZ = static_cast<float>(connBody->min.z);
+	float halfW = std::max(std::abs(static_cast<float>(connBody->min.x)), std::abs(static_cast<float>(connBody->max.x)));
+	const unsigned bodyStat = psDroid->asBits[COMP_BODY], propStat = psDroid->asBits[COMP_PROPULSION];
+	if (bodyStat < asBodyStats.size() && static_cast<size_t>(propStat) * NUM_PROP_SIDES + RIGHT_PROP < asBodyStats[bodyStat].ppIMDList.size())
+	{
+		for (const iIMDBaseShape *b : {getLeftPropulsionIMD(psDroid), getRightPropulsionIMD(psDroid)})
+		{
+			const iIMDShape *sh = b != nullptr ? b->displayModel() : nullptr;
+			if (sh == nullptr || sh->min.y > 6) { continue; }   // nur bodennahe Laufwerke (keine VTOL-Duesen)
+			frontZ = std::min(frontZ, static_cast<float>(sh->min.z));
+			halfW = std::max(halfW, std::max(std::abs(static_cast<float>(sh->min.x)), std::abs(static_cast<float>(sh->max.x))));
+		}
+	}
+	scale = std::clamp(2.f * halfW / 64.f, 0.5f, 2.4f);
+	frontZ += 0.6f;   // die Halteplatte ein wenig in den Rumpf
+}
+
 // MOD (Wunsch 01.12. 19:08 E11): Anbauteile und Kosmetik (modextparts) an ihren Anschluessen - drehen nicht mit dem Turm
 static bool modDrawExtParts(const DROID *psDroid, const iIMDShape *connBody, const glm::mat4 &bodyMatrix, const glm::mat4 &viewMatrix, float heightAboveMap,
                             UDWORD colour, PIELIGHT brightness, int pieFlag, int iPieData, int shieldPieFlag, int iShieldPieData, bool bButton)
@@ -1357,9 +1379,21 @@ static bool modDrawExtParts(const DROID *psDroid, const iIMDShape *connBody, con
 	{
 		const iIMDShape *shape = modextparts::shape(ms.extPart[k]);
 		const int c = ms.extConn[k];
-		if (shape == nullptr || connBody == nullptr || c < 0 || static_cast<size_t>(c) >= connBody->connectors.size()) { continue; }
-		const glm::mat4 m = bodyMatrix * glm::translate(glm::vec3(connBody->connectors[c].xzy()));
-		const float h = heightAboveMap + static_cast<float>(connBody->connectors[c].z);
+		glm::mat4 m;
+		float h = heightAboveMap;
+		if (c == MOD_CONN_FRONT && shape != nullptr && connBody != nullptr)
+		{
+			// (Wunsch 12.12. 14:08) Bug-Teil: an die vorderste Kante von Rumpf und Laufwerk, auf die Fahrzeugbreite skaliert
+			float frontZ, scale;
+			modFrontMount(psDroid, connBody, frontZ, scale);
+			m = bodyMatrix * glm::translate(glm::vec3(0.f, 0.f, frontZ)) * glm::scale(glm::vec3(scale));
+		}
+		else
+		{
+			if (shape == nullptr || connBody == nullptr || c < 0 || static_cast<size_t>(c) >= connBody->connectors.size()) { continue; }
+			m = bodyMatrix * glm::translate(glm::vec3(connBody->connectors[c].xzy()));
+			h += static_cast<float>(connBody->connectors[c].z);
+		}
 		if (pie_Draw3DShape(shape, 0, colour, brightness, pieFlag, iPieData, m, viewMatrix, -h)) { drew = true; }
 		if (!bButton && psDroid->shieldPoints > 0)
 		{

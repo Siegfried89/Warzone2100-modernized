@@ -4599,7 +4599,7 @@ static void modExtAddButtons(ListTabWidget *compList)
 		tip += astringf("\nGewicht %u - Kosten %u", p->stats.weight, p->stats.buildPower);
 		button->setTip(tip);
 		compList->addWidgetToLayout(button);
-		if (o.kind == modslots::SLOT_EXT && o.stat == i) { button->setState(WBUT_LOCK); }
+		if ((o.kind == modslots::SLOT_EXT && o.stat == i) || (p->front && modextparts::frontPart(sCurrDesign.modSlots) == static_cast<int>(i))) { button->setState(WBUT_LOCK); }
 		modExtList[k++] = i;
 	}
 }
@@ -4629,13 +4629,19 @@ static void modExtOpen(int cat)
 static void modExtPicked(unsigned button)
 {
 	if (!modslots::usable(sCurrDesign) || button >= sizeof(modExtList) / sizeof(modExtList[0])) { return; }
-	const int slot = modCurSlot();
-	if (slot < 0 || slot >= static_cast<int>(modslots::slotCount(sCurrDesign))) { return; }
-	const bool bTemplateNameCustomised = desTemplateNameCustomised(&sCurrDesign);
 	const unsigned part = modExtList[button];
-	const modslots::Occupant o = modslots::occupant(sCurrDesign, slot);
-	if (o.kind == modslots::SLOT_EXT && o.stat == part) { modslots::clearSlot(sCurrDesign, slot, selectedPlayer); }   // nochmal: abnehmen
-	else { modslots::assignExt(sCurrDesign, slot, part, selectedPlayer); }
+	const modextparts::Part *pp = modextparts::get(part);
+	const bool front = pp != nullptr && pp->front;   // (12.12.) Bug-Teile brauchen keinen Turm-Platz
+	const int slot = modCurSlot();
+	if (!front && (slot < 0 || slot >= static_cast<int>(modslots::slotCount(sCurrDesign)))) { return; }
+	const bool bTemplateNameCustomised = desTemplateNameCustomised(&sCurrDesign);
+	if (front) { modslots::toggleFront(sCurrDesign, part, selectedPlayer); }   // nochmal: abnehmen
+	else
+	{
+		const modslots::Occupant o = modslots::occupant(sCurrDesign, slot);
+		if (o.kind == modslots::SLOT_EXT && o.stat == part) { modslots::clearSlot(sCurrDesign, slot, selectedPlayer); }   // nochmal: abnehmen
+		else { modslots::assignExt(sCurrDesign, slot, part, selectedPlayer); }
+	}
 	intSetPropulsionStats(sCurrDesign.getPropulsionStats());
 	intSetDesignPower(&sCurrDesign);
 	intSetBodyPoints(&sCurrDesign);
