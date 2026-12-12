@@ -103,8 +103,9 @@ public:
 			std::string t = label;
 			while (text.width() > width() - 4 && t.size() > 2)
 			{
-				t.pop_back();
-				while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) { t.pop_back(); }   // UTF-8 nicht zerschneiden
+				// (12.12.) ein ganzes UTF-8-Zeichen entfernen: Folgebytes, dann das Startbyte (vorher blieb vom "ü" das Startbyte stehen)
+				while (!t.empty() && (static_cast<unsigned char>(t.back()) & 0xC0) == 0x80) { t.pop_back(); }
+				if (!t.empty()) { t.pop_back(); }
 				text.setText(WzString::fromUtf8(t + "."), font_small);
 			}
 		}
@@ -338,7 +339,7 @@ const char *tilesetName()
 {
 	switch (modskirmishapi::tileset())
 	{
-	case 0: return modbiome::chosen() == modbiome::Biome::Gruen ? "Grün" : (modbiome::chosen() == modbiome::Biome::MaydayWueste ? "Mayday-Wüste" : "Wüste");
+	case 0: return modbiome::biomeName(modbiome::chosen());
 	case 1: return "Stadt";
 	case 2: return "Gebirge";
 	default: return "";
@@ -603,8 +604,14 @@ void buildAll()
 	// (01.12.) Gelaende-Variante der Wuestenkarten
 	if (modskirmishapi::tileset() == 0)
 	{
-		rules.push_back({"Gelände", {{"Wüste", 0}, {"Grün", 1}, {"Mayday-Wüste", 2}}, [] { return static_cast<int>(modbiome::chosen()); },
-			[](int v) { modbiome::choose(modbiome::fromInt(v)); }});
+		// (12.12.) Biome aus CC0-Fotoscans: zwei Reihen, damit die Namen lesbar bleiben
+		rules.push_back({"Gelände", {{"Wüste", 0}, {"Grün", 1}, {"Mayday", 2}, {"Dünen", 3}, {"Strand", 4}},
+			[] { return static_cast<int>(modbiome::chosen()); }, [](int v) { modbiome::choose(modbiome::fromInt(v)); }});
+		rules.push_back({"Gelände (Welten)", {{"Wald", 5}, {"Gebirge", 6}, {"Eis", 7}},
+			[] { return static_cast<int>(modbiome::chosen()); }, [](int v) { modbiome::choose(modbiome::fromInt(v)); }});
+		// (Nutzer 12.12. 17:09 "A und B - beide behalten"): gedaempft und kraeftig
+		rules.push_back({"Gelände (SupCom)", {{"Grün sanft", 8}, {"Grün kräftig", 10}, {"Rot tief", 9}, {"Rot kräftig", 11}},
+			[] { return static_cast<int>(modbiome::chosen()); }, [](int v) { modbiome::choose(modbiome::fromInt(v)); }});
 	}
 	// (Nutzer 03.12. "Ebenen in der Mapauswahl einfach hinzuschalten oder abziehen ... Mehrere Planeten eines Sonnensystems"): Welt-Aufbau.
 	// Jeder Planet hat dieselben Ebenen; die Heimatkarte ist Planet 1, die weiteren Planeten entstehen aus ihr (eigene Landschaft, Rohstoffe).

@@ -21,11 +21,32 @@ enum class Biome : uint8_t
 	Standard = 0,
 	Gruen = 1,
 	MaydayWueste = 2,   // (Wunsch 05.12. M2) Mayday-Wuestentexturen auf dem Wuesten-Kartensatz
+	// (Wunsch 12.12. 14:08 "mehrere neue Planeten und biome ... sand, strände, wüsten, Dünen, Wälder wie Endor von Star wars, Berge und
+	// Eisberge wie in sanctuary"; CC0-Fotoscans erlaubt 14:12): Kachel- und Untergrund-Saetze aus dem Biom-Paket (tools: w/biome_cc0.py)
+	Duenen = 3,         // Wuestenwelt mit Duenen, Tafelbergen, Rissboden
+	Strand = 4,         // Straende, nasser Sand, Kiesel, Kuestengras
+	Wald = 5,           // Endor-Wald: Nadelboden, Moos, Laub, bemooster Fels
+	Gebirge = 6,        // Gebirge: Geroell, Schichtgestein, Felsrasen
+	Eis = 7,            // Schnee und Eis, dunkler Fels mit Schneebaendern
+	// (Wunsch 12.12. 16:28 "Angenehmes grüne Maps mit schönem Wasser im Stil wie in Supreme Commander ... Auch das spezielle rot von Maps
+	// in Supcom"): weich, hell, wenig Kontrast
+	SupComGruen = 8,    // sattes Gruen mit Erdflecken, Sandstraende, tuerkises Wasser (SupCom-Inselkarten)
+	SupComRot = 9,      // rote Welt: roter Sand, rote Huegel, orange-roter Rissboden
+	// (Nutzer 12.12. 17:09 "A und B - beide behalten Finde beide sehr gut."): 8/9 = gedaempfte Fassung (B), 10/11 = kraeftige (A)
+	SupComGruenKraeftig = 10,   // sattes Hellgruen
+	SupComRotKraeftig = 11,     // leuchtendes Orange-Rot
+	Count
 };
 
-/// Bodenkachel-Satz, der jetzt gilt: 0 Standard, 1 gruen, 2 Mayday-Wueste
+/// Biom-Familie fuer Dunst, Wetter, Farbstimmung und Wasser (die kraeftigen SupCom-Fassungen verhalten sich wie ihre gedaempften)
+Biome family(Biome b);
+
+/// Anzeigename (Gefechtsmenue)
+const char *biomeName(Biome b);
+
+/// Bodenkachel-Satz, der jetzt gilt: 0 Standard, sonst die Nummer des Bioms (1 gruen, 2 Mayday-Wueste, 3.. Biom-Paket)
 int tileVariant();
-/// Verzeichnis-Stamm der Ersatzkacheln zur Variante ("gruen", "mdwueste")
+/// Verzeichnis-Stamm der Ersatzkacheln zur Variante ("gruen", "mdwueste", "duenen", ...)
 const char *tileVariantDir(int variant);
 
 /// (05.12. M2) Mayday-Wueste aktiv (Gefecht + Wuesten-Kartensatz): eigene Kacheln, Radarfarben und Untergruende (Normal/Hoch)

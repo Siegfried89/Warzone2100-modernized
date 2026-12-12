@@ -12,6 +12,7 @@
 #include "terrain.h"
 #include "texture.h"
 #include "lib/framework/wzstring.h"
+#include "lib/framework/string_ext.h"
 #include "lib/framework/physfs_ext.h"
 #include "lib/ivis_opengl/imd.h"
 #include "lib/ivis_opengl/ivisdef.h"
@@ -27,6 +28,49 @@ namespace
 Biome s_chosen = Biome::Standard;
 Biome s_active = Biome::Standard;
 int s_loadedVariant = 0;
+
+struct Info
+{
+	const char *dir;    ///< Verzeichnis-Stamm im Paket (texpages/<dir>-128/, texpages/<dir>.radar, tileset/tertilesc1hwGtype_<dir>.txt)
+	const char *name;   ///< Anzeige
+};
+// Reihenfolge = Biome-Nummern (Spielstaende, Gefechtsmenue)
+const Info INFO[] = {
+	{ "", "W\xC3\xBCste" },
+	{ "gruen", "Gr\xC3\xBCn" },
+	{ "mdwueste", "Mayday-W\xC3\xBCste" },
+	{ "duenen", "D\xC3\xBCnenwelt" },
+	{ "strand", "Strand" },
+	{ "wald", "Wald (Endor)" },
+	{ "gebirge", "Gebirge" },
+	{ "eis", "Eis und Schnee" },
+	{ "scgruen", "SupCom-Gr\xC3\xBCn" },
+	{ "scrot", "SupCom-Rot" },
+	{ "scgruenk", "SupCom-Gr\xC3\xBCn kr\xC3\xA4" "ftig" },
+	{ "scrotk", "SupCom-Rot kr\xC3\xA4" "ftig" },
+};
+static_assert(sizeof(INFO) / sizeof(INFO[0]) == static_cast<size_t>(Biome::Count), "INFO je Biom");
+
+/// Biom gilt auf dieser Karte (Gefecht, Wuesten-Kartensatz) und sein Paket ist da (die Biome ab 3 kommen aus dem Biom-Paket)
+bool applies(Biome b)
+{
+	if (b == Biome::Standard || !bMultiPlayer || currentMapTileset != MAP_TILESET::ARIZONA) { return false; }
+	if (static_cast<int>(b) < 3) { return true; }
+	return PHYSFS_exists(astringf("texpages/%s.radar", INFO[static_cast<int>(b)].dir).c_str());
+}
+}
+
+Biome family(Biome b)
+{
+	if (b == Biome::SupComGruenKraeftig) { return Biome::SupComGruen; }
+	if (b == Biome::SupComRotKraeftig) { return Biome::SupComRot; }
+	return b;
+}
+
+const char *biomeName(Biome b)
+{
+	const int i = static_cast<int>(b);
+	return (i >= 0 && i < static_cast<int>(Biome::Count)) ? INFO[i].name : INFO[0].name;
 }
 
 Biome chosen() { return s_chosen; }
@@ -40,10 +84,13 @@ void startGame(bool fromSkirmishMenu)
 
 int tileVariant()
 {
-	return greenTiles() ? 1 : (maydayDesert() ? 2 : 0);
+	return applies(s_active) ? static_cast<int>(s_active) : 0;
 }
 
-const char *tileVariantDir(int variant) { return variant == 2 ? "mdwueste" : "gruen"; }
+const char *tileVariantDir(int variant)
+{
+	return (variant > 0 && variant < static_cast<int>(Biome::Count)) ? INFO[variant].dir : "gruen";
+}
 
 bool maydayDesert()
 {
@@ -52,13 +99,20 @@ bool maydayDesert()
 
 const char *arizonaGroundTypes()
 {
-	static const char *const MD = "tileset/tertilesc1hwGtype_mdwueste.txt";
-	return (maydayDesert() && PHYSFS_exists(MD)) ? MD : "tileset/tertilesc1hwGtype.txt";
+	// Mayday-Wueste und die Biome aus dem Biom-Paket bringen eigene Untergruende mit (Gruen benutzt die des Wuesten-Satzes)
+	static std::string s_file;
+	const int v = tileVariant();
+	if (v >= 2)
+	{
+		s_file = astringf("tileset/tertilesc1hwGtype_%s.txt", INFO[v].dir);
+		if (PHYSFS_exists(s_file.c_str())) { return s_file.c_str(); }
+	}
+	return "tileset/tertilesc1hwGtype.txt";
 }
 
 Biome fromInt(int v)
 {
-	return v == 1 ? Biome::Gruen : (v == 2 ? Biome::MaydayWueste : Biome::Standard);
+	return (v > 0 && v < static_cast<int>(Biome::Count)) ? static_cast<Biome>(v) : Biome::Standard;
 }
 
 Biome active() { return s_active; }
@@ -102,7 +156,7 @@ void syncAfterLoad()
 {
 	if (!texTilesetTexturesLoaded() || tileVariant() == s_loadedVariant) { return; }
 	debug(LOG_INFO, "MOD: Gelaende-Variante wechselt (%d) - Bodenkacheln neu laden", tileVariant());
-	const bool groundChanged = (s_loadedVariant == 2) != (tileVariant() == 2);   // Mayday-Wueste hat eigene Untergruende (Normal/Hoch)
+	const bool groundChanged = (s_loadedVariant >= 2 || tileVariant() >= 2);   // Mayday-Wueste und Biom-Paket haben eigene Untergruende
 	reloadTileTextures();
 	if (groundChanged)
 	{

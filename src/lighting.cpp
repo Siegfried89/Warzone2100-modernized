@@ -356,6 +356,18 @@ void setDefaultFogColour()
 			// Arizona, and default. = b08f5f (or, 0x78684f)
 			// MOD (01.12.): Gelaende "Gruen" - blaugrauer Dunst statt Wuestenbraun
 			pie_SetFogColour(modbiome::greenTiles() ? pal_RGBA(140, 160, 172, 255) : WZCOL_FOG_ARIZONA);
+			// MOD (12.12.): Dunst der Biome aus dem Biom-Paket
+			switch (modbiome::family(static_cast<modbiome::Biome>(modbiome::tileVariant())))
+			{
+			case modbiome::Biome::Duenen: pie_SetFogColour(pal_RGBA(196, 160, 112, 255)); break;
+			case modbiome::Biome::Strand: pie_SetFogColour(pal_RGBA(150, 182, 198, 255)); break;
+			case modbiome::Biome::Wald: pie_SetFogColour(pal_RGBA(96, 112, 104, 255)); break;
+			case modbiome::Biome::Gebirge: pie_SetFogColour(pal_RGBA(138, 150, 164, 255)); break;
+			case modbiome::Biome::Eis: pie_SetFogColour(pal_RGBA(176, 192, 208, 255)); break;
+			case modbiome::Biome::SupComGruen: pie_SetFogColour(pal_RGBA(150, 176, 196, 255)); break;
+			case modbiome::Biome::SupComRot: pie_SetFogColour(pal_RGBA(196, 110, 84, 255)); break;
+			default: break;
+			}
 			// MOD (05.12. 19:03): Farbvarianten des Wuestenhimmels (display3d setSkyBox) - Dunst im selben Farbton (skyvariants.py)
 			{
 				const std::string &sky = getCurrentSkyboxPage();

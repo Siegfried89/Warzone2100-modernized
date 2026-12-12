@@ -174,6 +174,18 @@ Mode pickEvent()
 	{
 	case MAP_TILESET::ARIZONA:
 		if (modbiome::greenTiles()) { return r < 65 ? M_RAIN : M_THUNDER; }   // MOD (01.12.): gruenes Gelaende - Regen statt Sandsturm
+		// MOD (12.12.): Wetter der Biome aus dem Biom-Paket
+		switch (modbiome::family(static_cast<modbiome::Biome>(modbiome::tileVariant())))
+		{
+		case modbiome::Biome::Duenen: return r < 80 ? M_SAND : M_THUNDER;
+		case modbiome::Biome::Strand: return r < 60 ? M_RAIN : M_THUNDER;
+		case modbiome::Biome::Wald: return r < 70 ? M_RAIN : M_THUNDER;
+		case modbiome::Biome::Gebirge: return r < 45 ? M_SNOW : (r < 75 ? M_RAIN : M_THUNDER);
+		case modbiome::Biome::Eis: return r < 60 ? M_SNOW : M_BLIZZARD;
+		case modbiome::Biome::SupComGruen: return r < 70 ? M_RAIN : M_THUNDER;
+		case modbiome::Biome::SupComRot: return r < 70 ? M_SAND : M_THUNDER;
+		default: break;
+		}
 		return r < 60 ? M_SAND : (r < 85 ? M_THUNDER : M_RAIN);
 	case MAP_TILESET::URBAN:    return r < 42 ? M_RAIN : (r < 78 ? M_THUNDER : M_SAND);
 	case MAP_TILESET::ROCKIES:  return r < 55 ? M_SNOW : M_BLIZZARD;

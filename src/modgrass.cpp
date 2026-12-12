@@ -60,6 +60,14 @@ int densityOf(unsigned char terrain, int biome)
 /// 0 gruen, 1 Wueste, 2 Winter, 3 Stadt (wie die Kratersaetze: Kartensatz + Biom)
 int biomeIndex(const char *&name)
 {
+	// (12.12.) Biome aus dem Biom-Paket: Wald, Gebirge und SupCom-Gruen mit gruenem Gras, Eis mit bereiften Halmen (vorher ueberall
+	// gelbes Wuestengras, auch im Schnee)
+	switch (modbiome::family(static_cast<modbiome::Biome>(modbiome::tileVariant())))
+	{
+	case modbiome::Biome::Wald: case modbiome::Biome::Gebirge: case modbiome::Biome::SupComGruen: name = "green"; return 0;
+	case modbiome::Biome::Eis: name = "winter"; return 2;
+	default: break;
+	}
 	const char *s = modterrain::craterSetSuffix();
 	if (std::strcmp(s, "_green") == 0) { name = "green"; return 0; }
 	if (std::strcmp(s, "_rockies") == 0) { name = "winter"; return 2; }

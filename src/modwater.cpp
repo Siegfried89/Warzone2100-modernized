@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // MOD (07.12.): Wassersorte - siehe modwater.h
 #include "modwater.h"
+#include "modbiome.h"
 
 #include "modlayer.h"
 #include "modlayermap.h"
@@ -39,6 +40,16 @@ int style()
 			const int x = (i * 7 + 3) % m.width, y = (i * 11 + 5) % m.height;
 			h = h * 31u + static_cast<unsigned>(m.tiles[static_cast<size_t>(y) * m.width + x].height);
 		}
+	}
+	// MOD (12.12.): Wasser passend zum Biom (Strand/SupCom-Gruen: tuerkise Lagune wie die SupCom-Inselkarten)
+	switch (modbiome::family(static_cast<modbiome::Biome>(modbiome::tileVariant())))
+	{
+	case modbiome::Biome::Strand: case modbiome::Biome::SupComGruen: return TROPICAL;
+	case modbiome::Biome::Wald: return NORTHSEA;
+	case modbiome::Biome::Gebirge: return MOUNTAINLAKE;
+	case modbiome::Biome::Eis: return ARCTIC;
+	case modbiome::Biome::Duenen: case modbiome::Biome::SupComRot: return OCEAN;
+	default: break;
 	}
 	switch (currentMapTileset)
 	{

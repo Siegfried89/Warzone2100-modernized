@@ -49,6 +49,7 @@
 #include "modconcrete.h"   // MOD (07.12.): eigene Betonkacheln
 #include "radar.h"
 #include "map.h"
+#include "terrain.h"
 
 #define MIPMAP_MAX			512
 
@@ -323,6 +324,14 @@ bool texLoad(const char *fileName)
 				// MOD (01.12.): gruene Kachel gleicher Nummer, falls vorhanden (eigene Groesse, sonst 128er - wird beim Laden skaliert)
 				std::string greenPath = astringf("texpages/%s-%d/tile-%02d.png", modVarDir, maxTileTexSize, k);
 				if (!PHYSFS_exists(greenPath.c_str())) { greenPath = astringf("texpages/%s-128/tile-%02d.png", modVarDir, k); }
+				// (12.12.) Biom-Paket: fuer die Gelaende-Stufen ueber Klassik eigene Kacheln mit Durchsicht (Decals liegen auf den
+				// Untergruenden - deckende Klassik-Kacheln zeichneten dort Quadrate)
+				if (getTerrainShaderQuality() != TerrainShaderQuality::CLASSIC)
+				{
+					std::string hq = astringf("texpages/%s-hq-%d/tile-%02d.png", modVarDir, maxTileTexSize, k);
+					if (!PHYSFS_exists(hq.c_str())) { hq = astringf("texpages/%s-hq-128/tile-%02d.png", modVarDir, k); }
+					if (PHYSFS_exists(hq.c_str())) { greenPath = hq; }
+				}
 				if (PHYSFS_exists(greenPath.c_str()))
 				{
 					tile_base_filepaths.push_back(gfx_api::imageLoadFilenameFromInputFilename(WzString::fromUtf8(greenPath)));
