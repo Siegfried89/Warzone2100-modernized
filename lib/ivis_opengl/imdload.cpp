@@ -1744,12 +1744,15 @@ bool _imd_load_connectors(const char **ppFileData, const char *FileDataEnd, unsi
 			debug(LOG_ERROR, "(_load_connectors) file corrupt - could not read any more lines (EOF)");
 			return false;
 		}
-		if (sscanf(lineToProcess.lineContents.c_str(), "%d %d %d%n",                         &newVector.x, &newVector.y, &newVector.z, &cnt) != 3 &&
-		    sscanf(lineToProcess.lineContents.c_str(), "%d%*[.0-9] %d%*[.0-9] %d%*[.0-9]%n", &newVector.x, &newVector.y, &newVector.z, &cnt) != 3)
+		// MOD (12.12.): Anschlusspunkte mit Nachkommastellen in jeder Form ("0 -2.4 25.2" - der AR-Jeep scheiterte daran, weil das
+		// alte Muster nach einer ganzen Zahl ohne Nachkommateil keinen Punkt fand) - als Kommazahlen lesen und runden
+		float fx = 0.f, fy = 0.f, fz = 0.f;
+		if (sscanf(lineToProcess.lineContents.c_str(), "%f %f %f%n", &fx, &fy, &fz, &cnt) != 3)
 		{
 			debug(LOG_ERROR, "(_load_connectors) file corrupt -M");
 			return false;
 		}
+		newVector = Vector3i(static_cast<int>(fx), static_cast<int>(fy), static_cast<int>(fz));
 		pFileData = lineToProcess.pNextLineBegin;
 		s.connectors.push_back(newVector);
 	}
