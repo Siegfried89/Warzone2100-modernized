@@ -823,6 +823,27 @@ static void modGaitTorso(const DROID *psDroid, float &yaw, float &lean)
 {
 	modGaitTorsoP(psDroid, modGaitOfBody(psDroid->getBodyStats()), yaw, lean);
 }
+// MOD (Nutzer 12.12. 14:08 "Die gehanimation soll ein bisschen auf und abwippen nicht nur nach vorne bewegen. Und auch leicht seitlich
+// schwingen. Es soll natuerlich aussehen."): Cyborgs mit Armen - der Oberkoerper (samt Armen und Waffe) sinkt bei jedem Auftreten leicht ein
+// und steigt ueber dem Standbein wieder (zweimal je Zyklus), das Gewicht verlagert sich seitlich auf das Standbein (einmal je Zyklus) und
+// neigt sich ein wenig mit; beim Rennen staerkeres Wippen, weniger Seitschwung. bob/sway in Modell-Einheiten, roll im Bogenmass.
+static void modGaitBob(const DROID *psDroid, float &bob, float &sway, float &roll)
+{
+	bob = 0.f; sway = 0.f; roll = 0.f;
+	if (!psDroid->isCyborg() || modGaitOfBody(psDroid->getBodyStats()).stride <= 0) { return; }
+	const auto it = s_modGait.find(psDroid->id);
+	if (it == s_modGait.end() || it->second.moved == 0) { return; }
+	const float still = static_cast<float>(graphicsTime - it->second.moved);
+	const float fade = std::max(0.f, 1.f - still / 400.f);
+	if (fade <= 0.f) { return; }
+	const float run = std::clamp(it->second.blend, 0.f, 1.f);
+	// Auftreten des rechten Fusses (wie die Gegendrehung in modGaitTorsoP): 0,175 gehend, -0,08 rennend
+	const double off = 0.175 + (-0.08 - 0.175) * static_cast<double>(run);
+	const double ph = (it->second.phase - off) * 6.283185307179586;
+	bob = -fade * (0.75f + 0.55f * run) * static_cast<float>(std::cos(2.0 * ph));    // tiefster Punkt beim Auftreten, hoechster ueber dem Standbein
+	sway = -fade * (0.65f - 0.3f * run) * static_cast<float>(std::sin(ph));         // rechter Fuss steht auf -x: Gewicht dorthin
+	roll = -fade * (0.035f - 0.015f * run) * static_cast<float>(std::sin(ph));     // Schultern kippen leicht zum Standbein (gut 2 Grad)
+}
 /// MOD (23.11.): bewegt sich die Einheit gerade (laut Gang-Messung)?
 static bool modGaitMoving(const DROID *psDroid)
 {
@@ -1855,6 +1876,14 @@ static bool displayCompObj(const DROID *psDroid, bool bButton, const glm::mat4& 
 					}
 					if (!bButton)
 					{
+						// MOD (12.12.): Cyborgs mit Armen wippen beim Gehen und schwingen seitlich (Oberkoerper, Arme und Waffe gemeinsam)
+						if (!asWeaponStats[psDroid->asWeaps[i].nStat].armsRig.isEmpty())
+						{
+							float bob = 0.f, sway = 0.f, roll = 0.f;
+							modGaitBob(psDroid, bob, sway, roll);
+							if (bob != 0.f || sway != 0.f) { localModelMatrix *= glm::translate(glm::vec3(sway, bob, 0.f)); localHeightAboveTerrain += bob; }
+							if (roll != 0.f) { localModelMatrix *= glm::rotate(roll, glm::vec3(0.f, 0.f, 1.f)); }
+						}
 						float twist = 0.f, lean = 0.f;
 						modGaitTorso(psDroid, twist, lean);   // MOD (19.11. 21:25/22:33): Oberkoerper dreht sich je Schritt mit, beim Rennen vorgebeugt
 						if (twist != 0.f) { localModelMatrix *= glm::rotate(twist, glm::vec3(0.f, 1.f, 0.f)); }

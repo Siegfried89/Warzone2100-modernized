@@ -114,6 +114,11 @@ if [ "${DISTRO}" == "ubuntu" ]; then
 
   # Required because of broken CMake config files installed by libzip-dev:
   DEBIAN_FRONTEND=noninteractive apt-get -y install zipcmp zipmerge ziptool
+
+  # Vulkan is the only graphics backend: the shader compiler is required
+  if [ "${VERSION_PARTS[0]}" -ge "22" ]; then
+    DEBIAN_FRONTEND=noninteractive apt-get -y install glslc spirv-tools
+  fi
 fi
 
 ##################
@@ -159,6 +164,8 @@ if [ "${DISTRO}" == "alpine" ]; then
 
   echo "Installing build-dependencies for Alpine"
   apk add --no-cache cmake git 7zip gettext asciidoctor sdl3-dev physfs-dev libpng-dev openal-soft-dev libvorbis-dev libogg-dev opus-dev libtheora-dev libvpx-dev freetype-dev fribidi-dev harfbuzz-dev curl-dev libsodium-dev sqlite-dev libzip-dev libjpeg-turbo-dev
+  # Vulkan is the only graphics backend: the shader compiler is required
+  apk add --no-cache shaderc spirv-tools
 fi
 
 ##################
@@ -175,6 +182,8 @@ if [ "${DISTRO}" == "archlinux" ]; then
 
   echo "Installing build-dependencies for ArchLinux"
   pacman -S --noconfirm cmake git 7zip gettext asciidoctor sdl3 physfs libpng openal libvorbis libogg opus libtheora libvpx xorg-xrandr freetype2 fribidi harfbuzz curl libsodium sqlite libzip libjpeg-turbo
+  # Vulkan is the only graphics backend: the shader compiler is required
+  pacman -S --noconfirm shaderc spirv-tools
 fi
 
 ##################
@@ -190,7 +199,7 @@ if [ "${DISTRO}" == "opensuse-tumbleweed" ]; then
   fi
 
   echo "Installing build-dependencies for OpenSUSE Tumbleweed"
-  zypper install -y libSDL2-devel libphysfs-devel libpng16-devel libtheora-devel libvpx-devel libvorbis-devel libogg-devel libopus-devel freetype-devel fribidi-devel harfbuzz-devel openal-soft-devel libsodium-devel sqlite3-devel libzip-devel libtinygettext0 ruby3.0-rubygem-asciidoctor vulkan-devel libjpeg-turbo
+  zypper install -y libSDL2-devel libphysfs-devel libpng16-devel libtheora-devel libvpx-devel libvorbis-devel libogg-devel libopus-devel freetype-devel fribidi-devel harfbuzz-devel openal-soft-devel libsodium-devel sqlite3-devel libzip-devel libtinygettext0 ruby3.0-rubygem-asciidoctor vulkan-devel libjpeg-turbo shaderc spirv-tools
 fi
 
 ##################
