@@ -38,7 +38,10 @@ constexpr unsigned MAX_SLOTS = 30;
 enum AnimClip { CLIP_MOVING = 0, CLIP_STANDING, CLIP_FIRING, CLIP_COUNT };
 /// MOT_TRAIL (10.12., Wunsch 07.12. 17:47 "Den Langen transportwagen mit mehreren anhaengern"): das Teil ist ein Anhaenger - es folgt der
 /// gefahrenen Spur des Fahrzeugs (Abstand = seine Ruhelage hinter dem Fahrgestell), statt starr mitzudrehen (nur Anzeige)
-enum MotionType { MOT_NONE = 0, MOT_LEG, MOT_SPIN, MOT_BOB, MOT_PUMP, MOT_SWAY, MOT_TRAIL, MOT_COUNT };
+/// MOT_TURRET (12.12., Nutzer 11.12. 19:02 "Drehscheibeslot an dem sich alles daran befestigte drehen kann ... Beinrichtung muss nicht
+/// zwangslaeufig wie die Torsorichtung ... wie jeder Battletech Battlemech"): Drehscheibe - das Teil (samt allem, was daran haengt, auch den
+/// Waffenplaetzen darauf) dreht sich um seine Hochachse zum Ziel des ersten Turms; Laufwerk/Beine folgen weiter der Fahrtrichtung
+enum MotionType { MOT_NONE = 0, MOT_LEG, MOT_SPIN, MOT_BOB, MOT_PUMP, MOT_SWAY, MOT_TRAIL, MOT_TURRET, MOT_COUNT };
 enum MotionWhen { WHEN_ALWAYS = 0, WHEN_MOVING, WHEN_STANDING, WHEN_FIRING, WHEN_COUNT };
 constexpr int MAX_POSES = 8;
 struct Motion
@@ -298,6 +301,7 @@ struct AnimCtx
 	float fireW = 0.f;       ///< 1 kurz nach einem Schuss, klingt ab
 	float fireClock = 0.f;   ///< Zeit beim Feuern (laeuft nur waehrend fireW > 0)
 	float fireAge = 1e9f;    ///< Sekunden seit dem letzten Schuss
+	float turretYaw = 0.f;   ///< (12.12.) Zielrichtung des ersten Turms relativ zum Rumpf in Grad (Drehscheibe, MOT_TURRET)
 };
 bool hasAnim(const Def &d);
 /// (10.12.) Anhaenger-Teile eines Verbundrumpfes: Teilnummer und Ruhelage (Modellkoordinaten, z = hinten)
@@ -332,5 +336,8 @@ void fxEnd();
 int mountPaint(size_t bodyIdx, size_t connector);
 int drivePaint(size_t bodyIdx, size_t drive);
 int mountPart(size_t bodyIdx, size_t connector);
+/// (12.12.) sitzt der Anschluss auf einer Drehscheibe (MOT_TURRET am Teil oder an einem Teil darueber)? Dann dreht die Scheibe ihn zum Ziel
+/// und die Waffe selbst schwenkt nur noch relativ zur Scheibe; ihr Schwenkbereich gilt ringsum
+bool mountOnTurntable(size_t bodyIdx, size_t connector);
 
 }

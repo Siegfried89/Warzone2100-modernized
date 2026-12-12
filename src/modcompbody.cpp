@@ -70,6 +70,7 @@ struct Slot
 	Def animDef;                                     // Teile samt Animation (nur wenn anim)
 	std::vector<int> levelPart;                      // Teil je Modell-Ebene
 	std::vector<int> mountPart;                      // Teil je Anschluss (-1 = am Rumpf)
+	std::vector<uint8_t> mountTurn;                  // (12.12.) Anschluss sitzt auf einer Drehscheibe (MOT_TURRET)
 	std::vector<int> levelPaint, mountPaint, drivePaint;   // (05.12.) eigene Farben (-1 = Spielerfarbe)
 	std::vector<Fx> levelFx, mountFx, driveFx;             // (06.12.) Effekte (Leuchten, Pulsieren, Glas)
 };
@@ -1213,6 +1214,9 @@ void motionDelta(const Motion &m, const AnimCtx &c, glm::vec3 &rot, glm::vec3 &p
 	case MOT_BOB:
 		if (w > 1e-3f) { pos[ax] += m.amount * std::sin(ph) * w; }
 		break;
+	case MOT_TURRET:   // (12.12.) Drehscheibe: folgt der Zielrichtung des ersten Turms
+		addRot(c.turretYaw);
+		break;
 	case MOT_PUMP:
 		if (w > 1e-3f) { pos[ax] += m.amount * (0.5f - 0.5f * std::cos(ph)) * w; }
 		break;
@@ -1395,7 +1399,7 @@ void applyStats(BODY_STATS &out, const Def &d, size_t slotIdx)
 	}
 	// (27.11.) Animation: Teil je Ebene und je Anschluss
 	sl.anim = hasAnim(d);
-	sl.levelPart.clear(); sl.mountPart.clear(); sl.animDef = Def();
+	sl.levelPart.clear(); sl.mountPart.clear(); sl.mountTurn.clear(); sl.animDef = Def();
 	if (sl.anim)
 	{
 		sl.animDef = d;
@@ -1403,6 +1407,16 @@ void applyStats(BODY_STATS &out, const Def &d, size_t slotIdx)
 		std::vector<Mount> mounts = d.mounts;
 		if (mounts.empty() && !d.parts.empty()) { mounts = defaultMounts(d.parts[0]); mounts.resize(std::min<size_t>(mounts.size(), MAX_SLOTS)); for (Mount &m : mounts) { m.part = 0; } }
 		for (const Mount &m : mounts) { sl.mountPart.push_back(m.part >= 0 ? m.part : partContaining(d, m.pos)); }
+		// (12.12.) Drehscheibe: Teil des Anschlusses oder eines seiner Eltern dreht sich zum Ziel
+		for (const int mp : sl.mountPart)
+		{
+			bool turn = false;
+			for (int q = mp, guard = 0; q >= 0 && q < static_cast<int>(d.parts.size()) && guard < 64; q = d.parts[static_cast<size_t>(q)].parent, ++guard)
+			{
+				if (d.parts[static_cast<size_t>(q)].motion.type == MOT_TURRET) { turn = true; break; }
+			}
+			sl.mountTurn.push_back(turn ? 1 : 0);
+		}
 	}
 }
 
@@ -1468,6 +1482,7 @@ Motion defaultMotion(int type)
 	case MOT_PUMP: m.axis = 2; m.when = WHEN_FIRING; m.amount = 4.f; m.speed = 3.f; break;
 	case MOT_SWAY: m.axis = 2; m.when = WHEN_STANDING; m.amount = 4.f; m.speed = 0.3f; break;
 	case MOT_TRAIL: m.axis = 1; m.when = WHEN_ALWAYS; m.amount = 0.f; m.speed = 1.f; break;
+	case MOT_TURRET: m.axis = 1; m.when = WHEN_ALWAYS; m.amount = 0.f; m.speed = 1.f; break;
 	default: break;
 	}
 	return m;
@@ -1475,7 +1490,7 @@ Motion defaultMotion(int type)
 
 const char *motionName(int type)
 {
-	static const char *const N[MOT_COUNT] = { "None", "Leg", "Spin", "Bob", "Pump", "Sway", "Trail" };
+	static const char *const N[MOT_COUNT] = { "None", "Leg", "Spin", "Bob", "Pump", "Sway", "Trail", "Turn" };
 	return N[std::clamp(type, 0, MOT_COUNT - 1)];
 }
 
@@ -1659,6 +1674,13 @@ int mountPart(size_t bodyIdx, size_t connector)
 	if (!isComposite(bodyIdx)) { return -1; }
 	const Slot &sl = s_slots[bodyIdx - s_first];
 	return connector < sl.mountPart.size() ? sl.mountPart[connector] : -1;
+}
+
+bool mountOnTurntable(size_t bodyIdx, size_t connector)
+{
+	if (!isComposite(bodyIdx)) { return false; }
+	const Slot &sl = s_slots[bodyIdx - s_first];
+	return connector < sl.mountTurn.size() && sl.mountTurn[connector] != 0;
 }
 
 
@@ -1912,6 +1934,8 @@ bool weaponArc(const BASE_OBJECT *psObj, int weaponSlot, uint16_t &yaw)
 	const DROID *d = static_cast<const DROID *>(psObj);
 	if (weaponSlot < 0 || weaponSlot >= static_cast<int>(MAX_WEAPONS) || d->isVtol()) { return false; }
 	float deg = 0.f;
+	// (12.12.) auf einer Drehscheibe: die Scheibe dreht ringsum - kein fester Schwenkbereich
+	if (mountOnTurntable(d->asBits[COMP_BODY], static_cast<size_t>(std::max(0, d->modSlots.conn(weaponSlot))))) { return false; }
 	if (!mountYaw(d->asBits[COMP_BODY], d->modSlots.conn(weaponSlot), deg)) { return false; }
 	yaw = static_cast<uint16_t>(static_cast<int>(std::lround(deg * 65536.f / 360.f)) & 0xFFFF);
 	return true;
