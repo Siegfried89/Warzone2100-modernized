@@ -1,0 +1,42 @@
+{
+	"_comment": "MOD (Nutzer 11.12. 19:02, neues Upgrade-System): Bauwerks-Familien. Ein eigenes, fertiges Bauwerk wird per Klick (Auswahl -> Knoepfe ueber der Leiste) in jedes andere erforschte Mitglied seiner Familie umgebaut - auf- und abwaerts, ohne Baufahrzeug. Im Baumenue steht je Familie nur der Kopf ('heads'; ohne Angabe das billigste verfuegbare Mitglied). Module (Kraftwerk, Fabrik, Forschung) werden ebenfalls per Klick angebaut und stehen nicht mehr im Baumenue. Zusaetzlich bilden die Paare aus stats/structupgrades.json (Ausbau -> Grundbauwerk) Familien.",
+	"families": [
+		{
+			"name": "Sensortuerme",
+			"members": ["A0BaBaSensorTower", "Sys-SensoTower01", "Sys-SensoTower02", "Sys-SensoTowerWS", "Sys-NX-SensorTower"]
+		},
+		{
+			"name": "Moerserstellungen",
+			"members": ["A0BaBaMortarPit", "Emplacement-MortarPit01", "Emplacement-MortarPit02", "Emplacement-MortarPit-Incendiary", "Emplacement-MortarPit-Incenediary", "Emplacement-RotMor", "Emplacement-MortarEMP"]
+		},
+		{
+			"name": "Haubitzenstellungen",
+			"members": ["Emplacement-Howitzer105", "Emplacement-Howitzer150", "Emplacement-Howitzer-Incendiary", "Emplacement-Howitzer-Incenediary", "Emplacement-RotHow"]
+		},
+		{
+			"name": "Raketenartillerie",
+			"members": ["A0BaBaRocketPit", "Emplacement-MRL-pit", "Emplacement-MRLHvy-pit", "Emplacement-MdART-pit", "Emplacement-HvART-pit", "Emplacement-Rocket06-IDF"]
+		},
+		{
+			"name": "Bunker",
+			"members": ["A0BaBaBunker", "A0BaBaBunkerConcrete", "PillBox1", "PillBox2", "PillBox3", "PillBox4", "PillBox5", "PillBox6", "PillBox-Cannon6", "Pillbox-RotMG"]
+		},
+		{
+			"name": "Mauern und Hardpoints",
+			"heads": ["A0BaBaHorizontalWall", "A0HardcreteMk1Wall", "A0MaydayWall"],
+			"members": ["A0BaBaHorizontalWall", "A0HardcreteMk1Wall", "A0MaydayWall", "WallTower01", "WallTower02", "WallTower03", "WallTower04", "WallTower05", "WallTower06", "WallTower-HPVcannon", "WallTower-HvATrocket", "WallTower-Atmiss", "WallTower-Projector", "WallTower-PulseLas", "WallTower-Rail2", "WallTower-Rail3", "WallTower-EMP", "WallTower-TwinAssaultGun", "WallTower-DoubleAAGun", "WallTower-DoubleAAGun02", "WallTower-QuadRotAAGun", "WallTower-SamSite", "WallTower-SamHvy"]
+		},
+		{
+			"name": "Flugabwehrstellungen",
+			"members": ["AASite-QuadMg1", "AASite-QuadRotMg", "AASite-QuadBof", "AASite-QuadBof02", "P0-AASite-SAM1", "P0-AASite-SAM2", "P0-AASite-Sunburst", "P0-AASite-Laser"]
+		},
+		{
+			"name": "Geschuetzstellungen",
+			"members": ["Emplacement-HPVcannon", "Emplacement-HvyATrocket", "Emplacement-PulseLaser", "Emplacement-HeavyLaser", "Emplacement-PrisLas", "Emplacement-PlasmaCannon", "Emplacement-HeavyPlasmaLauncher", "Emplacement-Rail2", "Emplacement-Rail3", "Emplacement-ParticleGun"]
+		},
+		{
+			"name": "Panzersperren",
+			"members": ["A0BaBaHedgehog", "A0TankTrap", "A0TankTrapHeavy"]
+		}
+	]
+}

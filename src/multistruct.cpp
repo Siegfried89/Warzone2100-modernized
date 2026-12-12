@@ -47,6 +47,7 @@
 #include "lib/netplay/netplay.h"								// the netplay library.
 #include "multiplay.h"
 #include "modfencepower.h"
+#include "modupgrade.h"
 #include "modgroundfire.h"   // MOD
 #include "multigifts.h"
 #include "multirecv.h"
@@ -371,6 +372,25 @@ void sendStructureFencePower(const STRUCTURE *psStruct, const OrderSource &sourc
 	NETend(w);
 }
 
+// MOD (12.12.): Bauwerk per Klick umbauen bzw. Modul anbauen - alle Rechner fuehren modupgrade::startSwitch / startModule aus
+void sendStructureSwitch(const STRUCTURE *psStruct, uint32_t statsIndex, const OrderSource &source)
+{
+	uint8_t  player = psStruct->player;
+	uint32_t structId = psStruct->id;
+	uint8_t  structureInfo = STRUCTUREINFO_MOD_SWITCH;
+
+	orderProvenanceRecord(player, source.origin(), false);
+
+	auto w = NETbeginEncode(NETgameQueue(realSelectedPlayer), GAME_STRUCTUREINFO);
+	NETuint8_t(w, player);
+	NETuint32_t(w, structId);
+	NETuint8_t(w, structureInfo);
+	NETuint32_t(w, statsIndex);
+	OrderProvenanceWire provenance = orderProvenanceFromSource(source);
+	NETOrderProvenance(w, provenance);
+	NETend(w);
+}
+
 void recvStructureInfo(NETQUEUE queue)
 {
 	uint8_t         player = 0;
@@ -390,6 +410,11 @@ void recvStructureInfo(NETQUEUE queue)
 	{
 		NETint32_t(r, groundX);
 		NETint32_t(r, groundY);
+	}
+	uint32_t switchIndex = 0;   // MOD (12.12.): STRUCTUREINFO_MOD_SWITCH
+	if (structureInfo == STRUCTUREINFO_MOD_SWITCH)
+	{
+		NETuint32_t(r, switchIndex);
 	}
 	if (structureInfo == STRUCTUREINFO_MANUFACTURE)
 	{
@@ -426,7 +451,7 @@ void recvStructureInfo(NETQUEUE queue)
 	NETOrderProvenance(r, provenance);
 	bool validMessage = NETend(r);
 
-	if (!validMessage || player >= MAX_PLAYERS || structureInfo > STRUCTUREINFO_MOD_FENCEPOWER || nameLength > MAX_TEMPLATE_NAME_LENGTH)
+	if (!validMessage || player >= MAX_PLAYERS || structureInfo > STRUCTUREINFO_MOD_SWITCH || nameLength > MAX_TEMPLATE_NAME_LENGTH)
 	{
 		if (recordInvalidMessage(queue.index, GAME_STRUCTUREINFO))
 		{
@@ -460,6 +485,15 @@ void recvStructureInfo(NETQUEUE queue)
 			orderProvenanceRecordReported(player, static_cast<OrderOrigin>(provenance.origin));
 			modgroundfire::structureFireAt(psStruct, Vector2i(groundX, groundY));
 		}
+		return;
+	}
+
+	if (structureInfo == STRUCTUREINFO_MOD_SWITCH)
+	{
+		// MOD (12.12.): Umbau / Modul (prueft selbst: eigenes fertiges Bauwerk, erforschtes Ziel derselben Familie)
+		orderProvenanceRecordReported(player, static_cast<OrderOrigin>(provenance.origin));
+		if (switchIndex == 0xFFFFFFFFu) { modupgrade::startModule(psStruct); }
+		else if (switchIndex < numStructureStats) { modupgrade::startSwitch(psStruct, &asStructureStats[switchIndex]); }
 		return;
 	}
 

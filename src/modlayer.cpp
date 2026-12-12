@@ -7,6 +7,7 @@
 #include "lib/sound/tracklib.h"
 #include "modlayermap.h"
 #include "modrubble.h"
+#include "modupgrade.h"
 #include "modtrailer.h"
 #include "modrrstyle.h"
 #include "modspacemap.h"
@@ -810,6 +811,7 @@ void gameTick()
 	modburrow::tick(gameWorld);          // (11.12.) Grabepanzer: eingraben (auch ohne Untergrund), Tunnel nach unten/oben
 	if (!modlayermap::worldsExist()) { return; }
 	modrubble::tick(gameWorld);     // (10.12.) Abbau-Brocken: Radlader raeumen weg
+	modupgrade::tick();             // (12.12.) Umbau per Klick: Bauwerke bauen sich selbst um
 	modlayerdig::tick(gameWorld);   // Bohrfahrzeuge   // ohne Zusatzkarten gibt es keinen Schacht-Verkehr
 	flierTick();                    // Flieger: Orbit <-> Oberflaeche
 

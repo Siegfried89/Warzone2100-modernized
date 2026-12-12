@@ -3355,17 +3355,7 @@ static MOUSE_TARGET	itemUnderMouse(BASE_OBJECT **ppObjectUnderMouse)
 				{
 					retVal = MT_OWNSTRDAM;
 				}
-				// If this building is a factory/power generator/research facility
-				// which isn't upgraded. Make the build icon available.
-				else if (nextModuleToBuild(psStructure, -1) > 0)
-				{
-					retVal = MT_OWNSTRINCOMP;
-				}
-				// MOD (18.11. 12:48): Ausbau wie ein Modul (Betonbunker auf den Scav-Bunker) - Bau-Zeiger beim Ueberfahren
-				else if (modupgrade::upgradeFor(psStructure, selectedPlayer) != nullptr)
-				{
-					retVal = MT_OWNSTRINCOMP;
-				}
+				// MOD (12.12.): kein Bau-Zeiger mehr fuer Module/Ausbau - beides per Klick auf das Bauwerk (modupgradeui)
 				else
 				{
 					/* All the different stages of construction */

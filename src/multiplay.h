@@ -174,7 +174,8 @@ enum STRUCTURE_INFO
 	STRUCTUREINFO_HOLDRESEARCH,
 	STRUCTUREINFO_RELEASERESEARCH,
 	STRUCTUREINFO_MOD_GROUNDFIRE,  // MOD: Turm/Stellung beschiesst einen Bodenpunkt (x, y)
-	STRUCTUREINFO_MOD_FENCEPOWER   // MOD (05.12.): Maschendrahtzaun ans Stromnetz (Stromkasten daneben, modfencepower)
+	STRUCTUREINFO_MOD_FENCEPOWER,  // MOD (05.12.): Maschendrahtzaun ans Stromnetz (Stromkasten daneben, modfencepower)
+	STRUCTUREINFO_MOD_SWITCH       // MOD (12.12.): Bauwerk per Klick umbauen (Zielwerte-Nummer) bzw. Modul anbauen (0xFFFFFFFF), modupgrade
 };
 
 // ////////////////////////////////////////////////////////////////////////////
@@ -297,6 +298,7 @@ bool sendLasSat(UBYTE player, const STRUCTURE *psStruct, const BASE_OBJECT *psOb
 void sendStructureInfo(const STRUCTURE *psStruct, STRUCTURE_INFO structureInfo, const DROID_TEMPLATE *psTempl, const OrderSource &source);
 void sendStructureGroundFire(const STRUCTURE *psStruct, int32_t worldX, int32_t worldY, const OrderSource &source);   // MOD
 void sendStructureFencePower(const STRUCTURE *psStruct, const OrderSource &source);   // MOD (05.12.)
+void sendStructureSwitch(const STRUCTURE *psStruct, uint32_t statsIndex, const OrderSource &source);   // MOD (12.12.): 0xFFFFFFFF = Modul
 
 // features . multiplay
 bool SendDestroyFeature(const FEATURE *psFeature);
