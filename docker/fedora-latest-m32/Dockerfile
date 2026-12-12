@@ -3,7 +3,7 @@ FROM fedora:44
 
 RUN cat /etc/fedora-release
 
-RUN dnf -y update && dnf -y install git gcc gcc-c++ cmake ninja-build p7zip gettext rubygem-asciidoctor libzip-tools \
+RUN dnf -y update && dnf -y install git gcc gcc-c++ cmake ninja-build p7zip gettext rubygem-asciidoctor libzip-tools glslc spirv-tools \
  && dnf clean all
 
 # Install WZ dependencies - 32-bit (i686, for cross-compile)
