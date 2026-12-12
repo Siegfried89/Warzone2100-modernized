@@ -1693,7 +1693,8 @@ static void drawTiles(iView *player, LightingData& lightData, LightMap& lightmap
 	displayFeatures(viewMatrix, perspectiveViewMatrix);
 	displayOrbitAsteroids(viewMatrix);   // MOD: echte MF-Asteroiden unter den Orbit-Inseln
 	modguard::run("modvoxel", [&] { modvoxel::draw(viewMatrix); });   // MOD (11.12.): Blockvolumen (gegrabene Gaenge)
-	if (modspacemap::active()) { modguard::run("modspacemap", [&] { modspacemap::drawGrates(viewMatrix); }); }   // MOD (02.12.): Gitter-Stege im Weltraum
+	if (modspacemap::active()) { modguard::run("modspacemap", [&] { modspacemap::drawGrates(viewMatrix); modspacemap::drawAsteroidFields(viewMatrix); }); }   // MOD (02.12.): Gitter-Stege im Weltraum; (12.12.) Asteroidenfelder
+	modguard::run("modorbitals", [&] { modspacemap::drawOrbitals(viewMatrix); });   // MOD (12.12.): Raumstationen und Satelliten
 	displayCraters(viewMatrix);          // MOD (04.12.): Mars-Krater als Bodenbild (modcraterdecal) und Schuetzenloecher
 	modguard::run("modgrass", [&] { modgrass::draw(viewMatrix); });   // MOD (Wunsch 01.12. 19:08): kurzes Gras je Biom
 	modguard::run("modcrystals", [&] { modcrystals::draw(viewMatrix); });   // MOD (10.12.): Kristallhoehlen im Untergrund
@@ -5890,7 +5891,8 @@ static void renderSurroundings(const glm::mat4& projectionMatrix, const glm::mat
 	// Karte), dreht sich kaum merklich
 	if (modspacemap::active())
 	{
-		pie_DrawSkySphere("texpages/page-1473-spacesky.png", skybox_scale, projectionMatrix, skyboxViewMatrix * glm::rotate(RADIANS(wind * 0.1f), glm::vec3(0.f, 1.f, 0.f)));
+		// (Nutzer 11.12. 19:02 "vielfach schaerfere Textur ... AAA+"): der Sternenhimmel wird jetzt je Bildpunkt gerechnet (mod_space.glsl im
+		// Nebel-Durchgang) - die alte Himmelstextur (page-1473-spacesky, unscharf) entfaellt
 		// (Nutzer 03.12. 15:23) Gasriese weit unten, ferne Sonne - welcher Gasriese, haengt fest an Karte und Planet
 		uint32_t mapHash = 2166136261u;   // FNV-1a: auf allen Systemen gleich
 		for (const char *c = game.map; *c != '\0'; ++c) { mapHash = (mapHash ^ static_cast<uint8_t>(*c)) * 16777619u; }

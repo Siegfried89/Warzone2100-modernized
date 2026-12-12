@@ -33,6 +33,7 @@
 #include "lib/ivis_opengl/piestate.h"
 
 #include "modclouds.h"   // MOD (07.12. 14:47)
+#include "modspacemap.h"   // MOD (12.12.): Hochorbit-Himmel
 #include "modwet.h"
 #include "lighting.h"
 #include "modlayer.h"
@@ -104,7 +105,9 @@ void recordApply(const gfx_api::RenderPassContext& passCtx)
 		const float base = modclouds::baseHeight();
 		const float opacity = sky ? std::clamp((camH - (base + 200.f)) / 500.f, 0.f, 1.f) * 0.95f : 0.f;   // (12.12.) dichter, wie die Morrowind-Bilder
 		constants.cloudParams = glm::vec4(modclouds::windTime(), wet.w, opacity, base);
-		constants.cloudCtl = glm::vec4(modclouds::evolveTime(), modclouds::coverThreshold(), 0.f, 0.f);
+		// z = Hochorbit (Sternenhimmel + Sonnenblendung in mod_space.glsl), w = Zeit fuers Funkeln (s)
+		constants.cloudCtl = glm::vec4(modclouds::evolveTime(), modclouds::coverThreshold(), modspacemap::active() ? 1.f : 0.f,
+		                               static_cast<float>(realTime % 600000u) / 1000.f);
 		// (12.12.) Richtung ZUR Sonne: getTheSun() zeigt die Lichtrichtung (von der Sonne nach unten, y < 0) - vorher falsch herum, damit kam
 		// das Licht der Wolken von unten (flache, gleichmaessig weisse Kuppen ohne Relief)
 		glm::vec3 sun = -getTheSun();

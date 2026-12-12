@@ -355,56 +355,6 @@ gfx_api::texture* pie_Skybox_GetTexture()
 	return skyboxGfx != nullptr ? skyboxGfx->getTexture() : nullptr;
 }
 
-namespace
-{
-GFX *skySphereGfx = nullptr;
-std::string skySphereTex;
-bool skySphereTexOk = false;
-}
-
-void pie_DrawSkySphere(const char *texFile, float radius, const glm::mat4& projectionMatrix, const glm::mat4 &viewMatrix)
-{
-	if (texFile == nullptr) { return; }
-	if (skySphereGfx == nullptr)
-	{
-		// Kugel aus Breiten-/Laengenstreifen, UV = Panorama (u rundum, v von oben nach unten); innen sichtbar (beide Seiten)
-		constexpr int SEG = 64, RINGS = 32;
-		std::vector<Vector3f> v;
-		std::vector<Vector2f> t;
-		v.reserve(SEG * RINGS * 6);
-		t.reserve(SEG * RINGS * 6);
-		auto P = [](int s, int r) {
-			const float lon = static_cast<float>(s) / SEG * 6.2831853f, lat = 1.5707963f - static_cast<float>(r) / RINGS * 3.1415927f;
-			return Vector3f(std::cos(lat) * std::cos(lon), std::sin(lat), std::cos(lat) * std::sin(lon));
-		};
-		auto T = [](int s, int r) { return Vector2f(static_cast<float>(s) / SEG, std::clamp(static_cast<float>(r) / RINGS, 0.002f, 0.998f)); };
-		for (int r = 0; r < RINGS; ++r)
-		{
-			for (int s = 0; s < SEG; ++s)
-			{
-				const int q[6][2] = { {s, r}, {s + 1, r}, {s + 1, r + 1}, {s, r}, {s + 1, r + 1}, {s, r + 1} };
-				for (int k = 0; k < 6; ++k) { v.push_back(P(q[k][0], q[k][1])); t.push_back(T(q[k][0], q[k][1])); }
-				for (int k = 5; k >= 0; --k) { v.push_back(P(q[k][0], q[k][1])); t.push_back(T(q[k][0], q[k][1])); }
-			}
-		}
-		skySphereGfx = new GFX(GFX_TEXTURE, 3);
-		skySphereGfx->buffers(static_cast<int>(v.size()), v.data(), t.data());
-	}
-	if (skySphereTex != texFile)
-	{
-		skySphereTex = texFile;
-		iV_Image img;
-		skySphereTexOk = iV_loadImage_PNG2(texFile, img, true, true) && img.width() > 0;
-		if (skySphereTexOk) { skySphereGfx->loadTexture(std::move(img), gfx_api::texture_type::game_texture, std::string("skysphere:") + texFile); }
-		else { debug(LOG_INFO, "Himmelskugel: Bild fehlt (%s)", texFile); }
-	}
-	if (!skySphereTexOk) { return; }
-	const glm::mat4 mvp = projectionMatrix * viewMatrix * glm::scale(glm::vec3(radius));
-	gfx_api::SkyboxPSO::get().bind();
-	gfx_api::SkyboxPSO::get().bind_constants({ mvp, glm::vec4(1.f), glm::vec4(0.f), 0, gfx_api::context::get().linearLightingEnabled() ? 1 : 0 });
-	skySphereGfx->draw<gfx_api::SkyboxPSO>(mvp);
-}
-
 // MOD (Nutzer 03.12. 15:23 "Der Planet ist natuerlich in Kugelform. Direkt sehr weit unter den Asteroiden schwebend ... Saturn (mit Ringen),
 // Jupiter, Neptun ... Dieser Planet soll sich langsam drehen. Ebenso eine weit entfernte Sonne (auch als Kugel)"):
 // alles im Himmelsraum (Kamera im Ursprung, nur Drehung) und innerhalb der Himmelskugel; Tiefe wird nicht geschrieben, daher Reihenfolge:
@@ -420,7 +370,9 @@ SpaceTex spacePlanet, spaceSun, spaceGlow, spaceRingA, spaceRingB, spaceAtmo;
 SpaceTex spaceSmall[7];   // (03.12.) ferne Planeten des Systems
 SpaceTex spaceClouds, spaceSmallClouds;   // (11.12.) Wolkenhuelle der Erde
 SpaceTex spaceSmallRingA, spaceSmallRingB;   // (11.12.) Ringe auch am kleinen Saturn
-const glm::vec3 kSpaceLight = glm::normalize(glm::vec3(-0.896f, 0.375f, 0.240f));   // links oben: der Planet ist zu gut 60 % beleuchtet
+// (12.12.) Sonne 12 Grad ueber dem Horizont (vorher 22): die Spielkamera neigt sich nur bis knapp zur Waagrechten, so steht die Sonne am oberen
+// Bildrand und man kann "in die Sonne schauen" (Blendung in mod_space.glsl, dort dieselbe Richtung)
+const glm::vec3 kSpaceLight = glm::normalize(glm::vec3(-0.9447f, 0.208f, 0.2530f));
 // (11.12.) 6 = Erde (Heimatplanet; Nutzer 03:54 "Space battles koennen im komplett leeren Raum stattfinden mit der Erde oder ein
 // anderer Planet der sich unter ihnen dreht")
 constexpr int kBodies = 7, kEarth = 6;
@@ -666,10 +618,6 @@ void pie_Skybox_Shutdown()
 	spaceShutdown();   // MOD (03.12.)
 	delete skyboxGfx;
 	skyboxGfx = nullptr;
-	delete skySphereGfx;   // MOD (01.12.)
-	skySphereGfx = nullptr;
-	skySphereTex.clear();
-	skySphereTexOk = false;
 	pie_OrbitGround_Shutdown();   // MOD
 }
 
